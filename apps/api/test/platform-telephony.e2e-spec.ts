@@ -528,9 +528,6 @@ describe('platform telephony', () => {
       .spyOn(provider, 'useCallback')
       .mockRejectedValueOnce(new YunshengError('用户不存在'))
       .mockResolvedValue(undefined);
-    const move = jest
-      .spyOn(provider, 'updatePhone')
-      .mockResolvedValue(undefined);
     expect(
       (await http.get(`${base()}/runtime`, f.employee.cookie)).body,
     ).toMatchObject({
@@ -577,7 +574,7 @@ describe('platform telephony', () => {
       }),
       '13911113004',
     );
-    // A new mobile on a real user only moves it.
+    // A new mobile gets its own user; the old one stays on the line.
     expect(
       (
         await http.patch(
@@ -587,12 +584,12 @@ describe('platform telephony', () => {
         )
       ).status,
     ).toBe(200);
-    expect(move).toHaveBeenCalledWith(
+    expect(add).toHaveBeenCalledTimes(3);
+    expect(add).toHaveBeenLastCalledWith(
       expect.anything(),
-      '13911113004',
-      '13911113005',
+      expect.objectContaining({ mobile: '13911113005' }),
     );
-    expect(add).toHaveBeenCalledTimes(2);
+    expect(mode).toHaveBeenLastCalledWith(expect.anything(), '13911113005');
     const saved =
       await h.adminDatabase.telephonyMemberBinding.findUniqueOrThrow({ where });
     expect(saved).toMatchObject({

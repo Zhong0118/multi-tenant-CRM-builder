@@ -27,12 +27,10 @@ export class TelephonySeats {
     phone: string,
   ): Promise<Seat> {
     if (line.mode === 'MOCK') return { seatId: `MOCK-${phone}` };
+    if (current?.seatId === phone) return { seatId: phone };
+    // A new phone gets its own user. The old user stays on the line: another
+    // member, or the same person at another company, may still dial with it.
     const account = this.line.account(line);
-    if (current && seatUsable(current.seatId, 'YUNSHENG')) {
-      if (current.seatId !== phone)
-        await this.provider.updatePhone(account, current.seatId, phone);
-      return { seatId: phone };
-    }
     try {
       await this.provider.addUser(account, {
         realName: member.name,

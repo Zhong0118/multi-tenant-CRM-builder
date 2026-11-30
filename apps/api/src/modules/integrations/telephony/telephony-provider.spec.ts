@@ -230,15 +230,6 @@ describe('yunsheng line', () => {
       'https://yunsheng.example/admin/base/open-api/update-call-type',
     );
     expect(sent(mode).body).toMatchObject({ telA: '13900000000', mode: '1' });
-    const move = reply({ code: 0, msg: 'success', data: '修改成功' });
-    await provider.updatePhone(account, '13900000000', '13900000001', move);
-    expect(sent(move).url).toBe(
-      'https://yunsheng.example/admin/base/open-api/update-phone',
-    );
-    expect(sent(move).body).toMatchObject({
-      oldMobile: '13900000000',
-      newMobile: '13900000001',
-    });
   });
 
   it('turns a refusal, an outage or a broken reply into a readable error', async () => {

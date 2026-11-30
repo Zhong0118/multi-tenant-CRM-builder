@@ -238,21 +238,6 @@ export class YunshengProvider {
     );
   }
 
-  /** 用户修改手机号码: the line knows a user only by its phone. */
-  async updatePhone(
-    account: YunshengAccount,
-    oldMobile: string,
-    newMobile: string,
-    transport: typeof fetch = fetch,
-  ): Promise<void> {
-    await this.manage(
-      account,
-      'update-phone',
-      { oldMobile, newMobile },
-      transport,
-    );
-  }
-
   /** 切换模式: 回拨. Also tells whether the line knows this phone. */
   async useCallback(
     account: YunshengAccount,
