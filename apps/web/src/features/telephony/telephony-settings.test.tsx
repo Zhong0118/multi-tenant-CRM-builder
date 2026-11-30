@@ -74,9 +74,9 @@ describe("company telephony settings", () => {
     expect(await screen.findByText("已建坐席 · 139 1111 3002")).toBeTruthy();
     expect(screen.getByText("建坐席失败：手机号已被其他坐席使用")).toBeTruthy();
     expect(screen.getByText("未建坐席")).toBeTruthy();
-    expect(screen.queryAllByText(/¥|元|企业密钥|回调地址|坐席号/)).toHaveLength(
-      0,
-    );
+    expect(
+      screen.queryAllByText(/¥|元|appSecret|回调地址|坐席号/),
+    ).toHaveLength(0);
   });
 
   it("explains that the platform has not opened calling yet", async () => {

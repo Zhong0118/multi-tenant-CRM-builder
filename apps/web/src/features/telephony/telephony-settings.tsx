@@ -52,7 +52,7 @@ export function serviceStatus(
 /** A member's seat in a few words: whether the line made one and the phone it rings. */
 function seatText(binding: TelephonyBinding) {
   if (binding.seatStatus === "FAILED")
-    return `建坐席失败：${binding.seatError ?? "快马没有说明原因"}`;
+    return `建坐席失败：${binding.seatError ?? "线路没有说明原因"}`;
   if (binding.seatStatus === "READY")
     return `已建坐席 · ${formatPhone(binding.phone)}`;
   return binding.phone

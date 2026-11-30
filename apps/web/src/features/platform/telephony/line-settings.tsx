@@ -38,7 +38,7 @@ export function lineState(line: Pick<PlatformLine, "mode" | "ready">): {
   if (!line.ready) return { label: "未就绪", tone: "warning" };
   return line.mode === "MOCK"
     ? { label: "模拟线路", tone: "info" }
-    : { label: "快马回拨", tone: "success" };
+    : { label: "云升回拨", tone: "success" };
 }
 
 /** The line's row on 系统设置, linking to its own page. */
@@ -71,8 +71,8 @@ export function PlatformTelephonySummary() {
 }
 
 type LineForm = {
-  mode: "MOCK" | "KUAIMA";
-  companyId: string;
+  mode: PlatformLine["mode"];
+  appKey: string;
   appSecret: string;
   costPerMinute: string;
   seatMonthlyCost: string;
@@ -103,7 +103,7 @@ export function PlatformTelephonyLine() {
       platformTelephonyApi.updateLine({
         version: line.data?.version ?? 0,
         mode: values.mode,
-        companyId: values.companyId.trim(),
+        appKey: values.appKey.trim(),
         // A blank secret keeps the saved one.
         ...(values.appSecret.trim()
           ? { appSecret: values.appSecret.trim() }
@@ -183,7 +183,7 @@ export function PlatformTelephonyLine() {
             requiredMark={false}
             initialValues={{
               mode: data.mode,
-              companyId: data.companyId,
+              appKey: data.appKey,
               appSecret: "",
               costPerMinute: data.costPerMinute,
               seatMonthlyCost: data.seatMonthlyCost,
@@ -194,19 +194,19 @@ export function PlatformTelephonyLine() {
               <Segmented
                 options={[
                   { value: "MOCK", label: "模拟", disabled: !data.mockAllowed },
-                  { value: "KUAIMA", label: "快马回拨" },
+                  { value: "YUNSHENG", label: "云升回拨" },
                 ]}
               />
             </Form.Item>
             <Form.Item
-              label="快马企业 ID"
-              name="companyId"
+              label="appKey"
+              name="appKey"
               rules={[{ max: 100, message: "最多 100 个字符" }]}
             >
               <Input autoComplete="off" />
             </Form.Item>
             <Form.Item
-              label="快马企业密钥"
+              label="appSecret"
               name="appSecret"
               extra={
                 data.hasAppSecret
@@ -277,7 +277,7 @@ export function PlatformTelephonyLine() {
         onOk={() => rotate.mutate()}
         onCancel={() => setConfirming(false)}
       >
-        旧地址立即失效，需要把新地址发给快马客服重新配置。
+        旧地址立即失效，需要到云升后台把话单推送地址换成新地址。
       </Modal>
       <Modal
         open={Boolean(callbackUrl)}
@@ -291,7 +291,7 @@ export function PlatformTelephonyLine() {
         }
       >
         <p className={styles.detail}>
-          只显示这一次。复制后发给快马客服，配置为话单推送地址。
+          只显示这一次。复制后到云升后台，填为话单推送地址。
         </p>
         <Input.TextArea
           aria-label="回调地址"

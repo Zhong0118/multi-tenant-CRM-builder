@@ -5179,8 +5179,8 @@ export interface components {
       total: number;
     };
     PlatformTelephonyResponseDto: {
+      appKey: string;
       callbackEndpoint: string;
-      companyId: string;
       /** @example 0.1500 */
       costPerMinute: string;
       hasAppSecret: boolean;
@@ -5188,7 +5188,7 @@ export interface components {
       liveEnabled: boolean;
       mockAllowed: boolean;
       /** @enum {string} */
-      mode: "MOCK" | "KUAIMA";
+      mode: "MOCK" | "YUNSHENG";
       problems: string[];
       ready: boolean;
       /** @example 10.00 */
@@ -6073,7 +6073,7 @@ export interface components {
       calleePhone: string;
       callerPhone: string;
       /** @enum {string} */
-      mode: "MOCK" | "KUAIMA";
+      mode: "MOCK" | "YUNSHENG";
     };
     TelephonyCallPageResponseDto: {
       items: components["schemas"]["TelephonyCallResponseDto"][];
@@ -6094,7 +6094,7 @@ export interface components {
       fieldKey: string | null;
       id: string;
       /** @enum {string} */
-      mode: "MOCK" | "KUAIMA";
+      mode: "MOCK" | "YUNSHENG";
       objectCode: string | null;
       recordId: string | null;
       recordingUrl: string | null;
@@ -6111,23 +6111,21 @@ export interface components {
         | "FAILED";
     };
     TelephonyHookDto: {
-      audio_url?: string;
-      begin_time?: string;
-      bind_id: string;
-      duration?: number;
-      end_time?: string;
-      /** @enum {number} */
-      push_type?: 1 | 2;
-      seats_id?: string | number;
-      status?: ("1" | "0" | "End") | (1 | 0);
-      telA?: string;
-      telB?: string;
-      telX?: string;
-      time?: string;
+      bindId: string;
+      duration: number;
+      /** @example 2021-08-01 20:22:20 */
+      endTime?: string;
+      preRecordUrl?: string;
+      /** @example 2021-08-01 20:22:00 */
+      startTime?: string;
+      telA: string;
+      telB: string;
     };
     TelephonyHookResponseDto: {
       /** @enum {number} */
-      code: 0;
+      code: 200;
+      /** @example success */
+      message: string;
     };
     TelephonyMinuteAdditionDto: {
       createdAt: string;
@@ -6205,7 +6203,7 @@ export interface components {
       hasHistory: boolean;
       liveEnabled: boolean;
       /** @enum {string} */
-      mode: "MOCK" | "KUAIMA";
+      mode: "MOCK" | "YUNSHENG";
       openCallId: string | null;
       /** @enum {string|null} */
       reason:
@@ -6699,12 +6697,12 @@ export interface components {
       titleFieldKey?: string;
     };
     UpdatePlatformTelephonyDto: {
+      appKey?: string;
       appSecret?: string;
-      companyId?: string;
       /** @example 0.1500 */
       costPerMinute?: string;
       /** @enum {string} */
-      mode?: "MOCK" | "KUAIMA";
+      mode?: "MOCK" | "YUNSHENG";
       /** @example 10.00 */
       seatMonthlyCost?: string;
       version: number;

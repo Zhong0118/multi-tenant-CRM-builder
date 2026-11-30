@@ -26,8 +26,8 @@ vi.mock("@/lib/api/browser-client", () => ({ browserApiClient: api }));
 
 const line = {
   version: 3,
-  mode: "KUAIMA" as const,
-  companyId: "131",
+  mode: "YUNSHENG" as const,
+  appKey: "131",
   hasAppSecret: true,
   hasCallbackToken: false,
   callbackEndpoint: "https://api.example.com/api/v1/telephony/hooks",
@@ -125,14 +125,14 @@ beforeEach(() => {
 describe("平台电话线路", () => {
   it("写明线路缺什么，密钥留空就不修改", async () => {
     api.PATCH.mockResolvedValue({
-      data: { ...line, version: 4, companyId: "132" },
+      data: { ...line, version: 4, appKey: "132" },
     });
     show(<PlatformTelephonyLine />);
     expect(await screen.findByText("回调地址未生成")).toBeInTheDocument();
     expect(
       screen.getByText("服务器未开启真实外呼（TELEPHONY_LIVE_ENABLED）"),
     ).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("快马企业 ID"), {
+    fireEvent.change(screen.getByLabelText("appKey"), {
       target: { value: "132" },
     });
     fireEvent.click(screen.getByRole("button", { name: /保\s*存/ }));
@@ -142,8 +142,8 @@ describe("平台电话线路", () => {
         {
           body: {
             version: 3,
-            mode: "KUAIMA",
-            companyId: "132",
+            mode: "YUNSHENG",
+            appKey: "132",
             costPerMinute: "0.1500",
             seatMonthlyCost: "10.00",
           },
@@ -178,12 +178,12 @@ describe("平台电话线路", () => {
   });
 
   it("就绪的线路按类型称呼", () => {
-    expect(lineState({ mode: "KUAIMA", ready: true })).toEqual({
-      label: "快马回拨",
+    expect(lineState({ mode: "YUNSHENG", ready: true })).toEqual({
+      label: "云升回拨",
       tone: "success",
     });
     expect(lineState({ mode: "MOCK", ready: true }).label).toBe("模拟线路");
-    expect(lineState({ mode: "KUAIMA", ready: false }).label).toBe("未就绪");
+    expect(lineState({ mode: "YUNSHENG", ready: false }).label).toBe("未就绪");
   });
 });
 

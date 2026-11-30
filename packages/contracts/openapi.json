@@ -5821,10 +5821,10 @@
       },
       "PlatformTelephonyResponseDto": {
         "properties": {
-          "callbackEndpoint": {
+          "appKey": {
             "type": "string"
           },
-          "companyId": {
+          "callbackEndpoint": {
             "type": "string"
           },
           "costPerMinute": {
@@ -5844,7 +5844,7 @@
             "type": "boolean"
           },
           "mode": {
-            "enum": ["MOCK", "KUAIMA"],
+            "enum": ["MOCK", "YUNSHENG"],
             "type": "string"
           },
           "problems": {
@@ -5870,7 +5870,7 @@
         "required": [
           "version",
           "mode",
-          "companyId",
+          "appKey",
           "hasAppSecret",
           "hasCallbackToken",
           "callbackEndpoint",
@@ -8560,7 +8560,7 @@
             "type": "string"
           },
           "mode": {
-            "enum": ["MOCK", "KUAIMA"],
+            "enum": ["MOCK", "YUNSHENG"],
             "type": "string"
           }
         },
@@ -8630,7 +8630,7 @@
             "type": "string"
           },
           "mode": {
-            "enum": ["MOCK", "KUAIMA"],
+            "enum": ["MOCK", "YUNSHENG"],
             "type": "string"
           },
           "objectCode": {
@@ -8689,75 +8689,45 @@
       },
       "TelephonyHookDto": {
         "properties": {
-          "audio_url": {
-            "type": "string"
-          },
-          "begin_time": {
-            "type": "string"
-          },
-          "bind_id": {
+          "bindId": {
             "type": "string"
           },
           "duration": {
             "type": "number"
           },
-          "end_time": {
+          "endTime": {
+            "example": "2021-08-01 20:22:20",
             "type": "string"
           },
-          "push_type": {
-            "enum": [1, 2],
-            "type": "number"
+          "preRecordUrl": {
+            "type": "string"
           },
-          "seats_id": {
-            "oneOf": [
-              {
-                "maxLength": 100,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "maximum": 9007199254740991,
-                "minimum": 0,
-                "type": "integer"
-              }
-            ]
-          },
-          "status": {
-            "oneOf": [
-              {
-                "enum": ["1", "0", "End"],
-                "type": "string"
-              },
-              {
-                "enum": [1, 0],
-                "type": "integer"
-              }
-            ]
+          "startTime": {
+            "example": "2021-08-01 20:22:00",
+            "type": "string"
           },
           "telA": {
             "type": "string"
           },
           "telB": {
             "type": "string"
-          },
-          "telX": {
-            "type": "string"
-          },
-          "time": {
-            "type": "string"
           }
         },
-        "required": ["bind_id"],
+        "required": ["bindId", "telA", "telB", "duration"],
         "type": "object"
       },
       "TelephonyHookResponseDto": {
         "properties": {
           "code": {
-            "enum": [0],
+            "enum": [200],
             "type": "number"
+          },
+          "message": {
+            "example": "success",
+            "type": "string"
           }
         },
-        "required": ["code"],
+        "required": ["code", "message"],
         "type": "object"
       },
       "TelephonyMinuteAdditionDto": {
@@ -9023,7 +8993,7 @@
             "type": "boolean"
           },
           "mode": {
-            "enum": ["MOCK", "KUAIMA"],
+            "enum": ["MOCK", "YUNSHENG"],
             "type": "string"
           },
           "openCallId": {
@@ -10538,19 +10508,19 @@
       },
       "UpdatePlatformTelephonyDto": {
         "properties": {
+          "appKey": {
+            "type": "string"
+          },
           "appSecret": {
             "type": "string",
             "writeOnly": true
-          },
-          "companyId": {
-            "type": "string"
           },
           "costPerMinute": {
             "example": "0.1500",
             "type": "string"
           },
           "mode": {
-            "enum": ["MOCK", "KUAIMA"],
+            "enum": ["MOCK", "YUNSHENG"],
             "type": "string"
           },
           "seatMonthlyCost": {
