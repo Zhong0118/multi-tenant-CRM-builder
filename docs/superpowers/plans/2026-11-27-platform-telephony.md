@@ -1,5 +1,7 @@
 # 平台电话外呼服务 实施计划
 
+> 2026-11-30 更新：供应商从快马改为云升 SCRM（回拨）。下文的平台统一线路、套餐、计费和提醒不变；供应商接口部分（快马的坐席账号、挂断推送、录音推送）已不适用，以 [docs/integrations/yunsheng-telephony.md](../../integrations/yunsheng-telephony.md) 为准。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 把 PR #94 的「每家公司自填快马账号」改成平台统一线路：平台定通话套餐、给公司开通、按分钟加价转售，系统自动建坐席、按分钟计费、80% / 100% 提醒、每月看收支。
