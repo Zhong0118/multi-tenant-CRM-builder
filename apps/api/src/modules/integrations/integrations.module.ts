@@ -11,7 +11,7 @@ import {
   TelephonyHookGuard,
 } from './telephony/telephony.controller';
 import { TelephonyService } from './telephony/telephony.service';
-import { KuaimaProvider } from './telephony/telephony-provider';
+import { YunshengProvider } from './telephony/telephony-provider';
 import { TelephonyLine } from './telephony/telephony-line';
 import { TelephonySeats } from './telephony/telephony-seats';
 import { TelephonyPlatformController } from './telephony/telephony-platform.controller';
@@ -38,7 +38,7 @@ import { IntegrationsService } from './integrations.service';
     IntegrationsService,
     TelephonyService,
     TelephonyHookGuard,
-    KuaimaProvider,
+    YunshengProvider,
     TelephonyLine,
     TelephonySeats,
     TelephonyPlatformService,

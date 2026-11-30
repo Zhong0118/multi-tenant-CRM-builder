@@ -91,7 +91,7 @@ export async function cleanupTelephony(h: CriticalHarness) {
     where: { id: true },
     data: {
       mode: 'MOCK',
-      companyId: '',
+      appKey: '',
       appSecretEncrypted: null,
       callbackTokenEncrypted: null,
       costPerMinute: 0,
@@ -115,7 +115,7 @@ export async function promotePlatformAdmin(
 export async function configureLine(
   h: CriticalHarness,
   f: CriticalFixture,
-  mode: 'MOCK' | 'KUAIMA' = 'MOCK',
+  mode: 'MOCK' | 'YUNSHENG' = 'MOCK',
   extra: Record<string, unknown> = {},
 ): Promise<string> {
   const http = telephonyHttp(h);
@@ -127,7 +127,7 @@ export async function configureLine(
     {
       version: (current.body as { version: number }).version,
       mode,
-      companyId: '131',
+      appKey: '1422832624599883777',
       appSecret: 'platform-secret',
       ...extra,
     },

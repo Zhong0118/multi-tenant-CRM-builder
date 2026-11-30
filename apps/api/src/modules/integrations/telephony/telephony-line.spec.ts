@@ -16,8 +16,8 @@ function lineWith(env: Record<string, string>) {
   } as unknown as ConfigService);
 }
 const empty: LineRow = {
-  mode: 'KUAIMA',
-  companyId: '',
+  mode: 'YUNSHENG',
+  appKey: '',
   appSecretEncrypted: null,
   callbackTokenEncrypted: null,
 };
@@ -25,8 +25,8 @@ const empty: LineRow = {
 describe('platform telephony line', () => {
   it('lists every missing piece of the supplier line', () => {
     expect(lineWith({}).problems(empty)).toEqual([
-      '企业 ID 未填写',
-      '企业密钥未填写',
+      'appKey 未填写',
+      'appSecret 未填写',
       '回调地址未生成',
       '服务器未开启真实外呼（TELEPHONY_LIVE_ENABLED）',
     ]);
@@ -34,23 +34,23 @@ describe('platform telephony line', () => {
   it('is ready once account, callback and server switch are in place', () => {
     const line = lineWith({ TELEPHONY_LIVE_ENABLED: 'true' });
     const row: LineRow = {
-      mode: 'KUAIMA',
-      companyId: '131',
+      mode: 'YUNSHENG',
+      appKey: '1422',
       appSecretEncrypted: line.vault.seal('appSecret', 's'),
       callbackTokenEncrypted: line.vault.seal('callbackToken', 't'),
     };
     expect(line.problems(row)).toEqual([]);
     expect(line.account(row)).toEqual({
-      companyId: '131',
+      appKey: '1422',
       appSecret: 's',
-      origin: 'https://www.kuaimatongxun.com',
+      origin: 'https://68.yunshengscrm.com',
     });
     expect(
       lineWith({
         TELEPHONY_LIVE_ENABLED: 'true',
         AI_MODEL_KEYRING: keyring(9),
       }).problems(row),
-    ).toEqual(['密钥无法解开，请重新填写企业密钥并重新生成回调地址']);
+    ).toEqual(['密钥无法解开，请重新填写 appSecret 并重新生成回调地址']);
   });
   it('allows the simulated line outside production only', () => {
     const mock: LineRow = { ...empty, mode: 'MOCK' };
@@ -61,20 +61,20 @@ describe('platform telephony line', () => {
   });
   it('uses a loopback supplier stand-in only outside production', () => {
     const local = 'http://127.0.0.1:3199';
-    expect(lineWith({ TELEPHONY_KUAIMA_ORIGIN: local }).kuaimaOrigin()).toBe(
-      local,
-    );
+    expect(
+      lineWith({ TELEPHONY_YUNSHENG_ORIGIN: local }).yunshengOrigin(),
+    ).toBe(local);
     expect(
       lineWith({
-        TELEPHONY_KUAIMA_ORIGIN: 'http://evil.example',
-      }).kuaimaOrigin(),
-    ).toBe('https://www.kuaimatongxun.com');
+        TELEPHONY_YUNSHENG_ORIGIN: 'http://evil.example',
+      }).yunshengOrigin(),
+    ).toBe('https://68.yunshengscrm.com');
     expect(
       lineWith({
         NODE_ENV: 'production',
-        TELEPHONY_KUAIMA_ORIGIN: local,
-      }).kuaimaOrigin(),
-    ).toBe('https://www.kuaimatongxun.com');
+        TELEPHONY_YUNSHENG_ORIGIN: local,
+      }).yunshengOrigin(),
+    ).toBe('https://68.yunshengscrm.com');
     expect(
       lineWith({ API_ORIGIN: 'https://api.example.com/' }).callbackEndpoint(),
     ).toBe('https://api.example.com/api/v1/telephony/hooks');

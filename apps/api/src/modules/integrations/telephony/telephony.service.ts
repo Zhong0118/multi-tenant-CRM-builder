@@ -26,10 +26,10 @@ import {
   type Usage,
 } from './telephony-line';
 import {
-  KuaimaProvider,
-  KuaimaSeatError,
+  YunshengError,
+  YunshengProvider,
   normalizePhone,
-  safeRecordingUrl,
+  recordingUrl,
 } from './telephony-provider';
 import { seatUsable, TelephonySeats, type Seat } from './telephony-seats';
 import type {
@@ -106,7 +106,7 @@ export class TelephonyService {
     private readonly objects: PublishedObjectService,
     private readonly records: RecordsService,
     private readonly audit: AuditService,
-    private readonly provider: KuaimaProvider,
+    private readonly provider: YunshengProvider,
     private readonly line: TelephonyLine,
     private readonly seats: TelephonySeats,
     @Inject(RECORDS_REPOSITORY) private readonly repository: RecordsRepository,
@@ -310,18 +310,12 @@ export class TelephonyService {
       try {
         seat = await this.seats.ensure(
           before.line,
-          before.current
-            ? {
-                seatId: before.current.seatId,
-                username: before.current.providerUsername,
-                phone: before.current.phone,
-              }
-            : null,
-          { id: memberId, name: displayName },
+          before.current ? { seatId: before.current.seatId } : null,
+          { name: displayName },
           phone,
         );
       } catch (error) {
-        if (!(error instanceof KuaimaSeatError)) throw error;
+        if (!(error instanceof YunshengError)) throw error;
         const seatError = error.reason.slice(0, 200);
         await this.runner.withTenant(context, (tx) =>
           tx.telephonyMemberBinding.upsert({
@@ -331,7 +325,7 @@ export class TelephonyService {
           }),
         );
         throw new ApiException('VALIDATION_FAILED', 400, {
-          message: `快马：${seatError}`,
+          message: `云升：${seatError}`,
           fieldErrors: { seat: ['TELEPHONY_SEAT_FAILED'] },
         });
       }
@@ -356,7 +350,6 @@ export class TelephonyService {
         ...(seat
           ? {
               seatId: seat.seatId,
-              providerUsername: seat.username,
               seatCreatedAt:
                 current?.seatId === seat.seatId && current.seatCreatedAt
                   ? current.seatCreatedAt
@@ -632,17 +625,11 @@ export class TelephonyService {
       } else {
         // The request is durable before this single, non-transactional network call.
         const account = this.line.account(result.line!);
-        const outcome = await this.provider.dial(
-          {
-            companyId: account.companyId,
-            appSecret: account.appSecret,
-            caller: call.callerPhone,
-            callee: call.calleePhone,
-          },
-          fetch,
-          undefined,
-          account.origin,
-        );
+        const outcome = await this.provider.dial(account, {
+          caller: call.callerPhone,
+          callee: call.calleePhone,
+          callId: call.id,
+        });
         call = await this.runner.withTenant(context, async (tx) => {
           await tx.$queryRaw`SELECT id FROM telephony_calls WHERE tenant_id = ${context.tenantId}::uuid AND id = ${call.id}::uuid FOR UPDATE`;
           const current = await tx.telephonyCall.findUniqueOrThrow({
@@ -860,7 +847,7 @@ export class TelephonyService {
       requestId: call.requestId,
       actorMemberId: call.actorMemberId,
       actorName: actorNames.get(call.actorMemberId) ?? '',
-      mode: call.mode as 'MOCK' | 'KUAIMA',
+      mode: call.mode as LineMode,
       status: call.status,
       callerPhone: call.callerPhone,
       calleePhone: visible ? call.calleePhone : null,
@@ -930,66 +917,31 @@ export class TelephonyService {
     return row.tenant_id;
   }
 
+  /**
+   * 话单推送: one push per call with the outcome, its times and, when the line
+   * records, the recording address. A repeated push changes nothing.
+   */
   async hook(input: TelephonyHookDto) {
-    // 挂断状态 has no push_type; an End status is only ever an end event.
-    if (input.push_type === undefined || input.status === 'End')
-      return this.hangup(input);
-    const recordingUrl = input.audio_url
-      ? safeRecordingUrl(input.audio_url)
-      : null;
-    if (
-      !input.seats_id ||
-      !input.telA ||
-      !input.telB ||
-      (input.push_type === 1 && !['1', '0'].includes(input.status ?? '')) ||
-      (input.push_type === 2 && !recordingUrl)
-    )
-      throw new ApiException('VALIDATION_FAILED', 400);
     const caller = normalizePhone(input.telA);
     const callee = normalizePhone(input.telB);
-    const beganAt = parseSupplierTime(input.begin_time);
-    const endedAt = parseSupplierTime(input.end_time);
+    const beganAt = parseSupplierTime(input.startTime);
+    const endedAt = parseSupplierTime(input.endTime);
     if (beganAt && endedAt && endedAt < beganAt)
       throw new ApiException('VALIDATION_FAILED', 400);
-    const tenantId = await this.routeBind(input.bind_id);
+    const tenantId = await this.routeBind(input.bindId);
     return this.runner.withTenant(this.hookContext(tenantId), async (tx) => {
-      const call = await this.lockByBindId(tx, tenantId, input.bind_id);
-      if (
-        call.callerPhone !== caller ||
-        call.calleePhone !== callee ||
-        call.seatId !== input.seats_id
-      )
+      const call = await this.lockByBindId(tx, tenantId, input.bindId);
+      if (call.callerPhone !== caller || call.calleePhone !== callee)
         throw new ApiException('WORKSPACE_FORBIDDEN', 403);
       await this.merge(tx, call, {
-        status:
-          input.push_type === 2
-            ? call.status
-            : input.status === '1'
-              ? 'CONNECTED'
-              : 'NOT_CONNECTED',
-        recordingUrl,
-        durationSeconds: input.duration ?? null,
+        // The push has no answered flag: any talk time means it was answered.
+        status: input.duration > 0 ? 'CONNECTED' : 'NOT_CONNECTED',
+        recordingUrl: recordingUrl(input.preRecordUrl),
+        durationSeconds: input.duration,
         beganAt,
         endedAt,
       });
-      return { code: 0 };
-    });
-  }
-
-  /** 挂断状态回调: an end event only; it never says whether anyone answered. */
-  private async hangup(input: TelephonyHookDto) {
-    if (input.status !== 'End')
-      throw new ApiException('VALIDATION_FAILED', 400);
-    const endedAt = parseSupplierTime(input.time ?? input.end_time);
-    const tenantId = await this.routeBind(input.bind_id);
-    return this.runner.withTenant(this.hookContext(tenantId), async (tx) => {
-      const call = await this.lockByBindId(tx, tenantId, input.bind_id);
-      if (OPEN.includes(call.status))
-        await tx.telephonyCall.update({
-          where: { id: call.id },
-          data: { status: 'ENDED', endedAt: call.endedAt ?? endedAt },
-        });
-      return { code: 0 };
+      return { code: 200, message: 'success' };
     });
   }
 
@@ -1005,7 +957,7 @@ export class TelephonyService {
     const call = await tx.telephonyCall.findUniqueOrThrow({
       where: { id: calls[0].id },
     });
-    if (call.mode !== 'KUAIMA')
+    if (call.mode !== 'YUNSHENG')
       throw new ApiException('WORKSPACE_FORBIDDEN', 403);
     return call;
   }
@@ -1025,7 +977,7 @@ export class TelephonyService {
     const status = final ? call.status : result.status;
     const createsOutcome = OUTCOMES.includes(status) && !final;
     const activityId =
-      call.mode === 'KUAIMA' && createsOutcome && !call.activityId
+      call.mode === 'YUNSHENG' && createsOutcome && !call.activityId
         ? randomUUID()
         : call.activityId;
     const durationSeconds = !final

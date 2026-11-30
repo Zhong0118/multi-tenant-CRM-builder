@@ -125,7 +125,7 @@ export class TelephonyPlatformService {
     const mode = row.mode as LineMode;
     const problems = this.line.problems({
       mode,
-      companyId: row.companyId,
+      appKey: row.appKey,
       appSecretEncrypted: row.appSecretEncrypted,
       callbackTokenEncrypted: row.callbackTokenEncrypted,
     });
@@ -135,7 +135,7 @@ export class TelephonyPlatformService {
     return {
       version: row.version,
       mode,
-      companyId: row.companyId,
+      appKey: row.appKey,
       hasAppSecret: Boolean(row.appSecretEncrypted),
       hasCallbackToken: Boolean(row.callbackTokenEncrypted),
       callbackEndpoint: this.line.callbackEndpoint(),
@@ -170,8 +170,8 @@ export class TelephonyPlatformService {
         data: {
           version: { increment: 1 },
           ...(input.mode ? { mode: input.mode } : {}),
-          ...(input.companyId !== undefined
-            ? { companyId: input.companyId.trim() }
+          ...(input.appKey !== undefined
+            ? { appKey: input.appKey.trim() }
             : {}),
           // A blank secret keeps the saved one; it is never read back.
           ...(appSecret
@@ -193,7 +193,7 @@ export class TelephonyPlatformService {
       const summary = (row: typeof current) => ({
         version: row.version,
         mode: row.mode,
-        companyId: row.companyId,
+        appKey: row.appKey,
         costPerMinute: row.costPerMinute.toFixed(4),
         seatMonthlyCost: row.seatMonthlyCost.toFixed(2),
       });

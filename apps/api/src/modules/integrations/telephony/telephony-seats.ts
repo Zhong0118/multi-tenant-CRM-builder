@@ -1,60 +1,53 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { TelephonyLine, type LineMode, type LineRow } from './telephony-line';
-import { KuaimaProvider, KuaimaSeatError } from './telephony-provider';
+import { YunshengError, YunshengProvider } from './telephony-provider';
 
-/** A member's supplier account: fixed, so a retry finds a half-saved seat. */
-export function seatUsername(memberId: string) {
-  return 'c' + createHash('sha256').update(memberId).digest('hex').slice(0, 15);
-}
-/** A simulated seat does not exist at the supplier. */
+/** A simulated seat does not exist on the line. */
 export function seatUsable(seatId: string, mode: LineMode) {
   return Boolean(seatId) && (mode === 'MOCK' || !seatId.startsWith('MOCK-'));
 }
-export type Seat = { seatId: string; username: string };
+/** The line knows a user by its phone, so the seat ID is that phone. */
+export type Seat = { seatId: string };
 
 @Injectable()
 export class TelephonySeats {
   constructor(
     private readonly line: TelephonyLine,
-    private readonly provider: KuaimaProvider,
+    private readonly provider: YunshengProvider,
   ) {}
 
   /**
-   * Makes sure the member has a seat that answers on `phone`. Calls the
-   * supplier only; the caller saves the result. Throws KuaimaSeatError.
+   * Makes sure the member is a 回拨 user of the line on `phone`. Calls the
+   * line only; the caller saves the result. Throws YunshengError.
    */
   async ensure(
     line: LineRow,
-    current: { seatId: string; username: string; phone: string } | null,
-    member: { id: string; name: string },
+    current: { seatId: string } | null,
+    member: { name: string },
     phone: string,
   ): Promise<Seat> {
-    const username = seatUsername(member.id);
-    if (line.mode === 'MOCK') return { seatId: `MOCK-${username}`, username };
+    if (line.mode === 'MOCK') return { seatId: `MOCK-${phone}` };
     const account = this.line.account(line);
-    const changes = { mobile: phone, nickname: member.name };
-    if (current && seatUsable(current.seatId, 'KUAIMA')) {
-      if (current.phone !== phone)
-        await this.provider.updateSeat(account, current.seatId, changes);
-      return { seatId: current.seatId, username: current.username || username };
+    if (current && seatUsable(current.seatId, 'YUNSHENG')) {
+      if (current.seatId !== phone)
+        await this.provider.updatePhone(account, current.seatId, phone);
+      return { seatId: phone };
     }
-    let seat = await this.provider.findSeat(account, username);
-    if (seat) {
-      if (seat.mobile !== phone)
-        await this.provider.updateSeat(account, seat.id, changes);
-    } else {
-      await this.provider.createSeat(account, {
-        username,
-        ...changes,
-        password: randomBytes(12).toString('base64url'),
+    try {
+      await this.provider.addUser(account, {
+        realName: member.name,
+        mobile: phone,
       });
-      seat = await this.provider.findSeat(account, username);
-      if (!seat)
-        throw new KuaimaSeatError(
-          '快马已受理建坐席，但查不到这个坐席，请稍后重试',
-        );
+    } catch (error) {
+      if (!(error instanceof YunshengError)) throw error;
+      // An earlier attempt may have added the user without saving it, or the
+      // same person dials for another company: use the user if the line has it.
+      await this.provider.useCallback(account, phone).catch(() => {
+        throw error;
+      });
+      return { seatId: phone };
     }
-    return { seatId: seat.id, username };
+    await this.provider.useCallback(account, phone);
+    return { seatId: phone };
   }
 }

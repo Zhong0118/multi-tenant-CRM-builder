@@ -1,4 +1,4 @@
--- Platform outbound calling (快马 callback). The platform holds one supplier
+-- Platform outbound calling (云升 SCRM 回拨). The platform holds one supplier
 -- account for every company and resells minutes in plans, the way it sells AI
 -- (0054). Secrets are AES-GCM envelopes sealed by the API keyring; the database
 -- never sees plaintext. Billing, monthly usage and threshold notices are kept by
@@ -16,8 +16,8 @@ GRANT USAGE, CREATE ON SCHEMA public TO crm_telephony_writer;
 CREATE TABLE telephony_platform_settings (
  id boolean PRIMARY KEY DEFAULT true CHECK (id),
  version integer NOT NULL DEFAULT 1 CHECK (version > 0),
- mode varchar(16) NOT NULL DEFAULT 'MOCK' CHECK (mode IN ('MOCK','KUAIMA')),
- company_id varchar(100) NOT NULL DEFAULT '',
+ mode varchar(16) NOT NULL DEFAULT 'MOCK' CHECK (mode IN ('MOCK','YUNSHENG')),
+ app_key varchar(100) NOT NULL DEFAULT '',
  app_secret_encrypted text,
  callback_token_encrypted text,
  cost_per_minute numeric(10,4) NOT NULL DEFAULT 0 CHECK (cost_per_minute >= 0),
@@ -88,9 +88,9 @@ CREATE TABLE telephony_member_bindings (
  member_id uuid NOT NULL,
  version integer NOT NULL DEFAULT 1 CHECK (version > 0),
  enabled boolean NOT NULL DEFAULT false,
- -- Written by the system after the supplier created the seat; MOCK-… on the simulated line.
+ -- Written by the system once the line has the member as a user: the line knows
+ -- users by mobile, so this is the phone it rings; MOCK-… on the simulated line.
  seat_id varchar(100) NOT NULL DEFAULT '',
- provider_username varchar(64) NOT NULL DEFAULT '',
  seat_created_at timestamptz(3),
  seat_error varchar(200),
  phone varchar(20) NOT NULL DEFAULT '' CHECK (phone = '' OR phone ~ '^1[3-9][0-9]{9}$'),
@@ -107,7 +107,7 @@ CREATE TABLE telephony_calls (
  object_code varchar(64) NOT NULL,
  record_id uuid NOT NULL,
  field_key varchar(64) NOT NULL,
- mode varchar(16) NOT NULL CHECK (mode IN ('MOCK','KUAIMA')),
+ mode varchar(16) NOT NULL CHECK (mode IN ('MOCK','YUNSHENG')),
  status varchar(32) NOT NULL DEFAULT 'REQUESTED' CHECK (status IN ('REQUESTED','ACCEPTED','UNKNOWN','CONNECTED','NOT_CONNECTED','ENDED','FAILED')),
  caller_phone varchar(20) NOT NULL CHECK (caller_phone ~ '^1[3-9][0-9]{9}$'),
  callee_phone varchar(20) NOT NULL CHECK (callee_phone ~ '^1[3-9][0-9]{9}$'),
@@ -230,9 +230,9 @@ BEGIN
  LEFT JOIN telephony_tenant_months tm ON tm.tenant_id=t AND tm.month=mo.m;
 END $$;
 -- Dialing needs the line in every company context; the envelopes stay sealed.
-CREATE FUNCTION telephony_line() RETURNS TABLE(mode text, company_id text, app_secret_encrypted text, callback_token_encrypted text)
+CREATE FUNCTION telephony_line() RETURNS TABLE(mode text, app_key text, app_secret_encrypted text, callback_token_encrypted text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
- SELECT s.mode::text, s.company_id::text, s.app_secret_encrypted, s.callback_token_encrypted FROM telephony_platform_settings s WHERE s.id
+ SELECT s.mode::text, s.app_key::text, s.app_secret_encrypted, s.callback_token_encrypted FROM telephony_platform_settings s WHERE s.id
 $$;
 -- One callback address for every company: the supplier call ID names the company.
 CREATE FUNCTION telephony_route_bind(b text) RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
@@ -315,7 +315,7 @@ BEGIN
   SELECT a.tenant_id, sum(a.minutes)::int AS minutes, sum(a.price) AS price
   FROM telephony_minute_additions a WHERE a.month=mo GROUP BY a.tenant_id
  ), provisioned AS (
-  SELECT s.tenant_id, count(*)::int AS n FROM telephony_member_bindings s JOIN bounds b ON b.id=s.tenant_id
+  SELECT s.tenant_id, count(DISTINCT s.seat_id)::int AS n FROM telephony_member_bindings s JOIN bounds b ON b.id=s.tenant_id
   WHERE s.seat_created_at < b.ends AND s.seat_id <> '' AND s.seat_id NOT LIKE 'MOCK-%' GROUP BY s.tenant_id
  )
  SELECT b.id, b.name::text, p.plan_name::text, coalesce(p.monthly_price,0)::numeric, coalesce(p.monthly_minutes,0),
@@ -331,7 +331,7 @@ END $$;
 CREATE FUNCTION telephony_platform_seats() RETURNS integer LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 BEGIN
  IF NOT ai_is_platform() THEN RAISE insufficient_privilege; END IF;
- RETURN (SELECT count(*)::int FROM telephony_member_bindings WHERE seat_id<>'' AND seat_id NOT LIKE 'MOCK-%');
+ RETURN (SELECT count(DISTINCT seat_id)::int FROM telephony_member_bindings WHERE seat_id<>'' AND seat_id NOT LIKE 'MOCK-%');
 END $$;
 
 -- The month, cost and billed minutes are the database's, never the caller's.
@@ -339,7 +339,7 @@ CREATE FUNCTION telephony_call_stamp() RETURNS trigger LANGUAGE plpgsql SECURITY
 BEGIN
  IF TG_OP='INSERT' THEN
   NEW.month := telephony_current_month(NEW.tenant_id);
-  NEW.cost_per_minute := CASE WHEN NEW.mode='KUAIMA' THEN (SELECT s.cost_per_minute FROM telephony_platform_settings s WHERE s.id) ELSE 0 END;
+  NEW.cost_per_minute := CASE WHEN NEW.mode='YUNSHENG' THEN (SELECT s.cost_per_minute FROM telephony_platform_settings s WHERE s.id) ELSE 0 END;
   NEW.billed_minutes := 0;
  ELSE
   NEW.month := OLD.month;
@@ -424,7 +424,7 @@ CREATE OR REPLACE FUNCTION public.renew_record_pool_follow_up() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog AS $function$
 DECLARE target record; config record; actor record; event_time timestamptz;
 BEGIN
- IF EXISTS (SELECT 1 FROM public.telephony_calls c WHERE c.tenant_id=NEW.tenant_id AND c.record_id=NEW.record_id AND c.actor_member_id=NEW.actor_member_id AND c.activity_id=NEW.id AND c.mode='KUAIMA' AND c.status IN ('CONNECTED','NOT_CONNECTED')) THEN RETURN NEW; END IF;
+ IF EXISTS (SELECT 1 FROM public.telephony_calls c WHERE c.tenant_id=NEW.tenant_id AND c.record_id=NEW.record_id AND c.actor_member_id=NEW.actor_member_id AND c.activity_id=NEW.id AND c.mode='YUNSHENG' AND c.status IN ('CONNECTED','NOT_CONNECTED')) THEN RETURN NEW; END IF;
  IF NEW.activity_type NOT IN ('NOTE','CALL','MEETING','MESSAGE') OR length(btrim(COALESCE(NEW.content,'')))=0 THEN RETURN NEW; END IF;
  SELECT * INTO target FROM public.records WHERE id=NEW.record_id AND tenant_id=NEW.tenant_id AND deleted_at IS NULL FOR UPDATE;
  SELECT * INTO config FROM public.object_definitions WHERE id=target.object_id AND tenant_id=target.tenant_id;

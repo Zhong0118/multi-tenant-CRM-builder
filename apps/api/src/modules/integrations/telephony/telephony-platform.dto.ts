@@ -27,12 +27,12 @@ export class UpdatePlatformTelephonyDto {
   @ApiPropertyOptional({ enum: TELEPHONY_MODES })
   @IsOptional()
   @IsIn(TELEPHONY_MODES)
-  mode?: 'MOCK' | 'KUAIMA';
+  mode?: (typeof TELEPHONY_MODES)[number];
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
   @MaxLength(100)
-  companyId?: string;
+  appKey?: string;
   /** Blank keeps the saved secret; it is never read back. */
   @ApiPropertyOptional({ writeOnly: true })
   @IsOptional()
@@ -52,8 +52,9 @@ export class UpdatePlatformTelephonyDto {
 }
 export class PlatformTelephonyResponseDto {
   @ApiProperty() version!: number;
-  @ApiProperty({ enum: TELEPHONY_MODES }) mode!: 'MOCK' | 'KUAIMA';
-  @ApiProperty() companyId!: string;
+  @ApiProperty({ enum: TELEPHONY_MODES })
+  mode!: (typeof TELEPHONY_MODES)[number];
+  @ApiProperty() appKey!: string;
   @ApiProperty() hasAppSecret!: boolean;
   @ApiProperty() hasCallbackToken!: boolean;
   /** The callback URL without its credential, for display. */
@@ -67,7 +68,7 @@ export class PlatformTelephonyResponseDto {
   @ApiProperty() ready!: boolean;
   /** What keeps the line from dialing, in words for the platform admin. */
   @ApiProperty({ type: [String] }) problems!: string[];
-  /** Real supplier seats created across all companies. */
+  /** Real line users (seats) across all companies. */
   @ApiProperty() seats!: number;
 }
 export class PlatformTelephonyTokenResponseDto {

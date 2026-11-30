@@ -1,12 +1,9 @@
-import { createHash } from 'node:crypto';
 import type { ConfigService } from '@nestjs/config';
 import { TelephonyLine, type LineRow } from './telephony-line';
-import { KuaimaProvider, KuaimaSeatError } from './telephony-provider';
-import { seatUsable, seatUsername, TelephonySeats } from './telephony-seats';
+import { YunshengError, YunshengProvider } from './telephony-provider';
+import { seatUsable, TelephonySeats } from './telephony-seats';
 
-const member = { id: '11111111-1111-4111-8111-111111111111', name: '孙悦' };
-const username =
-  'c' + createHash('sha256').update(member.id).digest('hex').slice(0, 15);
+const member = { name: '孙悦' };
 
 function setup() {
   const values: Record<string, string> = {
@@ -19,104 +16,103 @@ function setup() {
   const line = new TelephonyLine({
     get: (key: string, fallback?: string) => values[key] ?? fallback,
   } as unknown as ConfigService);
-  const provider = new KuaimaProvider();
-  const kuaima: LineRow = {
-    mode: 'KUAIMA',
-    companyId: '131',
+  const provider = new YunshengProvider();
+  const yunsheng: LineRow = {
+    mode: 'YUNSHENG',
+    appKey: '1422',
     appSecretEncrypted: line.vault.seal('appSecret', 's'),
     callbackTokenEncrypted: line.vault.seal('callbackToken', 't'),
   };
   return {
     seats: new TelephonySeats(line, provider),
-    kuaima,
-    find: jest.spyOn(provider, 'findSeat').mockResolvedValue(null),
-    create: jest.spyOn(provider, 'createSeat').mockResolvedValue(undefined),
-    update: jest.spyOn(provider, 'updateSeat').mockResolvedValue(undefined),
+    yunsheng,
+    account: {
+      appKey: '1422',
+      appSecret: 's',
+      origin: 'https://68.yunshengscrm.com',
+    },
+    add: jest.spyOn(provider, 'addUser').mockResolvedValue(undefined),
+    mode: jest.spyOn(provider, 'useCallback').mockResolvedValue(undefined),
+    move: jest.spyOn(provider, 'updatePhone').mockResolvedValue(undefined),
   };
 }
 
 describe('automatic seats', () => {
-  it('names a member seat account the same way every time', () => {
-    expect(seatUsername(member.id)).toBe(username);
-    expect(username).toHaveLength(16);
-    expect(seatUsable(`MOCK-${username}`, 'MOCK')).toBe(true);
-    expect(seatUsable(`MOCK-${username}`, 'KUAIMA')).toBe(false);
+  it('counts a simulated seat only on the simulated line', () => {
+    expect(seatUsable('MOCK-13900000000', 'MOCK')).toBe(true);
+    expect(seatUsable('MOCK-13900000000', 'YUNSHENG')).toBe(false);
     expect(seatUsable('', 'MOCK')).toBe(false);
-    expect(seatUsable('135', 'KUAIMA')).toBe(true);
+    expect(seatUsable('13900000000', 'YUNSHENG')).toBe(true);
   });
-  it('gives a simulated seat on the simulated line without calling the supplier', async () => {
-    const { seats, kuaima, find, create, update } = setup();
+  it('gives a simulated seat on the simulated line without calling the line', async () => {
+    const { seats, yunsheng, add, mode, move } = setup();
     expect(
       await seats.ensure(
-        { ...kuaima, mode: 'MOCK' },
+        { ...yunsheng, mode: 'MOCK' },
         null,
         member,
         '13900000000',
       ),
-    ).toEqual({ seatId: `MOCK-${username}`, username });
-    for (const spy of [find, create, update])
-      expect(spy).not.toHaveBeenCalled();
+    ).toEqual({ seatId: 'MOCK-13900000000' });
+    for (const spy of [add, mode, move]) expect(spy).not.toHaveBeenCalled();
   });
-  it('creates a seat with a random password and reads its ID back', async () => {
-    const { seats, kuaima, find, create } = setup();
-    find
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ id: '135', username, mobile: '13900000000' });
-    expect(await seats.ensure(kuaima, null, member, '13900000000')).toEqual({
-      seatId: '135',
-      username,
+  it('adds the member as a user and switches it to 回拨', async () => {
+    const { seats, yunsheng, account, add, mode, move } = setup();
+    expect(await seats.ensure(yunsheng, null, member, '13900000000')).toEqual({
+      seatId: '13900000000',
     });
-    const [account, seat] = create.mock.calls[0];
-    expect(account).toEqual({
-      companyId: '131',
-      appSecret: 's',
-      origin: 'https://www.kuaimatongxun.com',
-    });
-    expect(seat).toMatchObject({
-      username,
-      nickname: '孙悦',
+    expect(add).toHaveBeenCalledWith(account, {
+      realName: '孙悦',
       mobile: '13900000000',
     });
-    expect(seat.password).toMatch(/^[\w-]{16}$/);
+    expect(mode).toHaveBeenCalledWith(account, '13900000000');
+    expect(move).not.toHaveBeenCalled();
   });
-  it('adopts a seat that was created but never saved, fixing its mobile', async () => {
-    const { seats, kuaima, find, create, update } = setup();
-    find.mockResolvedValueOnce({ id: '140', username, mobile: '13800000000' });
-    expect(
-      await seats.ensure(
-        kuaima,
-        { seatId: `MOCK-${username}`, username, phone: '13900000000' },
-        member,
-        '13900000000',
-      ),
-    ).toEqual({ seatId: '140', username });
-    expect(create).not.toHaveBeenCalled();
-    expect(update).toHaveBeenCalledWith(expect.anything(), '140', {
-      mobile: '13900000000',
-      nickname: '孙悦',
-    });
-  });
-  it('only updates the mobile of a seat it already has', async () => {
-    const { seats, kuaima, find, update } = setup();
-    const current = { seatId: '140', username, phone: '13800000000' };
-    await seats.ensure(kuaima, current, member, '13900000000');
+  it('replaces a simulated seat with a real user', async () => {
+    const { seats, yunsheng, add } = setup();
     await seats.ensure(
-      kuaima,
-      { ...current, phone: '13900000000' },
+      yunsheng,
+      { seatId: 'MOCK-13900000000' },
       member,
       '13900000000',
     );
-    expect(find).not.toHaveBeenCalled();
-    expect(update).toHaveBeenCalledTimes(1);
-    expect(update).toHaveBeenCalledWith(expect.anything(), '140', {
-      mobile: '13900000000',
-      nickname: '孙悦',
-    });
+    expect(add).toHaveBeenCalled();
   });
-  it('reports a seat the supplier accepted but cannot find', async () => {
-    const { seats, kuaima } = setup();
+  it('uses a user the line already has when adding it is refused', async () => {
+    const { seats, yunsheng, account, add, mode } = setup();
+    add.mockRejectedValueOnce(new YunshengError('手机号已存在'));
+    expect(await seats.ensure(yunsheng, null, member, '13900000000')).toEqual({
+      seatId: '13900000000',
+    });
+    expect(mode).toHaveBeenCalledWith(account, '13900000000');
+  });
+  it('reports the refusal to add when the line does not have the user', async () => {
+    const { seats, yunsheng, add, mode } = setup();
+    add.mockRejectedValueOnce(new YunshengError('企业用户数已满'));
+    mode.mockRejectedValueOnce(new YunshengError('用户不存在'));
     await expect(
-      seats.ensure(kuaima, null, member, '13900000000'),
-    ).rejects.toBeInstanceOf(KuaimaSeatError);
+      seats.ensure(yunsheng, null, member, '13900000000'),
+    ).rejects.toMatchObject({ reason: '企业用户数已满' });
+  });
+  it('moves an existing user to a new phone, and leaves it alone otherwise', async () => {
+    const { seats, yunsheng, account, add, move } = setup();
+    expect(
+      await seats.ensure(
+        yunsheng,
+        { seatId: '13900000000' },
+        member,
+        '13900000001',
+      ),
+    ).toEqual({ seatId: '13900000001' });
+    expect(move).toHaveBeenCalledWith(account, '13900000000', '13900000001');
+    move.mockClear();
+    await seats.ensure(
+      yunsheng,
+      { seatId: '13900000001' },
+      member,
+      '13900000001',
+    );
+    expect(move).not.toHaveBeenCalled();
+    expect(add).not.toHaveBeenCalled();
   });
 });

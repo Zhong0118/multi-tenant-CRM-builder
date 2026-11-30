@@ -1,4 +1,4 @@
-import { Transform, Type } from 'class-transformer';
+import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayUnique,
@@ -20,7 +20,7 @@ import {
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
-export const TELEPHONY_MODES = ['MOCK', 'KUAIMA'] as const;
+export const TELEPHONY_MODES = ['MOCK', 'YUNSHENG'] as const;
 export const CALL_STATUSES = [
   'REQUESTED',
   'ACCEPTED',
@@ -119,7 +119,8 @@ export class TelephonyRuntimeResponseDto {
   @ApiProperty() enabled!: boolean;
   /** The company has calls on record, so the call log stays reachable. */
   @ApiProperty() hasHistory!: boolean;
-  @ApiProperty({ enum: TELEPHONY_MODES }) mode!: 'MOCK' | 'KUAIMA';
+  @ApiProperty({ enum: TELEPHONY_MODES })
+  mode!: (typeof TELEPHONY_MODES)[number];
   @ApiProperty() available!: boolean;
   @ApiProperty({ enum: TELEPHONY_REASONS, nullable: true })
   reason!: TelephonyReason | null;
@@ -133,7 +134,7 @@ export class TelephonyRuntimeResponseDto {
 export class TelephonyCallConfirmationDto {
   @ApiProperty({ enum: TELEPHONY_MODES })
   @IsIn(TELEPHONY_MODES)
-  mode!: 'MOCK' | 'KUAIMA';
+  mode!: (typeof TELEPHONY_MODES)[number];
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(20) callerPhone!: string;
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(20) calleePhone!: string;
 }
@@ -180,7 +181,8 @@ export class TelephonyCallResponseDto {
   @ApiProperty() requestId!: string;
   @ApiProperty() actorMemberId!: string;
   @ApiProperty() actorName!: string;
-  @ApiProperty({ enum: TELEPHONY_MODES }) mode!: 'MOCK' | 'KUAIMA';
+  @ApiProperty({ enum: TELEPHONY_MODES })
+  mode!: (typeof TELEPHONY_MODES)[number];
   @ApiProperty({ enum: CALL_STATUSES }) status!: string;
   @ApiProperty() callerPhone!: string;
   @ApiProperty({ type: String, nullable: true }) calleePhone!: string | null;
@@ -204,73 +206,36 @@ export class TelephonyCallPageResponseDto {
   @ApiProperty() limit!: number;
   @ApiProperty() total!: number;
 }
-// 话单 / 录音 (push_type 1 / 2) and 挂断状态 (no push_type, status=End) share
-// one URL. The credential is a Bearer header or the URL's `token` query.
+// 云升 话单推送, to the URL set in the 云升 back office. The credential is a
+// Bearer header or the URL's `token` query. Fields not listed are ignored.
 export class TelephonyHookDto {
-  @ApiPropertyOptional({ enum: [1, 2] })
-  @IsOptional()
-  @Type(() => Number)
-  @IsIn([1, 2])
-  push_type?: number;
-  @ApiProperty() @IsString() @MinLength(1) @MaxLength(200) bind_id!: string;
-  @ApiPropertyOptional({
-    oneOf: [
-      { type: 'string', minLength: 1, maxLength: 100 },
-      { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
-    ],
-  })
-  @IsOptional()
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-      ? String(value)
-      : value,
-  )
-  @IsString()
-  @MinLength(1)
-  @MaxLength(100)
-  seats_id?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(20) telA?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(20) telB?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(20) telX?: string;
-  @ApiPropertyOptional({
-    oneOf: [
-      { type: 'string', enum: ['1', '0', 'End'] },
-      { type: 'integer', enum: [1, 0] },
-    ],
-  })
-  @IsOptional()
-  @Type(() => String)
-  @IsIn(['1', '0', 'End'])
-  status?: string;
-  @ApiPropertyOptional()
+  @ApiProperty() @IsString() @MinLength(1) @MaxLength(200) bindId!: string;
+  @ApiProperty() @IsString() @MaxLength(20) telA!: string;
+  @ApiProperty() @IsString() @MaxLength(20) telB!: string;
+  @ApiPropertyOptional({ example: '2021-08-01 20:22:00' })
   @IsOptional()
   @IsString()
   @MaxLength(40)
-  begin_time?: string;
-  @ApiPropertyOptional()
+  startTime?: string;
+  @ApiPropertyOptional({ example: '2021-08-01 20:22:20' })
   @IsOptional()
   @IsString()
   @MaxLength(40)
-  end_time?: string;
-  /** 挂断状态回调: when the call ended. */
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  time?: string;
-  @ApiPropertyOptional()
-  @IsOptional()
+  endTime?: string;
+  /** Talk time in seconds; 0 means nobody answered. */
+  @ApiProperty()
   @Type(() => Number)
   @IsInt()
   @Min(0)
   @Max(604800)
-  duration?: number;
+  duration!: number;
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
   @MaxLength(2048)
-  audio_url?: string;
+  preRecordUrl?: string;
 }
 export class TelephonyHookResponseDto {
-  @ApiProperty({ enum: [0] }) code!: number;
+  @ApiProperty({ enum: [200] }) code!: number;
+  @ApiProperty({ example: 'success' }) message!: string;
 }

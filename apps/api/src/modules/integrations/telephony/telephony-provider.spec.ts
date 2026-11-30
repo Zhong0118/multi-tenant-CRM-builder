@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import {
   normalizePhone,
-  KuaimaProvider,
-  KuaimaSeatError,
+  recordingUrl,
   safeRecordingUrl,
   signature,
   TelephonyVault,
+  YunshengError,
+  YunshengProvider,
 } from './telephony-provider';
 
 const keyring = (id: string, byte: string) =>
@@ -56,268 +57,225 @@ describe('telephony provider boundary', () => {
       'https://[::1]/a',
     ])
       expect(() => safeRecordingUrl(value)).toThrow();
-  });
-  it('sends the documented fixed URL and form with uppercase MD5, and accepts only code 1 plus bind_id', async () => {
-    let capturedUrl = '';
-    let capturedBody = '';
-    const transport: typeof fetch = (url, options) => {
-      capturedUrl =
-        typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
-      capturedBody =
-        options?.body instanceof URLSearchParams ? options.body.toString() : '';
-      return Promise.resolve(
-        new Response(
-          JSON.stringify({ code: 1, msg: '', data: { bind_id: 'vendor-id' } }),
-        ),
-      );
-    };
-    const result = await new KuaimaProvider().dial(
-      {
-        companyId: 'company',
-        appSecret: 'secret',
-        caller: '13911113002',
-        callee: '13812345678',
-      },
-      transport,
-      1700000000,
+    // A pushed recording that is not a public HTTPS link is dropped, not fatal.
+    expect(recordingUrl('http://record.example.com/a.wav')).toBeNull();
+    expect(recordingUrl('')).toBeNull();
+    expect(recordingUrl('https://record.example.com/a.wav')).toBe(
+      'https://record.example.com/a.wav',
     );
-    expect(result).toEqual({
+  });
+  it('signs the sorted non-empty parameters after the secret, upper case', () => {
+    expect(
+      signature(
+        { telB: '13812345678', appKey: '1422', notifyData: '', telA: '139' },
+        'secret',
+      ),
+    ).toBe(
+      createHash('md5')
+        .update('secretappKey1422telA139telB13812345678')
+        .digest('hex')
+        .toUpperCase(),
+    );
+  });
+});
+
+describe('yunsheng line', () => {
+  const account = {
+    appKey: '1422832624599883777',
+    appSecret: 'app-secret',
+    origin: 'https://yunsheng.example',
+  };
+  const call = {
+    caller: '13911113002',
+    callee: '13812345678',
+    callId: '0195d1c0-0000-7000-8000-000000000001',
+  };
+  const provider = new YunshengProvider();
+  const reply = (payload: unknown, status = 200) =>
+    jest.fn(() =>
+      Promise.resolve(new Response(JSON.stringify(payload), { status })),
+    );
+  const sent = (transport: jest.Mock, index = 0) => {
+    const [url, init] = transport.mock.calls[index] as unknown as [
+      string,
+      RequestInit,
+    ];
+    return {
+      url,
+      contentType: (init.headers as Record<string, string>)['content-type'],
+      body: JSON.parse(init.body as string) as Record<string, string>,
+    };
+  };
+
+  it('dials with signed JSON and accepts only code 0 plus data.bindId', async () => {
+    const transport = reply({
+      code: 0,
+      msg: 'success',
+      data: { bindId: '1596989966985', model: 1, text: '拨打成功,请等待接听' },
+    });
+    expect(await provider.dial(account, call, transport)).toEqual({
       status: 'ACCEPTED',
-      providerBindId: 'vendor-id',
+      providerBindId: '1596989966985',
       failureReason: null,
     });
-    expect(capturedUrl).toBe('https://www.kuaimatongxun.com/api/call/callBind');
-    expect(Object.fromEntries(new URLSearchParams(capturedBody))).toEqual({
-      company_id: 'company',
-      ts: '1700000000',
-      sign: '196DAF7131E05360F6D6F068DD7A8244',
-      api_type: 'companyapi',
-      platform: 'companyapi',
-      type: '2',
-      caller: '13911113002',
-      callee: '13812345678',
+    const { url, contentType, body } = sent(transport);
+    expect(url).toBe('https://yunsheng.example/admin/base/open-api/call');
+    expect(contentType).toBe('application/json;charset=utf-8');
+    const params = {
+      appKey: account.appKey,
+      telA: call.caller,
+      telB: call.callee,
+      notifyData: call.callId,
+    };
+    expect(body).toEqual({
+      ...params,
+      sign: signature(params, 'app-secret'),
     });
-    expect(
-      await new KuaimaProvider().dial(
-        {
-          companyId: 'a',
-          appSecret: 'b',
-          caller: '13911113002',
-          callee: '13812345678',
-        },
-        () => Promise.resolve(new Response('{"code":1}')),
-      ),
-    ).toEqual({ status: 'UNKNOWN', providerBindId: null, failureReason: null });
-    // The documented shape nests bind_id under data; a top-level one is not trusted.
-    expect(
-      await new KuaimaProvider().dial(
-        {
-          companyId: 'a',
-          appSecret: 'b',
-          caller: '13911113002',
-          callee: '13812345678',
-        },
-        () => Promise.resolve(new Response('{"code":1,"bind_id":"top"}')),
-      ),
-    ).toEqual({ status: 'UNKNOWN', providerBindId: null, failureReason: null });
   });
+
   it('treats ambiguous response or timeout as UNKNOWN without retrying', async () => {
     let attempts = 0;
-    const result = await new KuaimaProvider().dial(
-      {
-        companyId: 'a',
-        appSecret: 'b',
-        caller: '13911113002',
-        callee: '13812345678',
-      },
-      () => {
-        attempts++;
-        throw new Error('network secret body');
-      },
-    );
+    const result = await provider.dial(account, call, () => {
+      attempts++;
+      throw new Error('network secret body');
+    });
     expect(result).toEqual({
       status: 'UNKNOWN',
       providerBindId: null,
       failureReason: null,
     });
     expect(attempts).toBe(1);
-  });
-  it('keeps malformed response outcomes uncertain and treats only explicit numeric rejection as FAILED', async () => {
-    const input = {
-      companyId: 'a',
-      appSecret: 'b',
-      caller: '13911113002',
-      callee: '13812345678',
-    };
     for (const payload of [
       { code: 'garbage' },
       {},
-      { code: 1, data: { bind_id: '  ' } },
-      { code: 1, data: null },
-    ]) {
-      expect(
-        await new KuaimaProvider().dial(input, () =>
-          Promise.resolve(new Response(JSON.stringify(payload))),
-        ),
-      ).toEqual({
+      { code: 0, data: { bindId: '  ' } },
+      { code: 0, data: null },
+      // A top-level bindId is not the documented shape.
+      { code: 0, bindId: 'top' },
+    ])
+      expect(await provider.dial(account, call, reply(payload))).toEqual({
         status: 'UNKNOWN',
         providerBindId: null,
         failureReason: null,
       });
-    }
-    // The supplier's own short refusal is kept so the caller knows why.
+    expect(await provider.dial(account, call, reply({}, 502))).toEqual({
+      status: 'UNKNOWN',
+      providerBindId: null,
+      failureReason: null,
+    });
+  });
+
+  it('keeps the line refusal, reads its JSON message, and drops one that echoes the secret', async () => {
     expect(
-      await new KuaimaProvider().dial(input, () =>
-        Promise.resolve(
-          new Response(
-            '{"code":0,"msg":"未获取到您的可用套餐，请联系管理员","data":null}',
-          ),
-        ),
+      await provider.dial(
+        account,
+        call,
+        reply({ code: 10056, msg: '签名验证失败', data: null }),
       ),
     ).toEqual({
       status: 'FAILED',
       providerBindId: null,
-      failureReason: '未获取到您的可用套餐，请联系管理员',
-    });
-    // A refusal that echoes the secret is dropped, and long text is cut.
-    expect(
-      await new KuaimaProvider().dial(input, () =>
-        Promise.resolve(new Response('{"code":0,"msg":"bad sign for b"}')),
-      ),
-    ).toEqual({ status: 'FAILED', providerBindId: null, failureReason: null });
-    const long = await new KuaimaProvider().dial(input, () =>
-      Promise.resolve(
-        new Response(JSON.stringify({ code: 2, msg: '长'.repeat(300) })),
-      ),
-    );
-    expect(long.failureReason).toHaveLength(120);
-  });
-});
-
-describe('kuaima seats', () => {
-  const account = {
-    companyId: '131',
-    appSecret: 'app-secret',
-    origin: 'https://kuaima.example',
-  };
-  const seat = {
-    username: 'cabc',
-    nickname: '孙悦',
-    mobile: '13900000000',
-    password: 'pw-123456',
-  };
-  const provider = new KuaimaProvider();
-  const reply = (payload: unknown, status = 200) =>
-    jest.fn(() =>
-      Promise.resolve(new Response(JSON.stringify(payload), { status })),
-    );
-  const sent = (transport: jest.Mock, call = 0) => {
-    const [url, init] = transport.mock.calls[call] as unknown as [
-      string,
-      RequestInit,
-    ];
-    return { url, form: Object.fromEntries(init.body as URLSearchParams) };
-  };
-
-  it('signs enterprise requests the way the supplier documents', async () => {
-    expect(signature('123', 'abc123def456', 1678901234)).toBe(
-      createHash('md5')
-        .update('123abc123def4561678901234')
-        .digest('hex')
-        .toUpperCase(),
-    );
-    const transport = reply({ code: 1, msg: 'success', data: { list: [] } });
-    await provider.findSeat(account, 'cabc', transport, 1678901234);
-    expect(sent(transport)).toEqual({
-      url: 'https://kuaima.example/api/company/getSeatsList',
-      form: {
-        company_id: '131',
-        ts: '1678901234',
-        sign: signature('131', 'app-secret', 1678901234),
-        page: '1',
-        limit: '10',
-        username: 'cabc',
-      },
-    });
-  });
-
-  it('finds only the exact seat account and reads its numeric ID', async () => {
-    const transport = reply({
-      code: 1,
-      data: {
-        list: [
-          { id: 140, username: 'cabc1', mobile: '13800000001' },
-          { id: 135, username: 'cabc', mobile: '13800000002' },
-        ],
-      },
-    });
-    expect(await provider.findSeat(account, 'cabc', transport)).toEqual({
-      id: '135',
-      username: 'cabc',
-      mobile: '13800000002',
+      failureReason: '签名验证失败',
     });
     expect(
-      await provider.findSeat(account, 'none', reply({ code: 1, data: {} })),
+      (
+        await provider.dial(
+          account,
+          call,
+          reply({
+            code: 500,
+            msg: '{"reason":"参数不正确","fieldError":[{"field":"telB","message":"被叫号码不能为空"}]}',
+          }),
+        )
+      ).failureReason,
+    ).toBe('参数不正确：被叫号码不能为空');
+    expect(
+      (
+        await provider.dial(
+          account,
+          call,
+          reply({ code: 1, msg: 'bad sign for app-secret' }),
+        )
+      ).failureReason,
     ).toBeNull();
+    expect(
+      (
+        await provider.dial(
+          account,
+          call,
+          reply({ code: 2, msg: '长'.repeat(300) }),
+        )
+      ).failureReason,
+    ).toHaveLength(120);
   });
 
-  it('creates a seat as a one-item JSON list and never echoes its password', async () => {
-    const transport = reply({ code: 1, msg: '添加成功', data: null });
-    await provider.createSeat(account, seat, transport);
-    const { url, form } = sent(transport);
-    expect(url).toBe('https://kuaima.example/api/company/createSeats');
-    expect(JSON.parse(form.seats)).toEqual([seat]);
-    await expect(
-      provider.createSeat(
-        account,
-        seat,
-        reply({ code: 0, msg: '手机号已存在' }),
-      ),
-    ).rejects.toMatchObject({ reason: '手机号已存在' });
-    await expect(
-      provider.createSeat(
-        account,
-        seat,
-        reply({ code: 0, msg: '密码 pw-123456 不合规' }),
-      ),
-    ).rejects.toMatchObject({ reason: '快马拒绝了请求' });
-  });
-
-  it('updates a seat mobile by seat ID', async () => {
-    const transport = reply({ code: 1, msg: '更新成功！', data: null });
-    await provider.updateSeat(
+  it('adds a user by name and mobile, then switches it to 回拨', async () => {
+    const add = reply({ code: 0, msg: 'success', data: null });
+    await provider.addUser(
       account,
-      '135',
-      { mobile: '13900000001', nickname: '孙悦' },
-      transport,
+      { realName: '孙悦', mobile: '13900000000' },
+      add,
     );
-    expect(sent(transport).url).toBe(
-      'https://kuaima.example/api/company/updateSeats',
+    expect(sent(add).url).toBe(
+      'https://yunsheng.example/admin/base/open-api/add-user',
     );
-    expect(sent(transport).form).toMatchObject({
-      seats_id: '135',
-      mobile: '13900000001',
-      nickname: '孙悦',
+    expect(sent(add).body).toMatchObject({
+      appKey: account.appKey,
+      realName: '孙悦',
+      mobile: '13900000000',
+    });
+    const mode = reply({ code: 0, msg: 'success', data: null });
+    await provider.useCallback(account, '13900000000', mode);
+    expect(sent(mode).url).toBe(
+      'https://yunsheng.example/admin/base/open-api/update-call-type',
+    );
+    expect(sent(mode).body).toMatchObject({ telA: '13900000000', mode: '1' });
+    const move = reply({ code: 0, msg: 'success', data: '修改成功' });
+    await provider.updatePhone(account, '13900000000', '13900000001', move);
+    expect(sent(move).url).toBe(
+      'https://yunsheng.example/admin/base/open-api/update-phone',
+    );
+    expect(sent(move).body).toMatchObject({
+      oldMobile: '13900000000',
+      newMobile: '13900000001',
     });
   });
 
-  it('turns an unreachable or broken supplier into a readable seat error', async () => {
-    const down = jest.fn(() => Promise.reject(new Error('ECONNRESET')));
-    await expect(provider.findSeat(account, 'cabc', down)).rejects.toEqual(
-      expect.any(KuaimaSeatError),
-    );
+  it('turns a refusal, an outage or a broken reply into a readable error', async () => {
+    const user = { realName: '孙悦', mobile: '13900000000' };
     await expect(
-      provider.findSeat(account, 'cabc', down),
-    ).rejects.toMatchObject({ reason: '快马接口无响应，请稍后重试' });
+      provider.addUser(account, user, reply({ code: 1, msg: '用户已存在' })),
+    ).rejects.toMatchObject({ reason: '用户已存在' });
     await expect(
-      provider.findSeat(account, 'cabc', reply({}, 502)),
-    ).rejects.toMatchObject({ reason: '快马接口返回 HTTP 502' });
-    await expect(
-      provider.findSeat(
+      provider.addUser(
         account,
-        'cabc',
-        reply({ code: 0, msg: 'app-secret 错误' }),
+        user,
+        jest.fn(() => Promise.reject(new Error('ECONNRESET'))),
       ),
-    ).rejects.toMatchObject({ reason: '快马拒绝了请求' });
+    ).rejects.toEqual(expect.any(YunshengError));
+    await expect(
+      provider.addUser(
+        account,
+        user,
+        jest.fn(() => Promise.reject(new Error('ECONNRESET'))),
+      ),
+    ).rejects.toMatchObject({ reason: '云升接口无响应，请稍后重试' });
+    await expect(
+      provider.addUser(account, user, reply({}, 502)),
+    ).rejects.toMatchObject({ reason: '云升接口返回 HTTP 502' });
+    await expect(
+      provider.addUser(
+        account,
+        user,
+        jest.fn(() => Promise.resolve(new Response('<html>'))),
+      ),
+    ).rejects.toMatchObject({ reason: '云升接口返回了无法识别的内容' });
+    await expect(
+      provider.addUser(
+        account,
+        user,
+        reply({ code: 1, msg: 'app-secret 错误' }),
+      ),
+    ).rejects.toMatchObject({ reason: '云升拒绝了请求' });
   });
 });

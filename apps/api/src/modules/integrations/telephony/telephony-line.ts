@@ -3,15 +3,15 @@ import { ConfigService } from '@nestjs/config';
 import type { Prisma } from '@crm/database';
 import { ApiException } from '../../../common/errors/api.exception';
 import {
-  KUAIMA_ORIGIN,
+  YUNSHENG_ORIGIN,
   TelephonyVault,
-  type KuaimaAccount,
+  type YunshengAccount,
 } from './telephony-provider';
 
-export type LineMode = 'MOCK' | 'KUAIMA';
+export type LineMode = 'MOCK' | 'YUNSHENG';
 export type LineRow = {
   mode: LineMode;
-  companyId: string;
+  appKey: string;
   appSecretEncrypted: string | null;
   callbackTokenEncrypted: string | null;
 };
@@ -85,12 +85,12 @@ export class TelephonyLine {
    * The supplier origin is fixed. Outside production a loopback fake supplier
    * may stand in for it, so the whole live path can be rehearsed locally.
    */
-  kuaimaOrigin() {
-    const override = this.config.get<string>('TELEPHONY_KUAIMA_ORIGIN', '');
-    if (!override || this.production()) return KUAIMA_ORIGIN;
+  yunshengOrigin() {
+    const override = this.config.get<string>('TELEPHONY_YUNSHENG_ORIGIN', '');
+    if (!override || this.production()) return YUNSHENG_ORIGIN;
     const url = new URL(override);
     if (!['localhost', '127.0.0.1'].includes(url.hostname))
-      return KUAIMA_ORIGIN;
+      return YUNSHENG_ORIGIN;
     return url.origin;
   }
   callbackEndpoint() {
@@ -104,14 +104,14 @@ export class TelephonyLine {
     const [row] = await tx.$queryRaw<
       Array<{
         mode: LineMode;
-        company_id: string;
+        app_key: string;
         app_secret_encrypted: string | null;
         callback_token_encrypted: string | null;
       }>
-    >`SELECT mode, company_id, app_secret_encrypted, callback_token_encrypted FROM telephony_line()`;
+    >`SELECT mode, app_key, app_secret_encrypted, callback_token_encrypted FROM telephony_line()`;
     return {
       mode: row?.mode ?? 'MOCK',
-      companyId: row?.company_id ?? '',
+      appKey: row?.app_key ?? '',
       appSecretEncrypted: row?.app_secret_encrypted ?? null,
       callbackTokenEncrypted: row?.callback_token_encrypted ?? null,
     };
@@ -122,8 +122,8 @@ export class TelephonyLine {
     if (line.mode === 'MOCK')
       return this.production() ? ['正式环境不能用模拟线路'] : [];
     const problems: string[] = [];
-    if (!line.companyId) problems.push('企业 ID 未填写');
-    if (!line.appSecretEncrypted) problems.push('企业密钥未填写');
+    if (!line.appKey) problems.push('appKey 未填写');
+    if (!line.appSecretEncrypted) problems.push('appSecret 未填写');
     if (!line.callbackTokenEncrypted) problems.push('回调地址未生成');
     if (!this.liveEnabled())
       problems.push('服务器未开启真实外呼（TELEPHONY_LIVE_ENABLED）');
@@ -132,17 +132,17 @@ export class TelephonyLine {
         this.vault.open('appSecret', line.appSecretEncrypted);
         this.vault.open('callbackToken', line.callbackTokenEncrypted);
       } catch {
-        problems.push('密钥无法解开，请重新填写企业密钥并重新生成回调地址');
+        problems.push('密钥无法解开，请重新填写 appSecret 并重新生成回调地址');
       }
     return problems;
   }
 
   /** The supplier account; only call when `problems(line)` is empty. */
-  account(line: LineRow): KuaimaAccount {
+  account(line: LineRow): YunshengAccount {
     return {
-      companyId: line.companyId,
+      appKey: line.appKey,
       appSecret: this.vault.open('appSecret', line.appSecretEncrypted ?? ''),
-      origin: this.kuaimaOrigin(),
+      origin: this.yunshengOrigin(),
     };
   }
 }

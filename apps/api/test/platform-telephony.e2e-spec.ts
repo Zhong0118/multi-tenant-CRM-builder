@@ -3,10 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import type { Prisma } from '@crm/database';
 import {
-  KuaimaProvider,
-  KuaimaSeatError,
+  YunshengError,
+  YunshengProvider,
 } from '../src/modules/integrations/telephony/telephony-provider';
-import { seatUsername } from '../src/modules/integrations/telephony/telephony-seats';
 import {
   closeCriticalHarness,
   createCriticalHarness,
@@ -56,7 +55,6 @@ describe('platform telephony', () => {
         enabled: true,
         phone: '13911113002',
         seatId,
-        providerUsername: seatUsername(memberId),
         seatCreatedAt: new Date(),
       },
       update: { enabled: true, seatId, seatCreatedAt: new Date() },
@@ -71,11 +69,11 @@ describe('platform telephony', () => {
         objectCode: 'leads',
         recordId: f.ownedRecord.id,
         fieldKey: 'reviewCode',
-        mode: 'KUAIMA',
+        mode: 'YUNSHENG',
         status: 'ACCEPTED',
         callerPhone: '13911113002',
         calleePhone: '13812345678',
-        seatId: 'seat-1',
+        seatId: '13911113002',
         providerBindId: randomUUID(),
         ...overrides,
       },
@@ -84,15 +82,16 @@ describe('platform telephony', () => {
     request(h.app.getHttpServer())
       .post(`/api/v1/telephony/hooks?token=${encodeURIComponent(token)}`)
       .send({
-        push_type: 1,
-        bind_id: bindId,
-        seats_id: 'seat-1',
+        bindId,
         telA: '13911113002',
         telB: '13812345678',
-        status: '1',
-        begin_time: '2026-10-30 12:00:00',
-        end_time: '2026-10-30 12:01:01',
+        telX: '17100000000',
+        startTime: '2026-10-30 12:00:00',
+        endTime: '2026-10-30 12:01:01',
         duration: 61,
+        finishStatus: 1,
+        notifyData: '',
+        preRecordUrl: '',
         ...overrides,
       });
   const usedMinutes = async (tenantId = f.tenantA.id) =>
@@ -155,32 +154,32 @@ describe('platform telephony', () => {
       problems: [],
       hasAppSecret: false,
     });
-    const kuaima = await http.patch(
+    const yunsheng = await http.patch(
       LINE,
       {
         version: read<{ version: number }>(fresh).version,
-        mode: 'KUAIMA',
+        mode: 'YUNSHENG',
         costPerMinute: '0.1500',
         seatMonthlyCost: '10.00',
       },
       platform,
     );
-    expect(kuaima.status).toBe(200);
-    expect(kuaima.body).toMatchObject({
+    expect(yunsheng.status).toBe(200);
+    expect(yunsheng.body).toMatchObject({
       ready: false,
       problems: [
-        '企业 ID 未填写',
-        '企业密钥未填写',
+        'appKey 未填写',
+        'appSecret 未填写',
         '回调地址未生成',
         '服务器未开启真实外呼（TELEPHONY_LIVE_ENABLED）',
       ],
       costPerMinute: '0.1500',
       seatMonthlyCost: '10.00',
     });
-    const token = await configureLine(h, f, 'KUAIMA');
+    const token = await configureLine(h, f, 'YUNSHENG');
     const line = await http.get(LINE, platform);
     expect(line.body).toMatchObject({
-      companyId: '131',
+      appKey: '1422832624599883777',
       hasAppSecret: true,
       hasCallbackToken: true,
       problems: ['服务器未开启真实外呼（TELEPHONY_LIVE_ENABLED）'],
@@ -208,7 +207,7 @@ describe('platform telephony', () => {
       (await http.patch(LINE, { version, appSecret: '' }, platform)).body,
     ).toMatchObject({ hasAppSecret: true });
     expect(
-      (await http.patch(LINE, { version, companyId: '132' }, platform)).status,
+      (await http.patch(LINE, { version, appKey: '132' }, platform)).status,
     ).toBe(409);
     config().set('NODE_ENV', 'production');
     expect(
@@ -437,7 +436,7 @@ describe('platform telephony', () => {
       '987.65',
       '4.32',
       'platform-secret',
-      'companyId',
+      'appKey',
       'Price',
       'cost',
     ])
@@ -477,7 +476,7 @@ describe('platform telephony', () => {
     ).rejects.toThrow();
   });
 
-  it('creates seats on its own, adopts a half-saved seat and keeps calling off when the supplier refuses', async () => {
+  it('adds line users on its own, uses a half-saved one and keeps calling off when the line refuses', async () => {
     const plan = await createPlan(h, f, { seats: 1 });
     await assignPlan(h, f, f.tenantA.id, plan.id);
     await configureLine(h, f, 'MOCK');
@@ -506,7 +505,7 @@ describe('platform telephony', () => {
           where,
         })
       ).seatId,
-    ).toBe(`MOCK-${seatUsername(f.employee.memberId)}`);
+    ).toBe('MOCK-13911113002');
     const full = await http.patch(
       `${members}/${f.otherEmployee.memberId}`,
       { version: 0, enabled: true, phone: '13911113003' },
@@ -517,16 +516,20 @@ describe('platform telephony', () => {
       fieldErrors: { telephony: ['TELEPHONY_SEATS_FULL'] },
     });
 
-    // On the supplier line a simulated seat counts as none.
-    await configureLine(h, f, 'KUAIMA');
+    // On the 云升 line a simulated seat counts as none.
+    await configureLine(h, f, 'YUNSHENG');
     config().set('TELEPHONY_LIVE_ENABLED', 'true');
-    const provider = h.app.get(KuaimaProvider);
-    const find = jest.spyOn(provider, 'findSeat').mockResolvedValue(null);
-    const create = jest
-      .spyOn(provider, 'createSeat')
-      .mockRejectedValueOnce(new KuaimaSeatError('手机号已被其他坐席使用'));
-    const update = jest
-      .spyOn(provider, 'updateSeat')
+    const provider = h.app.get(YunshengProvider);
+    const add = jest
+      .spyOn(provider, 'addUser')
+      .mockRejectedValueOnce(new YunshengError('企业用户数已满'))
+      .mockRejectedValueOnce(new YunshengError('手机号已存在'));
+    const mode = jest
+      .spyOn(provider, 'useCallback')
+      .mockRejectedValueOnce(new YunshengError('用户不存在'))
+      .mockResolvedValue(undefined);
+    const move = jest
+      .spyOn(provider, 'updatePhone')
       .mockResolvedValue(undefined);
     expect(
       (await http.get(`${base()}/runtime`, f.employee.cookie)).body,
@@ -540,7 +543,7 @@ describe('platform telephony', () => {
     );
     expect(refused.status).toBe(400);
     expect(refused.body).toMatchObject({
-      message: '快马：手机号已被其他坐席使用',
+      message: '云升：企业用户数已满',
       fieldErrors: { seat: ['TELEPHONY_SEAT_FAILED'] },
     });
     const listed = read<{ members: Array<{ memberId: string }> }>(
@@ -550,15 +553,10 @@ describe('platform telephony', () => {
       listed.members.find((entry) => entry.memberId === f.employee.memberId),
     ).toMatchObject({
       seatStatus: 'FAILED',
-      seatError: '手机号已被其他坐席使用',
+      seatError: '企业用户数已满',
       version: 1,
     });
-    // The retry finds the seat the supplier made last time and adopts it.
-    find.mockResolvedValueOnce({
-      id: '9001',
-      username: seatUsername(f.employee.memberId),
-      mobile: '13911110000',
-    });
+    // The retry finds the user the line added last time and uses it.
     const adopted = await http.patch(
       `${members}/${f.employee.memberId}`,
       { version: 1, enabled: true, phone: '13911113004' },
@@ -571,16 +569,15 @@ describe('platform telephony', () => {
       seatError: null,
       version: 2,
     });
-    expect(create).toHaveBeenCalledTimes(1);
-    expect(update).toHaveBeenCalledWith(
+    expect(add).toHaveBeenCalledTimes(2);
+    expect(mode).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        companyId: '131',
+        appKey: '1422832624599883777',
         appSecret: 'platform-secret',
       }),
-      '9001',
-      expect.objectContaining({ mobile: '13911113004' }),
+      '13911113004',
     );
-    // A new mobile on a real seat only updates it.
+    // A new mobile on a real user only moves it.
     expect(
       (
         await http.patch(
@@ -590,17 +587,16 @@ describe('platform telephony', () => {
         )
       ).status,
     ).toBe(200);
-    expect(update).toHaveBeenLastCalledWith(
+    expect(move).toHaveBeenCalledWith(
       expect.anything(),
-      '9001',
-      expect.objectContaining({ mobile: '13911113005' }),
+      '13911113004',
+      '13911113005',
     );
-    expect(find).toHaveBeenCalledTimes(2);
+    expect(add).toHaveBeenCalledTimes(2);
     const saved =
       await h.adminDatabase.telephonyMemberBinding.findUniqueOrThrow({ where });
     expect(saved).toMatchObject({
-      seatId: '9001',
-      providerUsername: seatUsername(f.employee.memberId),
+      seatId: '13911113005',
       phone: '13911113005',
     });
     expect(saved.seatCreatedAt).not.toBeNull();
@@ -629,7 +625,7 @@ describe('platform telephony', () => {
   });
 
   it('bills whole minutes once, stops dialing when minutes run out and tells administrators at 80% and 100%', async () => {
-    const token = await configureLine(h, f, 'KUAIMA', {
+    const token = await configureLine(h, f, 'YUNSHENG', {
       costPerMinute: '0.1500',
     });
     config().set('TELEPHONY_LIVE_ENABLED', 'true');
@@ -647,7 +643,7 @@ describe('platform telephony', () => {
         )
       ).status,
     ).toBe(200);
-    await bind(f.employee.memberId, 'seat-1');
+    await bind(f.employee.memberId, '13911113002');
     const notices = async (kind: string) =>
       (
         await h.adminDatabase.memberNotification.findMany({
@@ -675,20 +671,20 @@ describe('platform telephony', () => {
     const second = await acceptedCall();
     await hook(token, second.providerBindId!, { duration: 60 });
     const missed = await acceptedCall();
-    await hook(token, missed.providerBindId!, { status: '0', duration: 0 });
+    await hook(token, missed.providerBindId!, { duration: 0 });
     expect(await usedMinutes()).toBe(3);
     expect(await notices('TELEPHONY_MINUTES_80')).toEqual([]);
-    // Recording first, outcome later: still billed once.
+    // A repeated push that now carries the recording is still billed once.
     const recorded = await acceptedCall();
+    await hook(token, recorded.providerBindId!, { duration: 30 });
     expect(
       (
         await hook(token, recorded.providerBindId!, {
-          push_type: 2,
-          audio_url: 'https://records.example.com/a.mp3',
+          duration: 30,
+          preRecordUrl: 'https://records.example.com/a.mp3',
         })
       ).status,
     ).toBe(200);
-    await hook(token, recorded.providerBindId!, { duration: 30 });
     expect(await usedMinutes()).toBe(4);
     const eighty = await notices('TELEPHONY_MINUTES_80');
     expect(eighty).toContain(f.admin.memberId);
@@ -713,7 +709,7 @@ describe('platform telephony', () => {
         recordId: f.ownedRecord.id,
         fieldKey: 'reviewCode',
         confirmation: {
-          mode: 'KUAIMA',
+          mode: 'YUNSHENG',
           callerPhone: '13911113002',
           calleePhone: '13812345678',
         },
@@ -738,7 +734,7 @@ describe('platform telephony', () => {
   });
 
   it('routes one callback address to each company by its supplier call ID', async () => {
-    const token = await configureLine(h, f, 'KUAIMA');
+    const token = await configureLine(h, f, 'YUNSHENG');
     const plan = await createPlan(h, f);
     await assignPlan(h, f, f.tenantA.id, plan.id);
     await assignPlan(h, f, f.tenantB.id, plan.id);
@@ -758,16 +754,15 @@ describe('platform telephony', () => {
         objectCode: objectB.code,
         recordId: recordB.id,
         fieldKey: 'phone',
-        mode: 'KUAIMA',
+        mode: 'YUNSHENG',
         status: 'ACCEPTED',
         callerPhone: '13911113004',
         calleePhone: '13812345670',
-        seatId: 'seat-b',
+        seatId: '13911113004',
         providerBindId: randomUUID(),
       },
     });
     const numbersB = {
-      seats_id: 'seat-b',
       telA: '13911113004',
       telB: '13812345670',
     };
@@ -790,7 +785,7 @@ describe('platform telephony', () => {
   });
 
   it('reports revenue, cost and margin, using the last plan of the month', async () => {
-    await configureLine(h, f, 'KUAIMA', {
+    await configureLine(h, f, 'YUNSHENG', {
       costPerMinute: '0.1500',
       seatMonthlyCost: '10.00',
     });
@@ -798,11 +793,11 @@ describe('platform telephony', () => {
     const plan = await createPlan(h, f, { monthlyPrice: '120.00' });
     await assignPlan(h, f, f.tenantA.id, cheap.id);
     await assignPlan(h, f, f.tenantA.id, plan.id);
-    await bind(f.employee.memberId, '9001');
-    await bind(f.otherEmployee.memberId, '9002');
+    await bind(f.employee.memberId, '13911113002');
+    await bind(f.otherEmployee.memberId, '13911113003');
     // A simulated seat costs nothing.
-    await bind(f.admin.memberId, `MOCK-${seatUsername(f.admin.memberId)}`);
-    const call = await acceptedCall({ seatId: '9001' });
+    await bind(f.admin.memberId, 'MOCK-13911113001');
+    const call = await acceptedCall();
     await h.adminDatabase.telephonyCall.update({
       where: { id: call.id },
       data: { status: 'CONNECTED', durationSeconds: 61 },

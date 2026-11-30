@@ -3,11 +3,10 @@ import { Injectable } from '@nestjs/common';
 import { ApiException } from '../../../common/errors/api.exception';
 import { ModelKeyring, type Envelope } from '../../ai/governance/model-secrets';
 
-export const KUAIMA_ORIGIN = 'https://www.kuaimatongxun.com';
-const KUAIMA_DIAL_PATH = '/api/call/callBind';
-const SEAT_LIST_PATH = '/api/company/getSeatsList';
-const SEAT_CREATE_PATH = '/api/company/createSeats';
-const SEAT_UPDATE_PATH = '/api/company/updateSeats';
+export const YUNSHENG_ORIGIN = 'https://68.yunshengscrm.com';
+const OPEN_API = '/admin/base/open-api';
+/** 回拨: the line rings the member's phone first, then the customer. */
+const CALLBACK_MODE = '1';
 
 export function normalizePhone(value: unknown): string {
   if (typeof value !== 'string' || !/^(?:\+86)?1[3-9]\d{9}$/.test(value))
@@ -61,6 +60,16 @@ export class TelephonyVault {
   }
 }
 
+/** The pushed recording address when it is a public HTTPS link, else nothing. */
+export function recordingUrl(value?: string): string | null {
+  if (!value) return null;
+  try {
+    return safeRecordingUrl(value);
+  } catch {
+    return null;
+  }
+}
+
 export function safeRecordingUrl(value: string): string {
   try {
     const url = new URL(value);
@@ -90,24 +99,31 @@ export type DialResult = {
   /** The supplier's own short refusal text (never the full response). */
   failureReason: string | null;
 };
-export type KuaimaAccount = {
-  companyId: string;
+export type YunshengAccount = {
+  appKey: string;
   appSecret: string;
   origin: string;
 };
-export type KuaimaSeat = { id: string; username: string; mobile: string };
-/** The supplier refused or could not be reached; `reason` is safe to show. */
-export class KuaimaSeatError extends Error {
+/** The line refused or could not be reached; `reason` is safe to show. */
+export class YunshengError extends Error {
   constructor(readonly reason: string) {
     super(reason);
-    this.name = 'KuaimaSeatError';
+    this.name = 'YunshengError';
   }
 }
 
-/** 接口签名：MD5(company_id + app_secret + ts)，转大写。 */
-export function signature(companyId: string, appSecret: string, ts: number) {
+/**
+ * 签名算法：参数按 key 升序，跳过空值，MD5(appSecret + key1 + value1 + key2 +
+ * value2 ...)，转大写。`sign` itself is not part of `params`.
+ */
+export function signature(params: Record<string, string>, appSecret: string) {
+  const pairs = Object.keys(params)
+    .sort()
+    .filter((key) => params[key] !== '')
+    .map((key) => key + params[key])
+    .join('');
   return createHash('md5')
-    .update(`${companyId}${appSecret}${ts}`)
+    .update(appSecret + pairs)
     .digest('hex')
     .toUpperCase();
 }
@@ -125,6 +141,25 @@ function codeOf(payload: Record<string, unknown>): number {
       ? Number(code)
       : NaN;
 }
+/** `msg` is plain text, or JSON like {"reason":"参数不正确","fieldError":[{message}]}. */
+function messageOf(payload: Record<string, unknown>): unknown {
+  const message = payload.msg ?? payload.message;
+  if (typeof message !== 'string' || !message.startsWith('{')) return message;
+  try {
+    const parsed = objectOf(JSON.parse(message));
+    const fields = Array.isArray(parsed?.fieldError)
+      ? (parsed.fieldError as unknown[]).map(
+          (entry) => objectOf(entry)?.message,
+        )
+      : [];
+    const parts = [parsed?.reason, ...fields].filter(
+      (part): part is string => typeof part === 'string' && Boolean(part),
+    );
+    return parts.length ? parts.join('：') : message;
+  } catch {
+    return message;
+  }
+}
 function refusal(message: unknown, secrets: string[]): string | null {
   if (typeof message !== 'string') return null;
   const text = [...message]
@@ -135,56 +170,38 @@ function refusal(message: unknown, secrets: string[]): string | null {
     return null;
   return text.slice(0, 120);
 }
-const now = () => Math.floor(Date.now() / 1000);
 const UNKNOWN: DialResult = {
   status: 'UNKNOWN',
   providerBindId: null,
   failureReason: null,
 };
 
+/** 云升 SCRM open API: users keyed by mobile, 回拨 calls, signed JSON. */
 @Injectable()
-export class KuaimaProvider {
+export class YunshengProvider {
   /**
-   * 企业拨打&绑定-快捷模式. `code=1` with `data.bind_id` only means the supplier
-   * accepted the request; it says nothing about whether anyone answered.
+   * 拨打接口. `code=0` with `data.bindId` only means the line accepted the
+   * request; it says nothing about whether anyone answered.
    */
   async dial(
-    input: {
-      companyId: string;
-      appSecret: string;
-      caller: string;
-      callee: string;
-    },
+    account: YunshengAccount,
+    call: { caller: string; callee: string; callId: string },
     transport: typeof fetch = fetch,
-    ts = now(),
-    origin = KUAIMA_ORIGIN,
   ): Promise<DialResult> {
-    const body = new URLSearchParams({
-      company_id: input.companyId,
-      ts: String(ts),
-      sign: signature(input.companyId, input.appSecret, ts),
-      // The parameter table says api_type, the example says platform; both
-      // name the same switch and the supplier ignores unknown form fields.
-      api_type: 'companyapi',
-      platform: 'companyapi',
-      type: '2',
-      caller: input.caller,
-      callee: input.callee,
-    });
     try {
-      const response = await transport(`${origin}${KUAIMA_DIAL_PATH}`, {
-        method: 'POST',
-        body,
-        signal: AbortSignal.timeout(10_000),
-        redirect: 'error',
-      });
+      const response = await this.send(
+        account,
+        'call',
+        { telA: call.caller, telB: call.callee, notifyData: call.callId },
+        transport,
+      );
       if (!response.ok) return UNKNOWN;
       const payload = objectOf(await response.json());
       if (payload && 'code' in payload) {
         const code = codeOf(payload);
-        const bindId = objectOf(payload.data)?.bind_id;
+        const bindId = objectOf(payload.data)?.bindId;
         if (
-          code === 1 &&
+          code === 0 &&
           typeof bindId === 'string' &&
           bindId.trim() &&
           bindId.length <= 200
@@ -194,13 +211,11 @@ export class KuaimaProvider {
             providerBindId: bindId,
             failureReason: null,
           };
-        if (Number.isFinite(code) && code !== 1)
+        if (Number.isFinite(code) && code !== 0)
           return {
             status: 'FAILED',
             providerBindId: null,
-            failureReason: refusal(payload.msg ?? payload.info, [
-              input.appSecret,
-            ]),
+            failureReason: refusal(messageOf(payload), [account.appSecret]),
           };
       }
     } catch {
@@ -209,114 +224,88 @@ export class KuaimaProvider {
     return UNKNOWN;
   }
 
-  /** 获取坐席列表, filtered to the exact account name. */
-  async findSeat(
-    account: KuaimaAccount,
-    username: string,
+  /** 用户添加: the member's phone becomes a user of the line. */
+  async addUser(
+    account: YunshengAccount,
+    user: { realName: string; mobile: string },
     transport: typeof fetch = fetch,
-    ts = now(),
-  ): Promise<KuaimaSeat | null> {
-    const payload = await this.enterprise(
-      account,
-      SEAT_LIST_PATH,
-      { page: '1', limit: '10', username },
-      [],
-      transport,
-      ts,
-    );
-    const list = objectOf(payload.data)?.list;
-    for (const entry of Array.isArray(list) ? (list as unknown[]) : []) {
-      const seat = objectOf(entry);
-      if (!seat || seat.username !== username) continue;
-      const id = seat.id;
-      if (
-        (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) ||
-        (typeof id === 'string' && /^\d{1,20}$/.test(id))
-      )
-        return {
-          id: String(id),
-          username,
-          mobile: typeof seat.mobile === 'string' ? seat.mobile : '',
-        };
-    }
-    return null;
-  }
-
-  /** 添加坐席. The password is random and never stored or echoed. */
-  async createSeat(
-    account: KuaimaAccount,
-    seat: {
-      username: string;
-      nickname: string;
-      mobile: string;
-      password: string;
-    },
-    transport: typeof fetch = fetch,
-    ts = now(),
   ): Promise<void> {
-    await this.enterprise(
+    await this.manage(
       account,
-      SEAT_CREATE_PATH,
-      { seats: JSON.stringify([seat]) },
-      [seat.password],
+      'add-user',
+      { realName: user.realName.slice(0, 30), mobile: user.mobile },
       transport,
-      ts,
     );
   }
 
-  /** 更新坐席: the answering mobile and display name. */
-  async updateSeat(
-    account: KuaimaAccount,
-    seatId: string,
-    changes: { mobile: string; nickname: string },
+  /** 用户修改手机号码: the line knows a user only by its phone. */
+  async updatePhone(
+    account: YunshengAccount,
+    oldMobile: string,
+    newMobile: string,
     transport: typeof fetch = fetch,
-    ts = now(),
   ): Promise<void> {
-    await this.enterprise(
+    await this.manage(
       account,
-      SEAT_UPDATE_PATH,
-      { seats_id: seatId, ...changes },
-      [],
+      'update-phone',
+      { oldMobile, newMobile },
       transport,
-      ts,
     );
   }
 
-  /** One signed enterprise call; anything but `code=1` is a KuaimaSeatError. */
-  private async enterprise(
-    account: KuaimaAccount,
-    path: string,
+  /** 切换模式: 回拨. Also tells whether the line knows this phone. */
+  async useCallback(
+    account: YunshengAccount,
+    mobile: string,
+    transport: typeof fetch = fetch,
+  ): Promise<void> {
+    await this.manage(
+      account,
+      'update-call-type',
+      { telA: mobile, mode: CALLBACK_MODE },
+      transport,
+    );
+  }
+
+  /** One signed management call; anything but `code=0` is a YunshengError. */
+  private async manage(
+    account: YunshengAccount,
+    name: string,
     fields: Record<string, string>,
-    secrets: string[],
     transport: typeof fetch,
-    ts: number,
-  ): Promise<Record<string, unknown>> {
-    const body = new URLSearchParams({
-      company_id: account.companyId,
-      ts: String(ts),
-      sign: signature(account.companyId, account.appSecret, ts),
-      ...fields,
-    });
+  ): Promise<void> {
     let response: Response;
     try {
-      response = await transport(`${account.origin}${path}`, {
-        method: 'POST',
-        body,
-        signal: AbortSignal.timeout(10_000),
-        redirect: 'error',
-      });
+      response = await this.send(account, name, fields, transport);
     } catch {
-      throw new KuaimaSeatError('快马接口无响应，请稍后重试');
+      throw new YunshengError('云升接口无响应，请稍后重试');
     }
     if (!response.ok)
-      throw new KuaimaSeatError(`快马接口返回 HTTP ${response.status}`);
+      throw new YunshengError(`云升接口返回 HTTP ${response.status}`);
     const payload = objectOf(await response.json().catch(() => null));
-    if (!payload) throw new KuaimaSeatError('快马接口返回了无法识别的内容');
-    if (codeOf(payload) !== 1)
-      throw new KuaimaSeatError(
-        refusal(payload.msg ?? payload.info, [account.appSecret, ...secrets]) ??
-          '快马拒绝了请求',
+    if (!payload) throw new YunshengError('云升接口返回了无法识别的内容');
+    if (codeOf(payload) !== 0)
+      throw new YunshengError(
+        refusal(messageOf(payload), [account.appSecret]) ?? '云升拒绝了请求',
       );
-    return payload;
+  }
+
+  private send(
+    account: YunshengAccount,
+    name: string,
+    fields: Record<string, string>,
+    transport: typeof fetch,
+  ) {
+    const params = { appKey: account.appKey, ...fields };
+    return transport(`${account.origin}${OPEN_API}/${name}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json;charset=utf-8' },
+      body: JSON.stringify({
+        ...params,
+        sign: signature(params, account.appSecret),
+      }),
+      signal: AbortSignal.timeout(10_000),
+      redirect: 'error',
+    });
   }
 }

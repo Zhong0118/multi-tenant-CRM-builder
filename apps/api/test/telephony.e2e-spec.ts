@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
-import { KuaimaProvider } from '../src/modules/integrations/telephony/telephony-provider';
+import { YunshengProvider } from '../src/modules/integrations/telephony/telephony-provider';
 import {
   createCriticalHarness,
   provisionCriticalFixture,
@@ -11,7 +11,6 @@ import {
   type CriticalHarness,
   type CriticalFixture,
 } from './helpers/critical-fixture';
-import { seatUsername } from '../src/modules/integrations/telephony/telephony-seats';
 import {
   assertLocalTestDatabase,
   assignPlan,
@@ -113,7 +112,7 @@ describe('tenant telephony', () => {
     outbound.mockRestore();
   });
   /** The platform opens the line and assigns a plan; the member gets a seat. */
-  async function setup(mode: 'MOCK' | 'KUAIMA' = 'MOCK') {
+  async function setup(mode: 'MOCK' | 'YUNSHENG' = 'MOCK') {
     confirmedMode = mode;
     hookToken = await configureLine(h, f, mode);
     planId = (await createPlan(h, f)).id;
@@ -123,15 +122,14 @@ describe('tenant telephony', () => {
       phoneFields: [{ objectCode: 'leads', fieldKeys: ['reviewCode', 'name'] }],
     });
     expect(setting.status).toBe(200);
-    // Seat creation needs the supplier; tests that dial start with a saved seat.
+    // Adding a line user needs the line; tests that dial start with a saved one.
     await h.adminDatabase.telephonyMemberBinding.create({
       data: {
         tenantId: f.tenantA.id,
         memberId: f.employee.memberId,
         enabled: true,
-        seatId: 'seat-1',
+        seatId: '13911113002',
         phone: '13911113002',
-        providerUsername: seatUsername(f.employee.memberId),
         seatCreatedAt: new Date(),
       },
     });
@@ -273,7 +271,7 @@ describe('tenant telephony', () => {
         }),
       ).toBe(0);
       await assignPlan(h, f, f.tenantA.id, planId);
-      if (changed === 'mode') await configureLine(h, f, 'KUAIMA');
+      if (changed === 'mode') await configureLine(h, f, 'YUNSHENG');
       if (changed === 'caller')
         await patch(`${base()}/members/${f.employee.memberId}`, {
           version: 1,
@@ -285,7 +283,7 @@ describe('tenant telephony', () => {
           where: { id: f.ownedRecord.id },
           data: { data: { name: '客户', reviewCode: '13812345679' } },
         });
-      const provider = jest.spyOn(h.app.get(KuaimaProvider), 'dial');
+      const provider = jest.spyOn(h.app.get(YunshengProvider), 'dial');
       try {
         const retry = await dial({ requestId });
         expect(retry.status).toBe(409);
@@ -340,7 +338,7 @@ describe('tenant telephony', () => {
     const original = await dial({ requestId });
     expect(original.status).toBe(201);
     await assignPlan(h, f, f.tenantA.id, null);
-    await configureLine(h, f, 'KUAIMA');
+    await configureLine(h, f, 'YUNSHENG');
     await h.adminDatabase.telephonyMemberBinding.update({
       where: {
         tenantId_memberId: {
@@ -383,7 +381,7 @@ describe('tenant telephony', () => {
     expect((await dial({}, f.admin.cookie)).status).toBe(409);
   });
   it('keeps live disabled, returns runtime allowed fields and never calls network', async () => {
-    await setup('KUAIMA');
+    await setup('YUNSHENG');
     const runtime = await get(
       `${base()}/runtime?objectCode=leads&recordId=${f.ownedRecord.id}`,
       f.employee.cookie,
@@ -462,11 +460,11 @@ describe('tenant telephony', () => {
         objectCode: 'leads',
         recordId: f.ownedRecord.id,
         fieldKey: 'reviewCode',
-        mode: 'KUAIMA',
+        mode: 'YUNSHENG',
         status: 'ACCEPTED',
         callerPhone: '13911113002',
         calleePhone: '13812345678',
-        seatId: 'seat-1',
+        seatId: '13911113002',
         providerBindId: randomUUID(),
         ...overrides,
       },
@@ -477,18 +475,19 @@ describe('tenant telephony', () => {
       .post('/api/v1/telephony/hooks')
       .set('Authorization', `Bearer ${hookToken}`)
       .send({
-        push_type: 1,
-        bind_id: bindId,
-        seats_id: 'seat-1',
+        bindId,
         telA: '13911113002',
         telB: '+8613812345678',
-        status: '1',
-        begin_time: '2026-10-30 12:00:00',
-        end_time: '2026-10-30 12:01:00',
+        telX: '17100000000',
+        startTime: '2026-10-30 12:00:00',
+        endTime: '2026-10-30 12:01:00',
         duration: 60,
+        finishStatus: 1,
+        notifyData: '',
+        preRecordUrl: '',
         ...overrides,
       });
-  it('merges concurrent replay and out-of-order callbacks once, late recording survives and FOLLOWING remains unchanged', async () => {
+  it('merges replayed 话单 once, adds a later recording and leaves FOLLOWING unchanged', async () => {
     await setup();
     await h.adminDatabase.objectDefinition.update({
       where: { id: f.object.id },
@@ -505,33 +504,22 @@ describe('tenant telephony', () => {
       where: { id: f.ownedRecord.id },
     });
     const call = await acceptedCall();
-    expect(
-      (await callback(call.providerBindId!, { status: 'End' })).status,
-    ).toBe(200);
-    expect(
-      await h.adminDatabase.recordActivity.count({
-        where: { tenantId: f.tenantA.id, recordId: f.ownedRecord.id },
-      }),
-    ).toBe(0);
     const responses = await Promise.all([
       callback(call.providerBindId!),
       callback(call.providerBindId!),
     ]);
     expect(responses.map((entry) => entry.status)).toEqual([200, 200]);
-    expect(responses[0].body).toEqual({ code: 0 });
-    expect((await callback(call.providerBindId!, { status: '0' })).status).toBe(
+    expect(responses[0].body).toEqual({ code: 200, message: 'success' });
+    // A later push cannot change the outcome, but may bring the recording.
+    expect((await callback(call.providerBindId!, { duration: 0 })).status).toBe(
       200,
     );
     expect(
       (
         await callback(call.providerBindId!, {
-          push_type: 2,
-          audio_url: 'https://audio.example.com/call.mp3',
+          preRecordUrl: 'https://audio.example.com/call.mp3',
         })
       ).status,
-    ).toBe(200);
-    expect(
-      (await callback(call.providerBindId!, { status: 'End' })).status,
     ).toBe(200);
     const saved = await h.adminDatabase.telephonyCall.findUniqueOrThrow({
       where: { id: call.id },
@@ -559,7 +547,7 @@ describe('tenant telephony', () => {
       }),
     ).toEqual(before);
   });
-  it('authenticates the platform credential and validates callback binding, phones, seat, payload and recording URL', async () => {
+  it('authenticates the platform credential and validates callback binding, phones and payload', async () => {
     await setup();
     const call = await acceptedCall();
     expect((await callback('unknown')).status).toBe(404);
@@ -567,10 +555,13 @@ describe('tenant telephony', () => {
       (await callback(call.providerBindId!, { telB: '13899999999' })).status,
     ).toBe(403);
     expect(
-      (await callback(call.providerBindId!, { seats_id: 'other-seat' })).status,
+      (await callback(call.providerBindId!, { telA: '13911113009' })).status,
     ).toBe(403);
+    expect((await callback(call.providerBindId!, { telA: 'abc' })).status).toBe(
+      400,
+    );
     expect(
-      (await callback(call.providerBindId!, { status: 'maybe' })).status,
+      (await callback(call.providerBindId!, { duration: undefined })).status,
     ).toBe(400);
     expect(
       (await callback(call.providerBindId!, { duration: -1 })).status,
@@ -578,8 +569,8 @@ describe('tenant telephony', () => {
     expect(
       (
         await callback(call.providerBindId!, {
-          push_type: 2,
-          audio_url: 'http://127.0.0.1/a',
+          startTime: '2026-10-30 12:02:00',
+          endTime: '2026-10-30 12:01:00',
         })
       ).status,
     ).toBe(400);
@@ -750,18 +741,20 @@ describe('tenant telephony', () => {
     expect(json(result).items[0].id).toBe(allowed.id);
   });
   it('persists ambiguous submission as UNKNOWN, does not retry, rejects other calls', async () => {
-    await setup('KUAIMA');
+    await setup('YUNSHENG');
     const config = h.app.get(ConfigService);
     config.set('TELEPHONY_LIVE_ENABLED', 'true');
     let attempts = 0;
-    const provider = h.app.get(KuaimaProvider);
-    const original = new KuaimaProvider();
-    const spy = jest.spyOn(provider, 'dial').mockImplementation((input) =>
-      original.dial(input, () => {
-        attempts++;
-        throw new Error('local test timeout');
-      }),
-    );
+    const provider = h.app.get(YunshengProvider);
+    const original = new YunshengProvider();
+    const spy = jest
+      .spyOn(provider, 'dial')
+      .mockImplementation((account, call) =>
+        original.dial(account, call, () => {
+          attempts++;
+          throw new Error('local test timeout');
+        }),
+      );
     try {
       const requestId = randomUUID();
       expect(json(await dial({ requestId })).status).toBe('UNKNOWN');
@@ -801,14 +794,14 @@ describe('tenant telephony', () => {
     ).toMatchObject({ recordId: f.ownedRecord.id, calleePhone: '13812345678' });
   });
   it('does not associate a second call with an already used supplier binding ID', async () => {
-    await setup('KUAIMA');
+    await setup('YUNSHENG');
     const otherCall = await acceptedCall({
       actorMemberId: f.otherEmployee.memberId,
     });
     const config = h.app.get(ConfigService);
     config.set('TELEPHONY_LIVE_ENABLED', 'true');
     const spy = jest
-      .spyOn(h.app.get(KuaimaProvider), 'dial')
+      .spyOn(h.app.get(YunshengProvider), 'dial')
       .mockResolvedValue({
         status: 'ACCEPTED',
         providerBindId: otherCall.providerBindId,
@@ -831,81 +824,57 @@ describe('tenant telephony', () => {
       config.set('TELEPHONY_LIVE_ENABLED', 'false');
     }
   });
-  it('accepts supplier numeric seat, push type and status while rejecting non-scalar or unsafe seat identifiers', async () => {
+  it('reads a 话单 with no talk time as 未接通 and drops a recording that is not public HTTPS', async () => {
     await setup();
-    const call = await acceptedCall({ seatId: '111' });
+    const call = await acceptedCall();
     const response = await callback(call.providerBindId!, {
-      seats_id: 111,
-      push_type: 1,
-      status: 1,
+      duration: '0',
+      finishStatus: 3,
+      startTime: '',
+      endTime: '',
+      preRecordUrl: 'http://127.0.0.1/a.wav',
     });
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ code: 0 });
-    for (const seats_id of [
-      { id: 111 },
-      [111],
-      true,
-      null,
-      111.5,
-      -111,
-      Number.MAX_SAFE_INTEGER + 1,
-    ]) {
-      expect(
-        (
-          await callback(call.providerBindId!, {
-            seats_id,
-            push_type: 1,
-            status: 1,
-          })
-        ).status,
-      ).toBe(400);
-    }
-    expect(
-      (
-        await callback(call.providerBindId!, {
-          seats_id: 112,
-          push_type: 1,
-          status: 1,
-        })
-      ).status,
-    ).toBe(403);
+    expect(response.body).toEqual({ code: 200, message: 'success' });
     expect(
       await h.adminDatabase.telephonyCall.findUniqueOrThrow({
         where: { id: call.id },
       }),
-    ).toMatchObject({ seatId: '111', status: 'CONNECTED' });
+    ).toMatchObject({
+      status: 'NOT_CONNECTED',
+      durationSeconds: 0,
+      recordingUrl: null,
+    });
     expect(
-      await h.adminDatabase.recordActivity.count({
+      await h.adminDatabase.recordActivity.findMany({
         where: { tenantId: f.tenantA.id, recordId: f.ownedRecord.id },
+        select: { resultKey: true, content: true },
       }),
-    ).toBe(1);
+    ).toEqual([{ resultKey: 'NOT_REACHED', content: '电话外呼：未接通' }]);
   });
   it('accepts the credential in the callback URL, ignores fields the supplier adds and rejects a rotated credential', async () => {
     await setup();
     const call = await acceptedCall();
     const body = {
-      push_type: 1,
-      bind_id: call.providerBindId,
-      seats_id: 'seat-1',
+      bindId: call.providerBindId,
       telA: '13911113002',
-      telX: '17000000000',
       telB: '13812345678',
-      status: 1,
-      begin_time: '2026-10-30 12:00:00',
-      end_time: '2026-10-30 12:00:45',
+      telX: '17000000000',
+      startTime: '2026-10-30 12:00:00',
+      endTime: '2026-10-30 12:00:45',
       duration: 45,
-      audio_url: '',
+      finishStatus: 1,
+      notifyData: call.id,
+      preRecordUrl: '',
       company_note: 'a field the documentation does not list',
     };
     const hook = '/api/v1/telephony/hooks';
     const old = hookToken;
-    // Form-encoded bodies work too; the supplier's content type is unconfirmed.
     const viaQuery = await request(h.app.getHttpServer())
       .post(`${hook}?token=${encodeURIComponent(old)}`)
-      .type('form')
       .send(body);
     expect(viaQuery.status).toBe(200);
-    expect(viaQuery.body).toEqual({ code: 0 });
+    expect(viaQuery.body).toEqual({ code: 200, message: 'success' });
     const activities = await h.adminDatabase.recordActivity.findMany({
       where: { tenantId: f.tenantA.id, recordId: f.ownedRecord.id },
     });
@@ -937,33 +906,14 @@ describe('tenant telephony', () => {
       ).status,
     ).toBe(403);
   });
-  it('treats the hang-up notice as an end event only and lets a later outcome replace it', async () => {
+  it('still records a 话单 that arrives after the call was ended by hand', async () => {
     await setup();
-    const call = await acceptedCall();
-    const hangup = await request(h.app.getHttpServer())
-      .post(`/api/v1/telephony/hooks?token=${hookToken}`)
-      .send({
-        bind_id: call.providerBindId,
-        status: 'End',
-        time: '2026-10-30 12:02:00',
-      });
-    expect(hangup.status).toBe(200);
-    expect(hangup.body).toEqual({ code: 0 });
-    expect(
-      await h.adminDatabase.telephonyCall.findUniqueOrThrow({
-        where: { id: call.id },
-      }),
-    ).toMatchObject({
-      status: 'ENDED',
-      endedAt: new Date('2026-10-30T04:02:00.000Z'),
-      activityId: null,
-    });
+    const call = await acceptedCall({ status: 'ENDED' });
     // The member is free to dial again; ENDED does not hold the open-call gate.
     expect((await dial()).status).toBe(201);
-    expect(
-      (await callback(call.providerBindId!, { status: '0', duration: 0 }))
-        .status,
-    ).toBe(200);
+    expect((await callback(call.providerBindId!, { duration: 0 })).status).toBe(
+      200,
+    );
     expect(
       await h.adminDatabase.recordActivity.findMany({
         where: { tenantId: f.tenantA.id, recordId: f.ownedRecord.id },
@@ -1009,11 +959,11 @@ describe('tenant telephony', () => {
     ).toBe(0);
   });
   it('shows the supplier refusal reason and frees the member when the line rejects the dial', async () => {
-    await setup('KUAIMA');
+    await setup('YUNSHENG');
     const config = h.app.get(ConfigService);
     config.set('TELEPHONY_LIVE_ENABLED', 'true');
     const spy = jest
-      .spyOn(h.app.get(KuaimaProvider), 'dial')
+      .spyOn(h.app.get(YunshengProvider), 'dial')
       .mockResolvedValue({
         status: 'FAILED',
         providerBindId: null,
@@ -1022,7 +972,7 @@ describe('tenant telephony', () => {
     try {
       const response = await dial({
         confirmation: {
-          mode: 'KUAIMA',
+          mode: 'YUNSHENG',
           callerPhone: '13911113002',
           calleePhone: '13812345678',
         },
@@ -1034,13 +984,16 @@ describe('tenant telephony', () => {
         actorName: expect.any(String) as unknown,
       });
       expect(spy).toHaveBeenCalledWith(
-        expect.objectContaining({
-          companyId: '131',
+        {
+          appKey: '1422832624599883777',
           appSecret: 'platform-secret',
-        }),
-        expect.anything(),
-        undefined,
-        'https://www.kuaimatongxun.com',
+          origin: 'https://68.yunshengscrm.com',
+        },
+        {
+          caller: '13911113002',
+          callee: '13812345678',
+          callId: json(response).id,
+        },
       );
       const runtime = await get(`${base()}/runtime`, f.employee.cookie);
       expect(runtime.body).toMatchObject({ available: true, openCallId: null });
