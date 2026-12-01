@@ -8699,6 +8699,10 @@
             "example": "2021-08-01 20:22:20",
             "type": "string"
           },
+          "notifyData": {
+            "description": "拨号时传给云升的通话 UUID，可为空字符串。",
+            "type": "string"
+          },
           "preRecordUrl": {
             "type": "string"
           },

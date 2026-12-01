@@ -752,13 +752,27 @@ describe('platform telephony', () => {
         recordId: recordB.id,
         fieldKey: 'phone',
         mode: 'YUNSHENG',
-        status: 'ACCEPTED',
+        status: 'UNKNOWN',
         callerPhone: '13911113004',
         calleePhone: '13812345670',
         seatId: '13911113004',
-        providerBindId: randomUUID(),
       },
     });
+    // B's echoed call ID and correct numbers cannot claim A's bind ID.
+    expect(
+      (
+        await hook(token, callA.providerBindId!, {
+          notifyData: callB.id,
+          telA: callB.callerPhone,
+          telB: callB.calleePhone,
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      await h.adminDatabase.telephonyCall.findUniqueOrThrow({
+        where: { id: callB.id },
+      }),
+    ).toMatchObject({ providerBindId: null, status: 'UNKNOWN' });
     const numbersB = {
       telA: '13911113004',
       telB: '13812345670',
@@ -766,10 +780,13 @@ describe('platform telephony', () => {
     expect(
       (await hook(token, callA.providerBindId!, { duration: 45 })).status,
     ).toBe(200);
-    expect(
-      (await hook(token, callB.providerBindId!, { ...numbersB, duration: 125 }))
-        .status,
-    ).toBe(200);
+    const bindB = randomUUID();
+    await hook(token, bindB, {
+      ...numbersB,
+      notifyData: callB.id,
+      duration: 125,
+    }).expect(200);
+    await hook(token, bindB, { ...numbersB, duration: 125 }).expect(200);
     expect(await usedMinutes(f.tenantA.id)).toBe(1);
     expect(await usedMinutes(f.tenantB.id)).toBe(3);
     // Company A's call ID with company B's numbers is refused.
@@ -779,6 +796,79 @@ describe('platform telephony', () => {
     );
     expect((await hook(token, randomUUID())).status).toBe(404);
     expect((await hook(`${token}x`, callA.providerBindId!)).status).toBe(401);
+  });
+
+  it('charges a shared supplier seat to the first company once across the platform', async () => {
+    await configureLine(h, f, 'YUNSHENG', { seatMonthlyCost: '10.00' });
+    await bind(f.employee.memberId, '13911113002');
+    await h.adminDatabase.telephonyMemberBinding.create({
+      data: {
+        tenantId: f.tenantB.id,
+        memberId: f.tenantBAdmin.memberId,
+        seatId: '13911113002',
+        seatCreatedAt: new Date('2020-01-01T00:00:00Z'),
+      },
+    });
+    const month = read<Company>(
+      await http.get(company(), platform),
+    ).month.slice(0, 7);
+    const report = await http.get(
+      `/api/v1/platform/telephony-report?month=${month}`,
+      platform,
+    );
+    expect(report.status).toBe(200);
+    expect(report.body).toMatchObject({
+      rows: [
+        { tenantId: f.tenantB.id, seatCost: '10.00', seatsProvisioned: 1 },
+      ],
+      total: { cost: '10.00' },
+    });
+  });
+
+  it('keeps earlier month costs and counts both supplier users after a phone replacement', async () => {
+    await configureLine(h, f, 'YUNSHENG', { seatMonthlyCost: '10.00' });
+    await h.adminDatabase.telephonyMemberBinding.create({
+      data: {
+        tenantId: f.tenantA.id,
+        memberId: f.employee.memberId,
+        seatId: '13911113002',
+        seatCreatedAt: new Date('2020-01-01T00:00:00Z'),
+        enabled: true,
+        phone: '13911113002',
+      },
+    });
+    const report = (month: string) =>
+      http.get(`/api/v1/platform/telephony-report?month=${month}`, platform);
+    const historic = (await report('2020-02')).body as unknown;
+    expect(historic).toMatchObject({ total: { cost: '10.00' } });
+    const plan = await createPlan(h, f);
+    await assignPlan(h, f, f.tenantA.id, plan.id);
+    config().set('TELEPHONY_LIVE_ENABLED', 'true');
+    const provider = h.app.get(YunshengProvider);
+    jest.spyOn(provider, 'addUser').mockResolvedValue(undefined);
+    jest.spyOn(provider, 'useCallback').mockResolvedValue(undefined);
+    const member = `${base()}/members/${f.employee.memberId}`;
+    await http
+      .patch(
+        member,
+        { version: 1, enabled: true, phone: '13911113003' },
+        f.admin.cookie,
+      )
+      .expect(200);
+    expect((await report('2020-02')).body).toEqual(historic);
+    const month = read<Company>(
+      await http.get(company(), platform),
+    ).month.slice(0, 7);
+    const now = (await report(month)).body as unknown;
+    expect(now).toMatchObject({ total: { cost: '20.00' } });
+    await http
+      .patch(
+        member,
+        { version: 2, enabled: true, phone: '13911113002' },
+        f.admin.cookie,
+      )
+      .expect(200);
+    expect((await report(month)).body).toEqual(now);
   });
 
   it('reports revenue, cost and margin, using the last plan of the month', async () => {

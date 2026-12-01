@@ -771,6 +771,84 @@ describe('tenant telephony', () => {
       config.set('TELEPHONY_LIVE_ENABLED', 'false');
     }
   });
+  it('recovers a lost dial reply by its echoed call ID, billing concurrent retries once', async () => {
+    await setup('YUNSHENG');
+    const config = h.app.get(ConfigService);
+    config.set('TELEPHONY_LIVE_ENABLED', 'true');
+    const spy = jest
+      .spyOn(h.app.get(YunshengProvider), 'dial')
+      .mockResolvedValue({
+        status: 'UNKNOWN',
+        providerBindId: null,
+        failureReason: null,
+      });
+    try {
+      const requestId = randomUUID();
+      const unknown = json(await dial({ requestId }));
+      expect(unknown.status).toBe('UNKNOWN');
+      const bindId = randomUUID();
+      const echo = { notifyData: unknown.id };
+      expect((await callback(bindId)).status).toBe(404);
+      expect(
+        (await callback(bindId, { ...echo, telA: '13911113004' })).status,
+      ).toBe(403);
+      expect(
+        (await callback(bindId, { ...echo, telB: '13911113004' })).status,
+      ).toBe(403);
+      const replies = await Promise.all([
+        callback(bindId, echo),
+        callback(bindId, echo),
+      ]);
+      expect(replies.map((reply) => reply.status)).toEqual([200, 200]);
+      expect((await callback(bindId)).status).toBe(200);
+      expect((await callback(randomUUID(), echo)).status).toBe(403);
+      expect(json(await dial({ requestId }))).toMatchObject({
+        id: unknown.id,
+        status: 'CONNECTED',
+      });
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(
+        await h.adminDatabase.telephonyCall.findUniqueOrThrow({
+          where: { id: unknown.id },
+        }),
+      ).toMatchObject({ providerBindId: bindId, billedMinutes: 1 });
+      expect(
+        await h.adminDatabase.recordActivity.count({
+          where: { tenantId: f.tenantA.id, recordId: f.ownedRecord.id },
+        }),
+      ).toBe(1);
+      const months = await h.adminDatabase.telephonyTenantMonth.findMany({
+        where: { tenantId: f.tenantA.id },
+      });
+      expect(months.map((month) => month.usedMinutes)).toEqual([1]);
+    } finally {
+      spy.mockRestore();
+      config.set('TELEPHONY_LIVE_ENABLED', 'false');
+    }
+  });
+
+  it('keeps an early callback when the dial later times out', async () => {
+    await setup('YUNSHENG');
+    const config = h.app.get(ConfigService);
+    config.set('TELEPHONY_LIVE_ENABLED', 'true');
+    const bindId = randomUUID();
+    const spy = jest
+      .spyOn(h.app.get(YunshengProvider), 'dial')
+      .mockImplementation(async (_account, call) => {
+        await callback(bindId, { notifyData: call.callId }).expect(200);
+        return { status: 'UNKNOWN', providerBindId: null, failureReason: null };
+      });
+    try {
+      const response = await dial();
+      expect(response.status).toBe(201);
+      expect(json(response).status).toBe('CONNECTED');
+      expect((await callback(bindId)).status).toBe(200);
+    } finally {
+      spy.mockRestore();
+      config.set('TELEPHONY_LIVE_ENABLED', 'false');
+    }
+  });
+
   it('stops dialing a field the administrator no longer allows, keeping its history', async () => {
     await setup();
     const call = await dial();
@@ -815,6 +893,10 @@ describe('tenant telephony', () => {
         where: { id: json(response).id },
       });
       expect(saved.providerBindId).toBeNull();
+      // These members dialed the same numbers. The bind ID must still belong to its original caller.
+      await callback(otherCall.providerBindId!, {
+        notifyData: saved.id,
+      }).expect(403);
       expect((await callback(otherCall.providerBindId!)).status).toBe(200);
       expect(
         (await get(`${base()}/calls/${json(response).id}`)).body,

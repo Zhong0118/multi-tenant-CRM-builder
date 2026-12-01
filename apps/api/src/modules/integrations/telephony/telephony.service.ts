@@ -631,24 +631,16 @@ export class TelephonyService {
           callId: call.id,
         });
         call = await this.runner.withTenant(context, async (tx) => {
-          await tx.$queryRaw`SELECT id FROM telephony_calls WHERE tenant_id = ${context.tenantId}::uuid AND id = ${call.id}::uuid FOR UPDATE`;
-          const current = await tx.telephonyCall.findUniqueOrThrow({
-            where: { id: call.id },
-          });
+          const current = await this.lockCall(tx, context.tenantId, call.id);
+          // A callback may have already bound and concluded this exact call.
+          if (current.providerBindId) return current;
           // A manual close may have ended the call meanwhile; keep that status
           // but still attach the supplier ID so a late outcome can find it.
           const status =
             current.status === 'REQUESTED' ? outcome.status : current.status;
-          if (outcome.providerBindId)
-            await this.lock(tx, `telephony-bind:${outcome.providerBindId}`);
-          // One supplier account serves every company: a supplier ID already
-          // used anywhere is ambiguous, so do not attach it.
-          const [owner] = outcome.providerBindId
-            ? await tx.$queryRaw<
-                Array<{ tenant_id: string | null }>
-              >`SELECT telephony_route_bind(${outcome.providerBindId})::text AS tenant_id`
-            : [];
-          const collision = Boolean(owner?.tenant_id);
+          const collision = outcome.providerBindId
+            ? await this.bindTaken(tx, outcome.providerBindId)
+            : false;
           return tx.telephonyCall.update({
             where: { id: call.id },
             data: collision
@@ -668,13 +660,7 @@ export class TelephonyService {
    */
   async closeCall(context: TenantContext, callId: string) {
     const call = await this.runner.withTenant(context, async (tx) => {
-      const rows = await tx.$queryRaw<
-        Array<{ id: string }>
-      >`SELECT id FROM telephony_calls WHERE tenant_id = ${context.tenantId}::uuid AND id = ${callId}::uuid FOR UPDATE`;
-      if (!rows.length) throw new ApiException('RECORD_NOT_FOUND', 404);
-      const current = await tx.telephonyCall.findUniqueOrThrow({
-        where: { id: callId },
-      });
+      const current = await this.lockCall(tx, context.tenantId, callId);
       if (
         context.role !== 'TENANT_ADMIN' &&
         current.actorMemberId !== context.memberId
@@ -904,17 +890,23 @@ export class TelephonyService {
     };
   }
 
-  /** Which company a supplier call ID belongs to; unknown IDs are 404 so the supplier retries. */
-  private async routeBind(bindId: string) {
-    const [row] = await this.runner.withUser(
-      ZERO_UUID,
-      (tx) =>
-        tx.$queryRaw<
-          Array<{ tenant_id: string | null }>
-        >`SELECT telephony_route_bind(${bindId})::text AS tenant_id`,
-    );
-    if (!row?.tenant_id) throw new ApiException('RECORD_NOT_FOUND', 404);
-    return row.tenant_id;
+  private async lockCall(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    callId: string,
+  ) {
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM telephony_calls WHERE tenant_id = ${tenantId}::uuid AND id = ${callId}::uuid FOR UPDATE`;
+    if (!rows.length) throw new ApiException('RECORD_NOT_FOUND', 404);
+    return tx.telephonyCall.findUniqueOrThrow({ where: { id: callId } });
+  }
+
+  /** Called after locking the call row, in both the dial and callback paths. */
+  private async bindTaken(tx: Prisma.TransactionClient, bindId: string) {
+    await this.lock(tx, `telephony-bind:${bindId}`);
+    const [owner] = await tx.$queryRaw<Array<{ taken: boolean }>>`
+      SELECT telephony_route_bind(${bindId}) IS NOT NULL AS taken`;
+    return owner.taken;
   }
 
   /**
@@ -928,38 +920,44 @@ export class TelephonyService {
     const endedAt = parseSupplierTime(input.endTime);
     if (beganAt && endedAt && endedAt < beganAt)
       throw new ApiException('VALIDATION_FAILED', 400);
-    const tenantId = await this.routeBind(input.bindId);
-    return this.runner.withTenant(this.hookContext(tenantId), async (tx) => {
-      const call = await this.lockByBindId(tx, tenantId, input.bindId);
-      if (call.callerPhone !== caller || call.calleePhone !== callee)
-        throw new ApiException('WORKSPACE_FORBIDDEN', 403);
-      await this.merge(tx, call, {
-        // The push has no answered flag: any talk time means it was answered.
-        status: input.duration > 0 ? 'CONNECTED' : 'NOT_CONNECTED',
-        recordingUrl: recordingUrl(input.preRecordUrl),
-        durationSeconds: input.duration,
-        beganAt,
-        endedAt,
-      });
-      return { code: 200, message: 'success' };
-    });
-  }
-
-  private async lockByBindId(
-    tx: Prisma.TransactionClient,
-    tenantId: string,
-    bindId: string,
-  ) {
-    const calls = await tx.$queryRaw<
-      Array<{ id: string }>
-    >`SELECT id FROM telephony_calls WHERE tenant_id = ${tenantId}::uuid AND provider_bind_id = ${bindId} FOR UPDATE`;
-    if (!calls.length) throw new ApiException('RECORD_NOT_FOUND', 404);
-    const call = await tx.telephonyCall.findUniqueOrThrow({
-      where: { id: calls[0].id },
-    });
-    if (call.mode !== 'YUNSHENG')
-      throw new ApiException('WORKSPACE_FORBIDDEN', 403);
-    return call;
+    const [target] = await this.runner.withUser(
+      ZERO_UUID,
+      (tx) =>
+        tx.$queryRaw<Array<{ tenant_id: string; call_id: string }>>`
+        SELECT tenant_id, call_id FROM telephony_hook_target(${input.bindId}, ${input.notifyData || null}::uuid)`,
+    );
+    if (!target) throw new ApiException('RECORD_NOT_FOUND', 404);
+    return this.runner.withTenant(
+      this.hookContext(target.tenant_id),
+      async (tx) => {
+        const call = await this.lockCall(tx, target.tenant_id, target.call_id);
+        if (
+          call.mode !== 'YUNSHENG' ||
+          call.callerPhone !== caller ||
+          call.calleePhone !== callee
+        )
+          throw new ApiException('WORKSPACE_FORBIDDEN', 403);
+        if (call.providerBindId !== input.bindId) {
+          if (
+            call.providerBindId ||
+            !input.notifyData ||
+            !['REQUESTED', 'UNKNOWN', 'ENDED'].includes(call.status) ||
+            (await this.bindTaken(tx, input.bindId))
+          )
+            throw new ApiException('WORKSPACE_FORBIDDEN', 403);
+        }
+        await this.merge(tx, call, {
+          // The push has no answered flag: any talk time means it was answered.
+          status: input.duration > 0 ? 'CONNECTED' : 'NOT_CONNECTED',
+          providerBindId: input.bindId,
+          recordingUrl: recordingUrl(input.preRecordUrl),
+          durationSeconds: input.duration,
+          beganAt,
+          endedAt,
+        });
+        return { code: 200, message: 'success' };
+      },
+    );
   }
 
   private async merge(
@@ -967,6 +965,7 @@ export class TelephonyService {
     call: TelephonyCall,
     result: {
       status: string;
+      providerBindId?: string;
       recordingUrl: string | null;
       durationSeconds: number | null;
       beganAt: Date | null;
@@ -987,6 +986,7 @@ export class TelephonyService {
       where: { id: call.id },
       data: {
         status,
+        providerBindId: result.providerBindId,
         activityId,
         ...(result.recordingUrl ? { recordingUrl: result.recordingUrl } : {}),
         ...(!final

@@ -16,6 +16,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -209,6 +210,13 @@ export class TelephonyCallPageResponseDto {
 // 云升 话单推送, to the URL set in the 云升 back office. The credential is a
 // Bearer header or the URL's `token` query. Fields not listed are ignored.
 export class TelephonyHookDto {
+  @ApiPropertyOptional({
+    description: '拨号时传给云升的通话 UUID，可为空字符串。',
+  })
+  @IsOptional()
+  @ValidateIf((_object, value: unknown) => value !== '')
+  @IsUUID()
+  notifyData?: string;
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(200) bindId!: string;
   @ApiProperty() @IsString() @MaxLength(20) telA!: string;
   @ApiProperty() @IsString() @MaxLength(20) telB!: string;

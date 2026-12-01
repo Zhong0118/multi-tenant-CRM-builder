@@ -6115,6 +6115,8 @@ export interface components {
       duration: number;
       /** @example 2021-08-01 20:22:20 */
       endTime?: string;
+      /** @description 拨号时传给云升的通话 UUID，可为空字符串。 */
+      notifyData?: string;
       preRecordUrl?: string;
       /** @example 2021-08-01 20:22:00 */
       startTime?: string;
