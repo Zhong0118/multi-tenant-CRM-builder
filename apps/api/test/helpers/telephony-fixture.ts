@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import {
   CRITICAL_TENANT_A,
@@ -13,6 +13,11 @@ export const TELEPHONY_KEYRING = JSON.stringify({
   keys: { 'telephony-test': Buffer.alloc(32, 7).toString('base64') },
 });
 export const TEST_PLAN_PREFIX = 'e2e 通话 ';
+export const TEST_APP_KEY = '1000000000000000001';
+export const VERIFIED_CALLBACK = {
+  callbackNumber: '17000000001',
+  callbackAccountRef: createHash('sha256').update(TEST_APP_KEY).digest('hex'),
+};
 const LINE = '/api/v1/platform/telephony-settings';
 
 /** Refuses to run anywhere but a local throwaway test database. */
@@ -127,7 +132,7 @@ export async function configureLine(
     {
       version: (current.body as { version: number }).version,
       mode,
-      appKey: '1422832624599883777',
+      appKey: TEST_APP_KEY,
       appSecret: 'platform-secret',
       ...extra,
     },

@@ -81,7 +81,7 @@ describe('telephony provider boundary', () => {
 
 describe('yunsheng line', () => {
   const account = {
-    appKey: '1422832624599883777',
+    appKey: 'test-key',
     appSecret: 'app-secret',
     origin: 'https://yunsheng.example',
   };
@@ -230,6 +230,143 @@ describe('yunsheng line', () => {
       'https://yunsheng.example/admin/base/open-api/update-call-type',
     );
     expect(sent(mode).body).toMatchObject({ telA: '13900000000', mode: '1' });
+  });
+
+  it('keeps a callback number already assigned by the supplier', async () => {
+    const transport = reply({
+      code: '0',
+      data: {
+        townerNums: [
+          { mode: 0, num: '17000000000' },
+          { mode: 1, num: '' },
+          { mode: 1, num: '17000000009' },
+        ],
+        numList: [{ mode: '1', num: '17000000001', useCount: 0 }],
+      },
+    });
+    await expect(
+      provider.ensureCallbackNumber(account, '13900000000', transport),
+    ).resolves.toBe('17000000009');
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(sent(transport)).toEqual({
+      url: 'https://yunsheng.example/admin/base/open-api/query-num',
+      contentType: 'application/json;charset=utf-8',
+      body: {
+        appKey: account.appKey,
+        telA: '13900000000',
+        mode: '1',
+        sign: createHash('md5')
+          .update(`app-secretappKey${account.appKey}mode1telA13900000000`)
+          .digest('hex')
+          .toUpperCase(),
+      },
+    });
+    expect(transport.mock.calls[0]).toContainEqual(
+      expect.objectContaining({ method: 'POST' }),
+    );
+  });
+
+  it('binds a least-used callback number with a stable tie break', async () => {
+    const transport = reply({ code: 0, data: '切换成功' });
+    transport.mockResolvedValueOnce(
+      Response.json({
+        code: 0,
+        data: {
+          townerNums: [{ mode: 2, num: '17000000000' }],
+          numList: [
+            { mode: '0', num: '17000000001', useCount: 0 },
+            { mode: '1', num: '17000000006', useCount: 3 },
+            { mode: 1, num: '17000000007', useCount: 2 },
+            { mode: '1', num: '17000000005', useCount: 2 },
+            { mode: '1', num: '17000000002', useCount: -1 },
+            { mode: 1, num: '17000000001' },
+            { mode: 1, num: 'invalid number', useCount: 0 },
+            { mode: 1, num: '17000000003', useCount: null },
+            { mode: 1, num: '17000000004', useCount: 0.5 },
+          ],
+        },
+      }),
+    );
+    await expect(
+      provider.ensureCallbackNumber(account, '13900000000', transport),
+    ).resolves.toBe('17000000005');
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(sent(transport, 1)).toEqual({
+      url: 'https://yunsheng.example/admin/base/open-api/update-num',
+      contentType: 'application/json;charset=utf-8',
+      body: {
+        appKey: account.appKey,
+        telA: '13900000000',
+        telX: '17000000005',
+        sign: createHash('md5')
+          .update(
+            `app-secretappKey${account.appKey}telA13900000000telX17000000005`,
+          )
+          .digest('hex')
+          .toUpperCase(),
+      },
+    });
+    expect(transport.mock.calls[1]).toContainEqual(
+      expect.objectContaining({ method: 'POST' }),
+    );
+  });
+
+  it.each([
+    null,
+    { numList: [{ mode: 1, num: '17000000001', useCount: 0 }] },
+    { townerNums: {}, numList: [] },
+    {
+      townerNums: [
+        { mode: 1, num: '17000000002' },
+        { mode: '1', num: '17000000003' },
+      ],
+      numList: [],
+    },
+    {
+      townerNums: [{ mode: 'corrupt', num: '17000000000' }],
+      numList: [{ mode: 1, num: '17000000001', useCount: 0 }],
+    },
+    {
+      townerNums: [{ mode: 1, num: '' }],
+      numList: [{ mode: 1, num: '17000000001', useCount: 0 }],
+    },
+    { townerNums: [], numList: null },
+    { townerNums: [], numList: [] },
+    { townerNums: [], numList: [{ mode: '1', num: ' ', useCount: 0 }] },
+    {
+      townerNums: [],
+      numList: [{ mode: '0', num: '17000000001', useCount: 0 }],
+    },
+  ])(
+    'rejects invalid assignments and unavailable pools without updating',
+    async (data) => {
+      const transport = reply({ code: 0, data });
+      await expect(
+        provider.ensureCallbackNumber(account, '13900000000', transport),
+      ).rejects.toBeInstanceOf(YunshengError);
+      expect(transport).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('reports a query refusal and a binding refusal', async () => {
+    const transport = reply({ code: 1, msg: '没有小号权限' });
+    await expect(
+      provider.ensureCallbackNumber(account, '13900000000', transport),
+    ).rejects.toMatchObject({ reason: '没有小号权限' });
+    expect(transport).toHaveBeenCalledTimes(1);
+    transport.mockResolvedValueOnce(
+      Response.json({
+        code: 0,
+        data: {
+          townerNums: [],
+          numList: [{ mode: '1', num: '17000000001', useCount: 0 }],
+        },
+      }),
+    );
+    await expect(
+      provider.ensureCallbackNumber(account, '13900000000', transport),
+    ).rejects.toMatchObject({ reason: '没有小号权限' });
+    expect(sent(transport, 2).url).toMatch(/update-num$/);
   });
 
   it('turns a refusal, an outage or a broken reply into a readable error', async () => {

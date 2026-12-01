@@ -6056,13 +6056,14 @@ export interface components {
       totals: components["schemas"]["TeamActivityCountsDto"];
     };
     TelephonyBindingResponseDto: {
+      callbackNumber: string | null;
       displayName: string;
       enabled: boolean;
       memberId: string;
       phone: string;
       seatError: string | null;
       /** @enum {string} */
-      seatStatus: "NONE" | "READY" | "FAILED";
+      seatStatus: "NONE" | "PENDING" | "READY" | "FAILED";
       status: string;
       version: number;
     };
@@ -6217,6 +6218,8 @@ export interface components {
     };
     TelephonySettingsResponseDto: {
       lineReady: boolean;
+      /** @enum {string} */
+      mode: "MOCK" | "YUNSHENG";
       phoneFields: components["schemas"]["TelephonyPhoneFieldsDto"][];
       plan: components["schemas"]["TelephonyPlanSummaryDto"] | null;
       usage: components["schemas"]["TelephonyUsageDto"];

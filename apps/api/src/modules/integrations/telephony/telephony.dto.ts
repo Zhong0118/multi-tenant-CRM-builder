@@ -38,7 +38,7 @@ export const TELEPHONY_REASONS = [
   'MEMBER_NOT_CONFIGURED',
 ] as const;
 export type TelephonyReason = (typeof TELEPHONY_REASONS)[number];
-export const SEAT_STATUSES = ['NONE', 'READY', 'FAILED'] as const;
+export const SEAT_STATUSES = ['NONE', 'PENDING', 'READY', 'FAILED'] as const;
 export class TelephonyPhoneFieldsDto {
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(64) objectCode!: string;
   @ApiProperty({ type: [String] })
@@ -74,6 +74,7 @@ export class TelephonyUsageDto {
 }
 /** What a company administrator sees: never money or the platform account. */
 export class TelephonySettingsResponseDto {
+  @ApiProperty({ enum: TELEPHONY_MODES }) mode!: 'MOCK' | 'YUNSHENG';
   @ApiProperty() version!: number;
   @ApiProperty({ type: [TelephonyPhoneFieldsDto] })
   phoneFields!: TelephonyPhoneFieldsDto[];
@@ -95,7 +96,8 @@ export class TelephonyBindingResponseDto {
   @ApiProperty() enabled!: boolean;
   @ApiProperty() phone!: string;
   @ApiProperty({ enum: SEAT_STATUSES }) seatStatus!:
-    'NONE' | 'READY' | 'FAILED';
+    'NONE' | 'PENDING' | 'READY' | 'FAILED';
+  @ApiProperty({ type: String, nullable: true }) callbackNumber!: string | null;
   /** The supplier's reason when creating or updating the seat failed. */
   @ApiProperty({ type: String, nullable: true }) seatError!: string | null;
 }

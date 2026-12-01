@@ -8500,6 +8500,10 @@
       },
       "TelephonyBindingResponseDto": {
         "properties": {
+          "callbackNumber": {
+            "nullable": true,
+            "type": "string"
+          },
           "displayName": {
             "type": "string"
           },
@@ -8517,7 +8521,7 @@
             "type": "string"
           },
           "seatStatus": {
-            "enum": ["NONE", "READY", "FAILED"],
+            "enum": ["NONE", "PENDING", "READY", "FAILED"],
             "type": "string"
           },
           "status": {
@@ -8535,6 +8539,7 @@
           "enabled",
           "phone",
           "seatStatus",
+          "callbackNumber",
           "seatError"
         ],
         "type": "object"
@@ -9033,6 +9038,10 @@
           "lineReady": {
             "type": "boolean"
           },
+          "mode": {
+            "enum": ["MOCK", "YUNSHENG"],
+            "type": "string"
+          },
           "phoneFields": {
             "items": {
               "$ref": "#/components/schemas/TelephonyPhoneFieldsDto"
@@ -9055,7 +9064,14 @@
             "type": "number"
           }
         },
-        "required": ["version", "phoneFields", "plan", "usage", "lineReady"],
+        "required": [
+          "mode",
+          "version",
+          "phoneFields",
+          "plan",
+          "usage",
+          "lineReady"
+        ],
         "type": "object"
       },
       "TelephonyUsageDto": {

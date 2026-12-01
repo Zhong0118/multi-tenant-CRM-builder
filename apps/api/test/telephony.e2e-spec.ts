@@ -19,6 +19,8 @@ import {
   createPlan,
   promotePlatformAdmin,
   TELEPHONY_KEYRING,
+  TEST_APP_KEY,
+  VERIFIED_CALLBACK,
 } from './helpers/telephony-fixture';
 
 jest.setTimeout(120_000);
@@ -130,6 +132,7 @@ describe('tenant telephony', () => {
         enabled: true,
         seatId: '13911113002',
         phone: '13911113002',
+        ...(mode === 'YUNSHENG' ? VERIFIED_CALLBACK : {}),
         seatCreatedAt: new Date(),
       },
     });
@@ -740,6 +743,54 @@ describe('tenant telephony', () => {
     expect(json(result).items).toHaveLength(1);
     expect(json(result).items[0].id).toBe(allowed.id);
   });
+  it.each([false, true])(
+    'rechecks a supplier-reported missing callback number while respecting a newer seat save (%s)',
+    async (reconfigured) => {
+      await setup('YUNSHENG');
+      const config = h.app.get(ConfigService);
+      config.set('TELEPHONY_LIVE_ENABLED', 'true');
+      const spy = jest
+        .spyOn(h.app.get(YunshengProvider), 'dial')
+        .mockImplementation(async () => {
+          const where = {
+            tenantId_memberId: {
+              tenantId: f.tenantA.id,
+              memberId: f.employee.memberId,
+            },
+          };
+          if (reconfigured)
+            await h.adminDatabase.telephonyMemberBinding.update({
+              where,
+              data: {
+                version: { increment: 1 },
+                callbackNumber: '17000000002',
+              },
+            });
+          return {
+            status: 'FAILED',
+            providerBindId: null,
+            failureReason: '用户未绑定中间号',
+          };
+        });
+      try {
+        expect((await dial()).body).toMatchObject({
+          status: 'FAILED',
+          failureReason: '用户未绑定中间号',
+        });
+        expect(
+          (await get(`${base()}/runtime`, f.employee.cookie)).body,
+        ).toMatchObject({
+          available: reconfigured,
+          reason: reconfigured ? null : 'MEMBER_NOT_CONFIGURED',
+        });
+        if (!reconfigured) expect((await dial()).status).toBe(503);
+        expect(spy).toHaveBeenCalledTimes(1);
+      } finally {
+        spy.mockRestore();
+        config.set('TELEPHONY_LIVE_ENABLED', 'false');
+      }
+    },
+  );
   it('persists ambiguous submission as UNKNOWN, does not retry, rejects other calls', async () => {
     await setup('YUNSHENG');
     const config = h.app.get(ConfigService);
@@ -1067,7 +1118,7 @@ describe('tenant telephony', () => {
       });
       expect(spy).toHaveBeenCalledWith(
         {
-          appKey: '1422832624599883777',
+          appKey: TEST_APP_KEY,
           appSecret: 'platform-secret',
           origin: 'https://68.yunshengscrm.com',
         },

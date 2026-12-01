@@ -7,7 +7,7 @@ export function seatUsable(seatId: string, mode: LineMode) {
   return Boolean(seatId) && (mode === 'MOCK' || !seatId.startsWith('MOCK-'));
 }
 /** The line knows a user by its phone, so the seat ID is that phone. */
-export type Seat = { seatId: string };
+export type Seat = { seatId: string; callbackNumber: string | null };
 
 @Injectable()
 export class TelephonySeats {
@@ -26,26 +26,37 @@ export class TelephonySeats {
     member: { name: string },
     phone: string,
   ): Promise<Seat> {
-    if (line.mode === 'MOCK') return { seatId: `MOCK-${phone}` };
-    if (current?.seatId === phone) return { seatId: phone };
-    // A new phone gets its own user. The old user stays on the line: another
-    // member, or the same person at another company, may still dial with it.
+    if (line.mode === 'MOCK')
+      return { seatId: `MOCK-${phone}`, callbackNumber: null };
     const account = this.line.account(line);
-    try {
-      await this.provider.addUser(account, {
-        realName: member.name,
-        mobile: phone,
-      });
-    } catch (error) {
-      if (!(error instanceof YunshengError)) throw error;
-      // An earlier attempt may have added the user without saving it, or the
-      // same person dials for another company: use the user if the line has it.
-      await this.provider.useCallback(account, phone).catch(() => {
-        throw error;
-      });
-      return { seatId: phone };
+    let addError: YunshengError | undefined;
+    let userProvisioned = false;
+    if (current?.seatId !== phone) {
+      try {
+        await this.provider.addUser(account, {
+          realName: member.name,
+          mobile: phone,
+        });
+        userProvisioned = true;
+      } catch (error) {
+        if (!(error instanceof YunshengError)) throw error;
+        // An earlier attempt or another company may already have added this user.
+        addError = error;
+      }
     }
-    await this.provider.useCallback(account, phone);
-    return { seatId: phone };
+    try {
+      await this.provider.useCallback(account, phone);
+      userProvisioned = true;
+      const callbackNumber = await this.provider.ensureCallbackNumber(
+        account,
+        phone,
+      );
+      return { seatId: phone, callbackNumber };
+    } catch (error) {
+      if (!userProvisioned && addError) throw addError;
+      if (userProvisioned && error instanceof YunshengError)
+        throw new YunshengError(error.reason, true);
+      throw error;
+    }
   }
 }

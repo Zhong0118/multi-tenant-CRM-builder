@@ -50,13 +50,14 @@ export function serviceStatus(
 }
 
 /** A member's seat in a few words: whether the line made one and the phone it rings. */
-function seatText(binding: TelephonyBinding) {
+function seatText(binding: TelephonyBinding, mode: TelephonySettings["mode"]) {
   if (binding.seatStatus === "FAILED")
     return `建坐席失败：${binding.seatError ?? "线路没有说明原因"}`;
+  if (binding.seatStatus === "PENDING") return "回拨小号待核验";
   if (binding.seatStatus === "READY")
-    return `已建坐席 · ${formatPhone(binding.phone)}`;
+    return `${mode === "MOCK" ? "模拟坐席" : "已建坐席"} · 接听手机 ${formatPhone(binding.phone)}`;
   return binding.phone
-    ? `未建坐席 · ${formatPhone(binding.phone)}`
+    ? `未建坐席 · 接听手机 ${formatPhone(binding.phone)}`
     : "未建坐席";
 }
 
@@ -102,15 +103,21 @@ export function TelephonySettingsPage({
   const [error, setError] = useState<string>();
   const [editing, setEditing] = useState<TelephonyBinding>();
 
+  const editMember = (binding: TelephonyBinding) => {
+    setError(undefined);
+    setEditing(binding);
+  };
   const fail = (cause: unknown) => {
     const apiError = toApiError(cause);
     // A full seat list is a 409 too, but its message says what to do.
+    const conflict = apiError.status === 409 && !apiError.fieldErrors.telephony;
     setError(
-      apiError.status === 409 && !apiError.fieldErrors.telephony
+      conflict
         ? "设置刚被其他管理员修改，已刷新为最新内容，请再试一次。"
         : apiError.message,
     );
     void settings.refetch();
+    return { apiError, conflict };
   };
   const save = useMutation({
     mutationFn: (phoneFields: TelephonySettingsInput["phoneFields"]) =>
@@ -154,10 +161,33 @@ export function TelephonySettingsPage({
       setEditing(undefined);
       toast.success("已保存");
     },
-    onError: (cause) => {
-      fail(cause);
-      // A refused seat is saved with the supplier's reason.
-      void members.refetch();
+    onError: async (cause, attempted) => {
+      const { apiError, conflict } = fail(cause);
+      const latest = await members.refetch();
+      if (!latest.isSuccess) return;
+      const saved = latest.data.members.find(
+        (entry) => entry.memberId === attempted.memberId,
+      );
+      if (!saved) return;
+      setEditing((draft) => {
+        if (
+          draft?.memberId !== attempted.memberId ||
+          draft.version !== attempted.version
+        )
+          return draft;
+        if (conflict) return saved;
+        // A first refusal saves only its reason. Keep the draft phone for the retry.
+        if (
+          apiError.fieldErrors.seat?.includes("TELEPHONY_SEAT_FAILED") &&
+          draft.version === 0 &&
+          saved.version === 1 &&
+          saved.seatStatus === "FAILED" &&
+          !saved.enabled &&
+          !saved.phone
+        )
+          return { ...draft, version: saved.version };
+        return draft;
+      });
     },
   });
 
@@ -236,20 +266,21 @@ export function TelephonySettingsPage({
       }))
       .filter((entry) => entry.fieldKeys.length);
   const bindings = members.data?.members ?? [];
+  const errorNotice = error ? (
+    <Alert
+      className={styles.alert}
+      type="error"
+      showIcon
+      closable
+      title={error}
+      onClose={() => setError(undefined)}
+    />
+  ) : null;
 
   return (
     <Page width="settings">
       {header}
-      {error ? (
-        <Alert
-          className={styles.alert}
-          type="error"
-          showIcon
-          closable
-          title={error}
-          onClose={() => setError(undefined)}
-        />
-      ) : null}
+      {editing ? null : errorNotice}
       <div className={styles.grid}>
         <div className={styles.column}>
           <PageSection title="套餐和用量">
@@ -289,7 +320,7 @@ export function TelephonySettingsPage({
             </div>
           </PageSection>
 
-          <PageSection title="可拨打的号码">
+          <PageSection title="可拨打的客户字段">
             <div className={styles.group}>
               {objects.isError ? (
                 <LoadError
@@ -366,7 +397,7 @@ export function TelephonySettingsPage({
                     <button
                       type="button"
                       className={styles.memberMain}
-                      onClick={() => setEditing(binding)}
+                      onClick={() => editMember(binding)}
                     >
                       <span className={styles.memberName}>
                         {binding.displayName}
@@ -381,7 +412,7 @@ export function TelephonySettingsPage({
                             : styles.muted
                         }
                       >
-                        {seatText(binding)}
+                        {seatText(binding, state.mode)}
                       </span>
                     </button>
                     <Switch
@@ -394,7 +425,7 @@ export function TelephonySettingsPage({
                       }
                       onChange={(enabled) =>
                         enabled && !dialable(binding.phone)
-                          ? setEditing({ ...binding, enabled })
+                          ? editMember({ ...binding, enabled })
                           : saveMember.mutate({ ...binding, enabled })
                       }
                     />
@@ -424,10 +455,15 @@ export function TelephonySettingsPage({
       >
         {editing ? (
           <Form layout="vertical" className={styles.modalForm}>
+            {errorNotice}
             <Form.Item
               label="接听手机"
               htmlFor="seat-phone"
-              help="拨号时线路先回拨这个手机。保存时自动在线路上建坐席。"
+              help={
+                state.mode === "YUNSHENG" && editing.enabled
+                  ? "接听手机可与登录号不同。当前线路仅支持电信。开通前请向云升确认接听号码资格，正式加白由云升服务群办理。"
+                  : "填写员工接听电话的手机，可与登录号不同。"
+              }
             >
               <Input
                 id="seat-phone"
@@ -441,6 +477,16 @@ export function TelephonySettingsPage({
                 }
               />
             </Form.Item>
+            {state.mode === "YUNSHENG" && editing.callbackNumber ? (
+              <Form.Item label="回拨小号">
+                <span>{formatPhone(editing.callbackNumber)}</span>
+              </Form.Item>
+            ) : null}
+            {editing.enabled && editing.seatStatus === "PENDING" ? (
+              <p className={styles.callNote}>
+                请重新保存，核验线路分配的回拨小号。
+              </p>
+            ) : null}
             <div className={styles.modalSwitch}>
               <span>允许外呼</span>
               <Switch

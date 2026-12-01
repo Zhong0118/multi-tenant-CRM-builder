@@ -7,6 +7,8 @@ export const YUNSHENG_ORIGIN = 'https://68.yunshengscrm.com';
 const OPEN_API = '/admin/base/open-api';
 /** 回拨: the line rings the member's phone first, then the customer. */
 const CALLBACK_MODE = '1';
+// The spec uses strings for modes and numbers in its response example.
+const OTHER_MODES = new Set<unknown>([0, '0', 2, '2', 999, '999']);
 
 export function normalizePhone(value: unknown): string {
   if (typeof value !== 'string' || !/^(?:\+86)?1[3-9]\d{9}$/.test(value))
@@ -106,7 +108,10 @@ export type YunshengAccount = {
 };
 /** The line refused or could not be reached; `reason` is safe to show. */
 export class YunshengError extends Error {
-  constructor(readonly reason: string) {
+  constructor(
+    readonly reason: string,
+    readonly userProvisioned = false,
+  ) {
     super(reason);
     this.name = 'YunshengError';
   }
@@ -141,6 +146,67 @@ function codeOf(payload: Record<string, unknown>): number {
       ? Number(code)
       : NaN;
 }
+// Validate the supplier number without restricting it to member-mobile prefixes.
+function callbackNumber(value: unknown): string | null {
+  return typeof value === 'string' && /^\+?\d{7,15}$/.test(value)
+    ? value
+    : null;
+}
+
+function selectCallbackNumber(data: unknown): {
+  number: string;
+  assigned: boolean;
+} {
+  const pool = objectOf(data);
+  const invalid = '云升返回的小号分配信息无效，请稍后重试';
+  if (!Array.isArray(pool?.townerNums)) throw new YunshengError(invalid);
+  let ambiguousAssignment = false;
+  let assigned: string | undefined;
+  for (const item of pool.townerNums) {
+    const row = objectOf(item);
+    if (OTHER_MODES.has(row?.mode)) continue;
+    if (row && (row.mode === 1 || row.mode === CALLBACK_MODE)) {
+      const number = callbackNumber(row.num);
+      if (number) {
+        if (assigned && assigned !== number)
+          throw new YunshengError(
+            '该用户有多个回拨小号，请向云升确认当前使用的小号',
+          );
+        assigned = number;
+        continue;
+      }
+    }
+    ambiguousAssignment = true;
+  }
+
+  if (assigned) return { number: assigned, assigned: true };
+  if (ambiguousAssignment || !Array.isArray(pool.numList))
+    throw new YunshengError(invalid);
+  let selected: { number: string; useCount: number } | undefined;
+  for (const item of pool.numList) {
+    const row = objectOf(item);
+    if (!row || (row.mode !== 1 && row.mode !== CALLBACK_MODE)) continue;
+    const number = callbackNumber(row.num);
+    const count = row.useCount;
+    if (
+      !number ||
+      typeof count !== 'number' ||
+      !Number.isSafeInteger(count) ||
+      count < 0
+    )
+      continue;
+    if (
+      !selected ||
+      count < selected.useCount ||
+      (count === selected.useCount && number < selected.number)
+    )
+      selected = { number, useCount: count };
+  }
+  if (!selected)
+    throw new YunshengError('没有可用的回拨小号，请联系平台管理员');
+  return { number: selected.number, assigned: false };
+}
+
 /** `msg` is plain text, or JSON like {"reason":"参数不正确","fieldError":[{message}]}. */
 function messageOf(payload: Record<string, unknown>): unknown {
   const message = payload.msg ?? payload.message;
@@ -252,13 +318,35 @@ export class YunshengProvider {
     );
   }
 
+  async ensureCallbackNumber(
+    account: YunshengAccount,
+    mobile: string,
+    transport: typeof fetch = fetch,
+  ): Promise<string> {
+    const data = await this.manage(
+      account,
+      'query-num',
+      { telA: mobile, mode: CALLBACK_MODE },
+      transport,
+    );
+    const { number, assigned } = selectCallbackNumber(data);
+    if (!assigned)
+      await this.manage(
+        account,
+        'update-num',
+        { telA: mobile, telX: number },
+        transport,
+      );
+    return number;
+  }
+
   /** One signed management call; anything but `code=0` is a YunshengError. */
   private async manage(
     account: YunshengAccount,
     name: string,
     fields: Record<string, string>,
     transport: typeof fetch,
-  ): Promise<void> {
+  ): Promise<unknown> {
     let response: Response;
     try {
       response = await this.send(account, name, fields, transport);
@@ -273,6 +361,7 @@ export class YunshengProvider {
       throw new YunshengError(
         refusal(messageOf(payload), [account.appSecret]) ?? '云升拒绝了请求',
       );
+    return payload.data;
   }
 
   private send(

@@ -288,26 +288,28 @@ function CallPanel({
                 }))}
               />
             ) : (
-              <span className={styles.phone}>
-                {formatPhone(String(target.values[fieldKey]))}
-              </span>
+              <>
+                <span className={styles.phone}>
+                  {formatPhone(String(target.values[fieldKey]))}
+                </span>
+                <span className={styles.muted}>{options[0].label}</span>
+              </>
             )}
           </dd>
         </div>
         <div>
-          <dt>回拨到</dt>
+          <dt>接听手机</dt>
           <dd>
             <span className={styles.phone}>
               {formatPhone(state.callerPhone)}
             </span>
-            <span className={styles.muted}>我的手机</span>
           </dd>
         </div>
       </dl>
       <p className={styles.callNote}>
         {state.mode === "MOCK"
           ? "模拟线路：不会拨出真实电话。"
-          : "线路先打你的手机，接听后自动拨给客户。"}
+          : "线路先用回拨小号呼叫你的接听手机，接听后再拨给客户。"}
       </p>
       {error ? <Alert type="error" showIcon title={error} /> : null}
       <Button
@@ -334,7 +336,8 @@ const OUTCOME: Record<
   ACCEPTED: {
     icon: <LoadingOutlined />,
     tone: "info",
-    title: () => "正在回拨你的手机…",
+    title: (call) =>
+      call.mode === "MOCK" ? "正在模拟回拨…" : "正在回拨你的手机…",
   },
   UNKNOWN: {
     icon: <ExclamationCircleFilled />,
@@ -372,7 +375,9 @@ function CallOutcome({ call }: { call: TelephonyCall }) {
     call.status === "FAILED"
       ? (call.failureReason ?? "线路没有说明原因")
       : call.status === "ACCEPTED"
-        ? "接听后线路自动拨给客户"
+        ? call.mode === "MOCK"
+          ? "不会拨出真实电话"
+          : "接听后线路自动拨给客户"
         : call.status === "UNKNOWN"
           ? "结果到达后自动更新，不会重复拨号"
           : call.calleePhone
@@ -384,7 +389,10 @@ function CallOutcome({ call }: { call: TelephonyCall }) {
         {outcome.icon}
       </span>
       <div>
-        <strong>{outcome.title(call)}</strong>
+        <strong>
+          {call.mode === "MOCK" ? "模拟通话 · " : ""}
+          {outcome.title(call)}
+        </strong>
         {detail ? <p className={styles.muted}>{detail}</p> : null}
       </div>
     </div>

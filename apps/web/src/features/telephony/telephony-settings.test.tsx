@@ -1,4 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -23,6 +29,7 @@ const settings: TelephonySettings = {
     seatsEnabled: 1,
   },
   lineReady: true,
+  mode: "YUNSHENG",
 };
 const member = (overrides: Partial<TelephonyBinding>): TelephonyBinding => ({
   memberId: "m1",
@@ -33,24 +40,31 @@ const member = (overrides: Partial<TelephonyBinding>): TelephonyBinding => ({
   phone: "",
   seatStatus: "NONE",
   seatError: null,
+  callbackNumber: null,
   ...overrides,
 });
 
-function show(value: TelephonySettings) {
+function show(
+  value: TelephonySettings,
+  bindings = [
+    member({
+      enabled: true,
+      phone: "13911113002",
+      seatStatus: "READY",
+      callbackNumber: "00000000",
+    }),
+    member({
+      memberId: "m2",
+      displayName: "李雷",
+      phone: "13911113003",
+      seatStatus: "FAILED",
+      seatError: "手机号已被其他坐席使用",
+    }),
+    member({ memberId: "m3", displayName: "韩梅" }),
+  ],
+) {
   vi.spyOn(telephonyApi, "settings").mockResolvedValue(value);
-  vi.spyOn(telephonyApi, "members").mockResolvedValue({
-    members: [
-      member({ enabled: true, phone: "13911113002", seatStatus: "READY" }),
-      member({
-        memberId: "m2",
-        displayName: "李雷",
-        phone: "13911113003",
-        seatStatus: "FAILED",
-        seatError: "手机号已被其他坐席使用",
-      }),
-      member({ memberId: "m3", displayName: "韩梅" }),
-    ],
-  });
+  vi.spyOn(telephonyApi, "members").mockResolvedValue({ members: bindings });
   vi.spyOn(objectApi, "listAccessible").mockResolvedValue([]);
   render(
     <QueryClientProvider
@@ -69,14 +83,164 @@ describe("company telephony settings", () => {
     show(settings);
     expect(await screen.findByText("标准版")).toBeTruthy();
     expect(screen.getByText("12 / 130 分钟")).toBeTruthy();
-    for (const title of ["套餐和用量", "可拨打的号码", "成员坐席"])
+    for (const title of ["套餐和用量", "可拨打的客户字段", "成员坐席"])
       expect(screen.getByText(title)).toBeTruthy();
-    expect(await screen.findByText("已建坐席 · 139 1111 3002")).toBeTruthy();
+    expect(
+      await screen.findByText("已建坐席 · 接听手机 139 1111 3002"),
+    ).toBeTruthy();
     expect(screen.getByText("建坐席失败：手机号已被其他坐席使用")).toBeTruthy();
     expect(screen.getByText("未建坐席")).toBeTruthy();
     expect(
       screen.queryAllByText(/¥|元|appSecret|回调地址|坐席号/),
     ).toHaveLength(0);
+  });
+
+  it("identifies the employee phone and assigned callback number separately", async () => {
+    show(settings);
+    fireEvent.click(await screen.findByRole("button", { name: /孙悦/ }));
+    const editor = within(await screen.findByRole("dialog"));
+    expect(editor.getByLabelText("接听手机")).toHaveValue("13911113002");
+    expect(editor.getByText(/可与登录号不同/)).toBeTruthy();
+    expect(
+      editor.getByText(/当前线路仅支持电信.*开通前.*接听号码资格.*云升服务群/),
+    ).toBeTruthy();
+    expect(editor.getByText("回拨小号")).toBeTruthy();
+    expect(editor.getByText("00000000")).toBeTruthy();
+  });
+
+  it("lets an admin re-check a legacy seat by saving the same employee phone", async () => {
+    const pending = member({
+      phone: "13911113002",
+      enabled: true,
+      seatStatus: "PENDING",
+    });
+    const save = vi.spyOn(telephonyApi, "updateMember").mockResolvedValue({
+      ...pending,
+      version: 2,
+      seatStatus: "READY",
+      callbackNumber: "00000000",
+    });
+    show(settings, [pending]);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /孙悦.*回拨小号待核验/ }),
+    );
+    const editor = within(await screen.findByRole("dialog"));
+    expect(editor.getByText(/重新保存.*核验/)).toBeTruthy();
+    fireEvent.click(editor.getByRole("button", { name: /保\s*存/ }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith("nebula", "m1", {
+        phone: pending.phone,
+        enabled: true,
+        version: pending.version,
+      }),
+    );
+    expect(
+      await screen.findByText("已建坐席 · 接听手机 139 1111 3002"),
+    ).toBeTruthy();
+  });
+
+  it.each([
+    {
+      caseName: "retries with the version of a first-time supplier refusal",
+      refreshed: member({
+        version: 1,
+        seatStatus: "FAILED",
+        seatError: "暂无回拨小号",
+      }),
+      retryVersion: 1,
+    },
+    {
+      caseName:
+        "keeps the version guard if another admin configured the member",
+      refreshed: member({
+        version: 1,
+        enabled: true,
+        phone: "13911113003",
+        seatStatus: "READY",
+        callbackNumber: "00000000",
+      }),
+      retryVersion: 0,
+    },
+  ])("$caseName", async ({ refreshed, retryVersion }) => {
+    const phone = "13911113002";
+    const save = vi.spyOn(telephonyApi, "updateMember").mockRejectedValueOnce({
+      code: "VALIDATION_FAILED",
+      requestId: "local-request",
+      status: 400,
+      message: "云升：暂无回拨小号",
+      fieldErrors: { seat: ["TELEPHONY_SEAT_FAILED"] },
+    });
+    if (retryVersion === 1) {
+      save.mockResolvedValueOnce(
+        member({
+          version: 2,
+          enabled: true,
+          phone,
+          seatStatus: "READY",
+          callbackNumber: "00000000",
+        }),
+      );
+    } else {
+      save.mockRejectedValueOnce({
+        code: "CONFIG_VERSION_CONFLICT",
+        requestId: "local-retry",
+        status: 409,
+        message: "版本冲突",
+        fieldErrors: {},
+      });
+    }
+    show(settings, [member({ version: 0 })]);
+    fireEvent.click(await screen.findByRole("switch", { name: "孙悦外呼" }));
+    const editor = within(await screen.findByRole("dialog"));
+    fireEvent.change(editor.getByLabelText("接听手机"), {
+      target: { value: phone },
+    });
+    vi.mocked(telephonyApi.members).mockResolvedValue({ members: [refreshed] });
+    const saveButton = editor.getByRole("button", { name: /保\s*存/ });
+    fireEvent.click(saveButton);
+    await waitFor(() => expect(telephonyApi.members).toHaveBeenCalledTimes(2));
+    expect(await editor.findByText("云升：暂无回拨小号")).toBeTruthy();
+    expect(editor.getByLabelText("接听手机")).toHaveValue(phone);
+    expect(editor.getByRole("switch", { name: "允许外呼" })).toBeChecked();
+    await waitFor(() => expect(saveButton).not.toHaveClass("ant-btn-loading"));
+    fireEvent.click(saveButton);
+    await waitFor(() =>
+      expect(save).toHaveBeenNthCalledWith(2, "nebula", "m1", {
+        version: retryVersion,
+        enabled: true,
+        phone,
+      }),
+    );
+    if (retryVersion === 1) {
+      expect(
+        await screen.findByText("已建坐席 · 接听手机 139 1111 3002"),
+      ).toBeTruthy();
+    } else {
+      expect(await editor.findByText(/其他管理员修改/)).toBeTruthy();
+      await waitFor(() =>
+        expect(editor.getByLabelText("接听手机")).toHaveValue(refreshed.phone),
+      );
+    }
+  });
+
+  it("omits real-line instructions and callback numbers for a mock seat", async () => {
+    show({ ...settings, mode: "MOCK" }, [
+      member({ phone: "13911113002", enabled: true, seatStatus: "READY" }),
+    ]);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /孙悦.*模拟坐席/ }),
+    );
+    const editor = within(await screen.findByRole("dialog"));
+    expect(editor.queryByText(/电信|加白|小号|核验/)).toBeNull();
+  });
+
+  it("does not flag a disabled member who has no seat to verify", async () => {
+    show(settings, [member({})]);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /孙悦.*未建坐席/ }),
+    );
+    const editor = within(await screen.findByRole("dialog"));
+    expect(editor.queryByText(/小号|核验/)).toBeNull();
   });
 
   it("explains that the platform has not opened calling yet", async () => {

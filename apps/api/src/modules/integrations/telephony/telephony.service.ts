@@ -1,9 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Prisma } from '@crm/database';
 import { ApiException } from '../../../common/errors/api.exception';
 import type { TenantContext } from '../../../common/tenancy/tenant-context';
 import { DatabaseContextRunner } from '../../../infrastructure/database/context-runner';
+import {
+  RATE_LIMITER,
+  type CallRateLimiter,
+} from '../../../infrastructure/rate-limit/rate-limiter';
 import { AuditService } from '../../audit/audit.service';
 import { PublishedObjectService } from '../../objects/published-object.service';
 import {
@@ -63,8 +67,21 @@ const REASON_TEXT: Record<TelephonyReason, string> = {
   NOT_ENABLED: '公司未开通电话外呼',
   PLATFORM_NOT_READY: '通话线路暂不可用，请联系管理员',
   MINUTES_EXHAUSTED: '本月通话分钟已用完，请联系管理员',
-  MEMBER_NOT_CONFIGURED: '你还没有外呼坐席，请联系管理员',
+  MEMBER_NOT_CONFIGURED: '外呼坐席尚未就绪，请联系管理员',
 };
+
+function accountRef(appKey: string) {
+  return createHash('sha256').update(appKey).digest('hex');
+}
+
+function verifiedNumber(binding: TelephonyBinding | null, line: LineRow) {
+  return line.mode === 'YUNSHENG' &&
+    binding &&
+    binding.seatId === binding.phone &&
+    binding.callbackAccountRef === accountRef(line.appKey)
+    ? binding.callbackNumber
+    : null;
+}
 
 function admin(context: TenantContext) {
   if (context.role !== 'TENANT_ADMIN')
@@ -109,6 +126,7 @@ export class TelephonyService {
     private readonly provider: YunshengProvider,
     private readonly line: TelephonyLine,
     private readonly seats: TelephonySeats,
+    @Inject(RATE_LIMITER) private readonly limiter: CallRateLimiter,
     @Inject(RECORDS_REPOSITORY) private readonly repository: RecordsRepository,
   ) {}
 
@@ -125,6 +143,7 @@ export class TelephonyService {
     const usage = await readUsage(tx, tenantId);
     const line = await this.line.read(tx);
     return {
+      mode: line.mode,
       version: settings?.version ?? 0,
       phoneFields: fieldsOf(settings),
       plan: usage.planId
@@ -147,8 +166,10 @@ export class TelephonyService {
   private bindingView(
     member: { id: string; displayName: string; status: string },
     binding: TelephonyBinding | null,
-    mode: LineMode,
+    line: LineRow,
   ): TelephonyBindingResponseDto {
+    const callbackNumber = verifiedNumber(binding, line);
+    const seatExists = binding && seatUsable(binding.seatId, line.mode);
     return {
       memberId: member.id,
       displayName: member.displayName,
@@ -156,11 +177,14 @@ export class TelephonyService {
       version: binding?.version ?? 0,
       enabled: binding?.enabled ?? false,
       phone: binding?.phone ?? '',
+      callbackNumber,
       seatStatus: binding?.seatError
         ? 'FAILED'
-        : binding && seatUsable(binding.seatId, mode)
+        : seatExists && (line.mode === 'MOCK' || callbackNumber)
           ? 'READY'
-          : 'NONE',
+          : binding?.enabled && seatExists
+            ? 'PENDING'
+            : 'NONE',
       seatError: binding?.seatError ?? null,
     };
   }
@@ -248,7 +272,7 @@ export class TelephonyService {
           where: { tenantId: context.tenantId },
         }),
       ]);
-      const { mode } = await this.line.read(tx);
+      const line = await this.line.read(tx);
       return {
         members: members.map((member) =>
           this.bindingView(
@@ -258,7 +282,7 @@ export class TelephonyService {
               status: member.status,
             },
             bindings.find((entry) => entry.memberId === member.id) ?? null,
-            mode,
+            line,
           ),
         ),
       };
@@ -308,22 +332,37 @@ export class TelephonyService {
       if (this.line.problems(before.line).length)
         unavailable('PLATFORM_NOT_READY');
       try {
-        seat = await this.seats.ensure(
+        seat = await this.provisionSeat(
+          context,
           before.line,
-          before.current ? { seatId: before.current.seatId } : null,
-          { name: displayName },
+          before.current,
+          displayName,
           phone,
         );
       } catch (error) {
         if (!(error instanceof YunshengError)) throw error;
         const seatError = error.reason.slice(0, 200);
-        await this.runner.withTenant(context, (tx) =>
-          tx.telephonyMemberBinding.upsert({
+        await this.runner.withTenant(context, async (tx) => {
+          await this.lock(tx, `${context.tenantId}:telephony`);
+          const latest = await tx.telephonyMemberBinding.findUnique({ where });
+          const line = await this.line.read(tx);
+          if (
+            (latest?.version ?? 0) !== input.version ||
+            line.mode !== before.line.mode ||
+            line.appKey !== before.line.appKey
+          )
+            throw new ApiException('CONFIG_VERSION_CONFLICT', 409);
+          await tx.telephonyMemberBinding.upsert({
             where,
             create: { tenantId: context.tenantId, memberId, seatError },
-            update: { seatError },
-          }),
-        );
+            update: {
+              seatError,
+              ...(latest?.phone === phone
+                ? { callbackNumber: null, callbackAccountRef: null }
+                : {}),
+            },
+          });
+        });
         throw new ApiException('VALIDATION_FAILED', 400, {
           message: `云升：${seatError}`,
           fieldErrors: { seat: ['TELEPHONY_SEAT_FAILED'] },
@@ -335,6 +374,14 @@ export class TelephonyService {
       const current = await tx.telephonyMemberBinding.findUnique({ where });
       if ((current?.version ?? 0) !== input.version)
         throw new ApiException('CONFIG_VERSION_CONFLICT', 409);
+      const line = await this.line.read(tx);
+      if (
+        seat &&
+        (line.mode !== before.line.mode || line.appKey !== before.line.appKey)
+      )
+        throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
+          message: '平台线路已变化，请重新确认坐席。',
+        });
       const usage = await readUsage(tx, context.tenantId);
       // Someone may have taken the last seat while the supplier was working;
       // keep the seat it made, but leave calling off.
@@ -350,6 +397,10 @@ export class TelephonyService {
         ...(seat
           ? {
               seatId: seat.seatId,
+              callbackNumber: seat.callbackNumber,
+              callbackAccountRef: seat.callbackNumber
+                ? accountRef(line.appKey)
+                : null,
               seatCreatedAt:
                 current?.seatId === seat.seatId && current.seatCreatedAt
                   ? current.seatCreatedAt
@@ -376,7 +427,7 @@ export class TelephonyService {
           seatId: binding.seatId || null,
         },
       });
-      return { binding, full, usage, line: await this.line.read(tx) };
+      return { binding, full, usage, line };
     });
     if (saved.full) {
       if (!saved.usage.planId) notEnabled();
@@ -385,7 +436,57 @@ export class TelephonyService {
     return this.bindingView(
       { id: memberId, displayName, status: before.member.status },
       saved.binding,
-      saved.line.mode,
+      saved.line,
+    );
+  }
+
+  private async provisionSeat(
+    context: TenantContext,
+    line: LineRow,
+    current: TelephonyBinding | null,
+    name: string,
+    phone: string,
+  ) {
+    if (line.mode === 'MOCK')
+      return this.seats.ensure(line, current, { name }, phone);
+    // The same supplier user may be enabled from different CRM companies. Serialize
+    // changes to its assignment without holding a DB transaction over the network.
+    const key =
+      'telephony-seat:' + accountRef(JSON.stringify([line.appKey, phone]));
+    const owner = randomUUID();
+    if (!(await this.limiter.acquire(key, owner, 90)))
+      throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
+        message: '该接听手机正在开通，请稍后重试。',
+      });
+    try {
+      let seat: Seat;
+      try {
+        seat = await this.seats.ensure(
+          line,
+          current?.callbackAccountRef === accountRef(line.appKey)
+            ? current
+            : null,
+          { name },
+          phone,
+        );
+      } catch (error) {
+        if (error instanceof YunshengError && error.userProvisioned)
+          await this.noteProvision(context, phone);
+        throw error;
+      }
+      await this.noteProvision(context, phone);
+      return seat;
+    } finally {
+      await this.limiter.release(key, owner);
+    }
+  }
+
+  private noteProvision(context: TenantContext, phone: string) {
+    return this.runner.withTenant(
+      context,
+      (tx) =>
+        tx.$executeRaw`INSERT INTO telephony_seat_provisions(tenant_id,seat_id)
+        VALUES(${context.tenantId}::uuid,${phone}) ON CONFLICT DO NOTHING`,
     );
   }
 
@@ -393,7 +494,7 @@ export class TelephonyService {
   private reason(
     usage: Usage,
     line: LineRow,
-    binding: { enabled: boolean; phone: string; seatId: string } | null,
+    binding: TelephonyBinding | null,
   ): TelephonyReason | null {
     if (!usage.planId) return 'NOT_ENABLED';
     if (this.line.problems(line).length) return 'PLATFORM_NOT_READY';
@@ -401,7 +502,8 @@ export class TelephonyService {
     if (
       !binding?.enabled ||
       !binding.phone ||
-      !seatUsable(binding.seatId, line.mode)
+      !seatUsable(binding.seatId, line.mode) ||
+      (line.mode === 'YUNSHENG' && !verifiedNumber(binding, line))
     )
       return 'MEMBER_NOT_CONFIGURED';
     return null;
@@ -527,7 +629,12 @@ export class TelephonyService {
             throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
               message: '幂等键已用于其他拨号请求。',
             });
-          return { call: existing, fresh: false, line: null };
+          return {
+            call: existing,
+            fresh: false,
+            line: null,
+            bindingVersion: null,
+          };
         }
         const [settings, binding] = await Promise.all([
           tx.telephonySettings.findUnique({
@@ -607,7 +714,7 @@ export class TelephonyService {
           requestId: input.requestId,
           after: { mode: call.mode },
         });
-        return { call, fresh: true, line };
+        return { call, fresh: true, line, bindingVersion: binding.version };
       },
     );
     let call = result.call;
@@ -634,6 +741,28 @@ export class TelephonyService {
           const current = await this.lockCall(tx, context.tenantId, call.id);
           // A callback may have already bound and concluded this exact call.
           if (current.providerBindId) return current;
+          if (
+            outcome.status === 'FAILED' &&
+            outcome.failureReason?.includes('未绑定中间号') &&
+            result.bindingVersion !== null
+          ) {
+            // A late refusal must not invalidate a seat that an administrator repaired during the call.
+            await tx.telephonyMemberBinding.updateMany({
+              where: {
+                tenantId: context.tenantId,
+                memberId: context.memberId,
+                phone: call.callerPhone,
+                callbackAccountRef: accountRef(account.appKey),
+                version: result.bindingVersion,
+              },
+              data: {
+                callbackNumber: null,
+                callbackAccountRef: null,
+                seatError: null,
+                version: { increment: 1 },
+              },
+            });
+          }
           // A manual close may have ended the call meanwhile; keep that status
           // but still attach the supplier ID so a late outcome can find it.
           const status =

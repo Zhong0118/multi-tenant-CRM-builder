@@ -23,6 +23,8 @@ import {
   telephonyHttp,
   TELEPHONY_KEYRING,
   TEST_PLAN_PREFIX,
+  TEST_APP_KEY,
+  VERIFIED_CALLBACK,
 } from './helpers/telephony-fixture';
 
 jest.setTimeout(120_000);
@@ -41,6 +43,12 @@ describe('platform telephony', () => {
   let outbound: jest.SpyInstance;
   let platform = '';
   const config = () => h.app.get(ConfigService);
+  function fakeSupplier(data: (operation: string) => unknown) {
+    outbound.mockImplementation((url: string) => {
+      const operation = new URL(url).pathname.split('/').at(-1)!;
+      return Promise.resolve(Response.json({ code: 0, data: data(operation) }));
+    });
+  }
   const LINE = '/api/v1/platform/telephony-settings';
   const PLANS = '/api/v1/platform/telephony-plans';
   const base = () => `/api/v1/workspaces/${f.tenantA.code}/telephony`;
@@ -179,7 +187,7 @@ describe('platform telephony', () => {
     const token = await configureLine(h, f, 'YUNSHENG');
     const line = await http.get(LINE, platform);
     expect(line.body).toMatchObject({
-      appKey: '1422832624599883777',
+      appKey: TEST_APP_KEY,
       hasAppSecret: true,
       hasCallbackToken: true,
       problems: ['服务器未开启真实外呼（TELEPHONY_LIVE_ENABLED）'],
@@ -474,6 +482,20 @@ describe('platform telephony', () => {
           tx.$queryRaw`SELECT * FROM telephony_report(date_trunc('month', now())::date)`,
       ),
     ).rejects.toThrow();
+    await expect(
+      asMember(
+        (tx) => tx.$executeRaw`
+      INSERT INTO telephony_seat_provisions(tenant_id, seat_id)
+      VALUES (${f.tenantB.id}::uuid, '13911119999')`,
+      ),
+    ).rejects.toThrow();
+    await expect(
+      asMember(
+        (tx) => tx.$executeRaw`
+      INSERT INTO telephony_seat_provisions(tenant_id, seat_id, first_seen_at)
+      VALUES (${f.tenantA.id}::uuid, '13911119999', '2019-01-01')`,
+      ),
+    ).rejects.toThrow();
   });
 
   it('adds line users on its own, uses a half-saved one and keeps calling off when the line refuses', async () => {
@@ -520,6 +542,9 @@ describe('platform telephony', () => {
     await configureLine(h, f, 'YUNSHENG');
     config().set('TELEPHONY_LIVE_ENABLED', 'true');
     const provider = h.app.get(YunshengProvider);
+    jest
+      .spyOn(provider, 'ensureCallbackNumber')
+      .mockResolvedValue('17000000001');
     const add = jest
       .spyOn(provider, 'addUser')
       .mockRejectedValueOnce(new YunshengError('企业用户数已满'))
@@ -569,7 +594,7 @@ describe('platform telephony', () => {
     expect(add).toHaveBeenCalledTimes(2);
     expect(mode).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        appKey: '1422832624599883777',
+        appKey: TEST_APP_KEY,
         appSecret: 'platform-secret',
       }),
       '13911113004',
@@ -597,6 +622,210 @@ describe('platform telephony', () => {
       phone: '13911113005',
     });
     expect(saved.seatCreatedAt).not.toBeNull();
+  });
+
+  it('requires real legacy seats to verify a callback number and invalidates verification on account change', async () => {
+    await assignPlan(h, f, f.tenantA.id, (await createPlan(h, f)).id);
+    const token = await configureLine(h, f, 'YUNSHENG');
+    config().set('TELEPHONY_LIVE_ENABLED', 'true');
+    const phone = '13911113002';
+    const smallNumber = '17000000001';
+    await bind(f.employee.memberId, phone);
+    const members = `${base()}/members`;
+    const list = async () =>
+      read<{ members: Array<{ memberId: string; seatStatus: string }> }>(
+        await http.get(members, f.admin.cookie),
+      ).members.find((m) => m.memberId === f.employee.memberId);
+    expect(await list()).toMatchObject({
+      seatStatus: 'PENDING',
+      callbackNumber: null,
+    });
+    expect(
+      (await http.get(`${base()}/runtime`, f.employee.cookie)).body,
+    ).toMatchObject({ reason: 'MEMBER_NOT_CONFIGURED' });
+    let linked = false;
+    const bindId = randomUUID();
+    fakeSupplier((op) => {
+      if (op === 'call' && linked) return { bindId };
+      if (op === 'update-num') linked = true;
+      if (
+        !['query-num', 'update-num', 'update-call-type', 'add-user'].includes(
+          op,
+        )
+      )
+        throw new Error('Unexpected fake supplier operation');
+      return op === 'query-num'
+        ? {
+            townerNums: linked ? [{ mode: 1, num: smallNumber }] : [],
+            numList: [{ mode: 1, num: smallNumber, useCount: 0 }],
+          }
+        : 'success';
+    });
+    const save = await http.patch(
+      `${members}/${f.employee.memberId}`,
+      { version: 1, enabled: true, phone },
+      f.admin.cookie,
+    );
+    expect(save.status).toBe(200);
+    expect(save.body).toMatchObject({
+      seatStatus: 'READY',
+      callbackNumber: smallNumber,
+    });
+    expect(linked).toBe(true);
+    expect(await list()).toMatchObject({ callbackNumber: smallNumber });
+    expect(
+      (await http.get(`${base()}/runtime`, f.employee.cookie)).body,
+    ).toMatchObject({ reason: null });
+    await http
+      .patch(
+        `${base()}/settings`,
+        {
+          version: 0,
+          phoneFields: [{ objectCode: 'leads', fieldKeys: ['reviewCode'] }],
+        },
+        f.admin.cookie,
+      )
+      .expect(200);
+    const dialed = await http
+      .post(
+        `${base()}/calls`,
+        {
+          requestId: randomUUID(),
+          objectCode: 'leads',
+          recordId: f.ownedRecord.id,
+          fieldKey: 'reviewCode',
+          confirmation: {
+            mode: 'YUNSHENG',
+            callerPhone: phone,
+            calleePhone: '13812345678',
+          },
+        },
+        f.employee.cookie,
+      )
+      .expect(201);
+    const id = read<{ id: string }>(dialed).id;
+    expect(dialed.body).toMatchObject({ status: 'ACCEPTED' });
+    for (let delivery = 0; delivery < 2; delivery++)
+      await hook(token, bindId, { telX: smallNumber, notifyData: id }).expect(
+        200,
+      );
+    const finished = await h.adminDatabase.telephonyCall.findUniqueOrThrow({
+      where: { id },
+    });
+    expect(finished).toMatchObject({
+      status: 'CONNECTED',
+      recordId: f.ownedRecord.id,
+      billedMinutes: 2,
+    });
+    expect(finished.activityId).toBeTruthy();
+    expect(await usedMinutes()).toBe(2);
+    await configureLine(h, f, 'YUNSHENG', { appKey: 'different-test-account' });
+    expect(await list()).toMatchObject({
+      seatStatus: 'PENDING',
+      callbackNumber: null,
+    });
+    expect(
+      (await http.get(`${base()}/runtime`, f.employee.cookie)).body,
+    ).toMatchObject({ reason: 'MEMBER_NOT_CONFIGURED' });
+  });
+
+  it('counts a confirmed supplier user after an empty pool, and allows the administrator to retry', async () => {
+    await assignPlan(h, f, f.tenantA.id, (await createPlan(h, f)).id);
+    await configureLine(h, f, 'YUNSHENG', { seatMonthlyCost: '10.00' });
+    config().set('TELEPHONY_LIVE_ENABLED', 'true');
+    let available = false;
+    const phone = '13911113002';
+    const smallNumber = '17000000001';
+    fakeSupplier((op) => {
+      if (
+        !['query-num', 'update-num', 'update-call-type', 'add-user'].includes(
+          op,
+        )
+      )
+        throw new Error('Unexpected fake supplier operation');
+      return op === 'query-num'
+        ? {
+            townerNums: [],
+            numList: available
+              ? [{ mode: '1', num: smallNumber, useCount: 0 }]
+              : [],
+          }
+        : 'success';
+    });
+    const member = `${base()}/members/${f.employee.memberId}`;
+    const first = await http.patch(
+      member,
+      { version: 0, enabled: true, phone },
+      f.admin.cookie,
+    );
+    expect(first.status).toBe(400);
+    expect(
+      (await http.get(`${base()}/runtime`, f.employee.cookie)).body,
+    ).toMatchObject({ reason: 'MEMBER_NOT_CONFIGURED' });
+    const month = read<Company>(
+      await http.get(company(), platform),
+    ).month.slice(0, 7);
+    const report = () =>
+      http.get(`/api/v1/platform/telephony-report?month=${month}`, platform);
+    expect((await report()).body).toMatchObject({ total: { cost: '10.00' } });
+    const binding =
+      await h.adminDatabase.telephonyMemberBinding.findFirstOrThrow({
+        where: { tenantId: f.tenantA.id, memberId: f.employee.memberId },
+      });
+    expect(binding.enabled).toBe(false);
+    available = true;
+    const retry = await http.patch(
+      member,
+      { version: binding.version, enabled: true, phone },
+      f.admin.cookie,
+    );
+    expect(retry.status).toBe(200);
+    expect(retry.body).toMatchObject({
+      enabled: true,
+      callbackNumber: smallNumber,
+      seatError: null,
+    });
+    expect((await report()).body).toMatchObject({ total: { cost: '10.00' } });
+  });
+
+  it('serializes changes to the same supplier user across companies', async () => {
+    const plan = await createPlan(h, f);
+    await assignPlan(h, f, f.tenantA.id, plan.id);
+    await assignPlan(h, f, f.tenantB.id, plan.id);
+    await configureLine(h, f, 'YUNSHENG');
+    config().set('TELEPHONY_LIVE_ENABLED', 'true');
+    const provider = h.app.get(YunshengProvider);
+    jest.spyOn(provider, 'addUser').mockResolvedValue(undefined);
+    jest.spyOn(provider, 'useCallback').mockResolvedValue(undefined);
+    let started!: () => void;
+    let release!: (number: string) => void;
+    const inProgress = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const assignment = new Promise<string>((resolve) => {
+      release = resolve;
+    });
+    const assign = jest
+      .spyOn(provider, 'ensureCallbackNumber')
+      .mockImplementationOnce(() => {
+        started();
+        return assignment;
+      })
+      .mockResolvedValue('17000000001');
+    const enable = { version: 0, phone: '13911113002', enabled: true };
+    const first = http
+      .patch(`${base()}/members/${f.employee.memberId}`, enable, f.admin.cookie)
+      .then((r) => r);
+    await inProgress;
+    const secondPath = `/api/v1/workspaces/${f.tenantB.code}/telephony/members/${f.tenantBAdmin.memberId}`;
+    try {
+      await http.patch(secondPath, enable, f.tenantBAdmin.cookie).expect(409);
+      expect(assign).toHaveBeenCalledTimes(1);
+    } finally {
+      release('17000000001');
+    }
+    expect((await first).status).toBe(200);
+    await http.patch(secondPath, enable, f.tenantBAdmin.cookie).expect(200);
   });
 
   it('lets only one of two simultaneous requests take the last seat', async () => {
@@ -640,7 +869,16 @@ describe('platform telephony', () => {
         )
       ).status,
     ).toBe(200);
-    await bind(f.employee.memberId, '13911113002');
+    const activeSeat = await bind(f.employee.memberId, '13911113002');
+    await h.adminDatabase.telephonyMemberBinding.update({
+      where: {
+        tenantId_memberId: {
+          tenantId: activeSeat.tenantId,
+          memberId: activeSeat.memberId,
+        },
+      },
+      data: VERIFIED_CALLBACK,
+    });
     const notices = async (kind: string) =>
       (
         await h.adminDatabase.memberNotification.findMany({
@@ -847,6 +1085,9 @@ describe('platform telephony', () => {
     const provider = h.app.get(YunshengProvider);
     jest.spyOn(provider, 'addUser').mockResolvedValue(undefined);
     jest.spyOn(provider, 'useCallback').mockResolvedValue(undefined);
+    jest
+      .spyOn(provider, 'ensureCallbackNumber')
+      .mockResolvedValue('17000000001');
     const member = `${base()}/members/${f.employee.memberId}`;
     await http
       .patch(

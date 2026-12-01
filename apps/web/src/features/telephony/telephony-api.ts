@@ -128,7 +128,7 @@ export const UNAVAILABLE_REASON: Record<string, string> = {
   NOT_ENABLED: "公司未开通电话外呼",
   PLATFORM_NOT_READY: "通话线路暂不可用，请联系管理员",
   MINUTES_EXHAUSTED: "本月通话分钟已用完，请联系管理员",
-  MEMBER_NOT_CONFIGURED: "你还没有外呼坐席，请联系管理员",
+  MEMBER_NOT_CONFIGURED: "外呼坐席尚未就绪，请联系管理员",
 };
 
 /** A value the line can dial: a mainland mobile, optionally with +86. */

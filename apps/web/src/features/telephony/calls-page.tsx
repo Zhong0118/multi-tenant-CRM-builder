@@ -12,6 +12,7 @@ import { StatusTag } from "@/components/workbench/status-tag";
 import { LoadError } from "@/features/ai-governance/view-feedback";
 import { formatDateTime } from "@/features/records/record-display-value";
 
+import { RecordingLink, RecordingNote } from "./call-recording";
 import {
   CALL_STATUS,
   formatDuration,
@@ -239,17 +240,8 @@ export function CallsPage({
               {
                 title: "录音",
                 key: "recording",
-                width: 64,
-                render: (_, call) =>
-                  call.recordingUrl ? (
-                    <a
-                      href={call.recordingUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      播放
-                    </a>
-                  ) : null,
+                width: 84,
+                render: (_, call) => <RecordingLink call={call} />,
               },
             ]}
           />
@@ -282,20 +274,13 @@ export function CallsPage({
                         .filter(Boolean)
                         .join(" · ")}
                     </span>
-                    {call.recordingUrl ? (
-                      <a
-                        href={call.recordingUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        录音
-                      </a>
-                    ) : null}
+                    <RecordingLink call={call} />
                   </div>
                 </li>
               );
             })}
           </ul>
+          <RecordingNote calls={data?.items} />
           {data && data.total > LIMIT ? (
             <Pagination
               className={styles.pager}

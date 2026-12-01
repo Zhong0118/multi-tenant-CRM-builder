@@ -12,6 +12,7 @@ import {
   type TelephonyRuntime,
   UNAVAILABLE_REASON,
 } from "./telephony-api";
+import { RecordCallsPanel } from "./record-calls-panel";
 import { serviceStatus } from "./telephony-settings";
 
 const runtime: TelephonyRuntime = {
@@ -87,6 +88,8 @@ describe("call dialog", () => {
     expect(await screen.findByText("138 1000 0006")).toBeTruthy();
     expect(screen.getByText("138 1000 0005")).toBeTruthy();
     expect(screen.getByText("139 0000 1005")).toBeTruthy();
+    expect(screen.getByText("接听手机")).toBeTruthy();
+    expect(screen.getByText(/回拨小号.*接听手机.*接听后.*客户/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /呼\s?叫/ }));
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
     expect(create.mock.calls[0][1]).toMatchObject({
@@ -100,6 +103,29 @@ describe("call dialog", () => {
       },
     });
     expect(await screen.findByText("已接通 · 1 分 05 秒")).toBeTruthy();
+  });
+
+  it("shows the customer field even when it is the only dialable one", async () => {
+    show({ fields: runtime.fields.slice(0, 1) });
+    expect(await screen.findByText("138 1000 0005")).toBeTruthy();
+    expect(screen.getByText("联系电话")).toBeTruthy();
+    expect(screen.queryByText("备用电话")).toBeNull();
+  });
+
+  it("describes simulated calls without promising a real callback", async () => {
+    show({ mode: "MOCK", liveEnabled: false });
+    expect(await screen.findByText(/不会拨出真实电话/)).toBeTruthy();
+    expect(screen.queryByText(/回拨小号/)).toBeNull();
+  });
+
+  it("identifies a completed mock call as simulated", async () => {
+    vi.spyOn(telephonyApi, "call").mockResolvedValue(
+      call({ mode: "MOCK", status: "CONNECTED", durationSeconds: 65 }),
+    );
+    show({ mode: "MOCK", liveEnabled: false, openCallId: call().id });
+    expect(
+      await screen.findByText("模拟通话 · 已接通 · 1 分 05 秒"),
+    ).toBeTruthy();
   });
 
   it("asks for the same call again after a lost response, so the line never dials twice", async () => {
@@ -150,7 +176,7 @@ describe("call dialog", () => {
     const create = vi.spyOn(telephonyApi, "createCall");
     show({ available: false, reason: "MEMBER_NOT_CONFIGURED" });
     expect(
-      await screen.findByText("你还没有外呼坐席，请联系管理员"),
+      await screen.findByText("外呼坐席尚未就绪，请联系管理员"),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: /呼\s?叫/ })).toBeNull();
     expect(create).not.toHaveBeenCalled();
@@ -161,6 +187,35 @@ describe("call dialog", () => {
     expect(
       await screen.findByText("本月通话分钟已用完，请联系管理员"),
     ).toBeTruthy();
+  });
+});
+
+describe("record call recordings", () => {
+  const recordingUrl = "https://example.org/recording";
+  const renderRecordings = (items: TelephonyCall[]) =>
+    render(
+      <RecordCallsPanel
+        calls={{ items, total: items.length, page: 1, limit: 20 }}
+      />,
+    );
+
+  it("offers the provider's pre-generated recording link with its retry times", () => {
+    renderRecordings([call({ recordingUrl, status: "CONNECTED" })]);
+    expect(screen.getByRole("link", { name: "录音链接" })).toHaveAttribute(
+      "href",
+      recordingUrl,
+    );
+    expect(screen.getByText(/30、60、120 分钟/)).toBeTruthy();
+  });
+
+  it("offers no recording or retry hint for absent links, mock calls or non-HTTPS links", () => {
+    renderRecordings([
+      call({ id: "real-without-link", status: "CONNECTED" }),
+      call({ id: "simulation", mode: "MOCK", recordingUrl }),
+      call({ id: "insecure", recordingUrl: "http://example.org/recording" }),
+    ]);
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByText(/120 分钟/)).toBeNull();
   });
 });
 
@@ -212,7 +267,7 @@ describe("telephony formatting", () => {
       NOT_ENABLED: "公司未开通电话外呼",
       PLATFORM_NOT_READY: "通话线路暂不可用，请联系管理员",
       MINUTES_EXHAUSTED: "本月通话分钟已用完，请联系管理员",
-      MEMBER_NOT_CONFIGURED: "你还没有外呼坐席，请联系管理员",
+      MEMBER_NOT_CONFIGURED: "外呼坐席尚未就绪，请联系管理员",
     });
   });
 });

@@ -1661,6 +1661,8 @@ model TelephonyMemberBinding {
   seatId           String       @default("") @map("seat_id") @db.VarChar(100)
   seatCreatedAt    DateTime?    @map("seat_created_at") @db.Timestamptz(3)
   seatError        String?      @map("seat_error") @db.VarChar(200)
+  callbackNumber   String?      @map("callback_number") @db.VarChar(20)
+  callbackAccountRef String?    @map("callback_account_ref") @db.Char(64)
   phone            String       @default("") @db.VarChar(20)
   updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
   tenant           Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
@@ -1673,7 +1675,7 @@ model TelephonyMemberBinding {
 model TelephonySeatProvision {
   tenantId    String   @map("tenant_id") @db.Uuid
   seatId      String   @map("seat_id") @db.VarChar(100)
-  firstSeenAt DateTime @map("first_seen_at") @db.Timestamptz(3)
+  firstSeenAt DateTime @default(now()) @map("first_seen_at") @db.Timestamptz(3)
   tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([tenantId, seatId])
