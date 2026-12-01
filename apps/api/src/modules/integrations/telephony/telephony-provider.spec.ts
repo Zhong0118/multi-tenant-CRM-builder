@@ -266,6 +266,20 @@ describe('yunsheng line', () => {
     );
   });
 
+  it('keeps the assigned callback number from the live ownerNums response', async () => {
+    const transport = reply({
+      code: 0,
+      data: {
+        ownerNums: [{ mode: 1, num: '17000000009' }],
+        numList: [{ mode: 1, num: '17000000009', useCount: '1' }],
+      },
+    });
+    await expect(
+      provider.ensureCallbackNumber(account, '13900000000', transport),
+    ).resolves.toBe('17000000009');
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
   it('binds a least-used callback number with a stable tie break', async () => {
     const transport = reply({ code: 0, data: '切换成功' });
     transport.mockResolvedValueOnce(
@@ -277,7 +291,8 @@ describe('yunsheng line', () => {
             { mode: '0', num: '17000000001', useCount: 0 },
             { mode: '1', num: '17000000006', useCount: 3 },
             { mode: 1, num: '17000000007', useCount: 2 },
-            { mode: '1', num: '17000000005', useCount: 2 },
+            { mode: '1', num: '17000000005', useCount: '2' },
+            { mode: 1, num: '17000000000', useCount: '' },
             { mode: '1', num: '17000000002', useCount: -1 },
             { mode: 1, num: '17000000001' },
             { mode: 1, num: 'invalid number', useCount: 0 },

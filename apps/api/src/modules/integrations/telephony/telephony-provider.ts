@@ -159,10 +159,16 @@ function selectCallbackNumber(data: unknown): {
 } {
   const pool = objectOf(data);
   const invalid = '云升返回的小号分配信息无效，请稍后重试';
-  if (!Array.isArray(pool?.townerNums)) throw new YunshengError(invalid);
+  if (!pool) throw new YunshengError(invalid);
+  // The live API calls this ownerNums; the published example uses townerNums.
+  const assignments = [pool.ownerNums, pool.townerNums].filter(
+    (value) => value !== undefined,
+  );
+  if (!assignments.length || !assignments.every(Array.isArray))
+    throw new YunshengError(invalid);
   let ambiguousAssignment = false;
   let assigned: string | undefined;
-  for (const item of pool.townerNums) {
+  for (const item of assignments.flat()) {
     const row = objectOf(item);
     if (OTHER_MODES.has(row?.mode)) continue;
     if (row && (row.mode === 1 || row.mode === CALLBACK_MODE)) {
@@ -187,7 +193,10 @@ function selectCallbackNumber(data: unknown): {
     const row = objectOf(item);
     if (!row || (row.mode !== 1 && row.mode !== CALLBACK_MODE)) continue;
     const number = callbackNumber(row.num);
-    const count = row.useCount;
+    const count =
+      typeof row.useCount === 'string' && /^\d+$/.test(row.useCount)
+        ? Number(row.useCount)
+        : row.useCount;
     if (
       !number ||
       typeof count !== 'number' ||
