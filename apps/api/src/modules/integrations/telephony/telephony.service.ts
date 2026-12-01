@@ -44,6 +44,7 @@ import type {
   TelephonyHookDto,
   TelephonyPhoneFieldsDto,
   TelephonyReason,
+  TelephonyRuntimeFieldDto,
   TelephonyRuntimeQueryDto,
   TelephonySettingsResponseDto,
   UpdateTelephonyBindingDto,
@@ -525,14 +526,17 @@ export class TelephonyService {
             },
           },
         }),
-        open: await tx.telephonyCall.findFirst({
-          where: {
-            tenantId: context.tenantId,
-            actorMemberId: context.memberId,
-            status: { in: OPEN },
-          },
-          select: { id: true },
-        }),
+        open: query.recordId
+          ? await tx.telephonyCall.findMany({
+              where: {
+                tenantId: context.tenantId,
+                actorMemberId: context.memberId,
+                recordId: query.recordId,
+                status: { in: OPEN },
+              },
+              select: { id: true, calleePhone: true },
+            })
+          : [],
         usage: await readUsage(tx, context.tenantId),
         line: await this.line.read(tx),
         history: await tx.telephonyCall.findFirst({
@@ -540,7 +544,7 @@ export class TelephonyService {
           select: { id: true },
         }),
       }));
-    let fields: Array<{ fieldKey: string; label: string }> = [];
+    let fields: TelephonyRuntimeFieldDto[] = [];
     if (query.objectCode && usage.planId) {
       const { visibleSchema } = await this.objects.resolveRuntimeSchema(
         context,
@@ -553,6 +557,9 @@ export class TelephonyService {
         fieldsOf(settings).find(
           (entry) => entry.objectCode === query.objectCode,
         )?.fieldKeys ?? [];
+      const openByNumber = new Map(
+        open.map((call) => [call.calleePhone, call.id]),
+      );
       fields = visibleSchema.fields
         .filter(
           (field) =>
@@ -564,9 +571,19 @@ export class TelephonyService {
                 ? visibleSchema.queryFieldKeys.includes(field.fieldKey)
                 : field.access !== 'HIDDEN'),
         )
-        .map(({ fieldKey, label }) => ({ fieldKey, label }));
+        .map(({ fieldKey, label }) => {
+          const value = record?.values[fieldKey];
+          const openCallId =
+            typeof value === 'string'
+              ? openByNumber.get(value.replace(/^\+86/, ''))
+              : undefined;
+          return { fieldKey, label, ...(openCallId && { openCallId }) };
+        });
     }
     const reason = this.reason(usage, line, binding);
+    const openIds = new Set(
+      fields.flatMap((field) => (field.openCallId ? [field.openCallId] : [])),
+    );
     return {
       enabled: Boolean(usage.planId),
       hasHistory: Boolean(history),
@@ -575,7 +592,7 @@ export class TelephonyService {
       reason,
       callerPhone: binding?.phone || null,
       liveEnabled: this.line.liveEnabled(),
-      openCallId: open?.id ?? null,
+      openCallId: openIds.size === 1 ? [...openIds][0] : null,
       fields,
     };
   }
@@ -681,12 +698,14 @@ export class TelephonyService {
             where: {
               tenantId: context.tenantId,
               actorMemberId: context.memberId,
+              recordId: input.recordId,
+              calleePhone,
               status: { in: OPEN },
             },
           })
         )
           throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
-            message: '你还有一通没结束的电话，先结束它再拨。',
+            message: '你对这条记录的这个号码还有一通未结束的电话。',
             fieldErrors: { call: ['TELEPHONY_CALL_OPEN'] },
           });
         const call = await tx.telephonyCall.create({

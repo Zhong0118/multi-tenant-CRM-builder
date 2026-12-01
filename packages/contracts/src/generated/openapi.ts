@@ -6197,6 +6197,7 @@ export interface components {
     TelephonyRuntimeFieldDto: {
       fieldKey: string;
       label: string;
+      openCallId?: string;
     };
     TelephonyRuntimeResponseDto: {
       available: boolean;

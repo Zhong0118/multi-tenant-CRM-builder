@@ -116,6 +116,8 @@ export class TelephonyRuntimeQueryDto {
 export class TelephonyRuntimeFieldDto {
   @ApiProperty() fieldKey!: string;
   @ApiProperty() label!: string;
+  /** This member's unfinished call to this record's current field value. */
+  @ApiPropertyOptional({ type: String }) openCallId?: string;
 }
 export class TelephonyRuntimeResponseDto {
   /** The company has a plan. */
@@ -129,7 +131,7 @@ export class TelephonyRuntimeResponseDto {
   reason!: TelephonyReason | null;
   @ApiProperty({ type: String, nullable: true }) callerPhone!: string | null;
   @ApiProperty() liveEnabled!: boolean;
-  /** The member's call that has not finished yet, if any. */
+  /** A single unambiguous open call among this record's visible phone fields. */
   @ApiProperty({ type: String, nullable: true }) openCallId!: string | null;
   @ApiProperty({ type: [TelephonyRuntimeFieldDto] })
   fields!: TelephonyRuntimeFieldDto[];

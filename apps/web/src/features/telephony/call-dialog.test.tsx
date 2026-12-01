@@ -112,6 +112,36 @@ describe("call dialog", () => {
     expect(screen.queryByText("备用电话")).toBeNull();
   });
 
+  it("uses a new request when the member selects another number after a lost response", async () => {
+    const create = vi
+      .spyOn(telephonyApi, "createCall")
+      .mockRejectedValue(new TypeError("Failed to fetch"));
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /呼\s?叫/ }));
+    await screen.findByText(/不确定是否已拨出/);
+    fireEvent.click(screen.getByRole("radio", { name: /138 1000 0005/ }));
+    fireEvent.click(screen.getByRole("button", { name: /呼\s?叫/ }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+    const [first, second] = create.mock.calls.map(([, body]) => body);
+    expect(second.confirmation.calleePhone).not.toBe(
+      first.confirmation.calleePhone,
+    );
+    expect(second.requestId).not.toBe(first.requestId);
+  });
+
+  it("can dial the selected number while another field has an open call", async () => {
+    const read = vi.spyOn(telephonyApi, "call").mockResolvedValue(call());
+    show({
+      openCallId: call().id,
+      fields: [
+        { ...runtime.fields[0], openCallId: call().id },
+        runtime.fields[1],
+      ],
+    });
+    expect(await screen.findByRole("button", { name: /呼\s?叫/ })).toBeTruthy();
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it("describes simulated calls without promising a real callback", async () => {
     show({ mode: "MOCK", liveEnabled: false });
     expect(await screen.findByText(/不会拨出真实电话/)).toBeTruthy();
@@ -122,7 +152,11 @@ describe("call dialog", () => {
     vi.spyOn(telephonyApi, "call").mockResolvedValue(
       call({ mode: "MOCK", status: "CONNECTED", durationSeconds: 65 }),
     );
-    show({ mode: "MOCK", liveEnabled: false, openCallId: call().id });
+    show({
+      mode: "MOCK",
+      liveEnabled: false,
+      fields: [{ ...runtime.fields[1], openCallId: call().id }],
+    });
     expect(
       await screen.findByText("模拟通话 · 已接通 · 1 分 05 秒"),
     ).toBeTruthy();
@@ -165,7 +199,7 @@ describe("call dialog", () => {
     const close = vi
       .spyOn(telephonyApi, "closeCall")
       .mockResolvedValue(call({ status: "ENDED", createdAt: old }));
-    show({ openCallId: call().id });
+    show({ fields: [{ ...runtime.fields[1], openCallId: call().id }] });
     expect(await screen.findByText("你还有一通电话没有结束：")).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "结束这通" }));
     await waitFor(() => expect(close).toHaveBeenCalledWith("acme", call().id));

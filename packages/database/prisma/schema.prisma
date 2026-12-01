@@ -1557,7 +1557,8 @@ model LoginDevice {
   @@map("login_devices")
 }
 
-// Migration 0066 also enforces one open call per actor, a deferred activity FK
+// Migration 0069 narrows the open-call guard to one actor, record and number.
+// Migration 0066 also enforces a deferred activity FK
 // (SET NULL on activity delete), RLS on every table, and triggers that stamp
 // month / cost / billed minutes on calls and keep monthly usage and notices.
 model TelephonyPlatformSettings {

@@ -616,11 +616,14 @@ describe('tenant telephony', () => {
       recordTitle: null,
     });
   });
-  it('enforces one open call per member including UNKNOWN and database tenant isolation', async () => {
+  it('protects the same open target including UNKNOWN and preserves database tenant isolation', async () => {
     await setup();
     const first = await acceptedCall({ status: 'UNKNOWN' });
     expect((await dial()).status).toBe(409);
     await expect(acceptedCall()).rejects.toThrow();
+    await expect(
+      acceptedCall({ calleePhone: '13812345679' }),
+    ).resolves.toMatchObject({ status: 'ACCEPTED' });
     expect(await h.runtimeDatabase.telephonyCall.findMany()).toEqual([]);
     const otherTenantRows = await h.runtimeDatabase.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('app.tenant_id', ${f.tenantB.id}, true)`;
@@ -630,6 +633,81 @@ describe('tenant telephony', () => {
     await expect(
       acceptedCall({ tenantId: f.tenantB.id, providerBindId: 'cross-tenant' }),
     ).rejects.toThrow();
+  });
+  it('lets one member dial two numbers concurrently and matches each callback and open field', async () => {
+    await setup('YUNSHENG');
+    const config = h.app.get(ConfigService);
+    config.set('TELEPHONY_LIVE_ENABLED', 'true');
+    const spy = jest
+      .spyOn(h.app.get(YunshengProvider), 'dial')
+      .mockImplementation((_account, call) =>
+        Promise.resolve({
+          status: 'ACCEPTED',
+          providerBindId: call.callId,
+          failureReason: null,
+        }),
+      );
+    try {
+      const secondNumber = '13812345679';
+      await h.adminDatabase.record.update({
+        where: { id: f.ownedRecord.id },
+        data: { data: { name: secondNumber, reviewCode: '13812345678' } },
+      });
+      const [first, second] = await Promise.all([
+        dial(),
+        dial({
+          fieldKey: 'name',
+          confirmation: {
+            mode: 'YUNSHENG',
+            callerPhone: '13911113002',
+            calleePhone: secondNumber,
+          },
+        }),
+      ]);
+      expect([first.status, second.status]).toEqual([201, 201]);
+      const firstId = json(first).id;
+      const secondId = json(second).id;
+      expect(firstId).not.toBe(secondId);
+      expect((await dial()).status).toBe(409);
+      expect(spy).toHaveBeenCalledTimes(2);
+      const runtime = await get(
+        `${base()}/runtime?objectCode=leads&recordId=${f.ownedRecord.id}`,
+        f.employee.cookie,
+      );
+      expect(runtime.body).toMatchObject({
+        fields: expect.arrayContaining([
+          expect.objectContaining({
+            fieldKey: 'reviewCode',
+            openCallId: firstId,
+          }),
+          expect.objectContaining({ fieldKey: 'name', openCallId: secondId }),
+        ]) as unknown,
+      });
+      expect(
+        (await callback(secondId, { telB: secondNumber, duration: 61 })).status,
+      ).toBe(200);
+      expect((await callback(firstId, { duration: 10 })).status).toBe(200);
+      const calls = await h.adminDatabase.telephonyCall.findMany({
+        where: { id: { in: [firstId, secondId] } },
+      });
+      expect(calls).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: firstId,
+            durationSeconds: 10,
+            billedMinutes: 1,
+          }),
+          expect.objectContaining({
+            id: secondId,
+            durationSeconds: 61,
+            billedMinutes: 2,
+          }),
+        ]),
+      );
+    } finally {
+      spy.mockRestore();
+      config.set('TELEPHONY_LIVE_ENABLED', 'false');
+    }
   });
   it('uses per-record GROUP phone access and allows record history without widening global history', async () => {
     await setup();

@@ -9,7 +9,7 @@ import {
 } from "@ant-design/icons";
 import { Alert, Button, Modal, Radio, Skeleton } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { toApiError, type ApiError } from "@/lib/api/api-error";
 
@@ -65,6 +65,7 @@ export function CallDialog({
     >
       {target ? (
         <CallPanel
+          key={JSON.stringify([tenantCode, target.recordId, target.fieldKey])}
           tenantCode={tenantCode}
           target={target}
           onClose={onClose}
@@ -92,9 +93,8 @@ function CallPanel({
     target.objectCode,
     target.recordId,
   );
-  // One request per dialog: pressing 呼叫 again after a lost response asks for
-  // the same call, which the server answers without dialling twice.
-  const [requestId] = useState(() => crypto.randomUUID());
+  // Retry the same confirmed numbers with the same ID, even after switching fields.
+  const requestIds = useRef(new Map<string, string>());
   const [chosen, setChosen] = useState(target.fieldKey);
   const [callId, setCallId] = useState<string>();
   const [error, setError] = useState<string>();
@@ -103,10 +103,10 @@ function CallPanel({
   const options = (runtime.data?.fields ?? []).filter((field) =>
     dialable(target.values[field.fieldKey]),
   );
-  const fieldKey =
-    options.find((field) => field.fieldKey === chosen)?.fieldKey ??
-    options[0]?.fieldKey;
-  const shownCallId = callId ?? runtime.data?.openCallId ?? undefined;
+  const selectedField =
+    options.find((field) => field.fieldKey === chosen) ?? options[0];
+  const fieldKey = selectedField?.fieldKey;
+  const shownCallId = callId ?? selectedField?.openCallId;
 
   const call = useQuery({
     queryKey: ["telephony-call", tenantCode, shownCallId],
@@ -150,22 +150,30 @@ function CallPanel({
   }, [open]);
 
   const dial = useMutation({
-    mutationFn: () =>
-      telephonyApi.createCall(tenantCode, {
+    mutationFn: () => {
+      const confirmation = {
+        mode: runtime.data!.mode,
+        callerPhone: runtime.data!.callerPhone ?? "",
+        calleePhone: String(target.values[fieldKey!]),
+      };
+      const key = JSON.stringify([fieldKey, confirmation]);
+      const requestId = requestIds.current.get(key) ?? crypto.randomUUID();
+      requestIds.current.set(key, requestId);
+      return telephonyApi.createCall(tenantCode, {
         requestId,
         objectCode: target.objectCode,
         recordId: target.recordId,
         fieldKey: fieldKey!,
-        confirmation: {
-          mode: runtime.data!.mode,
-          callerPhone: runtime.data!.callerPhone ?? "",
-          calleePhone: String(target.values[fieldKey!]),
-        },
-      }),
+        confirmation,
+      });
+    },
     onMutate: () => setError(undefined),
     onSuccess: (result) => {
       client.setQueryData(["telephony-call", tenantCode, result.id], result);
       setCallId(result.id);
+      void client.invalidateQueries({
+        queryKey: ["telephony-runtime", tenantCode],
+      });
     },
     onError: (cause) => {
       const apiError = cause instanceof Error ? null : (cause as ApiError);
