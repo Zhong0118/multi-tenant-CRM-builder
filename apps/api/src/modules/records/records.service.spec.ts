@@ -9,8 +9,19 @@ import type {
   PublishedObjectRecord,
   PublishedObjectRepository,
 } from '../objects/published-object.repository';
-import { PublishedObjectService } from '../objects/published-object.service';
+import {
+  PublishedObjectService,
+  resolvePublishedObjectRecord,
+} from '../objects/published-object.service';
+import {
+  emptyRecordViewRule,
+  resolveViewSettings,
+} from '../views/record-view-settings';
 import type { MemberActivityType, RecordActivity } from './record-activity';
+import {
+  resolveListOwner,
+  resolveRecordReadPredicate,
+} from './record-list-query';
 import type {
   ApplySourceRecordPatchStoreInput,
   DynamicRecord,
@@ -3263,6 +3274,73 @@ describe('GROUP list, aggregate, export and membership changes', () => {
     await expect(
       service.list(employee, 'leads', { ...query, scope: 'pool' }),
     ).rejects.toMatchObject({ code: 'OBJECT_ACTION_FORBIDDEN' });
+  });
+  it('applies the same public-pool eligibility to saved views and direct reads while preserving peer stages', async () => {
+    const { store, publishedRepository, teammate, service } =
+      await fieldsFixture();
+    const record = publishedRepository.record;
+    record.poolEnabled = true;
+    record.memberFieldOverrides = { name: 'HIDDEN' };
+    record.memberOverride!.groupFieldAccess = { name: 'READ_ONLY' };
+    const resolved = resolvePublishedObjectRecord(record, employee.role);
+    expect(resolved.access).toMatchObject({
+      readScope: 'GROUP',
+      ownTitleHidden: true,
+      groupTitleHidden: false,
+    });
+    const settings = (queryOptions: Record<string, string>) =>
+      resolveViewSettings(
+        {
+          filterRule: emptyRecordViewRule,
+          queryOptions,
+          sort: null,
+          columnFieldKeys: ['recordNo'],
+          columnWidths: {},
+        },
+        resolved,
+        employee,
+        (id) => store.memberExists(id),
+      );
+    const forbidden = { status: 403, code: 'OBJECT_ACTION_FORBIDDEN' };
+    const invalid = { status: 400, code: 'VALIDATION_FAILED' };
+    await expect(
+      resolveListOwner(employee, resolved, store, undefined, 'pool'),
+    ).rejects.toMatchObject(forbidden);
+    await expect(settings({ scope: 'pool' })).rejects.toMatchObject(invalid);
+    for (const poolStage of ['LEAD_POOL', 'CUSTOMER_POOL'] as const) {
+      await expect(settings({ poolStage })).rejects.toMatchObject(invalid);
+      await expect(
+        resolveRecordReadPredicate(
+          employee,
+          resolved,
+          store,
+          { poolStage },
+          new Date(),
+        ),
+      ).rejects.toMatchObject(forbidden);
+    }
+    for (const poolStage of [
+      'PENDING_CONTACT',
+      'FOLLOWING',
+      'PROTECTED',
+      'LEGACY',
+    ] as const) {
+      await expect(settings({ poolStage })).resolves.toMatchObject({
+        queryOptions: { poolStage },
+      });
+      await expect(
+        resolveRecordReadPredicate(
+          employee,
+          resolved,
+          store,
+          { poolStage },
+          new Date(),
+        ),
+      ).resolves.toMatchObject({ poolStage, ownerMemberId: otherMemberId });
+    }
+    await expect(
+      service.detail(employee, 'leads', teammate.id),
+    ).resolves.toMatchObject({ id: teammate.id });
   });
   it('projects each row and CSV with its own field permissions', async () => {
     const { service, mine, teammate } = await fieldsFixture();

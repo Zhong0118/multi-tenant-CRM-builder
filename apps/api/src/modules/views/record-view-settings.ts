@@ -8,6 +8,10 @@ import {
   validateRecordFilterRule,
 } from '../records/record-filter';
 import { POOL_STAGES, type PoolStage } from '../records/record-ownership';
+import {
+  canReadPublicPool,
+  poolQueryScope,
+} from '../records/record-list-query';
 import type { RecordViewQueryOptionsDto, RecordViewSortDto } from './dto';
 
 export const emptyRecordViewRule = {
@@ -88,9 +92,7 @@ async function normalizeOptions(
     options.scope = scope;
   }
   if (
-    (scope === 'pool' ||
-      poolStage !== undefined ||
-      poolQuality !== undefined) &&
+    (poolStage !== undefined || poolQuality !== undefined) &&
     !resolved.poolEnabled
   )
     invalid();
@@ -99,6 +101,8 @@ async function normalizeOptions(
       invalid();
     options.poolStage = poolStage as PoolStage | 'LEGACY';
   }
+  const effectiveScope = poolQueryScope(options.poolStage, options.scope);
+  if (effectiveScope === 'pool' && !canReadPublicPool(resolved)) invalid();
   if (poolQuality !== undefined) {
     if (
       poolQuality !== 'INVALID' &&
@@ -111,10 +115,8 @@ async function normalizeOptions(
   if (ownerMemberId !== undefined) {
     if (
       typeof ownerMemberId !== 'string' ||
-      scope === 'mine' ||
-      scope === 'pool' ||
-      poolStage === 'LEAD_POOL' ||
-      poolStage === 'CUSTOMER_POOL'
+      effectiveScope === 'mine' ||
+      effectiveScope === 'pool'
     )
       invalid();
     if (resolved.access.readScope === 'GROUP') {

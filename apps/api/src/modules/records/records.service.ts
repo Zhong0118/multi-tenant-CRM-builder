@@ -5,6 +5,8 @@ import {
 import type { PublishedFieldAccess } from '../objects/object-schema';
 import { parseListSort, queryFields } from './record-filter';
 import {
+  canReadPublicPool,
+  poolQueryScope,
   resolveListOwner,
   resolveRecordReadPredicate,
   resolveStoredViewInput,
@@ -231,13 +233,11 @@ export class RecordsService {
         ? (Object.fromEntries(
             await Promise.all(
               [...POOL_STAGES, 'LEGACY' as const].map(async (stage) => {
-                const stageScope =
-                  stage === 'LEAD_POOL' || stage === 'CUSTOMER_POOL'
-                    ? 'pool'
-                    : input.scope === 'pool'
-                      ? undefined
-                      : input.scope;
-                if (stageScope === 'pool' && resolved.access.ownTitleHidden)
+                const stageScope = poolQueryScope(
+                  stage,
+                  input.scope === 'pool' ? undefined : input.scope,
+                );
+                if (stageScope === 'pool' && !canReadPublicPool(resolved))
                   return [stage, 0];
                 const stageOwner = await resolveListOwner(
                   context,
