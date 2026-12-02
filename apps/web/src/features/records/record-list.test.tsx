@@ -252,6 +252,41 @@ function renderList(
   return { ...rendered, client };
 }
 
+it("offers the table's call action only on dialable records outside the employee pool preview", async () => {
+  const phoneRow = {
+    ...page.items[0],
+    title: "可拨客户",
+    values: { name: "客户", phone: "13810000005" },
+  };
+  const items = [
+    phoneRow,
+    { ...phoneRow, id: "pool", title: "公海预览", inPublicPool: true },
+    {
+      ...phoneRow,
+      id: "invalid",
+      title: "无效号码",
+      values: { ...phoneRow.values, phone: "123" },
+    },
+  ];
+  const { client } = renderList(vi.fn(), DEFAULT_RECORD_QUERY, {
+    page: { ...page, items, total: items.length },
+  });
+  await act(async () => {
+    client.setQueryData(["telephony-runtime", "northwind", "customers", null], {
+      enabled: true,
+      available: false,
+      reason: "MINUTES_EXHAUSTED",
+      fields: [{ fieldKey: "phone", label: "手机号" }],
+    });
+  });
+  const buttons = await screen.findAllByRole("button", { name: "拨打手机号" });
+  expect(buttons).toHaveLength(2);
+  for (const button of buttons) {
+    expect(button).toBeDisabled();
+    expect(button.closest("li, tr")).toHaveTextContent("可拨客户");
+  }
+});
+
 describe("RecordList batch deletion", () => {
   it("does not let an older list response restore deleted rows or totals", async () => {
     let finishOldRead!: (value: RecordPage) => void;

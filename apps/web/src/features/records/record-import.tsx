@@ -7,16 +7,13 @@ import {
   Collapse,
   Drawer,
   Modal,
-  Popconfirm,
   Progress,
   Select,
   Tooltip,
   Typography,
 } from "antd";
 import { InboxOutlined, InfoCircleOutlined } from "@ant-design/icons";
-import { AiSparkIcon } from "@/components/icons/ai-spark-icon";
-import { AiBadge } from "@/components/ai/ai-badge";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   FIELD_TYPE_LABELS,
@@ -57,6 +54,7 @@ import {
   buildImportRows,
 } from "./record-import-mapping";
 import { ImportOwners } from "./record-import-owners";
+import { ImportAssistPanel } from "./record-import-assist-panel";
 import { ImportCheckPreview } from "./record-import-preview";
 import importStyles from "./record-import.module.css";
 
@@ -64,39 +62,17 @@ import styles from "./records.module.css";
 
 import { memberSelectOptions } from "@/components/identity/member-identity";
 
-import type { ImportAssistPlan } from "@crm/contracts";
 import { ImportValues } from "./record-import-values";
-import { requestImportAssist } from "./record-import-assist-api";
 import {
-  buildImportHeaderEvidence,
-  buildImportPreview,
-  applyImportAdvice,
-  reviewImportPlan,
   importableField,
   isOptionField,
   type AssistDraft,
-  type ImportPreview,
-  type AdoptChoice,
 } from "./record-import-assist";
+import {
+  useRecordImportAssist,
+  type ImportMappingSnapshot,
+} from "./use-record-import-assist";
 
-// Byte identity survives renames, sheet changes and reopening the drawer.
-const attemptedFiles = new Set<string>();
-type AssistSnapshot = {
-  scope: string;
-  draft: AssistDraft;
-  headerRow: number;
-  autoHeader: boolean;
-  headerLocked: boolean;
-  ownerChoices: Map<string, ImportDestination>;
-  ownerMemberId?: string;
-  importToPool: boolean;
-  excluded: number[];
-};
-type Generated = {
-  plan: ImportAssistPlan;
-  preview: ImportPreview;
-  scope: string;
-};
 export interface RecordImportDrawerProps {
   assistEnabled?: boolean;
   memberKey?: string | null;
@@ -128,63 +104,14 @@ export function RecordImportDrawer({
     () => schema.fields.filter(importableField),
     [schema.fields],
   );
-  const [evidence, setEvidence] = useState<{
-    parsed: ParsedCsv;
-    hashes: string[];
-  }>();
-  const [fileKey, setFileKey] = useState("");
   const [headerLocked, setHeaderLocked] = useState(false);
-  const [excluded, setExcluded] = useState<number[]>([]);
   const [amountUnits, setAmountUnits] = useState<AssistDraft["amountUnits"]>(
     {},
   );
   const [valueChoices, setValueChoices] = useState<AssistDraft["valueChoices"]>(
     {},
   );
-  const [adoptedColumns, setAdoptedColumns] = useState<string[]>([]);
-  const [generated, setGenerated] = useState<Generated>();
-  // Which columns AI set, and to what — kept after later hand edits so the
-  // status column still tells AI picks from rule matches.
-  const [aiMapped, setAiMapped] = useState<{
-    scope: string;
-    keys: Record<number, string>;
-  }>();
-  const [snapshot, setSnapshot] = useState<AssistSnapshot>();
-  const [draftChanged, setDraftChanged] = useState(false);
-  const [started, setStarted] = useState<number>();
-  const [elapsed, setElapsed] = useState(0);
-  const [aiNotice, setAiNotice] = useState("");
   const [revoked, setRevoked] = useState(false);
-  const [featureDenied, setFeatureDenied] = useState(false);
-  const assistScope = JSON.stringify([
-    tenantCode,
-    memberKey,
-    schema.object.code,
-    schema.publication.number,
-    schema.fields,
-    schema.queryFieldKeys,
-    assistEnabled,
-    canChooseOwner,
-  ]);
-  const controller = useRef<AbortController | null>(null);
-  useLayoutEffect(
-    () => () => {
-      if (controller.current) {
-        controller.current.abort();
-        controller.current = null;
-        setStarted(undefined);
-      }
-    },
-    [assistScope],
-  );
-  useEffect(() => {
-    if (started === undefined) return;
-    const timer = setInterval(
-      () => setElapsed(Math.floor((Date.now() - started) / 1000)),
-      1000,
-    );
-    return () => clearInterval(timer);
-  }, [started]);
   const [ownerMemberId, setOwnerMemberId] = useState<string>();
   const [importToPool, setImportToPool] = useState(
     Boolean(
@@ -256,6 +183,55 @@ export function RecordImportDrawer({
   const [readyPlan, setReadyPlan] = useState<
     GroupedImportPlan & { scope: string }
   >();
+  const draft = useMemo<AssistDraft>(
+    () => ({
+      mapping,
+      manual,
+      matchFields: selectedMatchFields,
+      matchLocked,
+      dateOrders: overrides,
+      amountUnits,
+      valueChoices,
+    }),
+    [
+      mapping,
+      manual,
+      selectedMatchFields,
+      matchLocked,
+      overrides,
+      amountUnits,
+      valueChoices,
+    ],
+  );
+  const assist = useRecordImportAssist({
+    tenantCode,
+    memberKey,
+    schema,
+    timeZone,
+    assistEnabled,
+    canChooseOwner,
+    source,
+    sheetName,
+    parsed,
+    fileReady: !!batchId && !loadingFile,
+    importStarted,
+    busy: !!busy,
+    revoked,
+    mapping: {
+      draft,
+      headerRow,
+      autoHeader,
+      headerLocked,
+      ownerChoices,
+      ownerMemberId,
+      importToPool,
+    },
+    onStart: clearCheck,
+    onApply: install,
+    onRestore: restoreMapping,
+    onRevoke: () => setRevoked(true),
+  });
+  const { preview, current } = assist;
   const ownerColumn = canChooseOwner ? mapping.indexOf(OWNER) : -1;
   const owners = useMemo(
     () =>
@@ -418,7 +394,7 @@ export function RecordImportDrawer({
   async function run(dryRun: boolean) {
     if (
       revoked ||
-      controller.current ||
+      assist.isPending() ||
       !parsed ||
       !batchId ||
       running.current ||
@@ -523,7 +499,7 @@ export function RecordImportDrawer({
   function close() {
     stopped.current = true;
     ++readRequest.current;
-    controller.current?.abort();
+    assist.cancel();
     onClose();
   }
   // Esc, the mask and × land here: a chosen file and its column matches are
@@ -566,14 +542,7 @@ export function RecordImportDrawer({
     if (request !== readRequest.current || stopped.current) return;
     setSheetName(name);
     setBatchId(id);
-    const attemptKey = JSON.stringify([tenantCode, memberKey, identity]);
-    try {
-      if (sessionStorage.getItem("crm.importAssist." + attemptKey))
-        attemptedFiles.add(attemptKey);
-    } catch {
-      /* Storage can be disabled in an embedded browser. */
-    }
-    setFileKey(attemptKey);
+    assist.selectFile(identity);
     setHeaderLocked(selection.detected);
     setHeaders(selection.candidates);
     applyHeader(nextSource, name, selection.headerRow, selection.detected);
@@ -617,126 +586,9 @@ export function RecordImportDrawer({
     setProgress({ done: 0, total: 0 });
   }
 
-  function cancelAssist(message = "") {
-    controller.current?.abort();
-    controller.current = null;
-    setStarted(undefined);
-    setAiNotice(message);
-  }
   function resetResult(keepCreated = false) {
-    if (controller.current) cancelAssist("草稿已更改，请手动核对");
-    if (snapshot) setDraftChanged(true);
-    setGenerated(undefined);
+    assist.draftEdited();
     clearCheck(keepCreated);
-  }
-  function newSelection() {
-    cancelAssist();
-    setAiMapped(undefined);
-    setSnapshot(undefined);
-    setDraftChanged(false);
-    setExcluded([]);
-    setGenerated(undefined);
-  }
-  const draft = useMemo<AssistDraft>(
-    () => ({
-      mapping,
-      manual,
-      matchFields: selectedMatchFields,
-      matchLocked,
-      dateOrders: overrides,
-      amountUnits,
-      valueChoices,
-    }),
-    [
-      mapping,
-      manual,
-      selectedMatchFields,
-      matchLocked,
-      overrides,
-      amountUnits,
-      valueChoices,
-    ],
-  );
-  useEffect(() => {
-    if (!source || !parsed || !assistEnabled) return;
-    let active = true;
-    void buildImportHeaderEvidence(source, sheetName, headerRow)
-      .then((hashes) => {
-        if (active) setEvidence({ parsed, hashes });
-      })
-      .catch(() => {
-        if (active) setEvidence(undefined);
-      });
-    return () => {
-      active = false;
-    };
-  }, [source, sheetName, headerRow, parsed, assistEnabled]);
-  const preview = useMemo(
-    () =>
-      source &&
-      assistEnabled &&
-      !featureDenied &&
-      !revoked &&
-      batchId &&
-      !loadingFile &&
-      !importStarted &&
-      evidence &&
-      evidence.parsed === parsed
-        ? buildImportPreview({
-            headerEvidence: evidence.hashes,
-            file: source,
-            sheet: sheetName,
-            headerRow,
-            fields: schema.fields,
-            draft,
-            excluded,
-            admin: canChooseOwner,
-          })
-        : undefined,
-    [
-      source,
-      assistEnabled,
-      featureDenied,
-      revoked,
-      batchId,
-      loadingFile,
-      importStarted,
-      evidence,
-      sheetName,
-      headerRow,
-      parsed,
-      schema.fields,
-      draft,
-      excluded,
-      canChooseOwner,
-    ],
-  );
-  const attempted = attemptedFiles.has(fileKey);
-  const current =
-    generated?.scope === assistScope && assistEnabled && !importStarted
-      ? generated
-      : undefined;
-  // Once rows are in, the AI plan can no longer be acted on, but the status
-  // column still says where each mapping came from.
-  const origin =
-    generated?.scope === assistScope && assistEnabled ? generated : undefined;
-  function markAi(next: AssistDraft, plan: ImportAssistPlan, merge: boolean) {
-    const keys: Record<number, string> = {};
-    for (const advice of plan.columns) {
-      const target = advice.target;
-      if (target.mode === "skip") continue;
-      const index = Number(advice.col.slice(1)) - 1;
-      const key =
-        target.mode === "append" ? APPEND + target.field : target.field;
-      if (next.mapping[index] === key) keys[index] = key;
-    }
-    setAiMapped((previous) => ({
-      scope: assistScope,
-      keys:
-        merge && previous?.scope === assistScope
-          ? { ...previous.keys, ...keys }
-          : keys,
-    }));
   }
   function install(next: AssistDraft) {
     setMapping(next.mapping);
@@ -747,127 +599,6 @@ export function RecordImportDrawer({
     setMatchFields(next.matchFields);
     setMatchLocked(!!next.matchLocked);
     clearCheck();
-  }
-  async function generate() {
-    if (
-      !source ||
-      !preview?.needed ||
-      !fileKey ||
-      attemptedFiles.has(fileKey) ||
-      busy ||
-      !assistEnabled ||
-      featureDenied ||
-      revoked ||
-      importStarted
-    )
-      return;
-    attemptedFiles.add(fileKey);
-    try {
-      sessionStorage.setItem("crm.importAssist." + fileKey, "1");
-    } catch {
-      /* The in-memory reservation still covers this page. */
-    }
-    const abort = new AbortController();
-    controller.current = abort;
-    const before = {
-      scope: assistScope,
-      draft,
-      headerRow,
-      autoHeader,
-      headerLocked,
-      ownerChoices,
-      ownerMemberId,
-      importToPool,
-      excluded,
-    };
-    setAdoptedColumns([]);
-    setAiNotice("");
-    setElapsed(0);
-    setStarted(Date.now());
-    clearCheck();
-    try {
-      const response = await requestImportAssist(
-        tenantCode,
-        schema.object.code,
-        preview.request,
-        abort.signal,
-      );
-      if (
-        abort.signal.aborted ||
-        controller.current !== abort ||
-        stopped.current
-      )
-        return;
-      const plan = reviewImportPlan(
-        response,
-        preview,
-        source,
-        sheetName,
-        schema.fields,
-        timeZone,
-      );
-      setGenerated({ plan, preview, scope: assistScope });
-      setSnapshot(before);
-      setDraftChanged(false);
-      const next = applyImportAdvice(
-        draft,
-        preview,
-        plan,
-        schema.fields,
-        undefined,
-        schema.queryFieldKeys,
-      );
-      markAi(next, plan, false);
-      install(next);
-    } catch (e) {
-      if (
-        abort.signal.aborted ||
-        controller.current !== abort ||
-        stopped.current
-      )
-        return;
-      const error = toApiError(e);
-      if (error.code === "AI_PROVIDER_TIMEOUT") {
-        attemptedFiles.delete(fileKey);
-        try {
-          sessionStorage.removeItem("crm.importAssist." + fileKey);
-        } catch {
-          /* In-memory tracking still allows a manual retry. */
-        }
-        setAiNotice("AI 这次没来得及给出建议，可以手动对照或再试一次");
-        return;
-      }
-      if (error.status === 403) {
-        if (
-          ["OBJECT_ACTION_FORBIDDEN", "WORKSPACE_FORBIDDEN"].includes(
-            error.code,
-          )
-        )
-          setRevoked(true);
-        else setFeatureDenied(true);
-      }
-      setAiNotice(error.message + " 手动对照已保留");
-    } finally {
-      if (controller.current === abort) {
-        controller.current = null;
-        setStarted(undefined);
-      }
-    }
-  }
-  function adopt(choice?: AdoptChoice) {
-    if (!current || !source || busy || revoked || importStarted) return;
-    if (choice && !choice.value)
-      setAdoptedColumns((cols) => [...cols, choice.column]);
-    const next = applyImportAdvice(
-      draft,
-      current.preview,
-      current.plan,
-      schema.fields,
-      choice,
-      schema.queryFieldKeys,
-    );
-    markAi(next, current.plan, true);
-    install(next);
   }
   function remap(index: number, next: string) {
     resetResult(importStarted);
@@ -893,30 +624,18 @@ export function RecordImportDrawer({
       current.map((old, i) => (i === index ? next : old)),
     );
   }
-  function restore() {
-    if (
-      !snapshot ||
-      snapshot.scope !== assistScope ||
-      !source ||
-      busy ||
-      importStarted
-    )
-      return;
+  function restoreMapping(snapshot: ImportMappingSnapshot) {
+    if (!source) return;
     applyHeader(source, sheetName, snapshot.headerRow, snapshot.autoHeader);
     setHeaderLocked(snapshot.headerLocked);
     setOwnerChoices(snapshot.ownerChoices);
     setOwnerMemberId(snapshot.ownerMemberId);
     setImportToPool(snapshot.importToPool);
-    setExcluded(snapshot.excluded);
     install(snapshot.draft);
-    setSnapshot(undefined);
-    setGenerated(undefined);
-    setAiMapped(undefined);
-    setAiNotice("已恢复到 AI 之前的对照");
   }
   async function onFile(file: File | undefined, nextEncoding: CsvEncoding) {
     const request = ++readRequest.current;
-    newSelection();
+    assist.newSelection();
     setSelectedFile(file);
     setEncoding(nextEncoding);
     setDecodedEncoding(undefined);
@@ -1011,7 +730,7 @@ export function RecordImportDrawer({
               aria-label={importStarted ? "检查剩余行" : "检查数据"}
               loading={busy === "check"}
               disabled={
-                !canCheck || !!busy || loadingFile || started !== undefined
+                !canCheck || !!busy || loadingFile || assist.pending
               }
               onClick={() => void run(true)}
             >
@@ -1022,7 +741,7 @@ export function RecordImportDrawer({
             <Button
               type="primary"
               loading={busy === "import"}
-              disabled={!!busy || started !== undefined || revoked}
+              disabled={!!busy || assist.pending || revoked}
               onClick={() => void run(false)}
             >
               确认导入 {eligible} 行
@@ -1139,7 +858,7 @@ export function RecordImportDrawer({
                   }))}
                   onChange={async (name) => {
                     const request = ++readRequest.current;
-                    newSelection();
+                    assist.newSelection();
                     setSheetName(name);
                     setParsed(undefined);
                     setBatchId(undefined);
@@ -1208,120 +927,14 @@ export function RecordImportDrawer({
             </Typography.Paragraph>
           ) : null}
         </section>
-        {(parsed || preview || aiNotice) && (
+        {(parsed || preview || assist.notice) && (
           <section className={importStyles.step}>
             <h3 className={importStyles.stepTitle}>核对列对照</h3>
-            {aiNotice && <Alert type="info" showIcon title={aiNotice} />}
-            {preview && (
-              <section aria-label="AI 文件对照" className={importStyles.assist}>
-                <Typography.Paragraph className={importStyles.assistSummary}>
-                  <AiSparkIcon aria-hidden className={importStyles.aiMark} />
-                  {/* How many columns are skipped is said once, above the
-                      table; here only whether AI still has work to do. */}
-                  {preview.unresolvedColumns && preview.unresolvedValues
-                    ? `还有列和 ${preview.unresolvedValues} 个取值没对上`
-                    : preview.unresolvedColumns
-                      ? "还有列没对上"
-                      : preview.unresolvedValues
-                        ? `还有 ${preview.unresolvedValues} 个取值没对上`
-                        : preview.needed
-                          ? "表头或日期格式待确认"
-                          : "已完成对照"}
-                </Typography.Paragraph>
-                {started !== undefined ? (
-                  <>
-                    <span role="status">正在生成对照 · 已等 {elapsed} 秒</span>{" "}
-                    <Button
-                      onClick={() => cancelAssist("已取消，手动对照已保留")}
-                    >
-                      取消生成
-                    </Button>
-                  </>
-                ) : (
-                  !attempted &&
-                  preview.needed && (
-                    <Button
-                      icon={<AiSparkIcon aria-hidden />}
-                      disabled={!!busy}
-                      onClick={() => void generate()}
-                    >
-                      AI 帮我对列
-                    </Button>
-                  )
-                )}
-                {!attempted && preview.needed && (
-                  <small>将发送打码后的表头与样例</small>
-                )}
-                {!attempted && (
-                  <Collapse
-                    size="small"
-                    items={[
-                      {
-                        key: "scope",
-                        label: "查看发送范围",
-                        children: (
-                          <>
-                            <p>
-                              将发送打码后的表头与样例、低基数未解值及频数。取消勾选即可排除整列。
-                            </p>
-                            {preview.partial && (
-                              <p>仅部分取值可提供建议，余项请手动核对</p>
-                            )}
-                            {preview.request.columns.map((column, i) => {
-                              const label = parsed?.headers[i] || column.header;
-                              const privateColumn =
-                                column.excluded && !excluded.includes(i);
-                              return (
-                                <div key={i}>
-                                  <Checkbox
-                                    checked={
-                                      !privateColumn && !excluded.includes(i)
-                                    }
-                                    disabled={!!busy || privateColumn}
-                                    onChange={(e) =>
-                                      setExcluded((prev) =>
-                                        e.target.checked
-                                          ? prev.filter((v) => v !== i)
-                                          : [...prev, i],
-                                      )
-                                    }
-                                  >
-                                    {label || "空表头"}（C{i + 1}） ·{" "}
-                                    {column.samples.length} 个样例 ·{" "}
-                                    {column.values?.length ?? 0} 个取值
-                                  </Checkbox>
-                                </div>
-                              );
-                            })}
-                          </>
-                        ),
-                      },
-                    ]}
-                  />
-                )}
-                {current && (
-                  <small className={importStyles.generatedAt}>
-                    <AiBadge />
-                    {new Date(current.plan.generatedAt).toLocaleTimeString()}
-                  </small>
-                )}
-                {snapshot?.scope === assistScope &&
-                  (draftChanged ? (
-                    <Popconfirm
-                      title="恢复后将覆盖生成建议以来的人工修改"
-                      onConfirm={restore}
-                      okText="恢复"
-                      cancelText="取消"
-                    >
-                      <Button disabled={!!busy}>恢复到 AI 之前的对照</Button>
-                    </Popconfirm>
-                  ) : (
-                    <Button disabled={!!busy} onClick={restore}>
-                      恢复到 AI 之前的对照
-                    </Button>
-                  ))}
-              </section>
-            )}
+            <ImportAssistPanel
+              assist={assist}
+              headers={parsed?.headers}
+              busy={!!busy}
+            />
             {parsed ? (
               <>
                 {duplicateFields.length ? (
@@ -1351,27 +964,13 @@ export function RecordImportDrawer({
                     const field = importable.find(
                       (f) => f.fieldKey === mapping[index],
                     );
-                    const advice = current?.plan.columns.find(
-                      (a) => a.col === "C" + (index + 1),
-                    );
+                    const { advice, needsReview, fromAi } =
+                      assist.columnAdvice(index);
                     const target = advice?.target;
                     const targetField =
                       target && target.mode !== "skip"
                         ? importable.find((f) => f.fieldKey === target.field)
                         : undefined;
-                    const needsReview =
-                      advice?.confidence === "review" &&
-                      !adoptedColumns.includes(advice.col);
-                    const fromAi =
-                      origin?.plan.columns.find(
-                        (a) =>
-                          a.col === "C" + (index + 1) &&
-                          (a.confidence !== "review" ||
-                            adoptedColumns.includes(a.col)),
-                      ) ||
-                      (aiMapped?.scope === assistScope &&
-                        mapping[index] !== SKIP &&
-                        aiMapped.keys[index] === mapping[index]);
                     const lockedOwner = !canChooseOwner && ownerHeader(header);
                     return (
                       <div key={index} className={importStyles.row}>
@@ -1480,7 +1079,7 @@ export function RecordImportDrawer({
                           {field && isOptionField(field) && (
                             <ImportValues
                               key={JSON.stringify([
-                                fileKey,
+                                assist.fileKey,
                                 sheetName,
                                 headerRow,
                                 field.fieldKey,
@@ -1501,7 +1100,7 @@ export function RecordImportDrawer({
                                 resetResult(importStarted);
                               }}
                               onAdopt={(value) =>
-                                adopt({ column: "C" + (index + 1), value })
+                                assist.adopt({ column: "C" + (index + 1), value })
                               }
                             />
                           )}
@@ -1518,7 +1117,9 @@ export function RecordImportDrawer({
                                 size="small"
                                 className={styles.inlineAdopt}
                                 disabled={!!busy || mappingLocked}
-                                onClick={() => adopt({ column: advice.col })}
+                                onClick={() =>
+                                  assist.adopt({ column: advice.col })
+                                }
                               >
                                 采用
                               </Button>
