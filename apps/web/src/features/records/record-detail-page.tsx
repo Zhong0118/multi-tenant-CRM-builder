@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { ObjectIcon } from "@/components/navigation/object-icon";
 import type {
+  PublishedFieldView,
   RecordSummary,
   RuntimeObjectSchema,
 } from "@/features/objects/object-types";
@@ -47,15 +48,10 @@ import { RecordOwnershipActions, RecordPoolStatus } from "./record-pool";
 import type { RecordPoolConfig } from "./record-pool-api";
 import { RecordRelationsPanel } from "./record-relations-panel";
 import { RecordWorkflowPanel } from "./record-workflow-panel";
-import { CallButton } from "@/features/telephony/call-button";
-import { CallDialog, type CallTarget } from "@/features/telephony/call-dialog";
+import { CallDialog } from "@/features/telephony/call-dialog";
 import { RecordCallsPanel } from "@/features/telephony/record-calls-panel";
-import {
-  dialable,
-  telephonyApi,
-  UNAVAILABLE_REASON,
-} from "@/features/telephony/telephony-api";
-import { useTelephonyRuntime } from "@/features/telephony/use-telephony";
+import { telephonyApi } from "@/features/telephony/telephony-api";
+import { useRecordCalling } from "@/features/telephony/use-record-calling";
 
 import styles from "./record-detail-page.module.css";
 import { OVERLAY_SIZE } from "@/components/feedback/overlay-size";
@@ -175,11 +171,7 @@ export function RecordDetailPage({
 
   // Calling: which of this record's numbers the member may dial, and the
   // calls already made on it.
-  const telephony = useTelephonyRuntime(
-    tenantCode,
-    schema.object.code,
-    record.id,
-  ).data;
+  const calling = useRecordCalling(tenantCode, schema.object.code, record.id);
   const calls = useQuery({
     queryKey: ["telephony-calls", tenantCode, schema.object.code, record.id],
     queryFn: () =>
@@ -189,16 +181,8 @@ export function RecordDetailPage({
         page: 1,
         limit: 20,
       }),
-    enabled: Boolean(telephony?.enabled || telephony?.hasHistory),
+    enabled: Boolean(calling.runtime?.enabled || calling.runtime?.hasHistory),
   });
-  const [callTarget, setCallTarget] = useState<CallTarget | null>(null);
-  const callableFields = new Set(
-    telephony?.enabled ? telephony.fields.map((field) => field.fieldKey) : [],
-  );
-  const callBlocked = telephony?.available
-    ? null
-    : (UNAVAILABLE_REASON[telephony?.reason ?? ""] ?? "现在不能外呼");
-
   const remove = useMutation({
     mutationFn: () =>
       api.remove(tenantCode, schema.object.code, record.id, record.version),
@@ -347,7 +331,7 @@ export function RecordDetailPage({
         />
       ),
     },
-    ...(telephony?.enabled || calls.data?.total
+    ...(calling.runtime?.enabled || calls.data?.total
       ? [
           {
             key: "calls",
@@ -480,6 +464,25 @@ export function RecordDetailPage({
       ) : null}
     </section>
   );
+
+  function renderFieldValue(field: PublishedFieldView) {
+    const value = displayValue(
+      field,
+      record.values[field.fieldKey],
+      members,
+      timeZone,
+    );
+    const button =
+      !deleted && !poolPreview && calling.renderButton(record, field);
+    return button ? (
+      <span className={styles.callable}>
+        {value}
+        {button}
+      </span>
+    ) : (
+      value
+    );
+  }
 
   return (
     <div
@@ -693,39 +696,7 @@ export function RecordDetailPage({
                         ) : null}
                       </dt>
                       <dd data-type={field.type}>
-                        {callableFields.has(field.fieldKey) &&
-                        dialable(record.values[field.fieldKey]) &&
-                        !deleted &&
-                        !poolPreview ? (
-                          <span className={styles.callable}>
-                            {displayValue(
-                              field,
-                              record.values[field.fieldKey],
-                              members,
-                              timeZone,
-                            )}
-                            <CallButton
-                              label={`拨打${field.label}`}
-                              disabledReason={callBlocked}
-                              onCall={() =>
-                                setCallTarget({
-                                  objectCode: schema.object.code,
-                                  recordId: record.id,
-                                  recordTitle: record.title,
-                                  values: record.values,
-                                  fieldKey: field.fieldKey,
-                                })
-                              }
-                            />
-                          </span>
-                        ) : (
-                          displayValue(
-                            field,
-                            record.values[field.fieldKey],
-                            members,
-                            timeZone,
-                          )
-                        )}
+                        {renderFieldValue(field)}
                       </dd>
                     </div>
                   ))}
@@ -775,9 +746,7 @@ export function RecordDetailPage({
 
       {modalHolder}
       <CallDialog
-        tenantCode={tenantCode}
-        target={callTarget}
-        onClose={() => setCallTarget(null)}
+        {...calling.dialogProps}
         onFollowUp={() => chooseTab("activity")}
       />
       <Modal

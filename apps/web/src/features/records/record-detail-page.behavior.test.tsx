@@ -104,6 +104,59 @@ const record: RecordSummary = {
 };
 
 describe("record detail page", () => {
+  it("uses the record's callable fields even when the table allows another number", async () => {
+    const client = new QueryClient();
+    const phoneFields = [
+      {
+        ...field,
+        id: "phone",
+        fieldKey: "phone",
+        label: "手机号",
+        type: "PHONE" as const,
+      },
+      {
+        ...field,
+        id: "backup",
+        fieldKey: "backup",
+        label: "备用电话",
+        type: "PHONE" as const,
+      },
+    ];
+    const key = ["telephony-runtime", "northwind", schema.object.code];
+    const runtime = { enabled: true, available: true, fields: phoneFields };
+    client.setQueryData([...key, null], runtime);
+    client.setQueryData([...key, record.id], {
+      ...runtime,
+      fields: [phoneFields[1]],
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <RecordDetailPage
+          tenantCode="northwind"
+          schema={{ ...schema, fields: [...schema.fields, ...phoneFields] }}
+          record={{
+            ...record,
+            values: {
+              ...record.values,
+              phone: "13810000005",
+              backup: "+8613810000006",
+            },
+          }}
+          onClose={vi.fn()}
+          onChanged={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    expect(
+      screen.queryByRole("button", { name: "拨打手机号" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "拨打备用电话" }));
+    const dialog = await screen.findByRole("dialog", { name: "拨给 客户甲" });
+    expect(
+      await within(dialog).findByText("138 1000 0006"),
+    ).toBeInTheDocument();
+  });
+
   it("reports a committed deletion separately when its refresh callback rejects", async () => {
     const api = { ...recordApi, remove: vi.fn().mockResolvedValue(undefined) };
     render(

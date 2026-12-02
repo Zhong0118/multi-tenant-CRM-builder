@@ -1,6 +1,7 @@
 import { webcrypto } from "node:crypto";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -345,6 +346,54 @@ describe("RecordImportDrawer", () => {
       }),
     );
     call.mockRestore();
+  });
+  it("keeps the new file's mapping when the previous file's AI request finishes late", async () => {
+    const pending =
+      Promise.withResolvers<
+        Awaited<ReturnType<typeof assistApi.requestImportAssist>>
+      >();
+    const request = vi
+      .spyOn(assistApi, "requestImportAssist")
+      .mockReturnValueOnce(pending.promise);
+    const { api } = setup(recordApi(), schema, false, undefined, true);
+    chooseFile("姓名,客户状态\n旧文件客户,待联系");
+    await screen.findByText("旧文件客户");
+    fireEvent.click(await screen.findByText("AI 帮我对列"));
+
+    chooseFile("姓名,线索状态\n新文件客户,待联系", "replacement.csv");
+    await screen.findByText("新文件客户");
+    expect(request.mock.calls[0][3].aborted).toBe(true);
+    await act(async () => {
+      pending.resolve({
+        version: 1,
+        generatedAt: "",
+        matchFields: [],
+        columns: [
+          {
+            col: "C2",
+            target: { mode: "skip" },
+            confidence: "high",
+            reason: "跳过",
+          },
+        ],
+      });
+      await pending.promise;
+    });
+
+    expect(screen.queryByText("恢复到 AI 之前的对照")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "检查数据" }));
+    await screen.findByRole("button", { name: "确认导入 1 行" });
+    expect(api.importRows).toHaveBeenCalledWith(
+      "northwind",
+      "customers",
+      expect.objectContaining({
+        dryRun: true,
+        rows: [
+          { rowNumber: 2, values: { name: "新文件客户", lead_status: "new" } },
+        ],
+      }),
+    );
+    request.mockRestore();
   });
   it("preserves a manual choice after a timeout and retries only on click", async () => {
     const call = vi
