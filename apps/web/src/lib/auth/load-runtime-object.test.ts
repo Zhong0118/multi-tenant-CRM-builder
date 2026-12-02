@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { RecordViewUnavailableError } from "@/features/records/record-query-state";
 const mocks = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api/server-client", () => ({
@@ -219,9 +220,12 @@ describe("server record view access", () => {
         error: { code, status, message: "private field", requestId: "r" },
         response: new Response(null, { status }),
       });
-      await expect(
-        loadRecordPage("northwind", "customers", { ...base, viewId }),
-      ).rejects.toMatchObject({ message: "该视图条件不可用" });
+      const page = loadRecordPage("northwind", "customers", {
+        ...base,
+        viewId,
+      });
+      await expect(page).rejects.toBeInstanceOf(RecordViewUnavailableError);
+      await expect(page).rejects.toMatchObject({ message: "该视图条件不可用" });
       expect(mocks.get).toHaveBeenCalledTimes(1);
     },
   );

@@ -312,6 +312,166 @@ describe('record views in the active workspace', () => {
     }
   });
 
+  it('redacts unavailable public-pool views while the group leader can still read private peer records', async () => {
+    const { admin, employee, otherEmployee, object, otherRecord, tenantA } =
+      fixture;
+    const db = harness.adminDatabase;
+    const objectKey = { tenantId: tenantA.id, objectId: object.id };
+    const memberKey = { ...objectKey, memberId: employee.memberId };
+    const groups = `/api/v1/workspaces/${tenantA.code}/member-groups`;
+    const group = await request(harness.app.getHttpServer())
+      .post(groups)
+      .set('Origin', origin)
+      .set('Cookie', admin.cookie)
+      .send({
+        name: '公海视图小组',
+        leaderMemberId: employee.memberId,
+        memberIds: [employee.memberId, otherEmployee.memberId],
+      })
+      .expect(201);
+    const poolOptions = [
+      { scope: 'pool' },
+      { poolStage: 'LEAD_POOL' },
+    ] as const;
+    try {
+      await db.objectDefinition.update({
+        where: { id: object.id },
+        data: { poolEnabled: true },
+      });
+      await db.record.update({
+        where: { id: otherRecord.id },
+        data: { poolStage: 'FOLLOWING' },
+      });
+      const shared = await Promise.all(
+        poolOptions.map(async (queryOptions) =>
+          view(
+            await post(admin.cookie, {
+              name: '共享公海',
+              scope: 'SHARED',
+              queryOptions,
+            }).expect(201),
+          ),
+        ),
+      );
+      const personal = view(
+        await post(employee.cookie, {
+          name: '我的公海',
+          scope: 'PERSONAL',
+          queryOptions: { scope: 'pool' },
+        }).expect(201),
+      );
+      const following = view(
+        await post(admin.cookie, {
+          name: '跟进中',
+          scope: 'SHARED',
+          queryOptions: { poolStage: 'FOLLOWING' },
+        }).expect(201),
+      );
+      const title = await db.fieldDefinition.create({
+        data: { ...objectKey, fieldKey: 'name', label: '姓名', type: 'TEXT' },
+      });
+      await db.memberFieldPermission.create({
+        data: { ...memberKey, fieldId: title.id, access: 'HIDDEN' },
+      });
+      await db.objectPermission.create({
+        data: {
+          ...objectKey,
+          subjectType: 'MEMBER',
+          subjectMemberId: employee.memberId,
+          canRead: true,
+          readScope: 'GROUP',
+          groupFieldAccess: { name: 'READ_ONLY' },
+        },
+      });
+
+      const list = (await get(employee.cookie, path).expect(200))
+        .body as RecordViewListResponseDto;
+      for (const saved of [...shared, personal]) {
+        const redacted = {
+          id: saved.id,
+          code: saved.code,
+          name: saved.name,
+          scope: saved.scope,
+          revision: saved.revision,
+          canEdit: saved.scope === 'PERSONAL',
+          available: false,
+          unavailableReason: '该视图条件不可用',
+        };
+        expect(list.items.find((item) => item.id === saved.id)).toEqual(
+          redacted,
+        );
+        await get(employee.cookie, path + '/' + saved.id).expect(200, redacted);
+        const blocked = await get(employee.cookie, records)
+          .query({ viewId: saved.id })
+          .expect(400);
+        expect(blocked.body).toMatchObject({ code: 'RECORD_FILTER_INVALID' });
+      }
+      for (const queryOptions of poolOptions) {
+        const create = await post(employee.cookie, {
+          name: '个人公海',
+          scope: 'PERSONAL',
+          queryOptions,
+        }).expect(400);
+        expect(create.body).toMatchObject({ code: 'VALIDATION_FAILED' });
+        const update = await request(harness.app.getHttpServer())
+          .patch(path + '/' + personal.id)
+          .set('Origin', origin)
+          .set('Cookie', employee.cookie)
+          .send({ expectedRevision: personal.revision, queryOptions })
+          .expect(400);
+        expect(update.body).toMatchObject({ code: 'VALIDATION_FAILED' });
+        const direct = await get(employee.cookie, records)
+          .query(queryOptions)
+          .expect(403);
+        expect(direct.body).toMatchObject({ code: 'OBJECT_ACTION_FORBIDDEN' });
+      }
+      const readable = {
+        available: true,
+        queryOptions: { poolStage: 'FOLLOWING' },
+      };
+      expect(list.items.find((item) => item.id === following.id)).toMatchObject(
+        readable,
+      );
+      expect(
+        (await get(employee.cookie, path + '/' + following.id).expect(200))
+          .body,
+      ).toMatchObject(readable);
+      for (const query of [{ viewId: following.id }, {}]) {
+        const page = await get(employee.cookie, records)
+          .query(query)
+          .expect(200);
+        expect(page.body).toMatchObject({
+          items: [{ id: otherRecord.id }],
+          poolCounts: { LEAD_POOL: 0, CUSTOMER_POOL: 0 },
+        });
+      }
+      await get(employee.cookie, records + '/' + otherRecord.id).expect(200);
+    } finally {
+      await db.memberFieldPermission.deleteMany({ where: memberKey });
+      await db.fieldDefinition.deleteMany({
+        where: { ...objectKey, fieldKey: 'name' },
+      });
+      await db.objectPermission.deleteMany({
+        where: { ...objectKey, subjectMemberId: employee.memberId },
+      });
+      await db.record.update({
+        where: { id: otherRecord.id },
+        data: { poolStage: null },
+      });
+      await db.objectDefinition.update({
+        where: { id: object.id },
+        data: { poolEnabled: false },
+      });
+      const { id, version } = group.body as { id: string; version: number };
+      await request(harness.app.getHttpServer())
+        .delete(groups + '/' + id)
+        .set('Origin', origin)
+        .set('Cookie', admin.cookie)
+        .send({ expectedVersion: version })
+        .expect(200);
+    }
+  });
+
   it('intersects a saved group owner with live membership, field visibility, assigned tasks and export permission', async () => {
     const db = harness.adminDatabase;
     const { tenantA, employee, otherEmployee, admin, object, otherRecord } =

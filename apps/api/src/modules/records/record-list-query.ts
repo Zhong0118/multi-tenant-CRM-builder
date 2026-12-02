@@ -102,6 +102,15 @@ function searchableFieldKeys(resolved: ResolvedObjectSchema): string[] {
   ];
 }
 
+export function canReadPublicPool(resolved: ResolvedObjectSchema): boolean {
+  return (
+    resolved.poolEnabled === true &&
+    !resolved.access.ownTitleHidden &&
+    resolved.access.canRead &&
+    resolved.access.readScope !== 'NONE'
+  );
+}
+
 export async function resolveListOwner(
   context: TenantContext,
   resolved: ResolvedObjectSchema,
@@ -112,12 +121,7 @@ export async function resolveListOwner(
   if (scope !== undefined && !['mine', 'pool', 'group', 'all'].includes(scope))
     throw new ApiException('VALIDATION_FAILED', 400);
   if (scope === 'pool') {
-    if (
-      !resolved.poolEnabled ||
-      resolved.access.ownTitleHidden ||
-      !resolved.access.canRead ||
-      resolved.access.readScope === 'NONE'
-    )
+    if (!canReadPublicPool(resolved))
       throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
     return undefined;
   }
@@ -152,7 +156,7 @@ export async function resolveListOwner(
   return requested;
 }
 
-function poolQueryScope(
+export function poolQueryScope(
   stage: PoolStage | 'LEGACY' | undefined,
   scope?: 'mine' | 'pool' | 'group' | 'all',
 ) {
