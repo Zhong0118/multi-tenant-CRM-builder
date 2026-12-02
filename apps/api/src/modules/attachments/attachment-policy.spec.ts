@@ -1,4 +1,10 @@
-import { attachmentFilename, validateAttachment } from './attachment-policy';
+import {
+  attachmentFilename,
+  validateAttachment,
+  MAX_WORKSPACE_FILE_BYTES,
+  MAX_ATTACHMENT_BYTES,
+  initialParseStatus,
+} from './attachment-policy';
 describe('attachment boundary', () => {
   it('preserves Chinese multipart filenames', () =>
     expect(attachmentFilename(Buffer.from('报价.pdf').toString('latin1'))).toBe(
@@ -14,6 +20,30 @@ describe('attachment boundary', () => {
       ['a.exe', 20],
     ] as const)
       expect(() => validateAttachment(name, Buffer.alloc(size))).toThrow();
+  });
+  it('accepts Markdown record attachments', () =>
+    expect(() =>
+      validateAttachment('memo.md', Buffer.from('memo')),
+    ).not.toThrow());
+  it('keeps separate limits for workspace files and record attachments', () => {
+    const large = Buffer.alloc(MAX_ATTACHMENT_BYTES + 1);
+    expect(() => validateAttachment('a.pdf', large)).toThrow();
+    expect(() =>
+      validateAttachment('a.pdf', large, MAX_WORKSPACE_FILE_BYTES),
+    ).not.toThrow();
+    expect(() =>
+      validateAttachment(
+        'a.pdf',
+        Buffer.alloc(MAX_WORKSPACE_FILE_BYTES + 1),
+        MAX_WORKSPACE_FILE_BYTES,
+      ),
+    ).toThrow();
+  });
+  it('initializes parsing only for supported extensions', () => {
+    for (const ext of ['MD', 'txt', 'pdf'])
+      expect(initialParseStatus('a.' + ext)).toBe('PENDING');
+    for (const ext of ['csv', 'png', 'jpg', 'jpeg', 'docx', 'xlsx'])
+      expect(initialParseStatus('a.' + ext)).toBe('UNSUPPORTED');
   });
   it('accepts a bounded document', () =>
     expect(() =>

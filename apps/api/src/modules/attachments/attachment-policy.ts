@@ -1,5 +1,11 @@
 import { ApiException } from '../../common/errors/api.exception';
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+export const MAX_WORKSPACE_FILE_BYTES = 20 * 1024 * 1024;
+export const PARSEABLE_FILENAME_PATTERN = '[.](txt|md|pdf)$';
+const parseableFilename = new RegExp(PARSEABLE_FILENAME_PATTERN, 'i');
+export function initialParseStatus(filename: string) {
+  return parseableFilename.test(filename) ? 'PENDING' : 'UNSUPPORTED';
+}
 export function attachmentFilename(value: string): string {
   // Multipart filenames may arrive as Latin-1 decoded UTF-8 bytes.
   if ([...value].every((c) => c.charCodeAt(0) <= 255)) {
@@ -17,14 +23,17 @@ export function attachmentFilename(value: string): string {
       .slice(0, 180) || 'attachment'
   );
 }
-export function validateAttachment(name: string, content: Buffer) {
+export function validateAttachment(
+  name: string,
+  content: Buffer,
+  limit = MAX_ATTACHMENT_BYTES,
+) {
   if (
     !content.length ||
-    content.length > MAX_ATTACHMENT_BYTES ||
-    !/\.(pdf|png|jpe?g|txt|csv|docx|xlsx)$/i.test(name)
+    content.length > limit ||
+    !/\.(pdf|png|jpe?g|txt|md|csv|docx|xlsx)$/i.test(name)
   )
     throw new ApiException('VALIDATION_FAILED', 400, {
-      message:
-        '支持 PDF、图片、TXT、CSV、DOCX、XLSX，单个文件不超过 5 MB，不能上传空文件。',
+      message: `支持 PDF、图片、TXT、MD、CSV、DOCX、XLSX，单个文件不超过 ${limit / 1024 / 1024} MB，不能上传空文件。`,
     });
 }

@@ -1,0 +1,346 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '@crm/database';
+import { randomUUID } from 'node:crypto';
+import { readFile, rm } from 'node:fs/promises';
+import { ApiException } from '../../common/errors/api.exception';
+import type { TenantContext } from '../../common/tenancy/tenant-context';
+import { DatabaseContextRunner } from '../../infrastructure/database/context-runner';
+import { AuditService } from '../audit/audit.service';
+import { AttachmentsService } from '../attachments/attachments.service';
+import type { AttachmentMeta } from '../attachments/attachments.repository';
+import {
+  attachmentFilename,
+  validateAttachment,
+  MAX_WORKSPACE_FILE_BYTES,
+  initialParseStatus,
+} from '../attachments/attachment-policy';
+import {
+  attachmentStorageRoot,
+  workspaceStorageKey,
+  workspaceStoragePath,
+  writePrivateFile,
+} from '../attachments/attachment-storage';
+import { lockMembers } from '../records/record-ownership-locks';
+import { lockRuntimeObjectConfiguration } from '../objects/object-configuration-lock';
+import {
+  filePage,
+  objectGrants,
+  versionFields,
+  visibleVersion,
+} from './file-visibility';
+import {
+  FileQueryDto,
+  type FileItemDto,
+  type FileVersionDto,
+  type UploadFileDto,
+  type PublishDto,
+} from './files.dto';
+
+type Tx = Prisma.TransactionClient;
+export type Upload = { originalname: string; buffer: Buffer };
+const missing = () => new ApiException('RECORD_NOT_FOUND', 404);
+const forbidden = () => new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
+const invalid = (message: string) =>
+  new ApiException('VALIDATION_FAILED', 400, { message });
+type KeyRow = { id: string; storageKey: string };
+
+@Injectable()
+export class FilesService {
+  constructor(
+    private readonly runner: DatabaseContextRunner,
+    private readonly audit: AuditService,
+    private readonly attachments: AttachmentsService,
+  ) {}
+  private run<T>(context: TenantContext, work: (tx: Tx) => Promise<T>) {
+    return this.runner.withTenant(context, async (tx) => {
+      await lockRuntimeObjectConfiguration(tx, context.tenantId);
+      await lockMembers(tx, context);
+      return work(tx);
+    });
+  }
+  list(context: TenantContext, query: FileQueryDto) {
+    return this.run(context, (tx) => filePage(tx, context, query));
+  }
+  private async item(tx: Tx, context: TenantContext, id: string) {
+    const [item] = (await filePage(tx, context, new FileQueryDto(), id)).items;
+    if (!item) throw missing();
+    return item;
+  }
+  private async lockedItem(
+    tx: Tx,
+    context: TenantContext,
+    id: string,
+    lock: 'read' | 'write',
+  ) {
+    // Publishing, replacement and deletion take the same file lock. Its selected
+    // version and version history therefore describe one file state.
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM workspace_files
+      WHERE id=${id}::uuid AND tenant_id=${context.tenantId}::uuid AND deleted_at IS NULL
+        AND (scope <> 'PERSONAL' OR owner_member_id=${context.memberId}::uuid)
+      ${lock === 'write' ? Prisma.sql`FOR UPDATE` : Prisma.sql`FOR SHARE`}`);
+    return this.item(tx, context, id);
+  }
+  private async managed(tx: Tx, context: TenantContext, id: string) {
+    const item = await this.lockedItem(tx, context, id, 'write');
+    // Record attachment mutations delegate to the original locked write path.
+    if (item.scope !== 'RECORD' && !item.canManage) throw forbidden();
+    return item;
+  }
+  private async versions(tx: Tx, context: TenantContext, item: FileItemDto) {
+    if (item.scope === 'RECORD') {
+      const {
+        id,
+        filename,
+        byteSize,
+        status,
+        parseStatus,
+        effectiveFrom,
+        effectiveUntil,
+        versionNumber,
+      } = item;
+      return [
+        {
+          id,
+          filename,
+          byteSize,
+          status,
+          parseStatus,
+          effectiveFrom,
+          effectiveUntil,
+          versionNumber,
+        },
+      ];
+    }
+    return tx.$queryRaw<
+      FileVersionDto[]
+    >(Prisma.sql`SELECT v.id,${versionFields} FROM workspace_files f
+   JOIN workspace_file_versions v ON v.tenant_id=f.tenant_id AND v.file_id=f.id WHERE f.tenant_id=${context.tenantId}::uuid AND f.id=${item.id}::uuid AND v.deleted_at IS NULL AND ${visibleVersion(context)} ORDER BY v.version_number DESC`);
+  }
+  detail(context: TenantContext, id: string) {
+    return this.run(context, async (tx) => {
+      const item = await this.lockedItem(tx, context, id, 'read');
+      return { ...item, versions: await this.versions(tx, context, item) };
+    });
+  }
+  private log(
+    tx: Tx,
+    context: TenantContext,
+    id: string,
+    scope: FileItemDto['scope'],
+    action: string,
+    meta: AttachmentMeta,
+    after: Record<string, unknown> = {},
+  ) {
+    return this.audit.append(tx, {
+      actorType: 'USER',
+      actorId: context.userId,
+      tenantId: context.tenantId,
+      resourceType:
+        scope === 'PERSONAL' ? 'personal_workspace_file' : 'workspace_file',
+      resourceId: id,
+      action,
+      after,
+      ...meta,
+    });
+  }
+  async upload(
+    context: TenantContext,
+    upload: Upload | undefined,
+    meta: AttachmentMeta,
+    target: { create: UploadFileDto } | { id: string },
+  ) {
+    if (!upload) throw invalid('请选择文件');
+    const filename = attachmentFilename(upload.originalname);
+    validateAttachment(filename, upload.buffer, MAX_WORKSPACE_FILE_BYTES);
+    const versionId = randomUUID();
+    const root = attachmentStorageRoot();
+    const key = root ? workspaceStorageKey(context.tenantId, versionId) : null;
+    const path =
+      root && key
+        ? workspaceStoragePath(root, key, context.tenantId, versionId)
+        : undefined;
+    let staged = false;
+    try {
+      return await this.run(context, async (tx) => {
+        let id: string;
+        let scope: UploadFileDto['scope'];
+        let status: 'DRAFT' | 'PUBLISHED';
+        if ('create' in target) {
+          const data = target.create;
+          scope = data.scope;
+          if (data.scope === 'OBJECT' && context.role !== 'TENANT_ADMIN')
+            throw forbidden();
+          if (
+            data.scope === 'COMPANY' &&
+            data.status === 'PUBLISHED' &&
+            context.role !== 'TENANT_ADMIN'
+          )
+            throw forbidden();
+          if (data.scope !== 'COMPANY' && data.status === 'DRAFT')
+            throw invalid('仅公司资料可保存草稿');
+          if ((data.scope === 'OBJECT') !== Boolean(data.objectCode))
+            throw invalid('请选择对应的业务表');
+          const object =
+            data.scope === 'OBJECT'
+              ? (await objectGrants(tx, context)).find(
+                  (g) => g.code === data.objectCode,
+                )
+              : undefined;
+          if (data.scope === 'OBJECT' && !object) throw missing();
+          const title = (data.title ?? filename).trim();
+          if (!title) throw invalid('请输入文件标题');
+          id = randomUUID();
+          status =
+            data.scope === 'COMPANY' ? (data.status ?? 'DRAFT') : 'PUBLISHED';
+          await tx.$executeRaw`INSERT INTO workspace_files(id,tenant_id,scope,title,object_id,owner_member_id,created_by_member_id) VALUES
+     (${id}::uuid,${context.tenantId}::uuid,${data.scope},${title},${object?.id ?? null}::uuid,${data.scope === 'PERSONAL' ? context.memberId : null}::uuid,${context.memberId}::uuid)`;
+          await this.log(tx, context, id, scope, 'file.created', meta, {
+            scope: data.scope,
+          });
+        } else {
+          id = target.id;
+          const item = await this.managed(tx, context, id);
+          if (item.scope === 'RECORD') throw invalid('记录附件不支持换版');
+          scope = item.scope;
+          status = scope === 'COMPANY' ? 'DRAFT' : 'PUBLISHED';
+        }
+        if (path) {
+          await writePrivateFile(path, upload.buffer);
+          staged = true;
+        }
+        await tx.$executeRaw`INSERT INTO workspace_file_versions(id,tenant_id,file_id,version_number,filename,byte_size,content,storage_key,status,parse_status,uploaded_by_member_id,published_by_member_id,published_at)
+    SELECT ${versionId}::uuid,${context.tenantId}::uuid,${id}::uuid,COALESCE(max(version_number),0)+1,${filename},${upload.buffer.length},${key ? null : upload.buffer}::bytea,${key},${status},${initialParseStatus(filename)},${context.memberId}::uuid,${status === 'PUBLISHED' ? context.memberId : null}::uuid,CASE WHEN ${status}='PUBLISHED' THEN now() END
+    FROM workspace_file_versions WHERE tenant_id=${context.tenantId}::uuid AND file_id=${id}::uuid`;
+        await tx.$executeRaw`UPDATE workspace_files SET current_version_id=${versionId}::uuid,updated_at=now() WHERE id=${id}::uuid AND tenant_id=${context.tenantId}::uuid`;
+        await this.log(tx, context, id, scope, 'file.version_created', meta, {
+          versionId,
+          filename,
+          byteSize: upload.buffer.length,
+        });
+        if (
+          status === 'PUBLISHED' &&
+          'create' in target &&
+          target.create.scope === 'COMPANY'
+        )
+          await this.log(tx, context, id, scope, 'file.published', meta, {
+            versionId,
+          });
+        return this.item(tx, context, id);
+      });
+    } catch (error) {
+      if (staged && path) await rm(path, { force: true });
+      throw error;
+    }
+  }
+  publication(
+    context: TenantContext,
+    id: string,
+    versionId: string,
+    dates: PublishDto | null,
+    meta: AttachmentMeta,
+  ) {
+    return this.run(context, async (tx) => {
+      const item = await this.managed(tx, context, id);
+      if (item.scope !== 'COMPANY' || context.role !== 'TENANT_ADMIN')
+        throw forbidden();
+      const from = dates?.effectiveFrom ?? null,
+        until = dates?.effectiveUntil ?? null;
+      if (from && until && Date.parse(until) <= Date.parse(from))
+        throw invalid('失效时间必须晚于生效时间');
+      const change = dates
+        ? Prisma.sql`status='PUBLISHED',published_at=now(),published_by_member_id=${context.memberId}::uuid,effective_from=${from}::timestamptz,effective_until=${until}::timestamptz`
+        : Prisma.sql`status='WITHDRAWN',withdrawn_at=now(),withdrawn_by_member_id=${context.memberId}::uuid`;
+      const changed = await tx.$executeRaw(
+        Prisma.sql`UPDATE workspace_file_versions SET ${change} WHERE id=${versionId}::uuid AND file_id=${id}::uuid AND tenant_id=${context.tenantId}::uuid AND deleted_at IS NULL AND status=${dates ? 'DRAFT' : 'PUBLISHED'}`,
+      );
+      if (!changed) throw invalid('版本不存在或当前状态不支持该操作');
+      await tx.$executeRaw`UPDATE workspace_files SET updated_at=now() WHERE id=${id}::uuid AND tenant_id=${context.tenantId}::uuid`;
+      await this.log(
+        tx,
+        context,
+        id,
+        item.scope,
+        dates ? 'file.published' : 'file.withdrawn',
+        meta,
+        { versionId, effectiveFrom: from, effectiveUntil: until },
+      );
+      return this.item(tx, context, id);
+    });
+  }
+  async download(context: TenantContext, id: string, versionId?: string) {
+    const result = await this.run(context, async (tx) => {
+      const item = await this.lockedItem(tx, context, id, 'read');
+      if (item.scope === 'RECORD') {
+        if (versionId && versionId !== id) throw missing();
+        return { record: item } as const;
+      }
+      const [version] = await tx.$queryRaw<
+        {
+          id: string;
+          filename: string;
+          content: Uint8Array | null;
+          storageKey: string | null;
+        }[]
+      >(Prisma.sql`
+    SELECT v.id,v.filename,v.content,v.storage_key AS "storageKey" FROM workspace_files f JOIN workspace_file_versions v ON v.file_id=f.id AND v.tenant_id=f.tenant_id
+    WHERE f.id=${id}::uuid AND f.tenant_id=${context.tenantId}::uuid AND v.deleted_at IS NULL AND ${visibleVersion(context)}
+    AND ${versionId ? Prisma.sql`v.id=${versionId}::uuid` : Prisma.sql`v.version_number=${item.versionNumber}`} FOR SHARE OF v`);
+      if (!version) throw missing();
+      if (version.content)
+        return {
+          filename: version.filename,
+          content: Buffer.from(version.content),
+        };
+      const root = attachmentStorageRoot();
+      if (!root || !version.storageKey)
+        throw new ApiException('VALIDATION_FAILED', 500);
+      return {
+        filename: version.filename,
+        content: await readFile(
+          workspaceStoragePath(
+            root,
+            version.storageKey,
+            context.tenantId,
+            version.id,
+          ),
+        ),
+      };
+    });
+    if (result.record)
+      return this.attachments.download(
+        context,
+        result.record.objectCode!,
+        result.record.recordId!,
+        id,
+      );
+    return result;
+  }
+  async remove(context: TenantContext, id: string, meta: AttachmentMeta) {
+    const result = await this.run(context, async (tx) => {
+      const item = await this.managed(tx, context, id);
+      if (item.scope === 'RECORD') return { record: item };
+      const rows = await tx.$queryRaw<
+        KeyRow[]
+      >`SELECT id,storage_key AS "storageKey" FROM workspace_file_versions WHERE tenant_id=${context.tenantId}::uuid AND file_id=${id}::uuid AND storage_key IS NOT NULL FOR UPDATE`;
+      const root = attachmentStorageRoot();
+      if (rows.length && !root)
+        throw new ApiException('VALIDATION_FAILED', 500);
+      const paths = rows.map((row) =>
+        workspaceStoragePath(root!, row.storageKey, context.tenantId, row.id),
+      );
+      await tx.$executeRaw`UPDATE workspace_file_versions SET deleted_at=now(),content=NULL,storage_key=NULL WHERE tenant_id=${context.tenantId}::uuid AND file_id=${id}::uuid AND deleted_at IS NULL`;
+      await tx.$executeRaw`UPDATE workspace_files SET deleted_at=now(),updated_at=now(),current_version_id=NULL WHERE tenant_id=${context.tenantId}::uuid AND id=${id}::uuid`;
+      await this.log(tx, context, id, item.scope, 'file.deleted', meta);
+      return { paths };
+    });
+    if (result.record)
+      return this.attachments.remove(
+        context,
+        result.record.objectCode!,
+        result.record.recordId!,
+        id,
+        meta,
+      );
+    await Promise.all(result.paths.map((path) => rm(path, { force: true })));
+  }
+}

@@ -1,0 +1,36 @@
+.form,
+.form label {
+  display: grid;
+  gap: 6px;
+}
+.form {
+  gap: 16px;
+}
+.heading {
+  margin: 28px 0 12px;
+}
+.versions {
+  list-style: none;
+  padding: 0;
+}
+.versions li {
+  display: grid;
+  gap: 8px;
+  padding: 16px 0;
+  border-top: 1px solid var(--border-hairline);
+}
+.meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.table {
+  margin-top: 16px;
+}
+.table .title {
+  padding-inline: 0;
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+  text-align: start;
+}

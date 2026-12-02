@@ -8,6 +8,7 @@ import { AttachmentsRepository } from './attachments.repository';
 import { AttachmentsService } from './attachments.service';
 @Module({
   imports: [AuthModule, MembershipsModule, ObjectsModule, AuditModule],
+  exports: [AttachmentsService],
   controllers: [AttachmentsController],
   providers: [AttachmentsRepository, AttachmentsService],
 })

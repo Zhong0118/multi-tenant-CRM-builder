@@ -1,0 +1,123 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  IsIn,
+  IsInt,
+  IsISO8601,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
+
+export const scopes = ['COMPANY', 'OBJECT', 'PERSONAL', 'RECORD'] as const;
+export type Scope = (typeof scopes)[number];
+const statuses = ['DRAFT', 'PUBLISHED', 'WITHDRAWN'] as const;
+const parseStatuses = [
+  'PENDING',
+  'UNSUPPORTED',
+  'PROCESSING',
+  'READY',
+  'FAILED',
+] as const;
+export class FileQueryDto {
+  @ApiPropertyOptional({ enum: ['ALL', ...scopes], default: 'ALL' })
+  @IsOptional()
+  @IsIn(['ALL', ...scopes])
+  scope: Scope | 'ALL' = 'ALL';
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  objectCode?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(180) q?: string;
+  @ApiPropertyOptional({
+    type: Number,
+    default: 1,
+    minimum: 1,
+    maximum: 2147483647,
+  })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(2147483647)
+  page = 1;
+  @ApiPropertyOptional({ type: Number, default: 20, minimum: 1, maximum: 100 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit = 20;
+}
+export class DownloadQueryDto {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  versionId?: string;
+}
+export class UploadFileDto {
+  @ApiProperty({ enum: ['COMPANY', 'OBJECT', 'PERSONAL'] })
+  @IsIn(['COMPANY', 'OBJECT', 'PERSONAL'])
+  scope!: Exclude<Scope, 'RECORD'>;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(180)
+  title?: string;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  objectCode?: string;
+  @ApiPropertyOptional({ enum: ['DRAFT', 'PUBLISHED'] })
+  @IsOptional()
+  @IsIn(['DRAFT', 'PUBLISHED'])
+  status?: 'DRAFT' | 'PUBLISHED';
+}
+export class PublishDto {
+  @ApiPropertyOptional({ type: String, format: 'date-time' })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  effectiveFrom?: string;
+  @ApiPropertyOptional({ type: String, format: 'date-time' })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  effectiveUntil?: string;
+}
+export class FileVersionDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() filename!: string;
+  @ApiProperty() byteSize!: number;
+  @ApiProperty() versionNumber!: number;
+  @ApiProperty({ enum: statuses }) status!: (typeof statuses)[number];
+  @ApiProperty({ enum: parseStatuses })
+  parseStatus!: (typeof parseStatuses)[number];
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  effectiveFrom!: string | null;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  effectiveUntil!: string | null;
+}
+export class FileItemDto extends FileVersionDto {
+  @ApiProperty({ enum: scopes }) scope!: Scope;
+  @ApiProperty() title!: string;
+  @ApiProperty({ type: String, nullable: true }) objectCode!: string | null;
+  @ApiProperty({ type: String, nullable: true }) objectName!: string | null;
+  @ApiProperty({ type: String, format: 'uuid', nullable: true }) recordId!:
+    string | null;
+  @ApiProperty({ type: String, nullable: true }) recordTitle!: string | null;
+  @ApiProperty() canManage!: boolean;
+  @ApiProperty({ format: 'date-time' }) updatedAt!: string;
+}
+export class FileDetailDto extends FileItemDto {
+  @ApiProperty({ type: [FileVersionDto] }) versions!: FileVersionDto[];
+}
+export class FilesPageDto {
+  @ApiProperty({ type: [FileItemDto] }) items!: FileItemDto[];
+  @ApiProperty() total!: number;
+  @ApiProperty() page!: number;
+  @ApiProperty() limit!: number;
+}

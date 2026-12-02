@@ -3,12 +3,14 @@ import {
   recordOwnerIds,
   type RecordOwnerFilter,
 } from '../objects/record-read-scope';
+import { canReadPublicPool } from '../records/record-list-query';
 import { lockRuntimeObjectConfiguration } from '../objects/object-configuration-lock';
 import { resolveReadableObjectByIdInTransaction } from '../objects/published-object-transaction';
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { readFile, unlink } from 'node:fs/promises';
 import {
+  attachmentStorageRoot,
   attachmentStorageKey,
   attachmentStoragePath,
   writeAttachmentFile,
@@ -41,14 +43,6 @@ export class AttachmentsRepository {
     private readonly runner: DatabaseContextRunner,
     private readonly audit: AuditService,
   ) {}
-  private storageRoot() {
-    const root = process.env.ATTACHMENTS_STORAGE_DIR?.trim();
-    if (!root && process.env.NODE_ENV === 'production')
-      throw new ApiException('VALIDATION_FAILED', 500, {
-        message: '附件存储未配置。',
-      });
-    return root;
-  }
   private async lock(
     tx: Prisma.TransactionClient,
     c: TenantContext,
@@ -56,14 +50,14 @@ export class AttachmentsRepository {
     write = false,
   ) {
     await lockRuntimeObjectConfiguration(tx, c.tenantId);
-    const { access } = await resolveReadableObjectByIdInTransaction(
+    const resolved = await resolveReadableObjectByIdInTransaction(
       tx,
       c,
       s.objectId,
       write,
     );
     const ownerIds = recordOwnerIds(
-      recordOwnerFilter(access, c.memberId, write),
+      recordOwnerFilter(resolved.access, c.memberId, write),
     );
     const actors = await tx.$queryRaw<
       Array<{ role: string }>
@@ -72,7 +66,7 @@ export class AttachmentsRepository {
       throw new ApiException('WORKSPACE_FORBIDDEN', 403);
     const rows = await tx.$queryRaw<
       Array<{ id: string; inPublicPool: boolean }>
-    >`SELECT id, in_public_pool AS "inPublicPool" FROM records WHERE tenant_id=${c.tenantId}::uuid AND object_id=${s.objectId}::uuid AND id=${s.recordId}::uuid AND deleted_at IS NULL AND (${ownerIds}::uuid[] IS NULL OR owner_member_id=ANY(${ownerIds}::uuid[])) FOR UPDATE`;
+    >`SELECT id, in_public_pool AS "inPublicPool" FROM records WHERE tenant_id=${c.tenantId}::uuid AND object_id=${s.objectId}::uuid AND id=${s.recordId}::uuid AND deleted_at IS NULL AND ((${!write && canReadPublicPool(resolved)} AND in_public_pool) OR (${ownerIds}::uuid[] IS NULL OR owner_member_id=ANY(${ownerIds}::uuid[]))) FOR UPDATE`;
     if (!rows.length) throw new ApiException('RECORD_NOT_FOUND', 404);
     if (write && rows[0].inPublicPool && c.role !== 'TENANT_ADMIN')
       throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
@@ -92,7 +86,7 @@ export class AttachmentsRepository {
     content: Buffer,
     meta: AttachmentMeta,
   ) {
-    const root = this.storageRoot();
+    const root = attachmentStorageRoot();
     const id = randomUUID();
     const key = root ? attachmentStorageKey(c.tenantId, id) : undefined;
     const work = this.runner.withTenant(c, async (tx) => {
@@ -136,7 +130,7 @@ export class AttachmentsRepository {
       >`SELECT id,filename,byte_size AS "byteSize",created_at AS "createdAt",content,storage_key AS "storageKey" FROM record_attachments WHERE id=${id}::uuid AND tenant_id=${c.tenantId}::uuid AND record_id=${s.recordId}::uuid AND deleted_at IS NULL`;
       if (!row) throw new ApiException('RECORD_NOT_FOUND', 404);
       if (row.storageKey) {
-        const root = this.storageRoot();
+        const root = attachmentStorageRoot();
         if (!root)
           throw new ApiException('VALIDATION_FAILED', 500, {
             message: '附件存储未配置。',
@@ -158,7 +152,7 @@ export class AttachmentsRepository {
     id: string,
     meta: AttachmentMeta,
   ) {
-    const root = this.storageRoot();
+    const root = attachmentStorageRoot();
     const storageKey = await this.runner.withTenant(c, async (tx) => {
       await this.lock(tx, c, s, true);
       const [existing] = await tx.$queryRaw<

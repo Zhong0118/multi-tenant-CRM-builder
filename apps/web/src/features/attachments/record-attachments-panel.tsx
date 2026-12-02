@@ -90,7 +90,7 @@ export function RecordAttachmentsPanel({
         {canUpdate && (
           <Upload
             showUploadList={false}
-            accept=".pdf,.png,.jpg,.jpeg,.txt,.csv,.docx,.xlsx"
+            accept=".pdf,.png,.jpg,.jpeg,.txt,.md,.csv,.docx,.xlsx"
             beforeUpload={(file) => {
               if (file.size === 0 || file.size > 5 * 1024 * 1024) {
                 setError("单个文件需大于 0 且不超过 5 MB");
