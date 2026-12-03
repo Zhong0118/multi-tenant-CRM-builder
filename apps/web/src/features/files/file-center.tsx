@@ -1,6 +1,6 @@
 "use client";
 import { UploadOutlined } from "@ant-design/icons";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Input, Segmented, Table, Tag } from "antd";
 import { useState } from "react";
 import { Page, PageToolbar } from "@/components/layout/page";
@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { FileUpload } from "./file-upload";
 import { FileDrawer } from "./file-detail";
 import {
+  downloadFile,
   fetchFiles,
   filesUrl,
   parseLabel,
@@ -53,6 +54,10 @@ export function FileCenter({
             limit: String(limit),
           }),
       ),
+  });
+  const download = useMutation({
+    mutationFn: (item: FileItem) =>
+      downloadFile(base + "/" + item.id + "/download", item.filename),
   });
   async function refresh() {
     await Promise.all([
@@ -102,6 +107,9 @@ export function FileCenter({
           />
         }
       />
+      {download.isError && (
+        <Alert type="error" title={download.error.message} />
+      )}
       {query.isError ? (
         <Alert type="error" title={query.error.message} />
       ) : (
@@ -176,7 +184,7 @@ export function FileCenter({
               title: "原件",
               key: "download",
               render: (_, item) => (
-                <Button type="link" href={base + "/" + item.id + "/download"}>
+                <Button type="link" onClick={() => download.mutate(item)}>
                   下载
                 </Button>
               ),

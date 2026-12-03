@@ -201,6 +201,19 @@ describe('workspace files', () => {
     >`SELECT count(*)::int FROM workspace_file_versions WHERE file_id=${id}::uuid AND deleted_at IS NOT NULL AND storage_key IS NULL AND content IS NULL`;
     expect(row.count).toBe(2);
   });
+  it('returns RECORD_NOT_FOUND when a visible version has lost its disk original', async () => {
+    process.env.ATTACHMENTS_STORAGE_DIR = disk;
+    const { id } = (await upload(f.employee, 'PERSONAL').expect(201))
+      .body as FileDetailDto;
+    const [version] = (await detail(f.employee, id)).versions;
+    const path = center() + '/' + id + '/download';
+    await call('get', f.employee, path).expect(200);
+    await rm(join(disk, 'files', f.tenantA.id, version.id));
+    for (const suffix of ['', '?versionId=' + version.id]) {
+      const response = await call('get', f.employee, path + suffix).expect(404);
+      expect(response.body).toMatchObject({ code: 'RECORD_NOT_FOUND' });
+    }
+  });
   it('rechecks published object access and archival on every request', async () => {
     const { admin, employee, object } = f;
     await upload(employee, 'OBJECT', { objectCode: object.code }).expect(403);

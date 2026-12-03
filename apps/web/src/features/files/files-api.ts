@@ -43,6 +43,24 @@ export async function fetchFiles<T extends FileDetail | FilePage>(
 ): Promise<T> {
   return (await fileRequest(url)).json() as Promise<T>;
 }
+export async function downloadFile(url: string, filename: string) {
+  const response = await fileRequest(url);
+  const blobUrl = URL.createObjectURL(await response.blob());
+  try {
+    const link = document.createElement("a");
+    link.href = blobUrl;
+    link.download = filename;
+    link.click();
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+  }
+}
+
+export function uploadSizeError(file: File) {
+  if (file.size === 0) return "文件不能为空";
+  if (file.size > 20 * 1024 * 1024) return "文件大小不能超过 20 MB";
+}
+
 export function uploadBody(file: File, fields: Record<string, string> = {}) {
   const body = new FormData();
   for (const [key, value] of Object.entries(fields)) body.set(key, value);

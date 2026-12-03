@@ -1,6 +1,7 @@
 "use client";
 import { Alert, Button, Input, Modal, Radio, Select, Upload } from "antd";
 import { UploadOutlined } from "@ant-design/icons";
+import type { RcFile } from "antd/es/upload";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -8,6 +9,7 @@ import {
   fileRequest,
   scopeLabel,
   uploadBody,
+  uploadSizeError,
   type ObjectOption,
   type Scope,
 } from "./files-api";
@@ -30,9 +32,10 @@ export function FileUpload({
     admin ? "COMPANY" : "PERSONAL",
   );
   const [title, setTitle] = useState(""),
-    [file, setFile] = useState<File>(),
+    [file, setFile] = useState<RcFile>(),
     [object, setObject] = useState<string>(),
     [publish, setPublish] = useState(false);
+  const [sizeError, setSizeError] = useState<string>();
   const mutation = useMutation({
     mutationFn: async () => {
       if (!file) return;
@@ -92,7 +95,14 @@ export function FileUpload({
         <Upload
           accept={accept}
           maxCount={1}
+          fileList={file ? [file] : []}
           beforeUpload={(f) => {
+            const error = uploadSizeError(f);
+            setSizeError(error);
+            if (error) {
+              setFile(undefined);
+              return Upload.LIST_IGNORE;
+            }
             setFile(f);
             return false;
           }}
@@ -111,6 +121,7 @@ export function FileUpload({
             ]}
           />
         )}
+        {sizeError && <Alert type="error" title={sizeError} />}
         {mutation.isError && (
           <Alert type="error" title={mutation.error.message} />
         )}

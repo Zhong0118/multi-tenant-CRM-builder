@@ -296,13 +296,11 @@ export class FilesService {
         throw new ApiException('VALIDATION_FAILED', 500);
       return {
         filename: version.filename,
-        content: await readFile(
-          workspaceStoragePath(
-            root,
-            version.storageKey,
-            context.tenantId,
-            version.id,
-          ),
+        storagePath: workspaceStoragePath(
+          root,
+          version.storageKey,
+          context.tenantId,
+          version.id,
         ),
       };
     });
@@ -313,7 +311,15 @@ export class FilesService {
         result.record.recordId!,
         id,
       );
-    return result;
+    if (result.content) return result;
+    try {
+      return {
+        filename: result.filename,
+        content: await readFile(result.storagePath),
+      };
+    } catch {
+      throw missing();
+    }
   }
   async remove(context: TenantContext, id: string, meta: AttachmentMeta) {
     const result = await this.run(context, async (tx) => {

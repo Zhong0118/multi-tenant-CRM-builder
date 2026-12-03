@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { FileCenter } from "./file-center";
-import type { FileItem, FileDetail } from "./files-api";
+import { downloadFile, type FileItem, type FileDetail } from "./files-api";
 
 const item: FileItem = {
   id: "file-1",
@@ -36,6 +36,17 @@ function show(admin: boolean) {
       const url = new URL(input),
         method = init?.method ?? "GET";
       requests.push({ url, method, body: init?.body });
+      if (url.pathname.endsWith("/download")) {
+        return Response.json(
+          {
+            code: "RECORD_NOT_FOUND",
+            message: "文件原件不存在",
+            requestId: "download-test",
+            status: 404,
+          },
+          { status: 404 },
+        );
+      }
       if (method === "POST") return Response.json(item);
       const visible = {
         ...item,
@@ -74,6 +85,118 @@ function show(admin: boolean) {
   return requests;
 }
 afterEach(() => vi.unstubAllGlobals());
+
+it("downloads the original blob with the selected filename and releases its URL", async () => {
+  const blob = new Blob(["original"]);
+  const fetch = vi.fn().mockResolvedValue({ ok: true, blob: async () => blob });
+  const createObjectURL = vi.fn().mockReturnValue("blob:workspace-file");
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL = createObjectURL;
+      static revokeObjectURL = revokeObjectURL;
+    },
+  );
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+  vi.useFakeTimers();
+  try {
+    await downloadFile("/files/1/download?versionId=v1", "旧版手册.md");
+    expect(fetch).toHaveBeenCalledWith("/files/1/download?versionId=v1", {
+      credentials: "include",
+    });
+    expect(createObjectURL).toHaveBeenCalledWith(blob);
+    expect(click.mock.contexts[0]).toMatchObject({
+      href: "blob:workspace-file",
+      download: "旧版手册.md",
+    });
+    vi.runOnlyPendingTimers();
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:workspace-file");
+  } finally {
+    vi.useRealTimers();
+    click.mockRestore();
+  }
+});
+
+it.each(["list", "drawer", "history"] as const)(
+  "shows a failed %s download in place",
+  async (source) => {
+    const requests = show(false);
+    const title = await screen.findByRole("button", { name: item.title });
+    if (source !== "list") {
+      fireEvent.click(title);
+      await screen.findByText("版本记录");
+    }
+    const view =
+      source === "list" ? screen : within(screen.getByRole("dialog"));
+    const name =
+      source === "list"
+        ? /^下\s*载$/
+        : source === "drawer"
+          ? /下载原件/
+          : /下载此版本/;
+    fireEvent.click(view.getByRole("button", { name }));
+    expect(await view.findByText("文件原件不存在")).toBeInTheDocument();
+    expect(requests.at(-1)?.url.pathname).toBe(
+      "/api/v1/workspaces/demo/files/file-1/download",
+    );
+    expect(requests.at(-1)?.url.searchParams.get("versionId")).toBe(
+      source === "history" ? "published" : null,
+    );
+  },
+);
+
+it.each(["create", "version"] as const)(
+  "blocks empty and oversized files before %s upload",
+  async (target) => {
+    const requests = show(true);
+    const title = await screen.findByRole("button", { name: item.title });
+    fireEvent.click(
+      target === "create"
+        ? screen.getByRole("button", { name: /上传文件/ })
+        : title,
+    );
+    if (target === "version") await screen.findByText("版本记录");
+    const dialog = await screen.findByRole("dialog");
+    for (const size of [0, 20 * 1024 * 1024 + 1]) {
+      const file = new File(["x"], "invalid.md");
+      Object.defineProperty(file, "size", { value: size });
+      fireEvent.change(dialog.querySelector('input[type="file"]')!, {
+        target: { files: [file] },
+      });
+      expect(
+        await within(dialog).findByText(
+          size === 0 ? /文件不能为空/ : /文件大小不能超过 20 MB/,
+        ),
+      ).toBeInTheDocument();
+      if (target === "create")
+        expect(
+          within(dialog).getByRole("button", { name: /^上\s*传$/ }),
+        ).toBeDisabled();
+      expect(
+        requests.filter((request) => request.method === "POST"),
+      ).toHaveLength(0);
+    }
+    const allowed = new File(["x"], "accepted.md");
+    Object.defineProperty(allowed, "size", { value: 20 * 1024 * 1024 });
+    fireEvent.change(dialog.querySelector('input[type="file"]')!, {
+      target: { files: [allowed] },
+    });
+    if (target === "create") {
+      const submit = within(dialog).getByRole("button", { name: /^上\s*传$/ });
+      await waitFor(() => expect(submit).toBeEnabled());
+      fireEvent.click(submit);
+    }
+    await waitFor(() =>
+      expect(
+        requests.filter((request) => request.method === "POST"),
+      ).toHaveLength(1),
+    );
+  },
+);
 it("filters by category and searches titles or filenames on the server", async () => {
   const requests = show(false);
   await screen.findByRole("button", { name: item.title });

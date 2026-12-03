@@ -18,12 +18,14 @@ import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
   accept,
+  downloadFile,
   fetchFiles,
   fileRequest,
   parseLabel,
   scopeLabel,
   statusLabel,
   uploadBody,
+  uploadSizeError,
   type FileDetail,
 } from "./files-api";
 import styles from "./files.module.css";
@@ -53,6 +55,20 @@ export function FileDrawer({
   const [publishId, setPublishId] = useState<string>(),
     [from, setFrom] = useState(""),
     [until, setUntil] = useState("");
+  const [sizeError, setSizeError] = useState<string>();
+  const download = useMutation({
+    mutationFn: ({
+      filename,
+      versionId,
+    }: {
+      filename: string;
+      versionId?: string;
+    }) =>
+      downloadFile(
+        url + "/download" + (versionId ? "?versionId=" + versionId : ""),
+        filename,
+      ),
+  });
   const mutation = useMutation({
     mutationFn: async ({
       suffix,
@@ -86,7 +102,10 @@ export function FileDrawer({
             <Space wrap>
               <Tag>{scopeLabel[file.scope]}</Tag>
               <Tag>{parseLabel[file.parseStatus]}</Tag>
-              <Button href={url + "/download"} icon={<DownloadOutlined />}>
+              <Button
+                onClick={() => download.mutate({ filename: file.filename })}
+                icon={<DownloadOutlined />}
+              >
                 下载原件
               </Button>
               {file.scope === "RECORD" && file.recordId && file.objectCode && (
@@ -101,6 +120,9 @@ export function FileDrawer({
                   accept={accept}
                   showUploadList={false}
                   beforeUpload={(f) => {
+                    const error = uploadSizeError(f);
+                    setSizeError(error);
+                    if (error) return Upload.LIST_IGNORE;
                     mutation.mutate({
                       suffix: "/versions",
                       init: { method: "POST", body: uploadBody(f) },
@@ -129,6 +151,10 @@ export function FileDrawer({
                 </Popconfirm>
               )}
             </Space>
+            {sizeError && <Alert type="error" title={sizeError} />}
+            {download.isError && (
+              <Alert type="error" title={download.error.message} />
+            )}
             <h3 className={styles.heading}>版本记录</h3>
             {file.versions.length === 0 ? (
               <Empty />
@@ -153,7 +179,12 @@ export function FileDrawer({
                     <Space>
                       <Button
                         type="link"
-                        href={url + "/download?versionId=" + v.id}
+                        onClick={() =>
+                          download.mutate({
+                            filename: v.filename,
+                            versionId: v.id,
+                          })
+                        }
                       >
                         下载此版本
                       </Button>
