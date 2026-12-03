@@ -1892,6 +1892,102 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/files": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["FilesController_list"];
+    put?: never;
+    post: operations["FilesController_create"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/files/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["FilesController_detail"];
+    put?: never;
+    post?: never;
+    delete: operations["FilesController_remove"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/files/{id}/download": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["FilesController_download"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/files/{id}/versions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["FilesController_version"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/publish": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["FilesController_publish"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/withdraw": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["FilesController_withdraw"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/follow-ups": {
     parameters: {
       query?: never;
@@ -4556,6 +4652,83 @@ export interface components {
       minLength?: number;
       scale?: number;
     };
+    FileDetailDto: {
+      byteSize: number;
+      canManage: boolean;
+      /** Format: date-time */
+      effectiveFrom: string | null;
+      /** Format: date-time */
+      effectiveUntil: string | null;
+      filename: string;
+      /** Format: uuid */
+      id: string;
+      objectCode: string | null;
+      objectName: string | null;
+      /** @enum {string} */
+      parseStatus:
+        "PENDING" | "UNSUPPORTED" | "PROCESSING" | "READY" | "FAILED";
+      /** Format: uuid */
+      recordId: string | null;
+      recordTitle: string | null;
+      /** @enum {string} */
+      scope: "COMPANY" | "OBJECT" | "PERSONAL" | "RECORD";
+      /** @enum {string} */
+      status: "DRAFT" | "PUBLISHED" | "WITHDRAWN";
+      title: string;
+      /** Format: date-time */
+      updatedAt: string;
+      versionNumber: number;
+      versions: components["schemas"]["FileVersionDto"][];
+    };
+    FileItemDto: {
+      byteSize: number;
+      canManage: boolean;
+      /** Format: date-time */
+      effectiveFrom: string | null;
+      /** Format: date-time */
+      effectiveUntil: string | null;
+      filename: string;
+      /** Format: uuid */
+      id: string;
+      objectCode: string | null;
+      objectName: string | null;
+      /** @enum {string} */
+      parseStatus:
+        "PENDING" | "UNSUPPORTED" | "PROCESSING" | "READY" | "FAILED";
+      /** Format: uuid */
+      recordId: string | null;
+      recordTitle: string | null;
+      /** @enum {string} */
+      scope: "COMPANY" | "OBJECT" | "PERSONAL" | "RECORD";
+      /** @enum {string} */
+      status: "DRAFT" | "PUBLISHED" | "WITHDRAWN";
+      title: string;
+      /** Format: date-time */
+      updatedAt: string;
+      versionNumber: number;
+    };
+    FilesPageDto: {
+      items: components["schemas"]["FileItemDto"][];
+      limit: number;
+      page: number;
+      total: number;
+    };
+    FileVersionDto: {
+      byteSize: number;
+      /** Format: date-time */
+      effectiveFrom: string | null;
+      /** Format: date-time */
+      effectiveUntil: string | null;
+      filename: string;
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      parseStatus:
+        "PENDING" | "UNSUPPORTED" | "PROCESSING" | "READY" | "FAILED";
+      /** @enum {string} */
+      status: "DRAFT" | "PUBLISHED" | "WITHDRAWN";
+      versionNumber: number;
+    };
     FilterPreviewBody: {
       /** Format: uuid */
       baseViewId?: string;
@@ -5321,6 +5494,12 @@ export interface components {
     };
     PublishDraftGroupDto: {
       objects: components["schemas"]["TemplateInitializationExpectedObjectDto"][];
+    };
+    PublishDto: {
+      /** Format: date-time */
+      effectiveFrom?: string;
+      /** Format: date-time */
+      effectiveUntil?: string;
     };
     PublishedEmployeeAccessResponseDto: {
       canCreate: boolean;
@@ -11318,6 +11497,212 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["DashboardOverviewDto"];
+        };
+      };
+    };
+  };
+  FilesController_list: {
+    parameters: {
+      query?: {
+        limit?: number;
+        objectCode?: string;
+        page?: number;
+        q?: string;
+        scope?: "ALL" | "COMPANY" | "OBJECT" | "PERSONAL" | "RECORD";
+      };
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FilesPageDto"];
+        };
+      };
+    };
+  };
+  FilesController_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": {
+          /** Format: binary */
+          file: string;
+          objectCode?: string;
+          /** @enum {string} */
+          scope: "COMPANY" | "OBJECT" | "PERSONAL";
+          /** @enum {string} */
+          status?: "DRAFT" | "PUBLISHED";
+          title?: string;
+        };
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileItemDto"];
+        };
+      };
+    };
+  };
+  FilesController_detail: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileDetailDto"];
+        };
+      };
+    };
+  };
+  FilesController_remove: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  FilesController_download: {
+    parameters: {
+      query?: {
+        versionId?: string;
+      };
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/octet-stream": string;
+        };
+      };
+    };
+  };
+  FilesController_version: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": {
+          /** Format: binary */
+          file: string;
+        };
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileItemDto"];
+        };
+      };
+    };
+  };
+  FilesController_publish: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PublishDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileItemDto"];
+        };
+      };
+    };
+  };
+  FilesController_withdraw: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileItemDto"];
         };
       };
     };

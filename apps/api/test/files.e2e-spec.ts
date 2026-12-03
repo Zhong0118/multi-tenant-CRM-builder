@@ -1,0 +1,389 @@
+import request from 'supertest';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { AuditService } from '../src/modules/audit/audit.service';
+import type {
+  FileDetailDto,
+  FilesPageDto,
+} from '../src/modules/files/files.dto';
+import {
+  createCriticalHarness,
+  provisionCriticalFixture,
+  closeCriticalHarness,
+  type CriticalHarness,
+  type CriticalFixture,
+  type CriticalActor,
+} from './helpers/critical-fixture';
+
+describe('workspace files', () => {
+  let h: CriticalHarness, f: CriticalFixture, disk: string;
+  const previousRoot = process.env.ATTACHMENTS_STORAGE_DIR;
+  const base = () => `/api/v1/workspaces/${f.tenantA.code}`;
+  const center = () => base() + '/files';
+  function call(
+    method: 'get' | 'post' | 'delete',
+    actor: CriticalActor,
+    path: string,
+  ) {
+    return request(h.app.getHttpServer())
+      [method](path)
+      .set('Origin', 'http://localhost:3000')
+      .set('Cookie', actor.cookie);
+  }
+  function upload(
+    actor: CriticalActor,
+    scope: string,
+    extra: Record<string, string> = {},
+  ) {
+    let r = call('post', actor, center()).field('scope', scope);
+    for (const [key, value] of Object.entries(extra)) r = r.field(key, value);
+    return r.attach('file', Buffer.from('first'), 'policy.md');
+  }
+  const detail = async (actor: CriticalActor, id: string) =>
+    (await call('get', actor, center() + '/' + id).expect(200))
+      .body as FileDetailDto;
+  const page = async (actor: CriticalActor, query = '', path = center()) =>
+    (await call('get', actor, path + query).expect(200)).body as FilesPageDto;
+  const absent = async (actor: CriticalActor, id: string, path = center()) => {
+    for (const suffix of ['', '/download'])
+      await call('get', actor, path + '/' + id + suffix).expect(404);
+    await call('delete', actor, path + '/' + id).expect(404);
+  };
+  const group = () =>
+    call('post', f.admin, base() + '/member-groups')
+      .send({
+        name: 'Files group',
+        leaderMemberId: f.employee.memberId,
+        memberIds: [f.employee.memberId, f.otherEmployee.memberId],
+      })
+      .expect(201);
+  beforeAll(async () => {
+    h = await createCriticalHarness();
+  });
+  beforeEach(async () => {
+    delete process.env.ATTACHMENTS_STORAGE_DIR;
+    disk = await mkdtemp(join(tmpdir(), 'crm-files-'));
+    f = await provisionCriticalFixture(h);
+  });
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    if (previousRoot === undefined) delete process.env.ATTACHMENTS_STORAGE_DIR;
+    else process.env.ATTACHMENTS_STORAGE_DIR = previousRoot;
+    await rm(disk, { recursive: true, force: true });
+    const db = h.adminDatabase,
+      a = f.tenantA.id;
+    await db.$executeRaw`UPDATE workspace_files SET current_version_id=NULL WHERE tenant_id=${a}::uuid`;
+    await db.$executeRaw`DELETE FROM workspace_file_versions WHERE tenant_id=${a}::uuid`;
+    await db.$executeRaw`DELETE FROM workspace_files WHERE tenant_id=${a}::uuid`;
+    await db.$executeRaw`DELETE FROM record_attachments WHERE tenant_id=${a}::uuid`;
+    await db.memberFieldPermission.deleteMany({ where: { tenantId: a } });
+  });
+  afterAll(async () => {
+    await closeCriticalHarness(h);
+  });
+
+  it('limits company drafts, scheduled, expired, withdrawn and superseded versions at every read', async () => {
+    const { admin, employee, otherEmployee: peer } = f;
+    await upload(employee, 'COMPANY', { status: 'PUBLISHED' }).expect(403);
+    const { id } = (await upload(employee, 'COMPANY').expect(201))
+      .body as FileDetailDto;
+    const v1 = (await detail(employee, id)).versions[0];
+    expect(v1).toMatchObject({ status: 'DRAFT', parseStatus: 'PENDING' });
+    expect((await page(peer)).total).toBe(0);
+    await absent(peer, id);
+    const path = center() + '/' + id;
+    const change = (version: string, verb: string, dates = {}) =>
+      call('post', admin, path + '/versions/' + version + '/' + verb)
+        .send(dates)
+        .expect(200);
+    const next = async (name: string) => {
+      await call('post', admin, path + '/versions')
+        .attach('file', Buffer.from(name), name + '.txt')
+        .expect(201);
+      return (await detail(admin, id)).versions[0].id;
+    };
+    await call('post', employee, path + '/versions/' + v1.id + '/publish')
+      .send({})
+      .expect(403);
+    await change(v1.id, 'publish');
+    expect((await page(peer)).items[0].id).toBe(id);
+    // A published file in tenant A remains invisible even to tenant B's administrator.
+    const other = '/api/v1/workspaces/' + f.tenantB.code + '/files';
+    expect((await page(f.tenantBAdmin, '', other)).total).toBe(0);
+    await absent(f.tenantBAdmin, id, other);
+    const future = await next('scheduled');
+    await change(future, 'publish', { effectiveFrom: '2099-01-01T00:00:00Z' });
+    expect((await detail(peer, id)).versions.map((v) => v.id)).toEqual([v1.id]);
+    await call('get', peer, path + '/download?versionId=' + future).expect(404);
+    const current = await next('new-release');
+    await change(current, 'publish');
+    expect((await detail(peer, id)).versions.map((v) => v.id)).toEqual([
+      current,
+    ]);
+    expect(
+      (await call('get', peer, path + '/download').expect(200)).body,
+    ).toEqual(Buffer.from('new-release'));
+    await call('get', peer, path + '/download?versionId=' + v1.id).expect(404);
+    await change(current, 'withdraw');
+    expect((await page(peer)).total).toBe(0);
+    await absent(peer, id);
+    const expired = await next('expired');
+    await change(expired, 'publish', {
+      effectiveFrom: '2001-01-01T00:00:00Z',
+      effectiveUntil: '2002-01-01T00:00:00Z',
+    });
+    expect((await page(peer)).total).toBe(0);
+    expect((await detail(admin, id)).versions).toHaveLength(4);
+    await call('get', admin, path + '/download?versionId=' + v1.id).expect(200);
+    await call('delete', admin, path).expect(204);
+    const events = await h.adminDatabase.auditLog.findMany({
+      where: { resourceId: id },
+      select: { action: true },
+    });
+    expect(new Set(events.map((e) => e.action))).toEqual(
+      new Set([
+        'file.created',
+        'file.version_created',
+        'file.published',
+        'file.withdrawn',
+        'file.deleted',
+      ]),
+    );
+  });
+  it('conceals personal versions from coworkers, group leaders, administrators and other tenants', async () => {
+    const { employee, admin, otherEmployee: owner, tenantBAdmin } = f;
+    const { id } = (await upload(owner, 'PERSONAL').expect(201))
+      .body as FileDetailDto;
+    process.env.ATTACHMENTS_STORAGE_DIR = disk;
+    await call('post', owner, center() + '/' + id + '/versions')
+      .attach('file', Buffer.from('second'), 'private.csv')
+      .expect(201);
+    const file = await detail(owner, id);
+    expect(file).toMatchObject({
+      versionNumber: 2,
+      parseStatus: 'UNSUPPORTED',
+      versions: expect.any(Array),
+    });
+    expect(file.versions).toHaveLength(2);
+    await absent(employee, id);
+    expect((await page(employee)).total).toBe(0);
+    const audit = await call(
+      'get',
+      admin,
+      base() + '/audit?action=file.',
+    ).expect(200);
+    expect(audit.body).toMatchObject({ items: [], total: 0 });
+    expect(
+      await h.adminDatabase.auditLog.count({ where: { resourceId: id } }),
+    ).toBe(3);
+    await group();
+    for (const actor of [employee, admin]) {
+      expect((await page(actor)).total).toBe(0);
+      await absent(actor, id);
+      await call('post', actor, center() + '/' + id + '/versions')
+        .attach('file', Buffer.from('x'), 'x.txt')
+        .expect(404);
+    }
+    const other = '/api/v1/workspaces/' + f.tenantB.code + '/files';
+    expect((await page(tenantBAdmin, '', other)).total).toBe(0);
+    await absent(tenantBAdmin, id, other);
+    await call('get', tenantBAdmin, center()).expect(404);
+    await absent(tenantBAdmin, id);
+    expect(
+      (await call('get', owner, center() + '/' + id + '/download').expect(200))
+        .body,
+    ).toEqual(Buffer.from('second'));
+    await call('delete', owner, center() + '/' + id).expect(204);
+    expect(await readdir(join(disk, 'files', f.tenantA.id))).toEqual([]);
+    const [row] = await h.adminDatabase.$queryRaw<
+      { count: number }[]
+    >`SELECT count(*)::int FROM workspace_file_versions WHERE file_id=${id}::uuid AND deleted_at IS NOT NULL AND storage_key IS NULL AND content IS NULL`;
+    expect(row.count).toBe(2);
+  });
+  it('returns RECORD_NOT_FOUND when a visible version has lost its disk original', async () => {
+    process.env.ATTACHMENTS_STORAGE_DIR = disk;
+    const { id } = (await upload(f.employee, 'PERSONAL').expect(201))
+      .body as FileDetailDto;
+    const [version] = (await detail(f.employee, id)).versions;
+    const path = center() + '/' + id + '/download';
+    await call('get', f.employee, path).expect(200);
+    await rm(join(disk, 'files', f.tenantA.id, version.id));
+    for (const suffix of ['', '?versionId=' + version.id]) {
+      const response = await call('get', f.employee, path + suffix).expect(404);
+      expect(response.body).toMatchObject({ code: 'RECORD_NOT_FOUND' });
+    }
+  });
+  it('rechecks published object access and archival on every request', async () => {
+    const { admin, employee, object } = f;
+    await upload(employee, 'OBJECT', { objectCode: object.code }).expect(403);
+    const { id } = (
+      await upload(admin, 'OBJECT', { objectCode: object.code }).expect(201)
+    ).body as FileDetailDto;
+    expect(
+      (
+        await page(
+          employee,
+          '?scope=OBJECT&objectCode=' + object.code + '&q=PoLiCy',
+        )
+      ).items[0],
+    ).toMatchObject({ id, canManage: false });
+    await call('get', employee, center() + '/' + id + '/download').expect(200);
+    await call('delete', employee, center() + '/' + id).expect(403);
+    const permission = await h.adminDatabase.objectPermission.create({
+      data: {
+        tenantId: f.tenantA.id,
+        objectId: object.id,
+        subjectType: 'MEMBER',
+        subjectMemberId: employee.memberId,
+        canRead: false,
+        readScope: 'NONE',
+      },
+    });
+    await absent(employee, id);
+    expect((await page(employee)).total).toBe(0);
+    await h.adminDatabase.objectPermission.delete({
+      where: { id: permission.id },
+    });
+    await detail(employee, id);
+    await h.adminDatabase.objectDefinition.update({
+      where: { id: object.id },
+      data: { status: 'ARCHIVED' },
+    });
+    expect((await page(employee)).total).toBe(0);
+    await absent(employee, id);
+  });
+  it('aggregates bytea and disk record originals and applies live record access before pagination', async () => {
+    const { admin, employee, otherEmployee, object, ownedRecord, tenantA } = f,
+      db = h.adminDatabase;
+    const path =
+      base() +
+      '/objects/' +
+      object.code +
+      '/records/' +
+      ownedRecord.id +
+      '/attachments';
+    const add = async (name: string) =>
+      (
+        (
+          await call('post', employee, path)
+            .attach('file', Buffer.from(name), name + '.md')
+            .expect(201)
+        ).body as { id: string }
+      ).id;
+    const first = await add('bytea');
+    process.env.ATTACHMENTS_STORAGE_DIR = disk;
+    const second = await add('disk');
+    expect(
+      ((await call('get', employee, path).expect(200)).body as { id: string }[])
+        .map((a) => a.id)
+        .sort(),
+    ).toEqual([first, second].sort());
+    const visible = async (yes: boolean) => {
+      const list = await page(employee, '?scope=RECORD&limit=1');
+      expect(list.total).toBe(yes ? 2 : 0);
+      expect(list.items.length).toBe(yes ? 1 : 0);
+      for (const [id, name] of [
+        [first, 'bytea'],
+        [second, 'disk'],
+      ]) {
+        const response = await call(
+          'get',
+          employee,
+          center() + '/' + id + '/download',
+        ).expect(yes ? 200 : 404);
+        if (yes) {
+          expect(response.body).toEqual(Buffer.from(name));
+          expect(response.headers['x-content-type-options']).toBe('nosniff');
+        }
+      }
+    };
+    await visible(true);
+    expect((await page(employee, '?page=99&limit=1')).total).toBe(2);
+    expect(
+      (await page(employee, '?scope=RECORD&q=disk')).items.map((a) => a.id),
+    ).toEqual([second]);
+    const record = (data: Parameters<typeof db.record.update>[0]['data']) =>
+      db.record.update({ where: { id: ownedRecord.id }, data });
+    await record({ ownerMemberId: otherEmployee.memberId });
+    await visible(false);
+    await group();
+    const key = { tenantId: tenantA.id, objectId: object.id };
+    const title = await db.fieldDefinition.create({
+      data: { ...key, fieldKey: 'name', label: '姓名', type: 'TEXT' },
+    });
+    await db.memberFieldPermission.create({
+      data: {
+        ...key,
+        memberId: employee.memberId,
+        fieldId: title.id,
+        access: 'HIDDEN',
+      },
+    });
+    const permission = await db.objectPermission.create({
+      data: {
+        ...key,
+        subjectType: 'MEMBER',
+        subjectMemberId: employee.memberId,
+        canRead: true,
+        readScope: 'GROUP',
+        groupFieldAccess: { name: 'READ_ONLY' },
+      },
+    });
+    await visible(true);
+    await record({ deletedAt: new Date() });
+    await visible(false);
+    await record({ deletedAt: null });
+    await db.objectDefinition.update({
+      where: { id: object.id },
+      data: { status: 'ARCHIVED' },
+    });
+    await visible(false);
+    await db.objectDefinition.update({
+      where: { id: object.id },
+      data: { status: 'ACTIVE', poolEnabled: true },
+    });
+    await record({
+      ownerMemberId: null,
+      inPublicPool: true,
+      poolStage: 'LEAD_POOL',
+    });
+    await visible(false);
+    // Restoring the actor's own title grants pool read access, never pool deletion.
+    await db.memberFieldPermission.deleteMany({
+      where: { ...key, memberId: employee.memberId },
+    });
+    await visible(true);
+    await call('delete', employee, center() + '/' + first).expect(403);
+    await record({
+      ownerMemberId: otherEmployee.memberId,
+      inPublicPool: false,
+      poolStage: null,
+    });
+    await visible(true);
+    await db.objectPermission.delete({ where: { id: permission.id } });
+    await visible(false);
+    await call('delete', admin, center() + '/' + second).expect(204);
+    expect(
+      await db.auditLog.count({
+        where: { resourceId: second, action: 'attachment.deleted' },
+      }),
+    ).toBe(1);
+    expect(
+      await db.$queryRaw`SELECT id FROM workspace_files WHERE tenant_id=${tenantA.id}::uuid`,
+    ).toEqual([]);
+  });
+  it('rolls back both staged content and metadata when an upload transaction fails', async () => {
+    process.env.ATTACHMENTS_STORAGE_DIR = disk;
+    const audit = h.app.get(AuditService),
+      append = audit.append.bind(audit);
+    jest.spyOn(audit, 'append').mockImplementation((tx, e) => {
+      if (e.action === 'file.version_created')
+        throw new Error('forced rollback');
+      return append(tx, e);
+    });
+    await upload(f.employee, 'PERSONAL').expect(500);
+    expect((await page(f.employee)).total).toBe(0);
+    expect(await readdir(join(disk, 'files', f.tenantA.id))).toEqual([]);
+  });
+});

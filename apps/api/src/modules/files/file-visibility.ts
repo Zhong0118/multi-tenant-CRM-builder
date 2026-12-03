@@ -1,0 +1,124 @@
+import { Prisma } from '@crm/database';
+import type { TenantContext } from '../../common/tenancy/tenant-context';
+import { listPublishedObjectsInTransaction } from '../objects/published-object.repository';
+import {
+  resolvePublishedObjectRecord,
+  isReadable,
+} from '../objects/published-object.service';
+import {
+  recordOwnerFilter,
+  recordOwnerIds,
+} from '../objects/record-read-scope';
+import { PARSEABLE_FILENAME_PATTERN } from '../attachments/attachment-policy';
+import { canReadPublicPool } from '../records/record-list-query';
+import type { FileItemDto, FileQueryDto } from './files.dto';
+
+type Tx = Prisma.TransactionClient;
+export async function objectGrants(tx: Tx, context: TenantContext) {
+  const objects = await listPublishedObjectsInTransaction(tx, context);
+  return objects.flatMap((object) => {
+    const resolved = resolvePublishedObjectRecord(object, context.role);
+    const { access, schema } = resolved;
+    if (!isReadable(schema, access)) return [];
+    return [
+      {
+        id: object.id,
+        code: object.code,
+        name: schema.object.name,
+        owners: recordOwnerIds(recordOwnerFilter(access, context.memberId)),
+        writers: recordOwnerIds(
+          recordOwnerFilter(access, context.memberId, true),
+        ),
+        writable: access.canUpdate && access.updateScope !== 'NONE',
+        pool: canReadPublicPool(resolved),
+      },
+    ];
+  });
+}
+
+// A newer activated release retires its predecessor. Withdrawing or expiring it
+// does not silently republish history. A cancelled future release never takes over.
+export function visibleVersion(context: TenantContext) {
+  if (context.role === 'TENANT_ADMIN') return Prisma.sql`TRUE`;
+  return Prisma.sql`(
+    f.scope <> 'COMPANY'
+    OR (v.status = 'DRAFT' AND v.uploaded_by_member_id = ${context.memberId}::uuid)
+    OR (v.status = 'PUBLISHED' AND (v.effective_until IS NULL OR v.effective_until > now())
+        AND v.id = (
+          SELECT h.id FROM workspace_file_versions h
+          WHERE h.tenant_id = f.tenant_id AND h.file_id = f.id AND h.deleted_at IS NULL
+            AND h.published_at IS NOT NULL AND greatest(h.effective_from, h.published_at) <= now()
+            AND (h.effective_until IS NULL OR h.effective_until > greatest(h.effective_from, h.published_at))
+            AND (h.withdrawn_at IS NULL OR h.withdrawn_at >= greatest(h.effective_from, h.published_at))
+          ORDER BY h.version_number DESC LIMIT 1
+        ))
+  )`;
+}
+
+export const versionFields = Prisma.sql`
+  v.filename, v.byte_size AS "byteSize", v.version_number AS "versionNumber",
+  v.status, v.effective_from AS "effectiveFrom", v.effective_until AS "effectiveUntil",
+  v.parse_status AS "parseStatus"`;
+
+export async function filePage(
+  tx: Tx,
+  context: TenantContext,
+  query: FileQueryDto,
+  id?: string,
+) {
+  const admin = context.role === 'TENANT_ADMIN';
+  const grants =
+    query.scope === 'PERSONAL' || query.scope === 'COMPANY'
+      ? []
+      : await objectGrants(tx, context);
+  const keyword = query.q?.trim();
+  const [page] = await tx.$queryRaw<
+    { items: FileItemDto[]; total: number }[]
+  >(Prisma.sql`
+    WITH grants AS (
+      SELECT * FROM jsonb_to_recordset(${JSON.stringify(grants)}::jsonb)
+        AS g(id uuid, code text, name text, owners uuid[], writers uuid[], writable boolean, pool boolean)
+    ), visible AS (
+      SELECT f.id, f.scope, f.title, ${versionFields},
+        g.code AS "objectCode", g.name AS "objectName", NULL::uuid AS "recordId", NULL::text AS "recordTitle",
+        (${admin} OR f.scope = 'PERSONAL') AS "canManage",
+        greatest(v.created_at, v.published_at, v.withdrawn_at) AS "updatedAt"
+      FROM workspace_files f
+      LEFT JOIN grants g ON g.id = f.object_id
+      CROSS JOIN LATERAL (
+        SELECT v.* FROM workspace_file_versions v
+        WHERE v.file_id = f.id AND v.tenant_id = f.tenant_id AND v.deleted_at IS NULL AND ${visibleVersion(context)}
+        ORDER BY (NOT ${admin} AND v.status = 'PUBLISHED') DESC, v.version_number DESC LIMIT 1
+      ) v
+      WHERE f.tenant_id = ${context.tenantId}::uuid AND f.deleted_at IS NULL
+        AND (f.scope = 'COMPANY' OR (f.scope = 'PERSONAL' AND f.owner_member_id = ${context.memberId}::uuid)
+             OR (f.scope = 'OBJECT' AND g.id IS NOT NULL))
+        ${id ? Prisma.sql`AND f.id = ${id}::uuid` : Prisma.empty}
+
+      UNION ALL
+
+      SELECT a.id, 'RECORD', a.filename, a.filename, a.byte_size, 1, 'PUBLISHED', NULL::timestamptz, NULL::timestamptz,
+        CASE WHEN a.filename ~* ${PARSEABLE_FILENAME_PATTERN} THEN 'PENDING' ELSE 'UNSUPPORTED' END,
+        g.code, g.name, r.id, r.title,
+        (g.writable AND (g.writers IS NULL OR r.owner_member_id = ANY(g.writers)) AND (NOT r.in_public_pool OR ${admin})),
+        a.created_at
+      FROM record_attachments a
+      JOIN records r ON r.id = a.record_id AND r.tenant_id = a.tenant_id
+      JOIN grants g ON g.id = r.object_id
+      WHERE a.tenant_id = ${context.tenantId}::uuid AND a.deleted_at IS NULL AND r.deleted_at IS NULL
+        AND (g.owners IS NULL OR r.owner_member_id = ANY(g.owners) OR (g.pool AND r.in_public_pool))
+        ${id ? Prisma.sql`AND a.id = ${id}::uuid` : Prisma.empty}
+    ), filtered AS (
+      SELECT * FROM visible WHERE TRUE
+        ${query.scope === 'ALL' ? Prisma.empty : Prisma.sql`AND scope = ${query.scope}`}
+        ${query.objectCode ? Prisma.sql`AND "objectCode" = ${query.objectCode}` : Prisma.empty}
+        ${keyword ? Prisma.sql`AND (strpos(lower(title), lower(${keyword})) > 0 OR strpos(lower(filename), lower(${keyword})) > 0)` : Prisma.empty}
+    ), page_items AS (
+      SELECT * FROM filtered ORDER BY "updatedAt" DESC, id DESC LIMIT ${query.limit} OFFSET ${(query.page - 1) * query.limit}
+    )
+    SELECT (SELECT count(*)::int FROM filtered) AS total,
+      COALESCE(jsonb_agg(to_jsonb(page_items) ORDER BY "updatedAt" DESC, id DESC), '[]'::jsonb) AS items
+    FROM page_items
+  `);
+  return { ...page, page: query.page, limit: query.limit };
+}

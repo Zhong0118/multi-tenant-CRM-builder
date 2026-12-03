@@ -1,3 +1,4 @@
+import { sendAttachment } from './attachment-download';
 import {
   Controller,
   Get,
@@ -89,14 +90,7 @@ export class AttachmentsController {
     @Res() res: Response,
   ) {
     const item = await this.service.download(c, code, r, id);
-    res.setHeader('Content-Type', 'application/octet-stream');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, no-store');
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="attachment"; filename*=UTF-8''${encodeURIComponent(item.filename)}`,
-    );
-    res.send(Buffer.from(item.content!));
+    sendAttachment(res, item.filename, Buffer.from(item.content!));
   }
   @Delete(':id')
   @ApiParam({ name: 'id', format: 'uuid' })

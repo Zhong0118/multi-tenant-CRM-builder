@@ -4005,6 +4005,250 @@
         },
         "type": "object"
       },
+      "FileDetailDto": {
+        "properties": {
+          "byteSize": {
+            "type": "number"
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "effectiveFrom": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "effectiveUntil": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "objectCode": {
+            "nullable": true,
+            "type": "string"
+          },
+          "objectName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "parseStatus": {
+            "enum": ["PENDING", "UNSUPPORTED", "PROCESSING", "READY", "FAILED"],
+            "type": "string"
+          },
+          "recordId": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "recordTitle": {
+            "nullable": true,
+            "type": "string"
+          },
+          "scope": {
+            "enum": ["COMPANY", "OBJECT", "PERSONAL", "RECORD"],
+            "type": "string"
+          },
+          "status": {
+            "enum": ["DRAFT", "PUBLISHED", "WITHDRAWN"],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "versionNumber": {
+            "type": "number"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/FileVersionDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "byteSize",
+          "versionNumber",
+          "status",
+          "parseStatus",
+          "effectiveFrom",
+          "effectiveUntil",
+          "scope",
+          "title",
+          "objectCode",
+          "objectName",
+          "recordId",
+          "recordTitle",
+          "canManage",
+          "updatedAt",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "FileItemDto": {
+        "properties": {
+          "byteSize": {
+            "type": "number"
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "effectiveFrom": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "effectiveUntil": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "objectCode": {
+            "nullable": true,
+            "type": "string"
+          },
+          "objectName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "parseStatus": {
+            "enum": ["PENDING", "UNSUPPORTED", "PROCESSING", "READY", "FAILED"],
+            "type": "string"
+          },
+          "recordId": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "recordTitle": {
+            "nullable": true,
+            "type": "string"
+          },
+          "scope": {
+            "enum": ["COMPANY", "OBJECT", "PERSONAL", "RECORD"],
+            "type": "string"
+          },
+          "status": {
+            "enum": ["DRAFT", "PUBLISHED", "WITHDRAWN"],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "versionNumber": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "byteSize",
+          "versionNumber",
+          "status",
+          "parseStatus",
+          "effectiveFrom",
+          "effectiveUntil",
+          "scope",
+          "title",
+          "objectCode",
+          "objectName",
+          "recordId",
+          "recordTitle",
+          "canManage",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "FileVersionDto": {
+        "properties": {
+          "byteSize": {
+            "type": "number"
+          },
+          "effectiveFrom": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "effectiveUntil": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "parseStatus": {
+            "enum": ["PENDING", "UNSUPPORTED", "PROCESSING", "READY", "FAILED"],
+            "type": "string"
+          },
+          "status": {
+            "enum": ["DRAFT", "PUBLISHED", "WITHDRAWN"],
+            "type": "string"
+          },
+          "versionNumber": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "byteSize",
+          "versionNumber",
+          "status",
+          "parseStatus",
+          "effectiveFrom",
+          "effectiveUntil"
+        ],
+        "type": "object"
+      },
+      "FilesPageDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FileItemDto"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "page": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": ["items", "total", "page", "limit"],
+        "type": "object"
+      },
       "FilterPreviewBody": {
         "properties": {
           "baseViewId": {
@@ -6330,6 +6574,19 @@
           }
         },
         "required": ["objects"],
+        "type": "object"
+      },
+      "PublishDto": {
+        "properties": {
+          "effectiveFrom": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "effectiveUntil": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "PublishTemplateInitializationDto": {
@@ -20689,6 +20946,440 @@
           }
         ],
         "tags": ["dashboards"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/files": {
+      "get": {
+        "operationId": "FilesController_list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "ALL",
+              "enum": ["ALL", "COMPANY", "OBJECT", "PERSONAL", "RECORD"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "objectCode",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 2147483647,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesPageDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      },
+      "post": {
+        "operationId": "FilesController_create",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "objectCode": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "enum": ["COMPANY", "OBJECT", "PERSONAL"],
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": ["DRAFT", "PUBLISHED"],
+                    "type": "string"
+                  },
+                  "title": {
+                    "maxLength": 180,
+                    "type": "string"
+                  }
+                },
+                "required": ["file", "scope"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileItemDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/files/{id}": {
+      "delete": {
+        "operationId": "FilesController_remove",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      },
+      "get": {
+        "operationId": "FilesController_detail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileDetailDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/files/{id}/download": {
+      "get": {
+        "operationId": "FilesController_download",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "versionId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/files/{id}/versions": {
+      "post": {
+        "operationId": "FilesController_version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": ["file"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileItemDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/publish": {
+      "post": {
+        "operationId": "FilesController_publish",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileItemDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/withdraw": {
+      "post": {
+        "operationId": "FilesController_withdraw",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileItemDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
       }
     },
     "/api/v1/workspaces/{tenantCode}/follow-ups": {

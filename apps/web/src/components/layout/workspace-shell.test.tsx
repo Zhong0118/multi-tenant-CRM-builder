@@ -56,6 +56,7 @@ describe("workspaceNavigation", () => {
       "/workspace/northwind",
       "/workspace/northwind/follow-ups",
       "/workspace/northwind/work",
+      "/workspace/northwind/files",
       "/workspace/northwind/team",
       "/workspace/northwind/ai",
       // Administration is one 设置 entry whose pages the settings sidebar lists.
@@ -114,6 +115,7 @@ describe("workspaceNavigation", () => {
         label: "任务与日报",
         icon: "tasks",
       },
+      { href: "/workspace/northwind/files", label: "文件", icon: "files" },
       {
         href: "/workspace/northwind/ai",
         label: "AI 助手",

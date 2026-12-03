@@ -1,5 +1,6 @@
 import { AutomationsModule } from './modules/automations/automations.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { FilesModule } from './modules/files/files.module';
 import { AttachmentsModule } from './modules/attachments/attachments.module';
 import { RecordRelationsModule } from './modules/record-relations/record-relations.module';
 import { Module } from '@nestjs/common';
@@ -33,6 +34,7 @@ import { AiModule } from './modules/ai/ai.module';
 
 @Module({
   imports: [
+    FilesModule,
     AttachmentsModule,
     RecordRelationsModule,
     ConfigModule.forRoot({

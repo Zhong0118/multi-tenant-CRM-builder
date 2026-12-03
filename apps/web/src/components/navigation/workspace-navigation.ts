@@ -34,6 +34,7 @@ export function workspaceNavigationGroups(
       : []),
     // General tasks and the daily report; not tied to any business record.
     { href: `${root}/work`, label: "任务与日报", icon: "tasks" },
+    { href: `${root}/files`, label: "文件", icon: "files" },
     // What each member did, from the work the system records; administrators only.
     ...(role === "TENANT_ADMIN"
       ? [{ href: `${root}/team`, label: "团队动态", icon: "team" }]

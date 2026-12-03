@@ -5,6 +5,8 @@ import {
   attachmentStorageKey,
   attachmentStoragePath,
   writeAttachmentFile,
+  workspaceStorageKey,
+  workspaceStoragePath,
 } from './attachment-storage';
 
 describe('private attachment storage', () => {
@@ -22,6 +24,23 @@ describe('private attachment storage', () => {
     ).toThrow();
   });
 
+  it('binds workspace keys to the requested tenant and version', () => {
+    const tenant = '0198ad18-a74d-7b69-b81a-49a74f9a3e0d',
+      version = '0198ad18-a74d-7b69-b81a-49a74f9a3e0e';
+    const key = workspaceStorageKey(tenant, version);
+    expect(workspaceStoragePath('/private', key, tenant, version)).toBe(
+      '/private/files/' + tenant + '/' + version,
+    );
+    for (const bad of [
+      '../' + key,
+      workspaceStorageKey(version, tenant),
+      attachmentStorageKey(tenant, version),
+    ]) {
+      expect(() =>
+        workspaceStoragePath('/private', bad, tenant, version),
+      ).toThrow();
+    }
+  });
   it('writes private files atomically with restrictive permissions', async () => {
     const root = await mkdtemp(join(tmpdir(), 'crm-attachments-'));
     try {
