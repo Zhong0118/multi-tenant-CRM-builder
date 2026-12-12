@@ -234,6 +234,55 @@ describe('assigning work to members (HTTP + PostgreSQL)', () => {
       .expect(403);
   });
 
+  it('hands over deleted records and their open follow-ups without restoring the record', async () => {
+    const record = f.otherRecord;
+    const member = f.otherEmployee;
+    const recordPath = `/objects/${f.object.code}/records/${record.id}`;
+    const memberPath = `/members/${member.memberId}`;
+    const task = json<{ id: string }>(
+      await send(
+        'post',
+        '/follow-ups',
+        {
+          objectCode: f.object.code,
+          recordId: record.id,
+          title: '历史交接',
+          dueAt: due(8),
+        },
+        member,
+      ).expect(201),
+    );
+    await request(h.app.getHttpServer())
+      .delete(base() + recordPath)
+      .set('Cookie', f.admin.cookie)
+      .set('Origin', origin)
+      .send({ version: record.version })
+      .expect(200);
+    await get(recordPath).expect(404);
+    const handover = { records: 1, openTasks: 1 };
+    expect(
+      (await get(memberPath + '/offboarding').expect(200)).body,
+    ).toMatchObject(handover);
+    await send('patch', memberPath, { status: 'DISABLED' }).expect(409);
+    await send('post', memberPath + '/offboarding', {
+      recipientMemberId: f.admin.memberId,
+    }).expect(201, handover);
+    await get(recordPath).expect(404);
+    expect(
+      await h.adminDatabase.record.findUniqueOrThrow({
+        where: { id: record.id },
+      }),
+    ).toMatchObject({
+      ownerMemberId: f.admin.memberId,
+      version: record.version + 2,
+    });
+    expect(
+      await h.adminDatabase.recordFollowUp.findUniqueOrThrow({
+        where: { id: task.id },
+      }),
+    ).toMatchObject({ assigneeMemberId: f.admin.memberId, status: 'OPEN' });
+  });
+
   it('transfers open work of both kinds before offboarding and preserves completed history', async () => {
     const memberPath = `/members/${f.employee.memberId}`;
     // Leave only general tasks first: these alone must prevent direct disable.
