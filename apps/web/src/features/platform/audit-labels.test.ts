@@ -37,3 +37,7 @@ it("labels rejected communication draft items in the company audit", () => {
   expect(actionLabel("ai.communication_item_failed")).toBe("保存沟通建议失败");
   expect(resourceLabel("ai_record_draft")).toBe("沟通草稿");
 });
+
+it("labels AI table plan confirmation in the company audit", () => {
+  expect(actionLabel("ai.table_blueprint_confirmed")).toBe("确认 AI 建表方案");
+});
