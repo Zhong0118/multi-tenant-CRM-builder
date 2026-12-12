@@ -25,7 +25,7 @@
 | 页面 | 身份与操作 | 数据范围、限制 | 证据 |
 | --- | --- | --- | --- |
 | `/`、`/register`、`/login`、`/forgot-password` | 访客了解产品、手机验证注册、登录、找回密码 | 注册创建个人账号。可用的找回方式受短信、邮件和账号验证状态制约 | auth、email-identity |
-| `/waiting`、`/invitations/{invitationId}` | 已登录用户查看、接受、拒绝邀请 | 仅匹配当前账号的有效邀请。接受建立成员关系。已撤销、过期、重复接受不可重复入职 | onboarding、platform-tenants |
+| `/waiting`、`/invitations/{invitationId}` | 已登录用户查看、接受、拒绝邀请 | 仅匹配当前账号的有效邀请。接受建立成员关系。草稿公司的首位管理员仍需等待平台启用后才能进入配置。已撤销、过期、重复接受不可重复入职 | onboarding、platform-tenants |
 | `/workspaces` | 所有已登录用户选择公司 | 一家可用时默认进入。无成员关系的普通账号转等待页。公司未启用或成员已停用时可返回选择页 | Web WorkspacesPage、critical-api |
 | `/account/profile`、`/account/security` | 本人维护昵称、头像、各公司职位、密码、邮箱、通知偏好和登录会话 | 个人资料与公司显示名分开。绑定邮箱需验证，撤销会话影响被撤销的登录端 | account-profile、email-identity、auth-persistence |
 
@@ -54,7 +54,7 @@
 | 详情中的关系、附件 | 按可见记录关联或解除、管理附件 | 要求对应记录访问及写入权限 | 关系同时检查两端，源记录需可写。组员列可写不自动授予整条记录写权。member-group-access、files |
 | 详情中的状态、流程和跨表操作 | 按流程角色执行，查历史及规则结果 | 按允许角色、状态和必填字段执行或预览 | 重新验证源、目标与权限，失败回滚。action-engine、cross-table-automation、critical-api |
 | 业务表公海、私域与分配 | 分配、释放、归类旧记录、复核保护、解保释放 | 获准领取、确认联系、释放本人记录 | 领取和分配需读写权限、符合归属条件及当前版本。组长不能代组员领取或变更负责人。record-pool、record-pool-lifecycle |
-| `/follow-ups`、详情跟进区 | 安排本人或合格成员的跟进，按记录核对团队跟进 | 安排本人跟进，处理分给自己的待办，可改期、转交、取消、完成 | 个人清单按接手人筛选，仍须可读关联记录，写入和转交再查双方资格。work-assignment、follow-up-results |
+| `/follow-ups`、详情跟进区 | 安排本人或合格成员的跟进，按记录核对团队跟进 | 安排本人跟进，处理分给自己的待办，可改期、转交、取消、完成 | 个人清单按接手人筛选，仍须可读关联记录，写入和转交再查双方资格。员工在公海预览期间只保留原可读范围内的本人待办状态，隐藏完成结果并禁止操作。work-assignment、follow-up-results |
 | `/work` | 管理团队通用任务、本人日报，查看员工日报 | 本人任务、结果、每日目标、本人日报 | 通用任务不依赖业务记录。完成由接手人或管理员执行，管理由创建者或管理员执行，转交限管理员。每人每天一份日报。work-assignment、work-business-metrics |
 | `/team` | 查成员动态、日报、业绩，设目标及提醒 | 无团队页权限 | 目标面向全体或指定在职员工，按公司时区计日。work-goals |
 | 通知入口 | 查看本人消息、标已读、跳转 | 同左 | 消息归收件人，打开时复查目标访问权。notifications |

@@ -1,0 +1,104 @@
+# 本地开发与演示
+
+[项目首页](../../README.md) · [工程入口](../../HANDOFF.md) · [角色与业务流程](../product.md)
+
+使用 Node.js 24、pnpm 11.19.0、PostgreSQL 18 与 Redis 7.4。以下命令从仓库根目录执行。API、Worker 和 Prisma 读取根目录的本地配置。Web 的 `NEXT_PUBLIC_API_ORIGIN`、`API_ORIGIN` 默认均指向 `http://localhost:3001`。更改端口时为 Web 进程单独设置这两项。
+
+## 第一次启动
+
+```bash
+# 保留工作树已有的配置
+test -f .env || cp .env.example .env
+pnpm install --frozen-lockfile
+docker compose up -d --wait
+pnpm --filter @crm/contracts --filter @crm/database build
+```
+
+确认两个数据库 URL 都指向本机开发库。默认 Compose 映射 PostgreSQL 5432 和 Redis 6379，只在可信开发环境中启动。需要产品截图数据时，直接按下一节操作。空白起步运行以下命令。
+
+```bash
+pnpm --filter @crm/database prisma:migrate:deploy
+pnpm dev
+```
+
+打开 [Web](http://localhost:3000)、[API 存活检查](http://localhost:3001/api/v1/health)、[依赖就绪检查](http://localhost:3001/api/v1/health/ready) 或[非生产 API 文档](http://localhost:3001/api/docs)。本地验证码见自己配置的 `DEV_VERIFICATION_CODE`，生产必须接入真实短信服务。
+
+先在注册页验证本地测试账号，再在新终端中为它授权。将 `LOCAL_ADMIN_PHONE` 设置成刚注册的测试号码。
+
+```bash
+set -a
+source .env
+set +a
+pnpm --filter @crm/api platform-admin:grant -- \
+  --phone "${LOCAL_ADMIN_PHONE:?请指定本地已验证的测试账号}" \
+  --reason "初始化本地平台管理员"
+```
+
+## 复现产品演示
+
+只在隔离的本机开发环境执行。以默认 Compose 为例，以下命令创建专用库。已有同名库时先确认用途，可直接使用已有演示或另启隔离的数据库实例。脚本拒绝生产环境、非回环地址、URL 查询参数、其他库名，以及已有用户或公司的库。示例连接只用于本机默认 Compose。
+
+```bash
+docker compose exec -T postgres createdb -U crm -O crm crm_showcase
+export DATABASE_ADMIN_URL=postgresql://crm:crm@127.0.0.1:5432/crm_showcase
+export DATABASE_URL=postgresql://crm_app:crm_app@127.0.0.1:5432/crm_showcase
+pnpm --filter @crm/database prisma:migrate:deploy
+# 在本机密码管理器中生成至少 12 位的独立随机演示密码
+read -rs CRM_SHOWCASE_PASSWORD
+export CRM_SHOWCASE_PASSWORD
+pnpm --filter @crm/api demo:seed -- --showcase
+unset CRM_SHOWCASE_PASSWORD
+pnpm dev
+```
+
+演示账号使用刚输入的密码。命令只打印合成账号和公司概要，不回显演示密码。保留两个数据库环境变量再启动开发服务，另开终端时重新设置。若要长期保留开发配置，可只在该工作树被忽略的 `.env` 中设置这两个 URL。不要将管理员 URL 或演示口令传入浏览器构建变量。
+
+- 平台账号见 `platformAdmin`。另五家公司有待接受、过期、已接受等首管邀请，账号见 `invitedAdmins`。在演示环境内核对开通条件，避免连真实短信或邮件渠道。
+- 星云科技演示公司有 2 名管理员和 8 名员工。使用 `accounts` 的首个管理员和首个员工，分别打开管理与个人工作台。六张业务表各有 16 条记录。时段相对初始化日期生成，编号和金额固定，UUID、日期和同时间记录的顺序会变化。
+- 在公司管理员的跟单商机列表中打开「显示」，取消下次跟进与推进说明，另存为个人视图「商机进展」。工作台进入数据分析，开启对比上期，再点预计金额的查看明细。配置器位于设置的工作台配置。
+- 员工先截图今日待办，再完成逾期项并填入合成沟通结果。通过已完成列表进入记录的动态页。去跟单商机的公共池领取并修改，重新查看首页、本期明细和公司汇总。详情可返回原始清单或统计时段。
+- 统一浅色、100% 缩放，桌面视口 1440 × 900，窄屏 390 × 844。截图不要带地址栏、验证码、手机号、密钥、浏览器用户资料或真实客户内容。产品图在 [screenshots](../screenshots/)，历史对照放[验收目录](../audits/product-renewal/)。当前使用真实浏览器走查，未新增浏览器运行时依赖。
+
+复测查询时先停止其他构建和测试。在另一个终端以相同方式设置 `CRM_SHOWCASE_PASSWORD`，执行 `node scripts/measure-workspace.mjs`。脚本只连本机 3001 的演示账号，通过正常登录为每个端点预热 3 次、顺序读取 30 次，以毫秒报告中位数与第 95 百分位。登录会产生会话和审计。记录查询本身不会更改业务数据。
+
+## 使用本机 PostgreSQL
+
+用管理角色建立本地开发库。在尚未创建运行角色的新集群中，用 psql 执行以下命令。`\password` 会单独提示输入，不把口令写在脚本里。
+
+```sql
+CREATE DATABASE crm;
+CREATE ROLE crm_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+\password crm_app
+GRANT CONNECT ON DATABASE crm TO crm_app;
+\connect crm
+GRANT USAGE ON SCHEMA public TO crm_app;
+```
+
+在本地配置中将 `DATABASE_ADMIN_URL` 指向该库迁移角色，`DATABASE_URL` 指向该库的 `crm_app`，`REDIS_URL` 指向本机 Redis。按上面的命令构建共享包、迁移并启动。生产角色授权见[部署指南](../deployment/internal-trial-runbook.md)。
+
+## 回归测试
+
+在专用终端运行。Redis 测试需单独配置 `TEST_REDIS_URL`。数据库集成与 API E2E 会写入和清理数据，只允许使用隔离测试库，且同一数据库上依次执行。
+
+```bash
+pnpm lint
+pnpm typecheck
+pnpm contracts:check
+TEST_REDIS_URL=redis://127.0.0.1:6379/13 pnpm test
+pnpm build
+pnpm --filter @crm/database prisma:validate
+docker compose -f compose.test.yaml up -d --wait
+(
+  set -e
+  export NODE_ENV=test
+  export TEST_DATABASE_ADMIN_URL=postgresql://crm:crm@127.0.0.1:5433/crm_test
+  export TEST_DATABASE_URL=postgresql://crm_app:crm_app@127.0.0.1:5433/crm_test
+  export DATABASE_ADMIN_URL="$TEST_DATABASE_ADMIN_URL"
+  export DATABASE_URL="$TEST_DATABASE_URL"
+  pnpm --filter @crm/database prisma:migrate:deploy
+  pnpm --filter @crm/api test:e2e --runInBand
+  pnpm --filter @crm/database test:integration
+)
+```
+
+日常按变更范围选择测试，快速链路可执行 `pnpm --filter @crm/api test:e2e:critical`。停止本机服务前确认当前 Compose 项目，分别用 `docker compose -f compose.test.yaml down` 和 `docker compose down`，保留数据卷。
