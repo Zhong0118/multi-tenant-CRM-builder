@@ -21,7 +21,14 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Button, Checkbox, Input, Segmented, Select } from "antd";
+import {
+  Button,
+  Checkbox,
+  Input,
+  Segmented,
+  Select,
+  type InputRef,
+} from "antd";
 import {
   useEffect,
   useRef,
@@ -105,6 +112,7 @@ export function RecordDisplaySettings({
   onReset: () => void;
 }) {
   const [search, setSearch] = useState("");
+  const searchInput = useRef<InputRef>(null);
   const query = search.trim().toLowerCase();
   const shownFields = new Set(fieldKeysOf(order));
   const byKey = new Map(fields.map((field) => [field.fieldKey, field]));
@@ -204,7 +212,21 @@ export function RecordDisplaySettings({
         <p className={styles.displayHint}>只改变这张表的表头颜色。</p>
       </section>
 
-      <section className={styles.displaySection}>
+      <section
+        className={styles.displaySection}
+        onClickCapture={({ target, detail }) => {
+          // A toggle moves between lists and unmounts. Keep keyboard focus in
+          // the picker without opening the on-screen keyboard on pointer taps.
+          if (
+            query &&
+            detail === 0 &&
+            target instanceof HTMLInputElement &&
+            target.type === "checkbox" &&
+            target === document.activeElement
+          )
+            searchInput.current?.focus();
+        }}
+      >
         <h3 className={styles.displayHeading} id="display-columns">
           显示的列与顺序
         </h3>
@@ -217,6 +239,7 @@ export function RecordDisplaySettings({
         </p>
         <div className={styles.displaySearch}>
           <Input
+            ref={searchInput}
             allowClear
             aria-label="搜索列名"
             placeholder="搜索列名"

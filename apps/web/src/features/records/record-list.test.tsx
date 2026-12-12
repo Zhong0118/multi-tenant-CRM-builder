@@ -1641,7 +1641,10 @@ describe("RecordList personal display settings", () => {
     expect(headerTexts()).toEqual(columns);
     expect(window.localStorage.getItem(key)).toBe(saved);
 
-    fireEvent.click(panel.getByRole("checkbox", { name: "显示列 客户标签" }));
+    const tag = panel.getByRole("checkbox", { name: "显示列 客户标签" });
+    tag.focus();
+    fireEvent.click(tag, { detail: 0 });
+    expect(search).toHaveFocus();
     expect(panel.getByRole("status")).toHaveTextContent(
       "已显示 2 列，未显示 0 列",
     );
@@ -1655,12 +1658,14 @@ describe("RecordList personal display settings", () => {
     ]);
     fireEvent.change(search, { target: { value: "最近" } });
     expect(panel.queryByRole("button", { name: /上移|下移|拖动/ })).toBeNull();
-    fireEvent.click(panel.getByRole("checkbox", { name: "显示最近沟通" }));
+    const activity = panel.getByRole("checkbox", { name: "显示最近沟通" });
+    activity.focus();
+    fireEvent.click(activity, { detail: 0 });
+    expect(search).toHaveFocus();
     expect(panel.getByRole("status")).toHaveTextContent(
       "已显示 1 列，未显示 1 列",
     );
     const edited = window.localStorage.getItem(key);
-    search.focus();
     fireEvent.keyDown(search, { key: "Escape", isComposing: true });
     expect(search).toHaveValue("最近");
     fireEvent.keyDown(search, { key: "Escape" });
@@ -1687,9 +1692,11 @@ describe("RecordList personal display settings", () => {
     fireEvent.click(trigger);
     const search = screen.getByRole("textbox", { name: "搜索列名" });
     fireEvent.change(search, { target: { value: "crm" } });
-    expect(
-      screen.getByRole("checkbox", { name: "显示列 CRM 评分" }),
-    ).toBeChecked();
+    const score = screen.getByRole("checkbox", { name: "显示列 CRM 评分" });
+    expect(score).toBeChecked();
+    score.focus();
+    fireEvent.click(score, { detail: 1 });
+    expect(search).not.toHaveFocus();
     fireEvent.mouseDown(document.body);
     await waitFor(() => expect(search).not.toBeInTheDocument());
     fireEvent.click(trigger);
