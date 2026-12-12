@@ -462,7 +462,7 @@ describe("WorkspaceHomeView", () => {
               audience: "ALL",
               sortOrder: 0,
               hasPublishedVersion: true,
-              isDefaultAdmin: true,
+              isDefaultAdmin: false,
               isDefaultEmployee: true,
             },
             {
@@ -473,7 +473,7 @@ describe("WorkspaceHomeView", () => {
               audience: "ALL",
               sortOrder: 10,
               hasPublishedVersion: true,
-              isDefaultAdmin: false,
+              isDefaultAdmin: true,
               isDefaultEmployee: false,
             },
           ],
@@ -484,7 +484,7 @@ describe("WorkspaceHomeView", () => {
     const switcher = screen.getByRole("navigation", { name: "工作台" });
     expect(
       within(switcher).getByRole("link", { name: "管理工作台" }),
-    ).toHaveAttribute("href", "/workspace/northwind");
+    ).toHaveAttribute("href", "/workspace/northwind/dashboards/home");
     expect(
       within(switcher).getByRole("link", { name: "销售工作台" }),
     ).toHaveAttribute("href", "/workspace/northwind/dashboards/sales");

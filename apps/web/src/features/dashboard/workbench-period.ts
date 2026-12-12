@@ -89,7 +89,7 @@ export function workbenchPeriodHref(
 }
 
 export function workbenchPath(tenantCode: string, dashboardCode?: string) {
-  return dashboardCode && dashboardCode !== "home"
+  return dashboardCode
     ? `/workspace/${tenantCode}/dashboards/${dashboardCode}`
     : `/workspace/${tenantCode}`;
 }
