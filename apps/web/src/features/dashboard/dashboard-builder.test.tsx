@@ -23,6 +23,9 @@ import {
   type DashboardWidgetDraft,
 } from "./dashboard-types";
 
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+
 vi.mock("./dashboard-api", () => ({
   saveDashboardDraft: vi.fn(),
   previewDashboardDraft: vi.fn(),
@@ -128,6 +131,7 @@ const initial = {
 } satisfies DashboardConfigurationView;
 
 beforeEach(() => {
+  push.mockClear();
   sessionStorage.clear();
   vi.mocked(saveDashboardDraft).mockReset();
   vi.mocked(previewDashboardDraft).mockReset();
@@ -158,6 +162,53 @@ beforeEach(() => {
 });
 
 describe("DashboardBuilder", () => {
+  it("retires the stale preview after a different draft is saved", async () => {
+    render(
+      <DashboardBuilder
+        tenantCode="northwind"
+        dashboardCode="home"
+        initial={initial}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "预览草稿" }));
+    expect(
+      await screen.findByRole("region", { name: "草稿预览" }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "添加指标卡" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+    await screen.findByText("草稿版本 5");
+    expect(screen.queryByRole("region", { name: "草稿预览" })).toBeNull();
+  });
+
+  it("binds a metric to the period while preserving business filters", async () => {
+    const metric = {
+      ...metricWidget("current", "当前商机", 1),
+      filters: [{ fieldKey: "stage", operator: "IN" as const, value: ["won"] }],
+    };
+    render(
+      <DashboardBuilder
+        tenantCode="northwind"
+        dashboardCode="home"
+        initial={withWidgets([metric], [])}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("联动时段字段"), {
+      target: { value: "closedAt" },
+    });
+    expect(screen.getByLabelText("筛选操作符 2")).toHaveValue(
+      "DASHBOARD_PERIOD",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+    await screen.findByText("草稿版本 5");
+    expect(
+      vi.mocked(saveDashboardDraft).mock.calls[0][2].configuration.widgets[0]
+        .filters,
+    ).toEqual([
+      ...metric.filters,
+      { fieldKey: "closedAt", operator: "DASHBOARD_PERIOD" },
+    ]);
+  });
+
   it("keeps immediate settings secondary and explains the separate draft actions", () => {
     render(
       <DashboardBuilder
@@ -394,57 +445,49 @@ describe("DashboardBuilder", () => {
   });
 
   it("asks before archiving, because nothing in the UI can un-archive a workbench", async () => {
-    const assign = vi.fn();
-    const original = window.location;
-    Object.defineProperty(window, "location", {
-      configurable: true,
-      value: { ...original, assign },
-    });
     vi.mocked(updateDashboard).mockResolvedValue(initial.draft);
-    try {
-      render(
-        <DashboardBuilder
-          tenantCode="northwind"
-          dashboardCode="home"
-          initial={{
-            ...initial,
-            dashboards: [
-              initial.dashboards[0],
-              {
-                ...initial.dashboards[0],
-                id: "dashboard-ops",
-                code: "ops",
-                name: "运营工作台",
-                sortOrder: 1,
-                isDefaultAdmin: false,
-                isDefaultEmployee: false,
-              },
-            ],
-          }}
-        />,
-      );
+    render(
+      <DashboardBuilder
+        tenantCode="northwind"
+        dashboardCode="home"
+        initial={{
+          ...initial,
+          dashboards: [
+            initial.dashboards[0],
+            {
+              ...initial.dashboards[0],
+              id: "dashboard-ops",
+              code: "ops",
+              name: "运营工作台",
+              sortOrder: 1,
+              isDefaultAdmin: false,
+              isDefaultEmployee: false,
+            },
+          ],
+        }}
+      />,
+    );
 
-      fireEvent.click(screen.getByText("工作台设置与目录"));
-      fireEvent.click(screen.getByRole("button", { name: "归档工作台" }));
-      expect(updateDashboard).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("工作台设置与目录"));
+    fireEvent.click(screen.getByRole("button", { name: "归档工作台" }));
+    expect(updateDashboard).not.toHaveBeenCalled();
 
-      // antd inserts a space inside a two-character CJK button label.
-      fireEvent.click(await screen.findByRole("button", { name: /取\s*消/ }));
-      expect(updateDashboard).not.toHaveBeenCalled();
+    // antd inserts a space inside a two-character CJK button label.
+    fireEvent.click(await screen.findByRole("button", { name: /取\s*消/ }));
+    expect(updateDashboard).not.toHaveBeenCalled();
 
-      fireEvent.click(screen.getByRole("button", { name: "归档工作台" }));
-      fireEvent.click(await screen.findByRole("button", { name: "确认归档" }));
-      await waitFor(() =>
-        expect(updateDashboard).toHaveBeenCalledWith("northwind", "home", {
-          status: "ARCHIVED",
-        }),
-      );
-    } finally {
-      Object.defineProperty(window, "location", {
-        configurable: true,
-        value: original,
-      });
-    }
+    fireEvent.click(screen.getByRole("button", { name: "归档工作台" }));
+    fireEvent.click(await screen.findByRole("button", { name: "确认归档" }));
+    await waitFor(() =>
+      expect(updateDashboard).toHaveBeenCalledWith("northwind", "home", {
+        status: "ARCHIVED",
+      }),
+    );
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith(
+        "/workspace/northwind/settings/dashboards/ops",
+      ),
+    );
   });
 
   it("never duplicates component IDs after delete-then-add", async () => {
@@ -1399,6 +1442,11 @@ describe("DashboardBuilder named workbenches", () => {
         name: "运营副本",
         copyFrom: "home",
       }),
+    );
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith(
+        "/workspace/northwind/settings/dashboards/yunying",
+      ),
     );
   });
 

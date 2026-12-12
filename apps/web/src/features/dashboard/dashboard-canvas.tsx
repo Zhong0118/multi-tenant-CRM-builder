@@ -16,13 +16,16 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { CopyOutlined, DeleteOutlined, EditOutlined } from "@ant-design/icons";
+import { WIDGETS } from "./dashboard-widget-library";
 import type {
+  DashboardCandidate,
   DashboardConfigurationIssue,
   DashboardWidgetDraft,
 } from "./dashboard-types";
 import styles from "./dashboard-configuration.module.css";
 
 export function DashboardCanvas({
+  candidates,
   widgets,
   selectedId,
   issues,
@@ -33,6 +36,7 @@ export function DashboardCanvas({
   onWidth,
   onMove,
 }: {
+  candidates: DashboardCandidate[];
   widgets: DashboardWidgetDraft[];
   selectedId?: string;
   issues: DashboardConfigurationIssue[];
@@ -81,6 +85,11 @@ export function DashboardCanvas({
               {widgets.map((widget, index) => (
                 <WidgetCard
                   key={widget.id}
+                  objectName={
+                    candidates.find(
+                      (item) => item.object.code === widget.objectCode,
+                    )?.object.name
+                  }
                   widget={widget}
                   index={index}
                   total={widgets.length}
@@ -108,6 +117,7 @@ export function DashboardCanvas({
   );
 }
 function WidgetCard({
+  objectName,
   widget,
   index,
   total,
@@ -120,6 +130,7 @@ function WidgetCard({
   onWidth,
   onMove,
 }: {
+  objectName?: string;
   widget: DashboardWidgetDraft;
   index: number;
   total: number;
@@ -230,7 +241,13 @@ function WidgetCard({
       </div>
       <h2>{widget.title}</h2>
       <p>
-        {label(widget.type)} · {widget.objectCode || "尚未绑定业务表"}
+        {WIDGETS[widget.type].label} ·{" "}
+        {objectName ?? (widget.objectCode ? "业务表不可用" : "尚未绑定业务表")}
+        {objectName &&
+        (widget.type === "TREND" ||
+          widget.filters.some((item) => item.operator === "DASHBOARD_PERIOD"))
+          ? " · 跟随时段"
+          : null}
       </p>
       <WidgetSketch type={widget.type} />
       {issues.map((issue) => (
@@ -280,14 +297,4 @@ function WidgetSketch({ type }: { type: DashboardWidgetDraft["type"] }) {
         : null}
     </div>
   );
-}
-
-function label(type: DashboardWidgetDraft["type"]) {
-  return {
-    METRIC: "指标卡",
-    STATUS_DISTRIBUTION: "状态分布",
-    TREND: "趋势图",
-    LEADERBOARD: "员工业绩排行",
-    RECORD_LIST: "记录列表",
-  }[type];
 }

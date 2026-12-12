@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { WIDGETS } from "./dashboard-widget-library";
 import { DASHBOARD_CREATED_AT } from "./dashboard-types";
 import type {
   DashboardCandidate,
@@ -125,6 +126,44 @@ export function DashboardWidgetInspector({
         />
       </label>
       <WidgetControls widget={widget} fields={fields} onChange={onChange} />
+      {candidate &&
+      widget.type === "METRIC" &&
+      !widget.filters.some(
+        (filter) => filter.operator === "DASHBOARD_PERIOD",
+      ) ? (
+        <label>
+          联动时段字段
+          <select
+            aria-label="联动时段字段"
+            value=""
+            onChange={(event) => {
+              if (event.target.value)
+                patch({
+                  filters: [
+                    ...widget.filters,
+                    {
+                      fieldKey: event.target.value,
+                      operator: "DASHBOARD_PERIOD",
+                    },
+                  ],
+                });
+            }}
+          >
+            <option value="">不随时段变化</option>
+            {[
+              DASHBOARD_CREATED_AT,
+              ...fields.filter(
+                (field) => field.type === "DATE" || field.type === "DATETIME",
+              ),
+            ].map((field) => (
+              <option key={field.fieldKey} value={field.fieldKey}>
+                {field.label}
+              </option>
+            ))}
+          </select>
+          <small>选择日期后会新增筛选条件，支持在数据分析中对比上期</small>
+        </label>
+      ) : null}
       <FilterControls
         widget={widget}
         fields={candidate ? [DASHBOARD_CREATED_AT, ...fields] : fields}
@@ -135,11 +174,11 @@ export function DashboardWidgetInspector({
   );
 }
 
-function RailHeading({ type }: { type?: string }) {
+function RailHeading({ type }: { type?: DashboardWidgetDraft["type"] }) {
   return (
     <div className={styles.railHeading}>
       <span>属性</span>
-      <small>{type ?? "选择画布中的组件"}</small>
+      <small>{type ? WIDGETS[type].label : "选择画布中的组件"}</small>
     </div>
   );
 }
@@ -532,6 +571,10 @@ function FilterControls({
           添加筛选条件
         </button>
       </div>
+      {widget.type === "METRIC" &&
+      filters.some((filter) => filter.operator === "DASHBOARD_PERIOD") ? (
+        <small>已联动工作台时段，可在下方修改或移除日期条件</small>
+      ) : null}
       {filters.map((filter, index) => (
         <div key={`${filter.fieldKey}-${index}`} className={styles.filterRow}>
           <select
