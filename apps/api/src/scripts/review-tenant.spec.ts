@@ -3,6 +3,7 @@ import {
   reviewFields,
   reviewMappings,
   reviewVersions,
+  workflowSummary,
 } from './review-tenant';
 
 describe('offline tenant review', () => {
@@ -82,6 +83,72 @@ describe('offline tenant review', () => {
       ordinary: { published: { access: 'EDIT' } },
       system: { published: { access: 'READ_ONLY' } },
     });
+  });
+
+  it('tracks follow-up sources and relation direction without exporting literals', () => {
+    const current = { source: 'SOURCE_RECORD' };
+    const converted = {
+      source: 'ACTION_OUTPUT',
+      actionKey: 'convert',
+      property: 'recordId',
+    };
+    const follow = {
+      key: 'remind',
+      type: 'CREATE_FOLLOW_UP',
+      target: current,
+      title: { source: 'LITERAL', value: 'private title' },
+      dueAt: { source: 'LITERAL_DATETIME', value: '2027-02-28T00:00:00Z' },
+      assignee: { source: 'ACTOR' },
+    };
+    const summary = (change = {}, reversed = false) =>
+      workflowSummary({
+        initialStateKey: 'open',
+        states: [],
+        transitions: [
+          {
+            key: 'close',
+            fromStateKey: 'open',
+            toStateKey: 'done',
+            allowedRoles: ['TENANT_ADMIN'],
+            requiredFieldKeys: [],
+            actions: [
+              {
+                key: 'convert',
+                type: 'CREATE_RECORD',
+                targetObjectCode: 'customers',
+                values: {},
+              },
+              { ...follow, ...change },
+              {
+                key: 'link',
+                type: 'CREATE_RELATION',
+                left: reversed ? converted : current,
+                right: reversed ? current : converted,
+              },
+            ],
+          },
+        ],
+      })?.transitions[0].actions;
+    const live = summary();
+    expect(live?.[1]).toMatchObject({
+      target: current,
+      title: { source: 'LITERAL' },
+      dueAt: { source: 'LITERAL_DATETIME' },
+      assignee: 'ACTOR',
+    });
+    expect(JSON.stringify(live)).not.toMatch(/private title|2027-02-28/);
+    expect(summary({ assignee: { source: 'SOURCE_OWNER' } })).not.toEqual(live);
+    expect(summary({ target: converted })).not.toEqual(live);
+    expect(
+      summary({ dueAt: { source: 'SOURCE_FIELD', fieldKey: 'deadline' } })?.[1],
+    ).toMatchObject({
+      dueAt: { source: 'SOURCE_FIELD', fieldKey: 'deadline' },
+    });
+    expect(summary({}, true)?.[2]).toMatchObject({
+      left: converted,
+      right: current,
+    });
+    expect(summary({}, true)).not.toEqual(live);
   });
 
   it('shows mapping direction and source types without literal values or actor identifiers', () => {

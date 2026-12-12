@@ -1,7 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Prisma, PrismaClient } from '@crm/database';
 import { validateTransitionActions } from '../modules/actions/action-draft.policy';
-import type { ActionValueSource } from '../modules/actions/action.types';
+import type {
+  ActionRecordRef,
+  ActionValueSource,
+} from '../modules/actions/action.types';
 import { validateAutomationRules } from '../modules/automations/automation.policy';
 import type {
   AutomationMapping,
@@ -102,7 +105,9 @@ export function reviewFields(
   );
 }
 
-function reviewSource(value: ActionValueSource | AutomationMapping) {
+function reviewSource(
+  value: ActionValueSource | ActionRecordRef | AutomationMapping,
+) {
   const { source } = value;
   if (source === 'SOURCE_FIELD') return { source, fieldKey: value.fieldKey };
   if (source === 'SOURCE_META') return { source, property: value.property };
@@ -133,7 +138,7 @@ function automationSummary(rules: AutomationRule[]) {
   }));
 }
 
-function workflowSummary(
+export function workflowSummary(
   workflow?: {
     initialStateKey: string | null;
     states: { key: string; isTerminal: boolean }[];
@@ -159,15 +164,37 @@ function workflowSummary(
       requiredFieldKeys: transition.requiredFieldKeys,
       actions: validateTransitionActions(transition.actions as unknown[], {
         fieldPath: 'actions',
-      }).map((action) => ({
-        key: action.key,
-        type: action.type,
-        owner: 'owner' in action ? action.owner?.source : undefined,
-        targetObjectCode:
-          action.type === 'CREATE_RECORD' ? action.targetObjectCode : undefined,
-        mappings:
-          'values' in action ? reviewMappings(action.values) : undefined,
-      })),
+      }).map((action) => {
+        const step = { key: action.key, type: action.type };
+        switch (action.type) {
+          case 'CREATE_RECORD':
+            return {
+              ...step,
+              owner: action.owner?.source,
+              targetObjectCode: action.targetObjectCode,
+              mappings: reviewMappings(action.values),
+            };
+          case 'UPDATE_RECORD':
+            return { ...step, mappings: reviewMappings(action.values) };
+          case 'ASSIGN_OWNER':
+            return { ...step, owner: action.owner.source };
+          case 'CREATE_RELATION':
+            return {
+              ...step,
+              left: reviewSource(action.left),
+              right: reviewSource(action.right),
+            };
+          case 'CREATE_FOLLOW_UP':
+            return {
+              ...step,
+              target: reviewSource(action.target),
+              title: reviewSource(action.title),
+              dueAt: reviewSource(action.dueAt),
+              assignee: action.assignee.source,
+            };
+        }
+        action satisfies never;
+      }),
     })),
   };
 }
@@ -259,12 +286,14 @@ async function readOwnership(tx: Prisma.TransactionClient, tenantId: string) {
       count(r.id) FILTER (WHERE r.pool_stage IS NULL AND r.owner_member_id IS NOT NULL)::int AS "legacyOwned",
       count(r.id) FILTER (WHERE r.pool_stage = 'PROTECTED')::int AS protected,
       count(r.id) FILTER (WHERE r.protection_needs_review)::int AS "protectionNeedsReview",
-      count(r.id) FILTER (WHERE r.owner_member_id IS NOT NULL AND m.status IS DISTINCT FROM 'ACTIVE')::int AS "inactiveOwner",
+      count(r.id) FILTER (WHERE r.owner_member_id IS NOT NULL
+        AND (m.status IS DISTINCT FROM 'ACTIVE' OR u.status IS DISTINCT FROM 'ACTIVE'))::int AS "inactiveOwner",
       count(r.id) FILTER (WHERE r.owner_member_id IS NOT NULL AND r.ownership_expires_at <= now()
         AND r.pool_stage IS DISTINCT FROM 'PROTECTED')::int AS "expiredCount"
     FROM object_definitions o
     LEFT JOIN records r ON r.tenant_id = o.tenant_id AND r.object_id = o.id AND r.deleted_at IS NULL
     LEFT JOIN tenant_members m ON m.tenant_id = r.tenant_id AND m.id = r.owner_member_id
+    LEFT JOIN users u ON u.id = m.user_id
     WHERE o.tenant_id = ${tenantId}::uuid AND o.deleted_at IS NULL
     GROUP BY o.code`;
 }

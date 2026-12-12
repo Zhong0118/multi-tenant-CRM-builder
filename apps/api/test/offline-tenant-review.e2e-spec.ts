@@ -33,11 +33,16 @@ describe('offline review on a restricted PostgreSQL connection', () => {
       where: { id: f.otherRecord.id },
       data: { deletedAt: new Date() },
     });
+    // A membership can remain ACTIVE after its login is disabled.
+    await h.adminDatabase.user.update({
+      where: { id: f.employee.userId },
+      data: { status: 'DISABLED' },
+    });
     const a = await reviewTenant(h.runtimeDatabase, f.tenantA.id);
     const b = await reviewTenant(h.runtimeDatabase, f.tenantB.id);
     expect(a.objects.find((o) => o.code === 'leads')).toMatchObject({
       fields: { secret: { published: { access: 'HIDDEN' } } },
-      records: { total: 2, owned: 2, expiredCount: 1 },
+      records: { total: 2, owned: 2, inactiveOwner: 2, expiredCount: 1 },
     });
     expect(a.objects.find((o) => o.code === 'deals')).toMatchObject({
       workflow: {
@@ -62,7 +67,10 @@ describe('offline review on a restricted PostgreSQL connection', () => {
     );
     expect(JSON.stringify(a)).not.toContain(f.employee.memberId);
     expect(b.objects).toMatchObject([
-      { code: 'leads', records: { total: 1, expiredCount: 0 } },
+      {
+        code: 'leads',
+        records: { total: 1, inactiveOwner: 0, expiredCount: 0 },
+      },
     ]);
     expect(await h.runtimeDatabase.record.count()).toBe(0);
   });

@@ -32,9 +32,9 @@ docker compose exec -T postgres createdb -U crm -O crm -T crm_showcase crm_revie
 - `tenantStatus` 和各表 `status` 分开判断。公司停用或表为 `ARCHIVED` 时，即使有历史发布号，也不能据此恢复使用。`publication: null` 表示没有当前发布。只因停用或恢复增加的版本不计入 `hasUnpublishedChanges`。
 - `published` 为发布快照中的属性，`draft` 仅在本报告展示的属性不同时出现。字段用原始键匹配，保留大小写。新增键的 `published` 为空，拟停用或删除键的 `draft` 为空。`employeeDefault` 和字段 `access` 只描述角色默认值，成员例外与小组权限须另行登录验证。已发布字段沿用运行时的默认规则，系统字段只读，历史快照未设置权限的普通字段按可编辑显示。草稿显示保存的字段配置。
 - `employeeDefault.canImport` 和 `canExport` 是角色的[导入与导出开关](member-record-transfers.md)，`null` 表示沿用旧规则。两项都要求有读取范围，导入还需要新建权限。
-- `workflow` 只展示启用的流程。核对初始状态、终态、允许角色、必填键及动作顺序。`automations` 包含跨表规则开关、触发方式和目标。`mappings` 的键是目标字段，`SOURCE_FIELD.fieldKey` 是来源键。人员标识、固定值、触发匹配值、默认值及显示标签均不输出。只有这些内容变化时，比较列可能相同，必须继续在设计器做发布分析与配置复核。
+- `workflow` 只展示启用的流程。核对初始状态、终态、允许角色、必填键及动作顺序。跟进动作列出目标记录、标题、期限和执行人来源，关联动作保留左右两端引用的方向和前序动作键。`automations` 包含跨表规则开关、触发方式和目标。`mappings` 的键是目标字段，`SOURCE_FIELD.fieldKey` 是来源键。人员标识、固定值、触发匹配值、相对到期的天数、默认值及显示标签均不输出。只有这些内容变化时，比较列可能相同，必须继续在设计器做发布分析与配置复核。
 - `pool` 是副本中的独立配置，按开关和版本判断是否启用。首次联系及跟进时限单位为小时。`POOL_PROTECTION_SOURCE_INVALID` 表示保护来源缺少启用中的已发布流程或对应状态。核对来源对象、状态键和关联证据。
-- `records` 只聚合未软删记录。`total` 为总量，`inPool` 已入池，`owned` 有负责人。`legacyUnassigned`、`legacyPool`、`legacyOwned` 分别为无阶段记录中未分配且不在池、已在池、已有负责人的数量。无阶段也可能是普通表或旧模式的正常记录。`inactiveOwner` 统计负责人对应成员不在职或缺失，`expiredCount` 统计有负责人、未受保护、期限不晚于数据库事务时间 `asOf` 的记录。两者可重叠。停用表上的过期日期不等于恢复后会立即回收。副本恢复时间会影响逾期数。
+- `records` 只聚合未软删记录。`total` 为总量，`inPool` 已入池，`owned` 有负责人。`legacyUnassigned`、`legacyPool`、`legacyOwned` 分别为无阶段记录中未分配且不在池、已在池、已有负责人的数量。无阶段也可能是普通表或旧模式的正常记录。`inactiveOwner` 统计已有负责人但成员不在职、账号停用或锁定、成员或账号缺失的记录，`expiredCount` 统计有负责人、未受保护、期限不晚于数据库事务时间 `asOf` 的记录。两者可重叠。停用表上的过期日期不等于恢复后会立即回收。副本恢复时间会影响逾期数。
 - 报告不含客户字段值、沟通记录、记录标题或账号。对象代码、字段键、经营数量仍是内部信息，按授权保存，勿提交仓库。
 
 ## 业务负责人签收
