@@ -143,6 +143,48 @@ describe('Company-configured workbench metrics', () => {
         ],
       }),
     );
+    const publication = await client
+      .post(path + '/publications')
+      .set(headers)
+      .send({ expectedVersion })
+      .expect(201);
+    const period = {
+      from: '2026-11-03T01:00:00.000Z',
+      to: '2026-11-03T04:00:00.000Z',
+    };
+    await client
+      .get(path + '/overview')
+      .set(headers)
+      .query({ ...period, compare: 'previous' })
+      .expect(200)
+      .expect((res) =>
+        expect(res.body).toMatchObject({
+          widgets: [
+            {
+              source: { periodFields: ['order_date'], aggregation: 'COUNT' },
+              data: { value: 1, previous: 1 },
+            },
+            { source: { money: true }, data: { items: [{ value: 20 }] } },
+          ],
+        }),
+      );
+    await client
+      .get(path + '/metric-records')
+      .set(headers)
+      .query({
+        ...period,
+        publicationId: (publication.body as { id: string }).id,
+        widgetId: 'orders_total',
+      })
+      .expect(200)
+      .expect((res) =>
+        expect(res.body).toEqual({
+          items: [
+            { id: expect.any(String) as string, title: '订单', value: null },
+          ],
+          hasMore: false,
+        }),
+      );
   });
 
   it('previews and publishes record counts across two objects using actual creation time, within each viewer’s scope', async () => {
@@ -257,7 +299,7 @@ describe('Company-configured workbench metrics', () => {
       .set(headers)
       .send({ adminDashboardCode: 'home', employeeDashboardCode: 'home' })
       .expect(200);
-    await client
+    const response = await client
       .get(root + '/dashboards/overview')
       .set('Cookie', f.employee.cookie)
       .query({ from, to })
@@ -275,6 +317,40 @@ describe('Company-configured workbench metrics', () => {
           ],
         }),
       );
+    const publicationId = (response.body as { publication: { id: string } })
+      .publication.id;
+    const query = { from, to, widgetId: 'new', publicationId };
+    await client
+      .get(path + '/metric-records')
+      .set('Cookie', f.employee.cookie)
+      .query(query)
+      .expect(200)
+      .expect((res) =>
+        expect(res.body).toMatchObject({
+          items: [{ id: f.ownedRecord.id, value: null }],
+          hasMore: false,
+        }),
+      );
+    await client
+      .get(path + '/metric-records')
+      .set('Cookie', f.tenantBAdmin.cookie)
+      .query(query)
+      .expect(403);
+    await client
+      .get(path + '/metric-records')
+      .set('Cookie', f.employee.cookie)
+      .query({ ...query, widgetId: 'trend' })
+      .expect(404);
+    await client
+      .get(path + '/overview')
+      .set('Cookie', f.employee.cookie)
+      .query({ from, to, compare: 'previous' })
+      .expect(200)
+      .expect((res) => {
+        const { widgets } = res.body as { widgets: Array<{ data: object }> };
+        expect(widgets[0].data).toMatchObject({ value: 1, previous: 0 });
+        expect(widgets[2].data).not.toHaveProperty('previous');
+      });
     await client
       .get(path + '/overview')
       .set('Cookie', f.admin.cookie)

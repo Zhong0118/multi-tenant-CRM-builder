@@ -409,7 +409,12 @@ export class DashboardsService {
 
   async getOverview(
     context: TenantContext,
-    input: { from: Date; to: Date; dashboardCode?: string },
+    input: {
+      from: Date;
+      to: Date;
+      dashboardCode?: string;
+      compare?: 'previous';
+    },
   ): Promise<DashboardOverview> {
     const [timezone, dashboards, defaults] = await Promise.all([
       this.loadTenantTimezone(context),
@@ -470,6 +475,7 @@ export class DashboardsService {
       context,
       period,
       preview: false,
+      compare: input.compare,
     });
     return {
       state: 'READY',
@@ -479,6 +485,50 @@ export class DashboardsService {
       publication: publicationSummary(publication),
       ...result,
     };
+  }
+
+  async getMetricRecords(
+    context: TenantContext,
+    input: {
+      dashboardCode: string;
+      widgetId: string;
+      publicationId: string;
+      from: Date;
+      to: Date;
+    },
+  ) {
+    // Never substitute a fallback dashboard on drill-down.
+    const visible = await this.list(context);
+    if (
+      !visible.some(
+        (item) =>
+          item.code === input.dashboardCode &&
+          item.status === 'ACTIVE' &&
+          item.hasPublishedVersion,
+      )
+    ) {
+      throw new ApiException('DASHBOARD_NOT_FOUND', 404);
+    }
+    const publication = await this.repository.getActivePublication(
+      context,
+      input.dashboardCode,
+    );
+    if (!publication || publication.id !== input.publicationId) {
+      throw new ApiException('DASHBOARD_NOT_FOUND', 404);
+    }
+    const timezone = await this.loadTenantTimezone(context);
+    return this.engine.metricRecords(
+      {
+        context,
+        publication: publication.configuration,
+        catalog:
+          publication.configuration.kind === 'LEGACY'
+            ? await this.repository.listPublishedObjects(context)
+            : [],
+        period: dashboardPeriod({ from: input.from, to: input.to, timezone }),
+      },
+      input.widgetId,
+    );
   }
 
   /** Shared published rules, always sourced from the employee default dashboard. */

@@ -334,6 +334,37 @@ describe('DashboardsService', () => {
     expect(engine.evaluate).not.toHaveBeenCalled();
   });
 
+  it('never drills into a hidden, archived or superseded publication', async () => {
+    const { service, repository } = setup();
+    const input = {
+      ...period,
+      widgetId: 'new',
+      dashboardCode: 'home',
+      publicationId: 'published-2',
+    };
+    repository.listDashboards.mockResolvedValue([
+      listedDashboard('home', { audience: 'TENANT_ADMIN' }),
+      listedDashboard('staff'),
+    ]);
+    await expect(
+      service.getMetricRecords(employeeContext(), input),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(repository.getActivePublication).not.toHaveBeenCalled();
+    repository.listDashboards.mockResolvedValue([
+      listedDashboard('home', { status: 'ARCHIVED' }),
+    ]);
+    await expect(
+      service.getMetricRecords(adminContext(), input),
+    ).rejects.toMatchObject({ status: 404 });
+    repository.listDashboards.mockResolvedValue([listedDashboard('home')]);
+    await expect(
+      service.getMetricRecords(adminContext(), {
+        ...input,
+        publicationId: 'published-1',
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
   it('evaluates the active publication rather than the current draft', async () => {
     const { service, repository, engine } = setup();
     const active = publication('published-3');
@@ -365,7 +396,9 @@ describe('DashboardsService', () => {
     });
     engine.evaluate.mockResolvedValue(runtimeResult('READY'));
     await service.getOverview(adminContext(), period);
-    expect(repository.listPublishedObjects).toHaveBeenCalledWith(adminContext());
+    expect(repository.listPublishedObjects).toHaveBeenCalledWith(
+      adminContext(),
+    );
     expect(engine.evaluate.mock.calls[0][0].catalog).toHaveLength(1);
   });
 

@@ -1796,6 +1796,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/dashboards/{dashboardCode}/metric-records": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["DashboardsController_metricRecords"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/dashboards/{dashboardCode}/overview": {
     parameters: {
       query?: never;
@@ -4283,6 +4299,7 @@ export interface components {
       id: string;
       objectCode: string;
       sortOrder: number;
+      source?: components["schemas"]["DashboardWidgetSourceDto"];
       /** @enum {string} */
       state: "READY";
       title: string;
@@ -4327,6 +4344,7 @@ export interface components {
       id: string;
       objectCode: string;
       sortOrder: number;
+      source?: components["schemas"]["DashboardWidgetSourceDto"];
       /** @enum {string} */
       state: "READY";
       title: string;
@@ -4353,6 +4371,7 @@ export interface components {
       /** @enum {string} */
       format?: "NUMBER" | "MONEY" | "PERCENT";
       members?: components["schemas"]["DashboardMetricMemberDto"][];
+      previous?: number | null;
       value: number | null;
     };
     DashboardMetricMemberDto: {
@@ -4360,12 +4379,23 @@ export interface components {
       memberId: string;
       value: number;
     };
+    DashboardMetricRecordDto: {
+      /** Format: uuid */
+      id: string;
+      title: string;
+      value: string | null;
+    };
+    DashboardMetricRecordsDto: {
+      hasMore: boolean;
+      items: components["schemas"]["DashboardMetricRecordDto"][];
+    };
     DashboardMetricWidgetDto: {
       data: components["schemas"]["DashboardMetricDataDto"];
       description?: string;
       id: string;
       objectCode: string;
       sortOrder: number;
+      source?: components["schemas"]["DashboardWidgetSourceDto"];
       /** @enum {string} */
       state: "READY";
       title: string;
@@ -4465,6 +4495,7 @@ export interface components {
       id: string;
       objectCode: string;
       sortOrder: number;
+      source?: components["schemas"]["DashboardWidgetSourceDto"];
       /** @enum {string} */
       state: "READY";
       title: string;
@@ -4498,6 +4529,7 @@ export interface components {
       id: string;
       objectCode: string;
       sortOrder: number;
+      source?: components["schemas"]["DashboardWidgetSourceDto"];
       /** @enum {string} */
       state: "READY";
       title: string;
@@ -4531,6 +4563,15 @@ export interface components {
         | "RECORD_LIST";
       /** @enum {string} */
       width: "QUARTER" | "HALF" | "FULL";
+    };
+    DashboardWidgetSourceDto: {
+      /** @enum {string} */
+      aggregation?: "COUNT" | "SUM" | "AVG";
+      filterCount: number;
+      money?: boolean;
+      objectName: string;
+      periodFields: string[];
+      valueLabel?: string;
     };
     DefaultViewDto: {
       columnFieldKeys: string[];
@@ -11346,9 +11387,37 @@ export interface operations {
       };
     };
   };
+  DashboardsController_metricRecords: {
+    parameters: {
+      query: {
+        from: string;
+        publicationId: string;
+        to: string;
+        widgetId: string;
+      };
+      header?: never;
+      path: {
+        dashboardCode: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DashboardMetricRecordsDto"];
+        };
+      };
+    };
+  };
   DashboardsController_overview: {
     parameters: {
       query?: {
+        compare?: "previous";
         dashboardCode?: string;
         days?: number;
         from?: string;
@@ -11478,6 +11547,7 @@ export interface operations {
   DashboardsController_defaultOverview: {
     parameters: {
       query?: {
+        compare?: "previous";
         dashboardCode?: string;
         days?: number;
         from?: string;

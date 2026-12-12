@@ -20,6 +20,8 @@ import type {
   DashboardDistributionWidgetResult,
   DashboardLeaderboardWidgetResult,
   DashboardMetricWidgetResult,
+  DashboardMetricRecords,
+  DashboardWidgetSource,
   DashboardPublishedObject,
   DashboardRecordListWidgetResult,
   DashboardTrendWidgetResult,
@@ -81,6 +83,30 @@ export interface DashboardPublicationRecord {
 @Injectable()
 export class PrismaDashboardQueryExecutor implements DashboardQueryExecutor {
   constructor(private readonly runner: DatabaseContextRunner) {}
+
+  async metricRecords(
+    context: TenantContext,
+    plan: DashboardQueryPlan,
+  ): Promise<DashboardMetricRecords> {
+    const { widget } = plan;
+    if (widget.type !== 'METRIC') throw new Error('Expected a metric');
+    const title = recordTitle(plan);
+    const counted = widget.aggregation === 'COUNT';
+    const numeric = counted
+      ? Prisma.sql`NULL`
+      : dashboardNumericExpression(widget.valueFieldKey!);
+    const limit = 20;
+    const rows = await this.runner.withTenant(context, (tx) =>
+      tx.$queryRaw<DashboardMetricRecords['items']>(Prisma.sql`
+        SELECT r.id::text AS id, ${title} AS title, (${numeric})::text AS value
+        FROM records r WHERE ${commonPredicates(context, plan)}
+          ${counted ? Prisma.empty : Prisma.sql`AND (${numeric}) IS NOT NULL`}
+        ORDER BY r.updated_at DESC, r.id DESC
+        LIMIT ${limit + 1}
+      `),
+    );
+    return { items: rows.slice(0, limit), hasMore: rows.length > limit };
+  }
 
   async execute(
     context: TenantContext,
@@ -605,6 +631,7 @@ async function executeMetric(
     `);
     return {
       ...resultPresentation(plan),
+      source: widgetSource(plan),
       type: 'METRIC',
       state: 'READY',
       data: {
@@ -616,22 +643,37 @@ async function executeMetric(
       },
     };
   }
-  const rows = await transaction.$queryRaw<Array<{ value: number | null }>>(
+  const aggregate = aggregateExpression(
+    plan.widget.aggregation,
+    plan.widget.valueFieldKey,
+  );
+  // Only metrics explicitly bound to the dashboard window can be compared.
+  // Both windows read the same statement snapshot and the same owner scope.
+  const compare =
+    plan.compare === 'previous' &&
+    plan.widget.filters.some(
+      (filter) => filter.operator === 'DASHBOARD_PERIOD',
+    );
+  const previous = compare
+    ? Prisma.sql`, (SELECT ${aggregate} FROM records r WHERE ${commonPredicates(context, plan, true)}) AS previous`
+    : Prisma.empty;
+  const rows = await transaction.$queryRaw<
+    Array<{ value: number | null; previous?: number | null }>
+  >(
     Prisma.sql`
-      SELECT ${aggregateExpression(
-        plan.widget.aggregation,
-        plan.widget.valueFieldKey,
-      )} AS value
+      SELECT ${aggregate} AS value ${previous}
       FROM records r
       WHERE ${commonPredicates(context, plan)}
     `,
   );
   return {
     ...resultPresentation(plan),
+    source: widgetSource(plan),
     type: 'METRIC',
     state: 'READY',
     data: {
       value: rows[0]?.value ?? null,
+      ...(compare ? { previous: rows[0]?.previous ?? null } : {}),
       ...(plan.widget.displayFormat
         ? { format: plan.widget.displayFormat }
         : {}),
@@ -674,6 +716,7 @@ async function executeDistribution(
   );
   return {
     ...resultPresentation(plan),
+    source: widgetSource(plan),
     type: 'STATUS_DISTRIBUTION',
     state: 'READY',
     data: {
@@ -730,6 +773,7 @@ async function executeTrend(
   `);
   return {
     ...resultPresentation(plan),
+    source: widgetSource(plan),
     type: 'TREND',
     state: 'READY',
     data: { items: rows },
@@ -774,10 +818,17 @@ async function executeLeaderboard(
   `);
   return {
     ...resultPresentation(plan),
+    source: widgetSource(plan),
     type: 'LEADERBOARD',
     state: 'READY',
     data: { items: rows },
   };
+}
+
+function recordTitle(plan: DashboardQueryPlan) {
+  return plan.canReadTitle
+    ? Prisma.sql`r.title`
+    : Prisma.sql`r.record_no::text`;
 }
 
 async function executeRecordList(
@@ -789,9 +840,7 @@ async function executeRecordList(
 ): Promise<DashboardRecordListWidgetResult> {
   const direction =
     plan.widget.sort.direction === 'ASC' ? Prisma.sql`ASC` : Prisma.sql`DESC`;
-  const title = plan.canReadTitle
-    ? Prisma.sql`r.title`
-    : Prisma.sql`r.record_no::text`;
+  const title = recordTitle(plan);
   const rows = await transaction.$queryRaw<
     Array<{
       id: string;
@@ -829,6 +878,7 @@ async function executeRecordList(
   const visible = new Set(plan.visibleFieldKeys);
   return {
     ...resultPresentation(plan),
+    source: widgetSource(plan),
     type: 'RECORD_LIST',
     state: 'READY',
     data: {
@@ -852,12 +902,13 @@ async function executeRecordList(
 function commonPredicates(
   context: TenantContext,
   plan: DashboardQueryPlan,
+  previous = false,
 ): Prisma.Sql {
   const owner = plan.ownerMemberId
     ? Prisma.sql`AND ${recordOwnerSql(plan.ownerMemberId, Prisma.sql`r.owner_member_id`)}`
     : Prisma.empty;
   const filters = plan.widget.filters.map((filter) =>
-    filterPredicate(plan, context, filter),
+    filterPredicate(plan, context, filter, previous),
   );
   const filterClause = filters.length
     ? Prisma.join(
@@ -878,6 +929,7 @@ function filterPredicate(
   plan: DashboardQueryPlan,
   context: TenantContext,
   filter: DashboardQueryPlan['widget']['filters'][number],
+  previous: boolean,
 ): Prisma.Sql {
   const field = plan.widget.filterFields.find(
     (candidate) => candidate.fieldKey === filter.fieldKey,
@@ -922,12 +974,13 @@ function filterPredicate(
       recordDateExpression(text, 'DATE_TEXT'),
       'DATE',
       plan,
+      previous,
     );
   }
   if (field.type === 'DATE' || field.type === 'DATETIME') {
     const date = dashboardDateExpression(filter.fieldKey, field.type);
     if (filter.operator === 'DASHBOARD_PERIOD')
-      return periodPredicate(date, field.type, plan);
+      return periodPredicate(date, field.type, plan, previous);
     return dateFilterPredicate(
       date,
       field.type,
@@ -1135,7 +1188,21 @@ function periodPredicate(
   expression: Prisma.Sql,
   type: 'DATE' | 'DATETIME',
   plan: DashboardQueryPlan,
+  previous = false,
 ): Prisma.Sql {
+  if (previous) {
+    const { from, to, timezone } = plan.period;
+    if (type === 'DATE') {
+      // A partial day is included in full for DATE fields. Move back by the
+      // number of distinct calendar days, never count the boundary day twice.
+      const start = Prisma.sql`(${from}::timestamptz AT TIME ZONE ${timezone})::date`;
+      const end = Prisma.sql`((${to}::timestamptz - interval '1 microsecond') AT TIME ZONE ${timezone})::date`;
+      return Prisma.sql`${expression} >= ${start} - (${end} - ${start} + 1)
+        AND ${expression} < ${start}`;
+    }
+    const start = new Date(2 * Date.parse(from) - Date.parse(to)).toISOString();
+    return Prisma.sql`${expression} >= ${start}::timestamptz AND ${expression} < ${from}::timestamptz`;
+  }
   return type === 'DATE'
     ? Prisma.sql`
         ${expression} >= (${plan.period.from}::timestamptz AT TIME ZONE ${plan.period.timezone})::date
@@ -1199,6 +1266,38 @@ function recordSortExpression(
           : Prisma.sql`r.data ->> ${plan.widget.sort.field}`;
     }
   }
+}
+
+function widgetSource({
+  widget,
+  object,
+}: DashboardQueryPlan): DashboardWidgetSource {
+  const periods = new Set(
+    widget.filters
+      .filter((filter) => filter.operator === 'DASHBOARD_PERIOD')
+      .map((filter) => filter.fieldKey),
+  );
+  if (widget.type === 'TREND') periods.add(widget.dateFieldKey);
+  const periodFields = Array.from(periods, (key) =>
+    key === DASHBOARD_CREATED_AT.fieldKey
+      ? DASHBOARD_CREATED_AT.label
+      : object.fields.find((field) => field.fieldKey === key)?.label,
+  ).filter((label): label is string => !!label);
+  const value =
+    widget.type !== 'RECORD_LIST' && widget.aggregation !== 'COUNT'
+      ? object.fields.find((field) => field.fieldKey === widget.valueFieldKey)
+      : undefined;
+  return {
+    objectName: object.object.name,
+    ...(widget.type === 'RECORD_LIST'
+      ? {}
+      : { aggregation: widget.aggregation }),
+    ...(value
+      ? { valueLabel: value.label, money: value.type === 'MONEY' }
+      : {}),
+    periodFields,
+    filterCount: widget.filters.length,
+  };
 }
 
 function resultPresentation(plan: DashboardQueryPlan) {

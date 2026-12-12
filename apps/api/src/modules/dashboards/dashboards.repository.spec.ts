@@ -113,10 +113,17 @@ describe('PrismaDashboardRepository persistence boundaries', () => {
     const repository = fixture(transaction, audit);
 
     await expect(
-      repository.publishDraft(context, 'home', 1, compiledPublication(), 'member-1', {
-        requestId: 'req-dashboard',
-        ip: '127.0.0.1',
-      }),
+      repository.publishDraft(
+        context,
+        'home',
+        1,
+        compiledPublication(),
+        'member-1',
+        {
+          requestId: 'req-dashboard',
+          ip: '127.0.0.1',
+        },
+      ),
     ).resolves.toMatchObject({
       kind: 'PUBLISHED',
       publication: { number: 2, sourceDraftVersion: 1 },
@@ -156,7 +163,13 @@ describe('PrismaDashboardRepository persistence boundaries', () => {
     const repository = fixture(transaction, audit);
 
     await expect(
-      repository.publishDraft(context, 'home', 1, compiledPublication(), 'member-1'),
+      repository.publishDraft(
+        context,
+        'home',
+        1,
+        compiledPublication(),
+        'member-1',
+      ),
     ).resolves.toEqual({ kind: 'CATALOG_CHANGED' });
 
     expect(
@@ -243,7 +256,9 @@ describe('PrismaDashboardRepository persistence boundaries', () => {
     };
     const repository = fixture(transaction);
 
-    await expect(repository.getActivePublication(context, 'home')).resolves.toEqual(
+    await expect(
+      repository.getActivePublication(context, 'home'),
+    ).resolves.toEqual(
       expect.objectContaining({
         configuration: { kind: 'LEGACY', raw: legacy },
       }),
@@ -333,6 +348,55 @@ describe('PrismaDashboardQueryExecutor', () => {
     const result = results.get('opportunity-active');
     expect(result).toMatchObject({ state: 'READY', type: 'METRIC' });
     expect(transaction.$queryRaw).toHaveBeenCalled();
+  });
+
+  it('projects only a record number when drilling into hidden titles and bounds the result', async () => {
+    const rows = Array.from({ length: 21 }, (_, id) => ({
+      id: String(id),
+      title: String(id),
+      value: null,
+    }));
+    const query = jest
+      .fn<Promise<typeof rows>, [{ sql: string }]>()
+      .mockResolvedValue(rows);
+    const executor = new PrismaDashboardQueryExecutor(
+      runner({ $queryRaw: query }),
+    );
+    const result = await executor.metricRecords(
+      context,
+      metricPlan('new', { canReadTitle: false, ownerMemberId: 'member-1' }),
+    );
+    expect(result.hasMore).toBe(true);
+    expect(result.items).toHaveLength(20);
+    const statement = query.mock.calls[0][0];
+    expect(statement.sql).toMatch(/r\.record_no::text AS title/);
+    expect(statement.sql).not.toMatch(/\br\.title\b/);
+    expect(statement.sql).toMatch(/r\.owner_member_id = .*::uuid/);
+  });
+
+  it('describes bound periods without exposing filter values', async () => {
+    const executor = new PrismaDashboardQueryExecutor(
+      runner({ $queryRaw: jest.fn().mockResolvedValue([{ value: 0 }]) }),
+    );
+    const plan = metricPlan('new');
+    plan.widget.filters = [
+      { fieldKey: '$createdAt', operator: 'DASHBOARD_PERIOD' },
+      { fieldKey: 'name', operator: 'CONTAINS', value: 'private literal' },
+    ];
+    plan.widget.filterFields = [
+      { fieldKey: '$createdAt', label: '创建时间', type: 'DATETIME' },
+      { fieldKey: 'name', label: '客户名称', type: 'TEXT' },
+    ];
+    const result = (await executor.execute(context, [plan])).get('new');
+    expect(result).toMatchObject({
+      source: {
+        objectName: plan.object.object.name,
+        aggregation: 'COUNT',
+        periodFields: ['记录创建时间（系统）'],
+        filterCount: 2,
+      },
+    });
+    expect(JSON.stringify(result)).not.toContain('private literal');
   });
 
   it('marks a seeded stage IN metric QUERY_FAILED when filterFields omit stage', async () => {

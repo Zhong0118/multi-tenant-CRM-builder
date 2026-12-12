@@ -8,6 +8,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   Max,
   MaxLength,
@@ -22,6 +23,10 @@ import {
   getSchemaPath,
 } from '@nestjs/swagger';
 
+import type {
+  DashboardMetricRecords,
+  DashboardWidgetSource,
+} from '../dashboard.types';
 import { PUBLISHED_FIELD_TYPES } from '../../objects/object-schema';
 
 export class DashboardConfigurationIssueDto {
@@ -202,7 +207,35 @@ export class PreviewDashboardDto {
   period!: DashboardPeriodInputDto;
 }
 
+export class DashboardMetricRecordsQueryDto extends DashboardPeriodInputDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  publicationId!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  widgetId!: string;
+}
+
+export class DashboardMetricRecordDto {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() title!: string;
+  @ApiProperty({ type: String, nullable: true }) value!: string | null;
+}
+
+export class DashboardMetricRecordsDto implements DashboardMetricRecords {
+  @ApiProperty({ type: DashboardMetricRecordDto, isArray: true })
+  items!: DashboardMetricRecordDto[];
+  @ApiProperty() hasMore!: boolean;
+}
+
 export class DashboardOverviewQueryDto {
+  @ApiPropertyOptional({ enum: ['previous'] })
+  @IsOptional()
+  @IsIn(['previous'])
+  compare?: 'previous';
+
   @ApiPropertyOptional({ format: 'date-time' })
   @IsOptional()
   @IsDateString({ strict: true })
@@ -240,6 +273,8 @@ export class DashboardMetricDataDto {
   @ApiPropertyOptional({ type: DashboardMetricMemberDto, isArray: true })
   members?: DashboardMetricMemberDto[];
   @ApiProperty({ type: Number, nullable: true }) value!: number | null;
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  previous?: number | null;
   @ApiPropertyOptional({ enum: ['NUMBER', 'MONEY', 'PERCENT'] })
   format?: 'NUMBER' | 'MONEY' | 'PERCENT';
 }
@@ -309,66 +344,53 @@ export class DashboardRecordListDataDto {
   items!: DashboardRecordListRowDto[];
 }
 
-export class DashboardMetricWidgetDto {
+export class DashboardWidgetSourceDto implements DashboardWidgetSource {
+  @ApiProperty() objectName!: string;
+  @ApiPropertyOptional({ enum: ['COUNT', 'SUM', 'AVG'] })
+  aggregation?: 'COUNT' | 'SUM' | 'AVG';
+  @ApiPropertyOptional() valueLabel?: string;
+  @ApiPropertyOptional() money?: boolean;
+  @ApiProperty({ type: String, isArray: true }) periodFields!: string[];
+  @ApiProperty() filterCount!: number;
+}
+
+class DashboardReadyWidgetDto {
+  @ApiPropertyOptional({ type: DashboardWidgetSourceDto })
+  source?: DashboardWidgetSourceDto;
   @ApiProperty() id!: string;
-  @ApiProperty({ enum: ['METRIC'] }) type!: 'METRIC';
   @ApiProperty() title!: string;
   @ApiPropertyOptional() description?: string;
   @ApiProperty() objectCode!: string;
   @ApiProperty({ enum: ['QUARTER', 'HALF', 'FULL'] }) width!: string;
   @ApiProperty() sortOrder!: number;
   @ApiProperty({ enum: ['READY'] }) state!: 'READY';
+}
+
+export class DashboardMetricWidgetDto extends DashboardReadyWidgetDto {
+  @ApiProperty({ enum: ['METRIC'] }) type!: 'METRIC';
   @ApiProperty({ type: DashboardMetricDataDto }) data!: DashboardMetricDataDto;
 }
 
-export class DashboardDistributionWidgetDto {
-  @ApiProperty() id!: string;
+export class DashboardDistributionWidgetDto extends DashboardReadyWidgetDto {
   @ApiProperty({ enum: ['STATUS_DISTRIBUTION'] })
   type!: 'STATUS_DISTRIBUTION';
-  @ApiProperty() title!: string;
-  @ApiPropertyOptional() description?: string;
-  @ApiProperty() objectCode!: string;
-  @ApiProperty({ enum: ['QUARTER', 'HALF', 'FULL'] }) width!: string;
-  @ApiProperty() sortOrder!: number;
-  @ApiProperty({ enum: ['READY'] }) state!: 'READY';
   @ApiProperty({ type: DashboardDistributionDataDto })
   data!: DashboardDistributionDataDto;
 }
 
-export class DashboardTrendWidgetDto {
-  @ApiProperty() id!: string;
+export class DashboardTrendWidgetDto extends DashboardReadyWidgetDto {
   @ApiProperty({ enum: ['TREND'] }) type!: 'TREND';
-  @ApiProperty() title!: string;
-  @ApiPropertyOptional() description?: string;
-  @ApiProperty() objectCode!: string;
-  @ApiProperty({ enum: ['QUARTER', 'HALF', 'FULL'] }) width!: string;
-  @ApiProperty() sortOrder!: number;
-  @ApiProperty({ enum: ['READY'] }) state!: 'READY';
   @ApiProperty({ type: DashboardTrendDataDto }) data!: DashboardTrendDataDto;
 }
 
-export class DashboardLeaderboardWidgetDto {
-  @ApiProperty() id!: string;
+export class DashboardLeaderboardWidgetDto extends DashboardReadyWidgetDto {
   @ApiProperty({ enum: ['LEADERBOARD'] }) type!: 'LEADERBOARD';
-  @ApiProperty() title!: string;
-  @ApiPropertyOptional() description?: string;
-  @ApiProperty() objectCode!: string;
-  @ApiProperty({ enum: ['QUARTER', 'HALF', 'FULL'] }) width!: string;
-  @ApiProperty() sortOrder!: number;
-  @ApiProperty({ enum: ['READY'] }) state!: 'READY';
   @ApiProperty({ type: DashboardLeaderboardDataDto })
   data!: DashboardLeaderboardDataDto;
 }
 
-export class DashboardRecordListWidgetDto {
-  @ApiProperty() id!: string;
+export class DashboardRecordListWidgetDto extends DashboardReadyWidgetDto {
   @ApiProperty({ enum: ['RECORD_LIST'] }) type!: 'RECORD_LIST';
-  @ApiProperty() title!: string;
-  @ApiPropertyOptional() description?: string;
-  @ApiProperty() objectCode!: string;
-  @ApiProperty({ enum: ['QUARTER', 'HALF', 'FULL'] }) width!: string;
-  @ApiProperty() sortOrder!: number;
-  @ApiProperty({ enum: ['READY'] }) state!: 'READY';
   @ApiProperty({ type: DashboardRecordListDataDto })
   data!: DashboardRecordListDataDto;
 }

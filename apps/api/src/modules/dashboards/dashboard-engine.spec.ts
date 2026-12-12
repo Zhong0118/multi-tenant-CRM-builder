@@ -24,6 +24,49 @@ const period: DashboardPeriod = {
 };
 
 describe('DashboardEngine', () => {
+  it('only drills into published metrics in the current audience and live field scope', async () => {
+    const fixture = setup(
+      [
+        metric('all', 'ALL'),
+        metric('admin', 'TENANT_ADMIN'),
+        {
+          ...widgetBase('sum', 'ALL'),
+          type: 'METRIC',
+          aggregation: 'SUM',
+          valueFieldKey: 'amount',
+        },
+        {
+          ...widgetBase('list', 'ALL'),
+          type: 'RECORD_LIST',
+          fieldKeys: ['name'],
+          sort: { field: 'updatedAt', direction: 'DESC' },
+          limit: 10,
+        },
+      ],
+      { fields: { amount: 'HIDDEN' } },
+    );
+    const input = {
+      publication: fixture.publication,
+      catalog: fixture.catalog,
+      context: employeeContext(),
+      period,
+    };
+    for (const id of ['admin', 'sum', 'list', 'unknown']) {
+      await expect(
+        fixture.engine.metricRecords(input, id),
+      ).rejects.toMatchObject({ status: 404 });
+    }
+    expect(fixture.executor.metricRecords).not.toHaveBeenCalled();
+    await fixture.engine.metricRecords(input, 'all');
+    expect(fixture.executor.metricRecords).toHaveBeenCalledWith(
+      input.context,
+      expect.objectContaining({
+        ownerMemberId: input.context.memberId,
+        period,
+      }),
+    );
+  });
+
   it('restricts work report mode to opted-in cards and the employee, even with ALL access', async () => {
     const fixture = setup(
       [
@@ -454,6 +497,7 @@ function setup(
 
 class FakeQueryExecutor implements DashboardQueryExecutor {
   plans: DashboardQueryPlan[] = [];
+  metricRecords = jest.fn().mockResolvedValue({ items: [], hasMore: false });
   resultFor: (plan: DashboardQueryPlan) => DashboardWidgetResult = ready;
 
   execute(_context: TenantContext, plans: DashboardQueryPlan[]) {
