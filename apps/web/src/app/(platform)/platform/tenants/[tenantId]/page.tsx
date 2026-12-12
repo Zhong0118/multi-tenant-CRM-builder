@@ -71,7 +71,7 @@ export default async function TenantDetailPage({
         tenantStatus={tenant.status}
         invitationStatus={tenant.firstAdminInvitation?.status}
         activeAdminCount={tenant.activeAdminCount}
-        objectCount={configurationResult.data.objectCount}
+        objects={configurationResult.data.objects}
       />
       <div className={styles.detailLayout}>
         <ReadingPanel

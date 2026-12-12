@@ -13,7 +13,7 @@ describe("TenantSetupProgress", () => {
         tenantStatus="DRAFT"
         invitationStatus="PENDING"
         activeAdminCount={0}
-        objectCount={0}
+        objects={[]}
       />,
     );
 
@@ -40,7 +40,7 @@ describe("TenantSetupProgress", () => {
         tenantStatus="DRAFT"
         invitationStatus="ACCEPTED"
         activeAdminCount={1}
-        objectCount={0}
+        objects={[]}
       />,
     );
 
@@ -63,7 +63,7 @@ describe("TenantSetupProgress", () => {
         tenantStatus="ACTIVE"
         invitationStatus="ACCEPTED"
         activeAdminCount={1}
-        objectCount={0}
+        objects={[]}
       />,
     );
 
@@ -79,6 +79,49 @@ describe("TenantSetupProgress", () => {
       screen.getByText("可由公司管理员手工创建，模板不是必选项"),
     ).toBeInTheDocument();
   });
+
+  const live = { status: "ACTIVE", published: true } as const;
+  const draft = { status: "DRAFT", published: false } as const;
+  const archived = { status: "ARCHIVED", published: true } as const;
+
+  it("completes setup when the company has published tables in use", () => {
+    render(
+      <TenantSetupProgress
+        tenantStatus="ACTIVE"
+        activeAdminCount={2}
+        objects={Array.from({ length: 6 }, () => live)}
+      />,
+    );
+
+    const step = screen.getByText("创建并发布业务表").closest("li");
+    expect(step).toHaveAttribute("data-state", "complete");
+    expect(step).not.toHaveAttribute("aria-current");
+    expect(step).toHaveTextContent("已发布 6 张业务表，成员按权限使用");
+  });
+
+  it.each([
+    ["ACTIVE", [draft], "current", "1 张业务表草稿"],
+    ["ACTIVE", [archived], "current", "均已停用"],
+    [
+      "ACTIVE",
+      [live, draft, archived],
+      "complete",
+      "已发布 1 张业务表，另有 1 张未发布",
+    ],
+    ["SUSPENDED", [live], "upcoming", "公司已暂停"],
+    ["CLOSED", [live], "upcoming", "公司已关闭"],
+  ] as const)(
+    "shows the table state for %s with %j",
+    (tenantStatus, objects, state, text) => {
+      const step = buildTenantSetupSteps({
+        tenantStatus,
+        activeAdminCount: 1,
+        objects,
+      }).find((step) => step.key === "tables");
+      expect(step?.state).toBe(state);
+      expect(step?.description).toContain(text);
+    },
+  );
 });
 
 it("requires a currently active admin even after historical invitation acceptance", () => {
@@ -86,7 +129,7 @@ it("requires a currently active admin even after historical invitation acceptanc
     tenantStatus: "DRAFT",
     invitationStatus: "ACCEPTED",
     activeAdminCount: 0,
-    objectCount: 0,
+    objects: [],
   });
   expect(steps.find((step) => step.key === "enabled")?.state).toBe("upcoming");
   expect(steps.find((step) => step.key === "accepted")?.description).toContain(
@@ -98,7 +141,7 @@ it("does not report draft objects as published or closed companies as activatabl
     tenantStatus: "CLOSED",
     invitationStatus: "ACCEPTED",
     activeAdminCount: 1,
-    objectCount: 2,
+    objects: [{ status: "DRAFT", published: false }],
   });
   expect(steps.find((step) => step.key === "enabled")?.description).toContain(
     "已关闭",
@@ -112,7 +155,7 @@ it("treats admins without an invitation row as invited", () => {
   const steps = buildTenantSetupSteps({
     tenantStatus: "ACTIVE",
     activeAdminCount: 2,
-    objectCount: 10,
+    objects: [],
   });
   const invited = steps.find((step) => step.key === "invited");
   expect(invited?.state).toBe("complete");

@@ -2,6 +2,7 @@ import {
   ProcessRail,
   type ProcessStep,
 } from "@/components/workbench/process-rail";
+import type { TenantBusinessConfigurationSummary } from "@/features/templates/template-types";
 
 const invitationStatusText = {
   PENDING: "等待接受",
@@ -14,15 +15,50 @@ const invitationStatusText = {
 export type TenantSetupInvitationStatus = keyof typeof invitationStatusText;
 export type TenantSetupStatus = "DRAFT" | "ACTIVE" | "SUSPENDED" | "CLOSED";
 
-export function buildTenantSetupSteps(input: {
+interface TenantSetupInput {
   tenantStatus: TenantSetupStatus;
   invitationStatus?: TenantSetupInvitationStatus;
   activeAdminCount: number;
-  objectCount: number;
-}): ProcessStep[] {
+  objects: readonly Pick<
+    TenantBusinessConfigurationSummary["objects"][number],
+    "status" | "published"
+  >[];
+}
+
+function tableSetupStep({ tenantStatus, objects }: TenantSetupInput): ProcessStep {
+  const tables = objects.filter((table) => table.status !== "ARCHIVED");
+  const published = tables.filter((table) => table.published).length;
+  const drafts = tables.length - published;
+  const enabled = tenantStatus === "ACTIVE";
+  let description: string;
+  if (tenantStatus === "CLOSED") {
+    description = "公司已关闭，仅保留历史业务配置。";
+  } else if (tenantStatus === "SUSPENDED") {
+    description = "公司已暂停。重新启用后，由公司管理员继续配置与发布。";
+  } else if (published) {
+    description = drafts
+      ? `已发布 ${published} 张业务表，另有 ${drafts} 张未发布`
+      : `已发布 ${published} 张业务表，成员按权限使用`;
+  } else if (drafts) {
+    description = `已有 ${drafts} 张业务表草稿，待公司管理员发布`;
+  } else if (objects.length) {
+    description = "业务表均已停用，可由公司管理员恢复或新建";
+  } else {
+    description = enabled
+      ? "可由公司管理员手工创建，模板不是必选项"
+      : "可选应用模板，或启用后由管理员手工创建";
+  }
+  return {
+    key: "tables",
+    label: "创建并发布业务表",
+    description,
+    state: !enabled ? "upcoming" : published ? "complete" : "current",
+  };
+}
+
+export function buildTenantSetupSteps(input: TenantSetupInput): ProcessStep[] {
   const invitationAccepted = input.activeAdminCount > 0;
   const companyEnabled = input.tenantStatus === "ACTIVE";
-  const hasObjects = input.objectCount > 0;
   const closed = input.tenantStatus === "CLOSED";
 
   return [
@@ -79,29 +115,11 @@ export function buildTenantSetupSteps(input: {
           ? "current"
           : "upcoming",
     },
-    {
-      key: "tables",
-      label: "创建并发布业务表",
-      description: closed
-        ? "公司已关闭，仅保留历史业务配置。"
-        : input.tenantStatus === "SUSPENDED"
-          ? "公司已暂停。重新启用后，由公司管理员继续配置与发布。"
-          : hasObjects
-            ? `已有 ${input.objectCount} 张业务表。发布后员工才能使用。`
-            : companyEnabled
-              ? "可由公司管理员手工创建，模板不是必选项"
-              : "可选应用模板，或启用后由管理员手工创建",
-      state: companyEnabled ? "current" : "upcoming",
-    },
+    tableSetupStep(input),
   ];
 }
 
-export function TenantSetupProgress(input: {
-  tenantStatus: TenantSetupStatus;
-  invitationStatus?: TenantSetupInvitationStatus;
-  activeAdminCount: number;
-  objectCount: number;
-}) {
+export function TenantSetupProgress(input: TenantSetupInput) {
   return (
     <ProcessRail
       ariaLabel="公司开通进度"
