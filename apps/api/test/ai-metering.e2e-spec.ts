@@ -9,12 +9,21 @@ import {
 
 describe('governed model calls from the filter endpoint', () => {
   let h: CriticalHarness, f: CriticalFixture;
-  beforeAll(async () => {
-    h = await createCriticalHarness();
-    f = await provisionCriticalFixture(h);
+  let setup: Promise<void>;
+  beforeAll(() => {
+    setup = createCriticalHarness().then(async (harness) => {
+      h = harness;
+      f = await provisionCriticalFixture(h);
+    });
+    return setup;
   });
   afterAll(async () => {
-    if (h) await closeCriticalHarness(h);
+    // Wait for late startup before cleaning the shared database or listener.
+    try {
+      await setup;
+    } finally {
+      if (h) await closeCriticalHarness(h);
+    }
   });
   const send = () =>
     request(h.app.getHttpServer())
