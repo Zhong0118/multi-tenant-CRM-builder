@@ -594,12 +594,29 @@ describe("RecordImportDrawer", () => {
     const { api } = setup(recordApi(), schema, true);
     chooseFile("姓名\n新客户");
     await screen.findByText("1 行 · 1 列");
-    fireEvent.mouseDown(screen.getByLabelText("导入负责人"));
-    fireEvent.click(await screen.findByText("员工甲"));
+    const owner = screen.getByLabelText("导入负责人");
+    async function chooseOwner(name: string) {
+      fireEvent.mouseDown(owner);
+      // A closing popup can still be mounted. Select from the active control.
+      const option = await waitFor(() => {
+        expect(owner).toHaveAttribute("aria-expanded", "true");
+        const list = document.getElementById(
+          owner.getAttribute("aria-controls")!,
+        );
+        const popup = list?.closest<HTMLElement>(".ant-select-dropdown");
+        expect(popup).toBeInTheDocument();
+        return within(popup!).getByText(name);
+      });
+      fireEvent.click(option);
+      await waitFor(() => {
+        expect(owner).toHaveAttribute("aria-expanded", "false");
+        expect(owner.closest(".ant-select")).toHaveTextContent(name);
+      });
+    }
+    await chooseOwner("员工甲");
     fireEvent.click(screen.getByRole("button", { name: "检查数据" }));
     await screen.findByRole("button", { name: /确认导入/ });
-    fireEvent.mouseDown(screen.getByLabelText("导入负责人"));
-    fireEvent.click(await screen.findByText("员工乙"));
+    await chooseOwner("员工乙");
     expect(
       screen.queryByRole("button", { name: /确认导入/ }),
     ).not.toBeInTheDocument();
