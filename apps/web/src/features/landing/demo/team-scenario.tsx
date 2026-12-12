@@ -1,19 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+
+import { formatDashboardValue } from "@/features/dashboard/dashboard-value-format";
+import { COLLEAGUES, OPPORTUNITIES } from "./demo-data";
 
 import styles from "./demo.module.css";
 
-/* 林岚's 团队动态: counts come from what members logged in the system (calls,
-   messages, visits, claims, completed follow-ups, daily reports), so nobody
-   fills in a separate progress sheet. She can assign a task from here. */
+// The activity counts model separate logs. The forecast and detail rows
+// both use the same filtered set of visible opportunities.
 
 type Period = "today" | "week" | "month";
 
-const PERIODS: { key: Period; label: string }[] = [
-  { key: "today", label: "今天" },
-  { key: "week", label: "本周" },
-  { key: "month", label: "本月" },
+const PERIODS: { key: Period; label: string; from: number }[] = [
+  { key: "today", label: "今天", from: 26 },
+  { key: "week", label: "本周", from: 22 },
+  { key: "month", label: "本月", from: 1 },
 ];
 
 const METRICS = ["电话", "消息", "拜访", "领取", "完成待办"];
@@ -31,12 +33,10 @@ const REPORTS: Record<Period, Record<string, string>> = {
 };
 
 const REPORT_TEXT = {
-  done: "确认了南湖实验学校的报价单；回访城东社区医院，对样品座椅满意。",
-  plan: "周五去启明设计事务所量尺。",
+  done: "南湖实验学校确认报价，城东社区医院反馈样品椅试用满意。",
+  plan: "去启明设计事务所量尺。",
   issue: "滨江职业学校的合同盖章页还在等对方寄回。",
 };
-
-const MEMBERS = ["周航", "唐悦"] as const;
 
 interface WorkTask {
   id: number;
@@ -45,7 +45,10 @@ interface WorkTask {
 }
 
 export function TeamScenario({ onTouch }: { onTouch: () => void }) {
-  const [period, setPeriod] = useState<Period>("today");
+  const [range, setRange] = useState(PERIODS[0]);
+  const [details, setDetails] = useState(false);
+  const metric = useRef<HTMLButtonElement>(null);
+  const assignButton = useRef<HTMLButtonElement>(null);
   const [report, setReport] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [member, setMember] = useState<string>("唐悦");
@@ -55,6 +58,10 @@ export function TeamScenario({ onTouch }: { onTouch: () => void }) {
   ]);
   const [status, setStatus] = useState("");
 
+  const period = range.key;
+  const records = OPPORTUNITIES.filter((record) => record.day >= range.from);
+  const total = records.reduce((sum, record) => sum + record.amount, 0);
+
   function assign() {
     const text = title.trim();
     if (!text) return;
@@ -63,18 +70,25 @@ export function TeamScenario({ onTouch }: { onTouch: () => void }) {
       { id: current.length + 1, title: text, member },
     ]);
     setAssigning(false);
-    setStatus(`已安排给${member}：${text}。完成时${member}会写下结果。`);
+    assignButton.current?.focus();
+    setStatus(`已安排给${member}。`);
     onTouch();
   }
 
   return (
-    <div className={styles.scenario}>
+    <div
+      className={styles.scenario}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && details) {
+          setDetails(false);
+          metric.current?.focus();
+        }
+      }}
+    >
       <header className={styles.head}>
         <div>
-          <h3>团队动态</h3>
-          <p className={styles.meta}>
-            按系统里登记的沟通、领取、待办和日报统计
-          </p>
+          <h3>团队进展</h3>
+          <p className={styles.meta}>示例截至 6 月 26 日（周五）</p>
         </div>
         <div className={styles.segmented} role="group" aria-label="统计周期">
           {PERIODS.map((item) => (
@@ -83,7 +97,7 @@ export function TeamScenario({ onTouch }: { onTouch: () => void }) {
               type="button"
               aria-pressed={period === item.key}
               onClick={() => {
-                setPeriod(item.key);
+                setRange(item);
                 onTouch();
               }}
             >
@@ -93,157 +107,205 @@ export function TeamScenario({ onTouch }: { onTouch: () => void }) {
         </div>
       </header>
 
-      <div className={styles.tableWrap}>
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th scope="col">成员</th>
-              {METRICS.map((metric) => (
-                <th key={metric} scope="col" className={styles.num}>
-                  {metric}
-                </th>
-              ))}
-              <th scope="col">日报</th>
-            </tr>
-          </thead>
-          <tbody key={period} className={styles.fadeIn}>
-            {MEMBERS.map((name) => (
-              <tr key={name}>
-                <th scope="row">{name}</th>
-                {DATA[period][name].map((value, index) => (
-                  <td key={METRICS[index]} className={styles.num}>
-                    {value}
-                  </td>
-                ))}
-                <td>
-                  {period === "today" && name === "周航" ? (
-                    <button
-                      type="button"
-                      className={styles.textButton}
-                      aria-expanded={report}
-                      aria-controls="demo-report"
-                      onClick={() => {
-                        setReport((value) => !value);
-                        onTouch();
-                      }}
-                    >
-                      {report ? "收起日报" : "查看日报"}
-                    </button>
-                  ) : (
-                    <span
-                      className={
-                        REPORTS[period][name] === "未写"
-                          ? styles.muted
-                          : undefined
-                      }
-                    >
-                      {REPORTS[period][name]}
-                    </span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div
-        id="demo-report"
-        className={styles.collapse}
-        data-open={(report && period === "today") || undefined}
-        inert={!(report && period === "today")}
+      <button
+        type="button"
+        ref={metric}
+        className={styles.forecast}
+        aria-expanded={details}
+        aria-controls="demo-opportunities"
+        onClick={(event) => {
+          event.currentTarget.focus();
+          setDetails(!details);
+          onTouch();
+        }}
       >
-        <div>
-          <dl className={styles.report}>
-            <div>
-              <dt>今日完成</dt>
-              <dd>{REPORT_TEXT.done}</dd>
-            </div>
-            <div>
-              <dt>明日安排</dt>
-              <dd>{REPORT_TEXT.plan}</dd>
-            </div>
-            <div>
-              <dt>遇到的问题</dt>
-              <dd>{REPORT_TEXT.issue}</dd>
-            </div>
-          </dl>
-        </div>
-      </div>
+        <span aria-live="polite" aria-atomic="true">
+          预计金额 <b>{formatDashboardValue(total, "MONEY")}</b>
+        </span>
+        <span>{records.length} 条商机</span>
+        <strong>{details ? "返回团队进展" : "查看明细"}</strong>
+      </button>
 
-      <div className={styles.taskBlock}>
-        <div className={styles.taskHead}>
-          <h4>
-            团队任务 <b>{tasks.length}</b>
-          </h4>
-          <button
-            type="button"
-            className={styles.secondary}
-            aria-expanded={assigning}
-            aria-controls="demo-assign"
-            onClick={() => setAssigning((value) => !value)}
-          >
-            {assigning ? "取消" : "安排任务"}
-          </button>
-        </div>
-        <div
-          id="demo-assign"
-          className={styles.collapse}
-          data-open={assigning || undefined}
-          inert={!assigning}
-        >
-          <div>
-            <form
-              className={styles.assignForm}
-              onSubmit={(event) => {
-                event.preventDefault();
-                assign();
-              }}
-            >
-              <label>
-                <span>要做什么</span>
-                <input
-                  value={title}
-                  onChange={(event) => setTitle(event.target.value)}
-                />
-              </label>
-              <fieldset>
-                <legend>交给</legend>
-                {MEMBERS.map((name) => (
-                  <label key={name} className={styles.radio}>
-                    <input
-                      type="radio"
-                      name="demo-task-member"
-                      checked={member === name}
-                      onChange={() => setMember(name)}
-                    />
-                    {name}
-                  </label>
-                ))}
-              </fieldset>
-              <button
-                type="submit"
-                className={styles.primary}
-                disabled={!title.trim()}
-              >
-                安排
-              </button>
-            </form>
-          </div>
-        </div>
-        <ul className={styles.taskList}>
-          {tasks.map((task) => (
-            <li key={task.id}>
-              <span>{task.title}</span>
-              <small>{task.member} · 进行中</small>
+      <div hidden={!details} id="demo-opportunities">
+        <p className={styles.meta}>商机表 · 按预计成交日汇总可见记录</p>
+        <ul className={styles.list} aria-label="商机明细">
+          {records.map((record) => (
+            <li key={record.customer} className={styles.row}>
+              <span className={styles.rowMain}>
+                <b>
+                  {record.customer} · {record.item}
+                </b>
+                <small>
+                  6 月 {record.day} 日 · {record.owner}
+                </small>
+              </span>
+              <b className={styles.num}>
+                {formatDashboardValue(record.amount, "MONEY")}
+              </b>
             </li>
           ))}
         </ul>
       </div>
 
-      <p className={styles.status} role="status" aria-live="polite">
-        {status}
-      </p>
+      <div hidden={details} className={styles.workSummary}>
+        <div className={styles.tableWrap}>
+          <table className={styles.table} aria-label="团队动态、任务与日报">
+            <thead>
+              <tr>
+                <th scope="col">成员</th>
+                {METRICS.map((metric) => (
+                  <th key={metric} scope="col" className={styles.num}>
+                    {metric}
+                  </th>
+                ))}
+                <th scope="col">日报</th>
+              </tr>
+            </thead>
+            <tbody key={period} className={styles.fadeIn}>
+              {COLLEAGUES.map((name) => (
+                <tr key={name}>
+                  <th scope="row">{name}</th>
+                  {DATA[period][name].map((value, index) => (
+                    <td key={METRICS[index]} className={styles.num}>
+                      {value}
+                    </td>
+                  ))}
+                  <td>
+                    {period === "today" && name === "周航" ? (
+                      <button
+                        type="button"
+                        className={styles.textButton}
+                        aria-expanded={report}
+                        aria-controls="demo-report"
+                        onClick={() => {
+                          setReport((value) => !value);
+                          onTouch();
+                        }}
+                      >
+                        {report ? "收起日报" : "查看日报"}
+                      </button>
+                    ) : (
+                      <span
+                        className={
+                          REPORTS[period][name] === "未写"
+                            ? styles.muted
+                            : undefined
+                        }
+                      >
+                        {REPORTS[period][name]}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div
+          id="demo-report"
+          className={styles.collapse}
+          data-open={(report && period === "today") || undefined}
+          inert={!(report && period === "today")}
+        >
+          <div>
+            <dl className={styles.report}>
+              <div>
+                <dt>今日完成</dt>
+                <dd>{REPORT_TEXT.done}</dd>
+              </div>
+              <div>
+                <dt>明日安排</dt>
+                <dd>{REPORT_TEXT.plan}</dd>
+              </div>
+              <div>
+                <dt>遇到的问题</dt>
+                <dd>{REPORT_TEXT.issue}</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+
+        <div className={styles.taskBlock}>
+          <div className={styles.taskHead}>
+            <h4>
+              团队任务 <b>{tasks.length}</b>
+            </h4>
+            <button
+              type="button"
+              ref={assignButton}
+              className={styles.secondary}
+              aria-expanded={assigning}
+              aria-controls="demo-assign"
+              onClick={() => {
+                setAssigning((value) => !value);
+                onTouch();
+              }}
+            >
+              {assigning ? "取消" : "安排任务"}
+            </button>
+          </div>
+          <div
+            id="demo-assign"
+            className={styles.collapse}
+            data-open={assigning || undefined}
+            inert={!assigning}
+          >
+            <div>
+              <form
+                className={styles.assignForm}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  assign();
+                }}
+              >
+                <label>
+                  <span>要做什么</span>
+                  <input
+                    value={title}
+                    onChange={(event) => setTitle(event.target.value)}
+                  />
+                </label>
+                <fieldset>
+                  <legend>交给</legend>
+                  {COLLEAGUES.map((name) => (
+                    <label key={name} className={styles.radio}>
+                      <input
+                        type="radio"
+                        name="demo-task-member"
+                        checked={member === name}
+                        onChange={() => setMember(name)}
+                      />
+                      {name}
+                    </label>
+                  ))}
+                </fieldset>
+                <button
+                  type="submit"
+                  className={styles.primary}
+                  disabled={!title.trim()}
+                >
+                  安排
+                </button>
+              </form>
+            </div>
+          </div>
+          <ul className={styles.taskList}>
+            {tasks.map((task) => (
+              <li key={task.id}>
+                <span>{task.title}</span>
+                <small>{task.member} · 进行中</small>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        {status && (
+          <p className={styles.status} role="status">
+            {status}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

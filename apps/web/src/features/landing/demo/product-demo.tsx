@@ -14,7 +14,7 @@ import { AiScenario } from "./ai-scenario";
 import { ADMIN, DEMO_COMPANY, STAFF, type Viewer } from "./demo-data";
 import { FollowUpScenario } from "./follow-up-scenario";
 import { ImportScenario } from "./import-scenario";
-import { PoolScenario } from "./pool-scenario";
+import { PoolScenario, type Stage } from "./pool-scenario";
 import { TeamScenario } from "./team-scenario";
 import styles from "./demo.module.css";
 
@@ -26,7 +26,6 @@ interface Scenario {
   summary: string;
   module: string;
   viewer: Viewer;
-  nav: string;
 }
 
 export const SCENARIOS: Scenario[] = [
@@ -36,7 +35,6 @@ export const SCENARIOS: Scenario[] = [
     summary: "把 Excel 名单导进客户表，先检查再写入。",
     module: "客户 · 导入",
     viewer: ADMIN,
-    nav: "客户",
   },
   {
     id: "pool",
@@ -44,7 +42,6 @@ export const SCENARIOS: Scenario[] = [
     summary: "线索放进公海，领取后限时联系。",
     module: "客户 · 线索公海",
     viewer: STAFF,
-    nav: "客户",
   },
   {
     id: "follow-up",
@@ -52,31 +49,22 @@ export const SCENARIOS: Scenario[] = [
     summary: "今天要做什么、什么到期，打开就知道。",
     module: "我的工作台",
     viewer: STAFF,
-    nav: "我的工作台",
   },
   {
     id: "team",
     label: "团队进展",
-    summary: "按系统记录看每个人的工作，直接安排任务。",
-    module: "团队动态",
+    summary: "从预计金额查到每一笔商机，再安排团队任务。",
+    module: "数据分析与团队动态",
     viewer: ADMIN,
-    nav: "团队动态",
   },
   {
     id: "ai",
     label: "AI 问答",
-    summary: "用中文问业务数据，改动先由你确认。",
+    summary: "预设问答演示，确认后才模拟写入。",
     module: "AI 助手",
     viewer: STAFF,
-    nav: "AI 助手",
   },
 ];
-
-const NAV = {
-  admin: ["管理工作台", "跟进待办", "任务与日报", "团队动态", "AI 助手"],
-  staff: ["我的工作台", "跟进待办", "任务与日报", "AI 助手"],
-};
-const TABLES = ["客户", "商机", "合同"];
 
 const SIDE_LAYOUT = "(min-width: 1024px)";
 
@@ -91,6 +79,7 @@ export function ProductDemo() {
   const [resetKey, setResetKey] = useState(0);
   const [touched, setTouched] = useState(false);
   const [importedToPool, setImportedToPool] = useState(false);
+  const [poolStage, setPoolStage] = useState<Stage>("pool");
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const vertical = useSyncExternalStore(
     subscribeLayout,
@@ -122,8 +111,13 @@ export function ProductDemo() {
     if (focus) tabRefs.current[next]?.focus();
   };
 
-  const goTo = (id: ScenarioId) =>
-    select(SCENARIOS.findIndex((item) => item.id === id));
+  function openImportedLeads() {
+    setPoolStage("pool");
+    select(
+      SCENARIOS.findIndex((item) => item.id === "pool"),
+      true,
+    );
+  }
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     const keys: Record<string, number> = {
@@ -142,10 +136,10 @@ export function ProductDemo() {
   const reset = () => {
     setResetKey((key) => key + 1);
     setImportedToPool(false);
+    setPoolStage("pool");
     setTouched(false);
+    tabRefs.current[active]?.focus();
   };
-
-  const nav = NAV[scenario.viewer.role];
 
   return (
     <div className={styles.demo}>
@@ -183,9 +177,7 @@ export function ProductDemo() {
           ))}
         </div>
         <div className={styles.pickerFoot}>
-          <p>
-            示例数据为虚构的「{DEMO_COMPANY}」，只在你的浏览器里运行，不会保存。
-          </p>
+          <p>{DEMO_COMPANY}为虚构公司。操作只在本页生效，刷新后清空。</p>
           <button
             type="button"
             className={styles.resetButton}
@@ -216,59 +208,40 @@ export function ProductDemo() {
             </small>
           </span>
         </div>
-        <div className={styles.windowBody}>
-          <nav className={styles.side} aria-label="演示工作区导航">
-            {nav.map((item) => (
-              <span
-                key={item}
-                data-current={item === scenario.nav || undefined}
-              >
-                {item}
-              </span>
-            ))}
-            <span className={styles.sideGroup}>业务表</span>
-            {TABLES.map((item) => (
-              <span
-                key={item}
-                data-current={item === scenario.nav || undefined}
-              >
-                {item}
-              </span>
-            ))}
-          </nav>
-          {/* Every scenario stays mounted so what a visitor did in one is
+        {/* Every scenario stays mounted so what a visitor did in one is
               still there when they come back. Reset remounts them all. */}
-          <div className={styles.stage} key={resetKey}>
-            {SCENARIOS.map((item, index) => (
-              <section
-                key={item.id}
-                id={`scenario-panel-${item.id}`}
-                role="tabpanel"
-                aria-labelledby={`scenario-tab-${item.id}`}
-                hidden={index !== active}
-                className={styles.panel}
-              >
-                {item.id === "import" ? (
-                  <ImportScenario
-                    onTouch={touch}
-                    onImported={setImportedToPool}
-                    onOpenPool={() => goTo("pool")}
-                  />
-                ) : item.id === "pool" ? (
-                  <PoolScenario
-                    onTouch={touch}
-                    importedToPool={importedToPool}
-                  />
-                ) : item.id === "follow-up" ? (
-                  <FollowUpScenario onTouch={touch} />
-                ) : item.id === "team" ? (
-                  <TeamScenario onTouch={touch} />
-                ) : (
-                  <AiScenario onTouch={touch} />
-                )}
-              </section>
-            ))}
-          </div>
+        <div className={styles.stage} key={resetKey}>
+          {SCENARIOS.map((item, index) => (
+            <section
+              key={item.id}
+              id={`scenario-panel-${item.id}`}
+              role="tabpanel"
+              aria-labelledby={`scenario-tab-${item.id}`}
+              hidden={index !== active}
+              className={styles.panel}
+            >
+              {item.id === "import" ? (
+                <ImportScenario
+                  onTouch={touch}
+                  onImported={setImportedToPool}
+                  onOpenPool={openImportedLeads}
+                />
+              ) : item.id === "pool" ? (
+                <PoolScenario
+                  onTouch={touch}
+                  importedToPool={importedToPool}
+                  tab={index === active ? poolStage : "pool"}
+                  onStageChange={setPoolStage}
+                />
+              ) : item.id === "follow-up" ? (
+                <FollowUpScenario onTouch={touch} />
+              ) : item.id === "team" ? (
+                <TeamScenario onTouch={touch} />
+              ) : (
+                <AiScenario onTouch={touch} />
+              )}
+            </section>
+          ))}
         </div>
       </div>
     </div>

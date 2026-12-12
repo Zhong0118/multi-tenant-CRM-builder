@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { IMPORTED_LEADS, POOL_LEADS, type Lead } from "./demo-data";
 import styles from "./demo.module.css";
@@ -9,7 +9,7 @@ import styles from "./demo.module.css";
    window; only a contact that got through (a connected call, a new WeChat
    contact) moves the lead on to 跟进中. */
 
-type Stage = "pool" | "pending" | "following";
+export type Stage = "pool" | "pending" | "following";
 
 const TABS: { stage: Stage; label: string }[] = [
   { stage: "pool", label: "线索池" },
@@ -46,9 +46,13 @@ interface Entry {
 export function PoolScenario({
   onTouch,
   importedToPool,
+  tab,
+  onStageChange,
 }: {
   onTouch: () => void;
   importedToPool: boolean;
+  tab: Stage;
+  onStageChange: (stage: Stage) => void;
 }) {
   const leads: (Lead & { fresh?: boolean })[] = [
     ...POOL_LEADS,
@@ -57,23 +61,26 @@ export function PoolScenario({
       : []),
   ];
   const [entries, setEntries] = useState<Record<string, Entry>>({});
-  const [tab, setTab] = useState<Stage>("pool");
+  const stageButtons = useRef<Partial<Record<Stage, HTMLButtonElement | null>>>(
+    {},
+  );
   const [menu, setMenu] = useState<string>();
+  const contactButton = useRef<HTMLButtonElement | null>(null);
   const [status, setStatus] = useState("");
   const [now, setNow] = useState(0);
   const entry = (name: string): Entry =>
     entries[name] ?? { stage: "pool", misses: 0 };
   const inStage = (stage: Stage) =>
     leads.filter((lead) => entry(lead.name).stage === stage);
-  const hasPending = inStage("pending").length > 0;
+  const showCountdown = tab === "pending" && inStage("pending").length > 0;
 
   useEffect(() => {
-    if (!hasPending) return;
+    if (!showCountdown) return;
     const tick = () => setNow(clock());
     tick();
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
-  }, [hasPending]);
+  }, [showCountdown]);
 
   const update = (name: string, next: Partial<Entry>) =>
     setEntries((current) => ({
@@ -83,6 +90,7 @@ export function PoolScenario({
 
   function claim(lead: Lead) {
     update(lead.name, { stage: "pending", claimedAt: clock() });
+    stageButtons.current.pending?.focus();
     setStatus(
       `已领取${lead.name}，进入待联系。24 小时内没有确认联系，会自动回到线索池。`,
     );
@@ -92,11 +100,13 @@ export function PoolScenario({
   function record(lead: Lead, outcome: (typeof OUTCOMES)[number]) {
     setMenu(undefined);
     if (outcome.success) {
+      stageButtons.current.following?.focus();
       update(lead.name, { stage: "following" });
       setStatus(
-        `${outcome.label}：${lead.name}进入跟进中，跟进期限 30 天，每次登记沟通都会顺延。`,
+        `${outcome.label}：${lead.name}进入跟进中，本例的跟进期限为 30 天。`,
       );
     } else {
+      contactButton.current?.focus();
       update(lead.name, { misses: entry(lead.name).misses + 1 });
       setStatus(
         `${outcome.label}：不算联系成功，${lead.name}仍在待联系，期限照常计时。`,
@@ -112,9 +122,7 @@ export function PoolScenario({
       <header className={styles.head}>
         <div>
           <h3>客户 · 线索公海</h3>
-          <p className={styles.meta}>
-            你是销售周航，按权限可以领取线索池里的客户。
-          </p>
+          <p className={styles.meta}>周航 · 本例要求领取后 24 小时内联系成功</p>
         </div>
       </header>
 
@@ -122,10 +130,14 @@ export function PoolScenario({
         {TABS.map((item) => (
           <button
             key={item.stage}
+            ref={(node) => {
+              stageButtons.current[item.stage] = node;
+            }}
             type="button"
             aria-pressed={tab === item.stage}
             onClick={() => {
-              setTab(item.stage);
+              onStageChange(item.stage);
+              onTouch();
               setMenu(undefined);
             }}
           >
@@ -185,7 +197,16 @@ export function PoolScenario({
                   <span
                     className={styles.menuWrap}
                     onKeyDown={(event) => {
-                      if (event.key === "Escape") setMenu(undefined);
+                      if (event.key !== "Escape" || menu !== lead.name) return;
+                      setMenu(undefined);
+                      contactButton.current?.focus();
+                    }}
+                    onBlur={(event) => {
+                      if (
+                        event.relatedTarget &&
+                        !event.currentTarget.contains(event.relatedTarget)
+                      )
+                        setMenu(undefined);
                     }}
                   >
                     <button
@@ -193,9 +214,10 @@ export function PoolScenario({
                       className={styles.small}
                       aria-expanded={menu === lead.name}
                       aria-label={`登记联系：${lead.name}`}
-                      onClick={() =>
-                        setMenu(menu === lead.name ? undefined : lead.name)
-                      }
+                      onClick={(event) => {
+                        contactButton.current = event.currentTarget;
+                        setMenu(menu === lead.name ? undefined : lead.name);
+                      }}
                     >
                       登记联系
                     </button>

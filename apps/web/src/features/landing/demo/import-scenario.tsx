@@ -9,6 +9,10 @@ type Phase = "file" | "checked" | "done";
 
 const COLUMNS = ["客户名称", "联系人", "来源"];
 
+function focusOnMount(node: HTMLElement | null) {
+  node?.focus();
+}
+
 export function ImportScenario({
   onTouch,
   onImported,
@@ -77,6 +81,7 @@ export function ImportScenario({
                         <button
                           type="button"
                           className={styles.inlineButton}
+                          ref={focusOnMount}
                           onClick={() => {
                             setFixed(true);
                             onTouch();
@@ -134,6 +139,7 @@ export function ImportScenario({
               type="button"
               className={styles.primary}
               disabled={!fixed}
+              ref={fixed ? focusOnMount : undefined}
               onClick={() => {
                 setPhase("done");
                 onImported(toPool);
@@ -145,7 +151,11 @@ export function ImportScenario({
           </>
         ) : (
           <>
-            <p data-tone="ok">
+            <p
+              data-tone="ok"
+              tabIndex={-1}
+              ref={toPool ? undefined : focusOnMount}
+            >
               已新增 3 条客户{toPool ? "，并放进了线索池" : ""}
               。导入只新增，不覆盖已有记录。
             </p>
@@ -153,6 +163,7 @@ export function ImportScenario({
               <button
                 type="button"
                 className={styles.secondary}
+                ref={focusOnMount}
                 onClick={onOpenPool}
               >
                 去线索公海看看 →

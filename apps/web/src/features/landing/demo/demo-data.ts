@@ -41,3 +41,50 @@ export const IMPORT_FIX = "北岸物业服务中心";
 export const IMPORTED_LEADS: Lead[] = IMPORT_ROWS.map((row) =>
   row.name ? row : { ...row, name: IMPORT_FIX },
 );
+
+/* The demo closes on Friday, 26 June 2026. All six visible opportunities
+   have an expected close date in June. Never use the visitor's clock. */
+export const OPPORTUNITIES = [
+  {
+    day: 26,
+    customer: "南湖实验学校",
+    item: "教室桌椅",
+    owner: "周航",
+    amount: 16800,
+  },
+  {
+    day: 26,
+    customer: "城东社区医院",
+    item: "候诊椅",
+    owner: "唐悦",
+    amount: 8200,
+  },
+  {
+    day: 24,
+    customer: "滨江职业学校",
+    item: "阅览室改造",
+    owner: "唐悦",
+    amount: 34600,
+  },
+  {
+    day: 22,
+    customer: "启明设计事务所",
+    item: "会议桌",
+    owner: "周航",
+    amount: 18000,
+  },
+  {
+    day: 19,
+    customer: "北岸物业服务中心",
+    item: "办公区改造",
+    owner: "唐悦",
+    amount: 52400,
+  },
+  {
+    day: 8,
+    customer: "青禾幼儿园",
+    item: "储物柜",
+    owner: "周航",
+    amount: 6000,
+  },
+];

@@ -92,7 +92,9 @@ export function FollowUpScenario({ onTouch }: { onTouch: () => void }) {
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      // Inactive scenarios stay mounted to retain their data.
+      if (event.key !== "Escape" || bellRef.current?.closest("[hidden]"))
+        return;
       setOpen(false);
       bellRef.current?.focus();
     };
@@ -138,7 +140,16 @@ export function FollowUpScenario({ onTouch }: { onTouch: () => void }) {
           <h3>我的工作台</h3>
           <p className={styles.meta}>周航 · 今天要处理的跟进</p>
         </div>
-        <div className={styles.bellWrap}>
+        <div
+          className={styles.bellWrap}
+          onBlur={(event) => {
+            if (
+              event.relatedTarget &&
+              !event.currentTarget.contains(event.relatedTarget)
+            )
+              setOpen(false);
+          }}
+        >
           <button
             ref={bellRef}
             type="button"

@@ -29,7 +29,9 @@ export function AiScenario({ onTouch }: { onTouch: () => void }) {
       <header className={styles.head}>
         <div>
           <h3>AI 助手</h3>
-          <p className={styles.meta}>只读取你有权限的表、记录和字段</p>
+          <p className={styles.meta}>
+            需开通 · 预设问答，不会调用模型或写入业务数据
+          </p>
         </div>
       </header>
 
@@ -120,7 +122,7 @@ export function AiScenario({ onTouch }: { onTouch: () => void }) {
                     ref={focusOnMount}
                   >
                     {proposal === "confirmed"
-                      ? "已重新检查你的权限和记录版本，跟进已写入并记入审计。"
+                      ? "模拟确认完成。实际执行时会复核权限和记录版本，并记录审计。"
                       : "已拒绝，没有写入任何数据。"}
                   </p>
                 )}
