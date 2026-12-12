@@ -225,6 +225,7 @@ it("reads group analysis before publication and reloads every version after a bl
     name: i ? "合同" : "客户",
     code: i ? "contracts" : "clients",
     version: 7 + i,
+    nextPublicationNumber: 2 + i,
     poolConfigVersion: 0,
     analysis: { blocking: [], warnings: [], changes: [] },
   }));
@@ -238,6 +239,7 @@ it("reads group analysis before publication and reloads every version after a bl
   fireEvent.click(await screen.findByText("确认创建 2 张草稿"));
   fireEvent.click(await screen.findByText("检查整组发布"));
   expect(await screen.findByText("请配置标题字段权限")).toBeVisible();
+  expect(screen.getByText(/预计发布 v2/)).toBeVisible();
   expect(screen.getByText("确认发布 2 张表").closest("button")).toBeDisabled();
   fireEvent.click(screen.getByText("重新分析"));
   await waitFor(() =>
@@ -245,10 +247,45 @@ it("reads group analysis before publication and reloads every version after a bl
   );
   fireEvent.click(screen.getByText("确认发布 2 张表"));
   await screen.findByText("已发布 2 张业务表");
+  expect(screen.queryByText(/预计发布/)).toBeNull();
+  expect(screen.getAllByText("已发布")).toHaveLength(2);
   expect(api.publish.mock.calls[0][1].objects).toEqual([
     { id: "ob1", expectedVersion: 7, expectedPoolConfigVersion: 0 },
     { id: "ob2", expectedVersion: 8, expectedPoolConfigVersion: 0 },
   ]);
+});
+
+it("only marks tables acknowledged by the publication response as published", async () => {
+  const api = setup();
+  const objects = blueprint.tables.map(({ id, code, name }) => ({
+    id,
+    code,
+    name,
+    version: 1,
+    poolConfigVersion: 1,
+    nextPublicationNumber: 1,
+    analysis: { blocking: [], warnings: [], changes: [] },
+  }));
+  api.confirm.mockResolvedValue({ objects });
+  api.analyze.mockResolvedValue({ objects, blocking: [] });
+  api.publish
+    .mockRejectedValueOnce(new Error("发布失败"))
+    .mockResolvedValueOnce({ published: [objects[1]] });
+  describeBusiness();
+  generate();
+  fireEvent.click(await screen.findByText("确认创建 2 张草稿"));
+  fireEvent.click(await screen.findByText("检查整组发布"));
+  fireEvent.click(await screen.findByText("确认发布 2 张表"));
+  await screen.findByText("发布失败");
+  expect(screen.queryByText("已发布")).toBeNull();
+  fireEvent.click(screen.getByText("重新分析"));
+  fireEvent.click(await screen.findByText("确认发布 2 张表"));
+  await screen.findByText("已发布 1 张业务表");
+  expect(screen.getByText("客户").closest("li")).toHaveTextContent(
+    "未确认发布",
+  );
+  expect(screen.getByText("合同").closest("li")).toHaveTextContent("已发布");
+  expect(screen.queryByText(/预计发布/)).toBeNull();
 });
 
 it("lets an administrator resolve incompatible select options after changing a field type", async () => {

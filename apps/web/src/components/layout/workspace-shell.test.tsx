@@ -273,6 +273,31 @@ describe("WorkspaceShell", () => {
     ).not.toHaveAttribute("aria-current");
   });
 
+  it.each([false, true])(
+    "does not highlight the overview on the calling page (enabled: %s)",
+    (telephony) => {
+      mocks.pathname = "/workspace/northwind/settings/telephony";
+      render(
+        <WorkspaceShell
+          tenantCode="northwind"
+          tenantName="百杰"
+          role="TENANT_ADMIN"
+          user={shellUser}
+          businessObjects={[]}
+          telephony={telephony}
+        >
+          <p>电话设置</p>
+        </WorkspaceShell>,
+      );
+      expect(screen.getByRole("link", { name: "概览" })).not.toHaveAttribute(
+        "aria-current",
+      );
+      const link = screen.queryByRole("link", { name: "电话外呼" });
+      if (telephony) expect(link).toHaveAttribute("aria-current", "page");
+      else expect(link).toBeNull();
+    },
+  );
+
   it("never treats the workspace root as active on a business table route", () => {
     mocks.pathname = "/workspace/northwind/objects/customers";
     render(
