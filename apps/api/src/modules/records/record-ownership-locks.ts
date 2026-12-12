@@ -1,4 +1,7 @@
-import { recordOwnerFilter } from '../objects/record-read-scope';
+import {
+  recordOwnerFilter,
+  recordOwnerMatches,
+} from '../objects/record-read-scope';
 import {
   isReadable,
   type ResolvedObjectSchema,
@@ -134,8 +137,11 @@ export async function assertAssignableOwner(
   if (
     !isReadable(resolved.schema, resolved.access) ||
     !resolved.access.canUpdate ||
-    resolved.access.readScope === 'NONE' ||
-    resolved.access.updateScope === 'NONE'
+    // A leader may see peer records while their own title is hidden.
+    !recordOwnerMatches(
+      recordOwnerFilter(resolved.access, memberId, true),
+      memberId,
+    )
   )
     throw new ApiException('OWNER_INVALID', 400, {
       message: '目标成员需具有该业务表的读取和处理权限。',

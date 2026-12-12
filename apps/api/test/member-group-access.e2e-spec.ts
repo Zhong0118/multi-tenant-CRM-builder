@@ -818,7 +818,7 @@ describe('GROUP read boundaries over HTTP', () => {
         (await get(`${records()}/${f.otherRecord.id}`).expect(200)).body,
       ).toHaveProperty('values.reviewCode', 'ai-approved');
     });
-    it('keeps mine and export scopes inside own-title readability while returning peer lists with pool counts', async () => {
+    async function hideOwnTitle() {
       await configure({ name: 'READ_ONLY', reviewCode: 'EDIT' }).expect(200);
       const title = await h.adminDatabase.fieldDefinition.findFirstOrThrow({
         where: { objectId: f.object.id, fieldKey: 'name' },
@@ -832,6 +832,52 @@ describe('GROUP read boundaries over HTTP', () => {
           access: 'HIDDEN',
         },
       });
+    }
+    it('requires a recipient to be able to process their own record before assigning or importing it', async () => {
+      await hideOwnTitle();
+      const post = (path: string, body: object) =>
+        request(h.app.getHttpServer())
+          .post(path)
+          .set('Cookie', f.admin.cookie)
+          .set('Origin', origin)
+          .send(body);
+      const assign = () =>
+        post(`${records()}/${unassignedId}/ownership`, {
+          action: 'ASSIGN',
+          version: 1,
+          ownerMemberId: f.employee.memberId,
+        });
+      await get(`${records()}/${f.otherRecord.id}`).expect(200);
+      await get(`${records()}/${f.ownedRecord.id}`).expect(404);
+      await assign().expect(400);
+      for (const dryRun of [true, false])
+        await post(`${records()}/import`, {
+          ownerMemberId: f.employee.memberId,
+          dryRun,
+          rows: [{ rowNumber: 2, values: { name: '待接手记录' } }],
+        }).expect(400);
+      expect(
+        await h.adminDatabase.record.count({
+          where: { tenantId: f.tenantA.id, title: '待接手记录' },
+        }),
+      ).toBe(0);
+      expect(
+        await h.adminDatabase.auditLog.count({
+          where: {
+            tenantId: f.tenantA.id,
+            resourceId: unassignedId,
+            action: 'record.ownership_assign',
+          },
+        }),
+      ).toBe(0);
+      await h.adminDatabase.memberFieldPermission.deleteMany({
+        where: { tenantId: f.tenantA.id, memberId: f.employee.memberId },
+      });
+      await assign().expect(201);
+      await get(`${records()}/${unassignedId}`).expect(200);
+    });
+    it('keeps mine and export scopes inside own-title readability while returning peer lists with pool counts', async () => {
+      await hideOwnTitle();
       await h.adminDatabase.objectDefinition.update({
         where: { id: f.object.id },
         data: { poolEnabled: true },
