@@ -120,12 +120,12 @@ Invitation delivery and verification are not externally tested. Keep the bootstr
 
 ## Backup and restore drill
 
-The [backup script](../../scripts/deployment/backup.sh) requires `DATABASE_BACKUP_URL`, a host-reachable owner/backup connection covering all RLS-protected data. `crm_app` cannot take a complete tenant backup. Use PostgreSQL 18-compatible client tools for the local PostgreSQL 18 topology. Restrict and encrypt backups; preserve the attachment volume and cluster globals/roles separately.
+The [backup script](../../scripts/deployment/backup.sh) requires `DATABASE_BACKUP_URL`, a host-reachable owner/backup connection covering all RLS-protected data. `crm_app` cannot take a complete tenant backup. Use PostgreSQL 18-compatible client tools for the local PostgreSQL 18 topology. Use a local filesystem with hard-link support. The script publishes a unique .dump file only after pg_dump succeeds. Use the exact path printed on success. Restrict and encrypt backups and preserve the attachment and avatar volumes and cluster globals/roles separately.
 
 ```sh
 DATABASE_BACKUP_URL='<approved host-reachable backup connection>' \
 BACKUP_DIR=/secure/path scripts/deployment/backup.sh
-BACKUP_FILE=/secure/path/crm-<timestamp>.dump \
+BACKUP_FILE='/secure/path/crm-<timestamp>.<id>.dump' \
 DRILL_DATABASE_URL='<approved empty drill connection>' \
 DATABASE_URL='<host-reachable runtime connection>' \
 DATABASE_ADMIN_URL='<host-reachable owner connection>' \
