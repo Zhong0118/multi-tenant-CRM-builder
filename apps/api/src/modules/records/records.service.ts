@@ -6,7 +6,6 @@ import type { PublishedFieldAccess } from '../objects/object-schema';
 import { parseListSort, queryFields } from './record-filter';
 import {
   canReadPublicPool,
-  poolQueryScope,
   resolveListOwner,
   resolveRecordReadPredicate,
   resolveStoredViewInput,
@@ -22,7 +21,7 @@ import {
   lockRecordActivityTarget,
 } from './record-ownership-locks';
 import {
-  POOL_STAGES,
+  type PoolStageCounts,
   type PoolStage,
   type PoolOrigin,
   type PoolQuality,
@@ -97,7 +96,7 @@ export interface RecordResponse {
 
 export interface RecordPageResponse {
   timeZone?: string;
-  poolCounts?: Record<PoolStage | 'LEGACY', number>;
+  poolCounts?: PoolStageCounts;
   items: RecordResponse[];
   page: number;
   limit: number;
@@ -227,40 +226,37 @@ export class RecordsService {
         .map((record) => record.id);
       const latest = await store.latestActivities(activityRecordIds);
       const activityVisible = new Set(activityRecordIds);
-      const poolCounts = resolved.poolEnabled
-        ? (Object.fromEntries(
-            await Promise.all(
-              [...POOL_STAGES, 'LEGACY' as const].map(async (stage) => {
-                const stageScope = poolQueryScope(
-                  stage,
-                  input.scope === 'pool' ? undefined : input.scope,
-                );
-                if (stageScope === 'pool' && !canReadPublicPool(resolved))
-                  return [stage, 0];
-                const stageOwner = await resolveListOwner(
-                  context,
-                  resolved,
-                  store,
-                  input.ownerMemberId,
-                  stageScope,
-                );
-                return [
-                  stage,
-                  (
-                    await store.listRecords({
-                      ...query,
-                      poolStage: stage,
-                      ownerMemberId: stageOwner,
-                      inPublicPool: stageScope === 'pool' ? true : undefined,
-                      page: 1,
-                      limit: 1,
-                    })
-                  ).total,
-                ];
-              }),
-            ),
-          ) as Record<PoolStage | 'LEGACY', number>)
-        : undefined;
+      let poolCounts: PoolStageCounts | undefined;
+      if (resolved.poolEnabled) {
+        // A pool page has no owner restriction. Reconstruct the caller's private
+        // scope before including badges for owned and legacy records.
+        const privateOwner = query.inPublicPool
+          ? await resolveListOwner(
+              context,
+              resolved,
+              store,
+              input.ownerMemberId,
+              input.scope === 'pool' ? undefined : input.scope,
+            )
+          : query.ownerMemberId;
+        poolCounts = {
+          LEAD_POOL: 0,
+          CUSTOMER_POOL: 0,
+          PENDING_CONTACT: 0,
+          FOLLOWING: 0,
+          PROTECTED: 0,
+          LEGACY: 0,
+          ...(await store.countPoolStages(
+            {
+              ...query,
+              ownerMemberId: privateOwner,
+              inPublicPool: undefined,
+              poolStage: undefined,
+            },
+            canReadPublicPool(resolved),
+          )),
+        };
+      }
       return {
         ...(timeZone ? { timeZone } : {}),
         ...(poolCounts ? { poolCounts } : {}),

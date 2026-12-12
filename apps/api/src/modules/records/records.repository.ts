@@ -19,7 +19,13 @@ import {
   type ResolvedObjectSchema,
 } from '../objects/published-object.service';
 import { resolvePublishedObjectInTransaction } from '../objects/published-object-transaction';
-import type { PoolStage, PoolOrigin, PoolQuality } from './record-ownership';
+import {
+  PUBLIC_POOL_STAGES,
+  type PoolStageCounts,
+  type PoolStage,
+  type PoolOrigin,
+  type PoolQuality,
+} from './record-ownership';
 import { ApiException } from '../../common/errors/api.exception';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@crm/database';
@@ -268,6 +274,10 @@ export interface RecordsStore {
     items: DynamicRecord[];
     total: number;
   }>;
+  countPoolStages(
+    query: RecordReadPredicate,
+    includePublic: boolean,
+  ): Promise<Partial<PoolStageCounts>>;
   aggregateRecords(query: RecordAggregateQuery): Promise<RecordAggregateResult>;
   findRecord(objectId: string, recordId: string): Promise<DynamicRecord | null>;
   /**
@@ -790,6 +800,27 @@ class PrismaRecordsStore implements RecordsStore {
       ),
       total,
     };
+  }
+
+  async countPoolStages(
+    { ownerMemberId, ...query }: RecordReadPredicate,
+    includePublic: boolean,
+  ): Promise<Partial<PoolStageCounts>> {
+    const rows = await this.transaction.$queryRaw<
+      Array<{ stage: PoolStage | null; count: number }>
+    >(Prisma.sql`
+      SELECT r.pool_stage AS stage, COUNT(*)::int AS count
+      FROM records r
+      WHERE ${listWhereSql(this.context.tenantId, query)}
+        AND CASE WHEN r.pool_stage IN (${Prisma.join(PUBLIC_POOL_STAGES)})
+          THEN ${includePublic} AND r.in_public_pool
+          ELSE ${recordOwnerSql(ownerMemberId, Prisma.sql`r.owner_member_id`)}
+        END
+      GROUP BY r.pool_stage
+    `);
+    return Object.fromEntries(
+      rows.map(({ stage, count }) => [stage ?? 'LEGACY', count]),
+    );
   }
 
   async aggregateRecords(

@@ -279,6 +279,9 @@ class MemoryStore implements RecordsStore {
     this.records.push(structuredClone(record));
     return Promise.resolve(structuredClone(record));
   }
+  countPoolStages(): Promise<never> {
+    return Promise.reject(new Error('not used'));
+  }
   listRecords(): Promise<{ items: DynamicRecord[]; total: number }> {
     return Promise.resolve({ items: [], total: 0 });
   }

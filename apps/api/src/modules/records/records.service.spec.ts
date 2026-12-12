@@ -1,4 +1,7 @@
-import type { RecordOwnerFilter } from '../objects/record-read-scope';
+import {
+  recordOwnerMatches,
+  type RecordOwnerFilter,
+} from '../objects/record-read-scope';
 import type { Prisma } from '@crm/database';
 
 import { ApiException } from '../../common/errors/api.exception';
@@ -19,6 +22,7 @@ import {
 } from '../views/record-view-settings';
 import type { MemberActivityType, RecordActivity } from './record-activity';
 import {
+  poolQueryScope,
   resolveListOwner,
   resolveRecordReadPredicate,
 } from './record-list-query';
@@ -27,10 +31,12 @@ import type {
   DynamicRecord,
   RecordAggregateQuery,
   RecordListQuery,
+  RecordReadPredicate,
   RecordsRepository,
   RecordsStore,
   RecordsTransaction,
 } from './records.repository';
+import type { PoolStageCounts } from './record-ownership';
 import { RecordsService } from './records.service';
 
 const admin: TenantContext = {
@@ -361,6 +367,27 @@ class MemoryRecordsStore implements RecordsStore {
     });
   }
 
+  countPoolStages(query: RecordReadPredicate, includePublic: boolean) {
+    const counts: Partial<PoolStageCounts> = {};
+    for (const record of this.records) {
+      const stage = record.poolStage ?? 'LEGACY';
+      const visible =
+        poolQueryScope(stage) === 'pool'
+          ? includePublic && record.inPublicPool
+          : recordOwnerMatches(query.ownerMemberId, record.ownerMemberId);
+      if (
+        visible &&
+        record.objectId === query.objectId &&
+        !record.deletedAt &&
+        (!query.poolQuality || record.poolQuality === query.poolQuality) &&
+        matchesSearch(record, query) &&
+        query.filters.every((filter) => matchesListFilter(record, filter))
+      )
+        counts[stage] = (counts[stage] ?? 0) + 1;
+    }
+    return Promise.resolve(counts);
+  }
+
   lastAggregateQuery?: RecordAggregateQuery;
 
   aggregateRecords(query: RecordAggregateQuery) {
@@ -651,7 +678,10 @@ class MemoryRecordsRepository implements RecordsRepository {
   }
 }
 
-function matchesSearch(record: DynamicRecord, query: RecordListQuery): boolean {
+function matchesSearch(
+  record: DynamicRecord,
+  query: RecordReadPredicate,
+): boolean {
   if (!query.search) return true;
   const needle = query.search.toLowerCase();
   if (record.title.toLowerCase().includes(needle)) return true;
@@ -1184,8 +1214,12 @@ describe('RecordsService', () => {
     Object.assign(publishedRepository.record, { poolEnabled: true });
     await create(service, admin, 'Legacy');
     const pooled = await create(service, admin, 'Pool');
-    Object.assign(store.records[1], { inPublicPool: true });
+    Object.assign(store.records[1], {
+      inPublicPool: true,
+      poolStage: 'LEAD_POOL',
+    });
     const mine = await create(service, employee, 'Mine');
+    const pages = jest.spyOn(store, 'listRecords');
     const query = {
       page: 1,
       limit: 20,
@@ -1193,11 +1227,14 @@ describe('RecordsService', () => {
       direction: 'desc' as const,
       scope: 'pool' as 'pool' | 'mine' | 'all',
     };
-    expect(
-      (await service.list(employee, 'leads', query)).items.map(
-        (item) => item.id,
-      ),
-    ).toEqual([pooled.id]);
+    const page = await service.list(employee, 'leads', query);
+    expect(page.items.map((item) => item.id)).toEqual([pooled.id]);
+    expect(pages).toHaveBeenCalledTimes(1);
+    expect(page.poolCounts).toMatchObject({
+      LEAD_POOL: 1,
+      LEGACY: 1,
+      FOLLOWING: 0,
+    });
     expect(
       (
         await service.list(admin, 'leads', {
