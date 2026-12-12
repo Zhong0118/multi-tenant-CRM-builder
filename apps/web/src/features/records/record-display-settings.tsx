@@ -4,6 +4,7 @@ import {
   ArrowDownOutlined,
   ArrowUpOutlined,
   HolderOutlined,
+  SearchOutlined,
 } from "@ant-design/icons";
 import {
   closestCenter,
@@ -20,10 +21,11 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Button, Checkbox, Segmented, Select } from "antd";
+import { Button, Checkbox, Input, Segmented, Select } from "antd";
 import {
   useEffect,
   useRef,
+  useState,
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
@@ -102,18 +104,30 @@ export function RecordDisplaySettings({
   onChange: (change: Partial<RecordDisplayPrefs>) => void;
   onReset: () => void;
 }) {
-  const shownFields = fieldKeysOf(order);
-  const hidden = fields.filter(
-    (field) => !shownFields.includes(field.fieldKey),
-  );
-  const hiddenSystem = OPTIONAL_SYSTEM.filter(
-    (item) => (item.id !== OWNER_ID || ownerChoice) && !order.includes(item.id),
-  );
-  const field = (key: string) => fields.find((item) => item.fieldKey === key);
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const shownFields = new Set(fieldKeysOf(order));
+  const byKey = new Map(fields.map((field) => [field.fieldKey, field]));
   const label = (id: string) => {
     const system = systemColumnKey(id);
-    return system ? SYSTEM_COLUMN_LABELS[system] : (field(id)?.label ?? id);
+    return system ? SYSTEM_COLUMN_LABELS[system] : (byKey.get(id)?.label ?? id);
   };
+  // Filter the picker only. Every visibility change still uses the full order.
+  const matches = (id: string) =>
+    !query || label(id).toLowerCase().includes(query);
+  const shown = order.filter((id) =>
+    query ? matches(id) : id !== titleFieldKey,
+  );
+  const hidden = fields.filter(
+    (field) => !shownFields.has(field.fieldKey) && matches(field.fieldKey),
+  );
+  const hiddenSystem = OPTIONAL_SYSTEM.filter(
+    (item) =>
+      (item.id !== OWNER_ID || ownerChoice) &&
+      !order.includes(item.id) &&
+      matches(item.id),
+  );
+  const availableCount = hidden.length + hiddenSystem.length;
   const reorder = (next: string[]) =>
     onChange({ order: next, columns: fieldKeysOf(next) });
   const hide = (id: string) => {
@@ -198,16 +212,48 @@ export function RecordDisplaySettings({
           {titleFieldKey
             ? `选择框和${label(titleFieldKey)}固定在左侧，`
             : "选择框固定在左侧，"}
-          操作固定在右侧。拖动把手或用箭头调整其余列。
+          操作固定在右侧。
+          {query ? "清空搜索后可调整顺序。" : "拖动把手或用箭头调整其余列。"}
         </p>
+        <div className={styles.displaySearch}>
+          <Input
+            allowClear
+            aria-label="搜索列名"
+            placeholder="搜索列名"
+            prefix={<SearchOutlined aria-hidden />}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key !== "Escape" ||
+                event.nativeEvent.isComposing ||
+                !search
+              )
+                return;
+              event.stopPropagation();
+              setSearch("");
+            }}
+          />
+          <div className={styles.displayHint} role="status">
+            {query &&
+              (shown.length || availableCount
+                ? `匹配 ${shown.length + availableCount} 列，已显示 ${shown.length} 列，未显示 ${availableCount} 列`
+                : "没有匹配的列，试试其他列名")}
+          </div>
+        </div>
         <SortableColumns
-          order={order.filter((id) => id !== titleFieldKey)}
+          order={shown}
           label={label}
-          onReorder={(next) =>
-            reorder(titleFieldKey ? [titleFieldKey, ...next] : next)
+          onReorder={
+            query
+              ? undefined
+              : (next) =>
+                  reorder(titleFieldKey ? [titleFieldKey, ...next] : next)
           }
           renderTools={(id) => {
-            const type = field(id)?.type;
+            if (id === titleFieldKey)
+              return <span className={styles.displaySystemTag}>固定标题</span>;
+            const type = byKey.get(id)?.type;
             return DENSITY_TEXT_TYPES.has(type ?? "") ? (
               <Select
                 size="small"
@@ -232,6 +278,10 @@ export function RecordDisplaySettings({
             ) : null;
           }}
           renderToggle={(id) => {
+            if (id === titleFieldKey)
+              return (
+                <span className={styles.displayFixedName}>{label(id)}</span>
+              );
             const optional = OPTIONAL_SYSTEM.find((item) => item.id === id);
             if (optional)
               return (
@@ -255,7 +305,7 @@ export function RecordDisplaySettings({
             return (
               <Checkbox
                 checked
-                disabled={shownFields.length === 1}
+                disabled={shownFields.size === 1}
                 aria-label={`显示列 ${label(id)}`}
                 onChange={() => hide(id)}
               >
@@ -264,7 +314,7 @@ export function RecordDisplaySettings({
             );
           }}
         />
-        {hidden.length || hiddenSystem.length ? (
+        {availableCount ? (
           <>
             <h3 className={styles.displayHeading}>未显示</h3>
             <ul className={styles.displayColumns} aria-label="未显示的列">
@@ -322,7 +372,7 @@ function SortableColumns({
 }: {
   order: string[];
   label: (id: string) => string;
-  onReorder: (next: string[]) => void;
+  onReorder?: (next: string[]) => void;
   renderToggle: (id: string) => ReactNode;
   renderTools: (id: string) => ReactNode;
 }) {
@@ -333,7 +383,7 @@ function SortableColumns({
   const refocus = useRef<{ id: string; control: string } | null>(null);
 
   function move(from: number, to: number, control: string) {
-    if (to < 0 || to >= order.length || from === to) return;
+    if (!onReorder || to < 0 || to >= order.length || from === to) return;
     refocus.current = { id: order[from], control };
     onReorder(arrayMove(order, from, to));
   }
@@ -366,6 +416,20 @@ function SortableColumns({
         ?.focus();
   }, [key]);
 
+  if (!onReorder) {
+    if (!order.length) return null;
+    return (
+      <ul className={styles.displayColumns} aria-label="已显示的列">
+        {order.map((id) => (
+          <li key={id}>
+            <ColumnName id={id}>{renderToggle(id)}</ColumnName>
+            {renderTools(id)}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
   return (
     <DndContext
       sensors={sensors}
@@ -383,7 +447,6 @@ function SortableColumns({
               key={id}
               id={id}
               label={label(id)}
-              system={isSystemColumnId(id)}
               first={index === 0}
               last={index === order.length - 1}
               toggle={renderToggle(id)}
@@ -397,10 +460,24 @@ function SortableColumns({
   );
 }
 
+function ColumnName({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <span className={styles.displayColumnName}>
+      {children}
+      {isSystemColumnId(id) ? (
+        <span className={styles.displaySystemTag}>
+          {OPTIONAL_SYSTEM.some((item) => item.id === id)
+            ? "系统"
+            : "系统 · 始终显示"}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 function SortableColumn({
   id,
   label,
-  system,
   first,
   last,
   toggle,
@@ -409,7 +486,6 @@ function SortableColumn({
 }: {
   id: string;
   label: string;
-  system: boolean;
   first: boolean;
   last: boolean;
   toggle: ReactNode;
@@ -459,16 +535,7 @@ function SortableColumn({
       >
         <HolderOutlined aria-hidden />
       </button>
-      <span className={styles.displayColumnName}>
-        {toggle}
-        {system ? (
-          <span className={styles.displaySystemTag}>
-            {OPTIONAL_SYSTEM.some((item) => item.id === id)
-              ? "系统"
-              : "系统 · 始终显示"}
-          </span>
-        ) : null}
-      </span>
+      <ColumnName id={id}>{toggle}</ColumnName>
       <span className={styles.displayColumnTools}>
         {tools}
         <Button

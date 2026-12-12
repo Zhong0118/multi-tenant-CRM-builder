@@ -1621,6 +1621,81 @@ describe("RecordList personal display settings", () => {
       .getAllByRole("columnheader")
       .map((cell) => cell.textContent?.trim() ?? "");
 
+  it("searches both shown and available columns without moving or persisting a partial order", () => {
+    renderList(vi.fn(), DEFAULT_RECORD_QUERY, { currentMemberId: "member-1" });
+    fireEvent.click(screen.getByRole("button", { name: "显示设置" }));
+    const panel = within(screen.getByRole("group", { name: "显示设置" }));
+    const search = panel.getByRole("textbox", { name: "搜索列名" });
+    const columns = headerTexts();
+    const saved = window.localStorage.getItem(key);
+    fireEvent.change(search, { target: { value: "  客户  " } });
+    expect(panel.getByRole("status")).toHaveTextContent(
+      "已显示 1 列，未显示 1 列",
+    );
+    expect(panel.getByText("客户名称")).toBeInTheDocument();
+    expect(
+      panel.queryByRole("checkbox", { name: "显示列 客户名称" }),
+    ).toBeNull();
+    expect(panel.queryByRole("checkbox", { name: "显示列 手机号" })).toBeNull();
+    expect(panel.queryByRole("button", { name: /上移|下移|拖动/ })).toBeNull();
+    expect(headerTexts()).toEqual(columns);
+    expect(window.localStorage.getItem(key)).toBe(saved);
+
+    fireEvent.click(panel.getByRole("checkbox", { name: "显示列 客户标签" }));
+    expect(panel.getByRole("status")).toHaveTextContent(
+      "已显示 2 列，未显示 0 列",
+    );
+    expect(headerTexts().slice(1, 7)).toEqual([
+      "客户名称",
+      "业务编号",
+      "线索状态",
+      "手机号",
+      "评分",
+      "客户标签",
+    ]);
+    fireEvent.change(search, { target: { value: "最近" } });
+    expect(panel.queryByRole("button", { name: /上移|下移|拖动/ })).toBeNull();
+    fireEvent.click(panel.getByRole("checkbox", { name: "显示最近沟通" }));
+    expect(panel.getByRole("status")).toHaveTextContent(
+      "已显示 1 列，未显示 1 列",
+    );
+    const edited = window.localStorage.getItem(key);
+    search.focus();
+    fireEvent.keyDown(search, { key: "Escape", isComposing: true });
+    expect(search).toHaveValue("最近");
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(search).toHaveValue("");
+    expect(search).toHaveFocus();
+    expect(panel.getByRole("button", { name: "上移 最近更新" })).toBeEnabled();
+    expect(
+      panel.getByRole("checkbox", { name: "显示列 手机号" }),
+    ).toBeChecked();
+    expect(window.localStorage.getItem(key)).toBe(edited);
+  });
+
+  it("matches mixed-case labels and clears the search when the picker is closed", async () => {
+    renderList(vi.fn(), DEFAULT_RECORD_QUERY, {
+      currentMemberId: "member-1",
+      schema: {
+        ...schema,
+        fields: schema.fields.map((field) =>
+          field.fieldKey === "score" ? { ...field, label: "CRM 评分" } : field,
+        ),
+      },
+    });
+    const trigger = screen.getByRole("button", { name: "显示设置" });
+    fireEvent.click(trigger);
+    const search = screen.getByRole("textbox", { name: "搜索列名" });
+    fireEvent.change(search, { target: { value: "crm" } });
+    expect(
+      screen.getByRole("checkbox", { name: "显示列 CRM 评分" }),
+    ).toBeChecked();
+    fireEvent.mouseDown(document.body);
+    await waitFor(() => expect(search).not.toBeInTheDocument());
+    fireEvent.click(trigger);
+    expect(screen.getByRole("textbox", { name: "搜索列名" })).toHaveValue("");
+  });
+
   it("orders system columns among fields while selection and actions stay at the ends", async () => {
     const api = {
       list: vi.fn().mockResolvedValue(page),
@@ -1857,6 +1932,17 @@ describe("RecordList personal display settings", () => {
     expect(
       screen.queryByRole("checkbox", { name: "显示列 归属状态" }),
     ).not.toBeInTheDocument();
+    const panel = within(screen.getByRole("group", { name: "显示设置" }));
+    const search = panel.getByRole("textbox", { name: "搜索列名" });
+    for (const value of ["毛利", "负责人", "phone"]) {
+      fireEvent.change(search, { target: { value } });
+      expect(panel.getByRole("status")).toHaveTextContent("没有匹配的列");
+      expect(panel.queryByRole("checkbox")).toBeNull();
+    }
+    fireEvent.change(search, { target: { value: "" } });
+    expect(
+      panel.getByRole("checkbox", { name: "显示列 手机号" }),
+    ).toBeChecked();
   });
 });
 

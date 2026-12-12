@@ -866,8 +866,16 @@ export function RecordList({
               placement="bottomRight"
               arrow={false}
               open={columnsOpen}
+              destroyOnHidden
+              fresh
               onOpenChange={setColumnsOpen}
-              content={<RecordDisplaySettings {...layout.settings} />}
+              content={
+                <>
+                  {columnsOpen && (
+                    <RecordDisplaySettings {...layout.settings} />
+                  )}
+                </>
+              }
             >
               <Button
                 icon={<TableOutlined aria-hidden />}
