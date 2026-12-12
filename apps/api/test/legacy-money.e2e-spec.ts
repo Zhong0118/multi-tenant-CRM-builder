@@ -220,6 +220,58 @@ describe('legacy MONEY database precision', () => {
     expect(await storedMoney()).toEqual(before);
   });
 
+  it('exports the filtered HTTP rows with historical keys and a single visible column', async () => {
+    const url = '/api/v1/workspaces/critical-a/objects/leads/records';
+    const query = {
+      sort: 'recordNo',
+      direction: 'asc',
+      filters: JSON.stringify({
+        version: 1,
+        match: 'all',
+        conditions: [{ fieldKey: 'amount', operator: 'gt', value: '100000' }],
+      }),
+    };
+    for (const actor of [f.admin, f.employee]) {
+      const list = await api('get', url, undefined, actor.cookie)
+        .query(query)
+        .expect(200);
+      const { items } = list.body as {
+        items: { id: string; recordNo: string }[];
+      };
+      const admin = actor === f.admin;
+      expect(items.map((row) => row.id)).toEqual(
+        admin ? [f.ownedRecord.id, f.otherRecord.id] : [f.ownedRecord.id],
+      );
+      const download = async (columns: string[]) => {
+        const csv = await api('get', url + '/export', undefined, actor.cookie)
+          .query({ ...query, columns })
+          .expect(200)
+          .expect('Content-Type', /^text\/csv/);
+        const [header, ...rows] = csv.text.trim().split('\r\n');
+        expect(rows.map((row) => row.split(',')[0])).toEqual(
+          items.map((item) => item.recordNo),
+        );
+        expect(rows[0]).toContain('initial-review-code');
+        return { header, rows };
+      };
+      const file = await download(
+        admin
+          ? ['amount', 'reviewCode']
+          : ['amount', 'reviewCode', 'secret', 'hidden_money'],
+      );
+      expect(file.header).toBe(
+        '业务编号,负责人,amount,审核编号,创建时间,最近更新',
+      );
+      expect(file.rows[0]).toContain(
+        ',100000000000000.01,initial-review-code,',
+      );
+      if (!admin)
+        expect(file.rows.join()).not.toMatch(/hidden-owned|9007199254740993/);
+      const single = await download(['reviewCode']);
+      expect(single.header).toBe('业务编号,负责人,审核编号,创建时间,最近更新');
+    }
+  });
+
   it.each(['amount', 'quantity'])(
     'sorts %s numerically in ascending and descending order',
     async (fieldKey) => {
