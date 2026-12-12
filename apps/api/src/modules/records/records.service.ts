@@ -223,9 +223,7 @@ export class RecordsService {
       const result = await store.listRecords(query);
       // Public-pool previews do not expose the previous owner's communication history.
       const activityRecordIds = result.items
-        .filter(
-          (record) => context.role === 'TENANT_ADMIN' || !record.inPublicPool,
-        )
+        .filter((record) => canReadActivities(context, record))
         .map((record) => record.id);
       const latest = await store.latestActivities(activityRecordIds);
       const activityVisible = new Set(activityRecordIds);
@@ -989,7 +987,17 @@ export class RecordsService {
     const limit = Math.min(100, Math.max(1, Math.trunc(input.limit)));
     return this.repository.withTenant(context, async (store) => {
       resolved = await store.resolveCurrentObject(resolved);
-      await requireVisibleRecord(store, resolved, context, recordId, 'READ');
+      const record = await requireVisibleRecord(
+        store,
+        resolved,
+        context,
+        recordId,
+        'READ',
+      );
+      if (!canReadActivities(context, record))
+        throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403, {
+          message: '请先领取公共池记录，再查看沟通历史。',
+        });
       const result = await store.listActivities(recordId, { page, limit });
       return {
         items: result.items.map(projectActivity),
@@ -1092,6 +1100,13 @@ export class RecordsService {
       },
     );
   }
+}
+
+function canReadActivities(
+  context: TenantContext,
+  record: { inPublicPool?: boolean },
+) {
+  return context.role === 'TENANT_ADMIN' || !record.inPublicPool;
 }
 
 function invalidAggregate(): ApiException {

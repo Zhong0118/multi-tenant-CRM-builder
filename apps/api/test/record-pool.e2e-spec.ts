@@ -360,6 +360,47 @@ describe('Record pool HTTP and database integration', () => {
     ).toContain(original.id);
   });
 
+  it('keeps previous communication private during a pool preview and available after handover', async () => {
+    await configure(true);
+    const { id, version } = fixture.ownedRecord;
+    const history = `${path()}/records/${id}/activities`;
+    const content = '交接沟通记录';
+    await request(harness.app.getHttpServer())
+      .post(history)
+      .set('Cookie', fixture.employee.cookie)
+      .set('Origin', origin)
+      .send({ activityType: 'NOTE', content })
+      .expect(201);
+    const release = await ownership(
+      id,
+      'RELEASE',
+      version,
+      fixture.employee,
+    ).expect(201);
+    const pool = await get(
+      `${path()}/records?scope=pool`,
+      fixture.otherEmployee,
+    ).expect(200);
+    expect(body<PageResult>(pool).items[0]).not.toHaveProperty(
+      'latestActivity',
+    );
+    for (const actor of [fixture.employee, fixture.otherEmployee])
+      await get(history, actor).expect(403);
+    expect((await get(history).expect(200)).body).toMatchObject({
+      items: [{ content }],
+    });
+    await ownership(
+      id,
+      'CLAIM',
+      body<OwnershipResult>(release).version,
+      fixture.otherEmployee,
+    ).expect(201);
+    expect(
+      (await get(history, fixture.otherEmployee).expect(200)).body,
+    ).toMatchObject({ items: [{ content }] });
+    await get(history, fixture.employee).expect(404);
+  });
+
   it('has one winner for simultaneous claims and prevents replay', async () => {
     await configure(true);
     const released = await ownership(
