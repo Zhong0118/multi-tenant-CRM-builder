@@ -30,9 +30,8 @@ const meta = { requestId: 'req-1' };
 describe('proposal history follow-up visibility', () => {
   it('filters reassigned tasks to the acting member within the caller transaction', async () => {
     const findMany = jest.fn().mockResolvedValue([{ id: 'task-own' }]);
-    const runner = {
-      withTenant: jest.fn(),
-    } as unknown as DatabaseContextRunner;
+    const withTenant = jest.fn();
+    const runner = { withTenant } as unknown as DatabaseContextRunner;
     const repo = new FollowUpsRepository(
       runner,
       {} as AuditService,
@@ -53,7 +52,7 @@ describe('proposal history follow-up visibility', () => {
       },
       select: { id: true },
     });
-    expect(runner.withTenant).not.toHaveBeenCalled();
+    expect(withTenant).not.toHaveBeenCalled();
   });
 });
 const RECORD_ID = '018f47a2-4b5c-7d8e-9f01-00000000000f';
@@ -127,9 +126,11 @@ function harness(options: HarnessOptions = {}) {
       updateMany: jest.fn(() =>
         Promise.resolve({ count: options.updateCount ?? 1 }),
       ),
-      count: jest.fn((_args: WorkbenchQueryArgs) => Promise.resolve(0)),
-      findMany: jest.fn((_args: WorkbenchQueryArgs) =>
-        Promise.resolve([] as unknown[]),
+      count: jest.fn<Promise<number>, [WorkbenchQueryArgs]>(() =>
+        Promise.resolve(0),
+      ),
+      findMany: jest.fn<Promise<unknown[]>, [WorkbenchQueryArgs]>(() =>
+        Promise.resolve([]),
       ),
     },
     record: {
@@ -559,6 +560,7 @@ describe('FollowUpsRepository listForAi', () => {
 
     await fixture.repository.listForAi(admin, SCOPES, { limit: 20 });
 
+    expect(fixture.tx.recordFollowUp.findMany.mock.calls).toHaveLength(1);
     expect(fixture.tx.recordFollowUp.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -575,7 +577,7 @@ describe('FollowUpsRepository listForAi', () => {
               },
             ],
           },
-        }),
+        }) as unknown,
         orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
         take: 20,
       }),

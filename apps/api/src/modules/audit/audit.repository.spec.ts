@@ -5,10 +5,10 @@ it('returns the database-generated ID of the persisted audit row', async () => {
   const rows: Array<{ id: string; action: string }> = [];
   const tx = {
     auditLog: {
-      create: jest.fn(async ({ data }: { data: { action: string } }) => {
+      create: jest.fn(({ data }: { data: { action: string } }) => {
         const row = { id: 'audit-persisted-1', action: data.action };
         rows.push(row);
-        return row;
+        return Promise.resolve(row);
       }),
     },
   } as unknown as Prisma.TransactionClient;

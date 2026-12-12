@@ -47,7 +47,12 @@ function fixture() {
     }),
     update: jest.fn().mockResolvedValue({ id: 'task', status: 'DONE' }),
     list: jest.fn().mockResolvedValue({ items: [], total: 0 }),
-    listForAi: jest.fn().mockResolvedValue([]),
+    listForAi: jest
+      .fn<
+        ReturnType<FollowUpsRepository['listForAi']>,
+        Parameters<FollowUpsRepository['listForAi']>
+      >()
+      .mockResolvedValue([]),
     getTenantTimezone: jest.fn().mockResolvedValue('Asia/Shanghai'),
     workbench: jest.fn().mockResolvedValue({
       timezone: 'Asia/Shanghai',
@@ -521,18 +526,20 @@ describe('personal follow-up AI read', () => {
       { code: 'deals' },
     ]);
     objects.resolveRuntimeSchema.mockImplementation(
-      async (_ctx: TenantContext, code: string) =>
-        code === 'leads'
-          ? resolved
-          : {
-              schema: { object: { id: 'object-deals', code: 'deals' } },
-              access: {
-                canRead: true,
-                canUpdate: true,
-                readScope: 'ALL',
-                updateScope: 'ALL',
+      (_ctx: TenantContext, code: string) =>
+        Promise.resolve(
+          code === 'leads'
+            ? resolved
+            : {
+                schema: { object: { id: 'object-deals', code: 'deals' } },
+                access: {
+                  canRead: true,
+                  canUpdate: true,
+                  readScope: 'ALL',
+                  updateScope: 'ALL',
+                },
               },
-            },
+        ),
     );
 
     await service.listForAi(context, { objectCode: 'leads', limit: 5 });

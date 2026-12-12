@@ -7,7 +7,7 @@ function error(
   constraints?: Record<string, string>,
   children?: ValidationError[],
 ): ValidationError {
-  return { property, constraints, children } as ValidationError;
+  return { property, constraints, children };
 }
 
 describe('validationFieldErrors', () => {

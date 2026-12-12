@@ -14,7 +14,7 @@ describe('HealthController', () => {
 
   it('reports readiness only when dependencies are ready', async () => {
     const controller = new HealthController({
-      check: async () => ({ database: true, redis: false }),
+      check: () => Promise.resolve({ database: true, redis: false }),
     } as never);
     await expect(controller.readiness()).rejects.toMatchObject({ status: 503 });
   });
