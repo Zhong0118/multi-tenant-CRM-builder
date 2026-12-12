@@ -1,6 +1,12 @@
 import type { ComponentProps } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import StatisticsPage from "./page";
@@ -318,6 +324,12 @@ it("returns to the inspected page once and refetches it even if its records were
   fireEvent.click(screen.getByRole("button", { name: "上一页" }));
   expect(await screen.findByText(/当前没有符合/)).toBeVisible();
   expect(screen.queryByRole("button", { name: "下一页" })).toBeNull();
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button"));
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "查看确认金额明细" }),
+    ).toHaveFocus(),
+  );
   returned.unmount();
   await showPage({}, client);
   expect(screen.queryByRole("dialog")).toBeNull();

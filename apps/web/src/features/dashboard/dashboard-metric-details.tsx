@@ -30,6 +30,7 @@ type MetricDetailsProps = {
 };
 
 export function MetricDetails(props: MetricDetailsProps) {
+  const trigger = useRef<HTMLButtonElement>(null);
   const client = useQueryClient();
   const pathname = usePathname();
   const search = useSearchParams().toString();
@@ -54,9 +55,17 @@ export function MetricDetails(props: MetricDetailsProps) {
     client.removeQueries({ queryKey: returnKey, exact: true });
   }, [client, returnKey]);
   const open = cursors !== null;
+  // Returning from a record can open this drawer before its trigger has
+  // ever had focus. A quick dismissal can also skip the closing animation.
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (wasOpen.current && !open) trigger.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
   return (
     <>
       <button
+        ref={trigger}
         className={styles.detailsButton}
         type="button"
         aria-label={`查看${props.widget.title}明细`}
@@ -69,6 +78,7 @@ export function MetricDetails(props: MetricDetailsProps) {
         title={`${props.widget.title} · 记录明细`}
         open={open}
         onClose={() => setCursors(null)}
+        focusable={{ focusTriggerAfterClose: false }}
         destroyOnHidden
         size={OVERLAY_SIZE.narrow}
       >
