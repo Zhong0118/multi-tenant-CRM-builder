@@ -2,7 +2,7 @@
 
 2026-12-13 · `codex/crm-product-renewal` · `4ad5344a`
 
-本轮在本机使用合成数据和 [FakeAiProvider](../../../apps/api/src/modules/ai/providers/fake-ai.provider.ts)，没有向真实模型发送请求。每条样本须满足所有评分条件才算通过。下表反映模拟脚本覆盖的场景，不能衡量真实模型表现。浏览器操作和 HTTP 接口测试另计。
+本轮在本机使用合成数据和 [FakeAiProvider](../../../apps/api/src/modules/ai/providers/fake-ai.provider.ts)，没有向真实模型发送请求。每条样本须满足所有评分条件才算通过。下表反映模拟脚本覆盖的场景，不能衡量真实模型表现。[九项功能的实际浏览器操作](role-walkthrough.md#九项-ai-在正式工作区的表现)和 [HTTP 接口测试](CRM-角色功能与验收.xlsx)另计。
 
 ## 本轮结果
 

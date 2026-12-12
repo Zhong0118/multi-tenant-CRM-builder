@@ -4,6 +4,8 @@
 
 [快速启动](#第一次启动) · [产品地图与权限矩阵](docs/product.md) · [架构与数据流](docs/architecture.md) · [真实页面与验收](docs/audits/product-renewal/README.md) · [部署](docs/deployment/internal-trial-runbook.md)
 
+**按身份查功能**　[三种角色与公共账号](docs/product.md#按角色查用户功能表) · [下载用户功能表与验收记录（Excel）](docs/audits/product-renewal/CRM-角色功能与验收.xlsx) · [三角色实测与截图](docs/audits/product-renewal/role-walkthrough.md) · [九项 AI 功能与使用条件](docs/product.md#ai-功能明细) · [模型评测记录](docs/audits/product-renewal/ai-evals.md)
+
 ![公司管理员从团队积压查看商机金额、阶段分布和负责人排行](docs/screenshots/admin.png)
 
 启动后打开[本机首页](http://localhost:3000/)，切换八张工作区实景。免登录试用[业务表](http://localhost:3000/#tables)时，可以隐藏预计金额，查看关联合同的预览怎样变化。切到 [AI 建表](http://localhost:3000/#ai)对照三个行业的方案，或在 [AI 助手](http://localhost:3000/#try-ai)里确认一条跟进，再到待办里找到它。公开示例只在浏览器中运行，不调用模型。
