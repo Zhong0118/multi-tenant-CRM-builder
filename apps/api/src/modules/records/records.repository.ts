@@ -287,19 +287,6 @@ export interface RecordsStore {
     recordId: string;
     ownerMemberId: RecordOwnerFilter | null;
   }): Promise<DynamicRecord | null>;
-  /**
-   * Superseded by `applyRecordPatch` and no longer called by any production
-   * path; kept because removing it is tracked as a separate cleanup.
-   */
-  updateRecord(
-    recordId: string,
-    expectedVersion: number,
-    input: {
-      values: Record<string, unknown>;
-      title: string;
-      ownerMemberId: string | null;
-    },
-  ): Promise<DynamicRecord | null>;
   softDeleteRecord(
     recordId: string,
     expectedVersion: number,
@@ -903,57 +890,8 @@ class PrismaRecordsStore implements RecordsStore {
   }
 
   /**
-   * Dead: superseded by `applyRecordPatch`, which carries the same
-   * unconditional ACTIVE-owner lock plus the optional workflow-state and
-   * history support. Kept only until the separate cleanup removes it.
-   */
-  async updateRecord(
-    recordId: string,
-    expectedVersion: number,
-    input: {
-      values: Record<string, unknown>;
-      title: string;
-      ownerMemberId: string | null;
-    },
-  ): Promise<DynamicRecord | null> {
-    await this.lockActiveOwners(input.ownerMemberId);
-    const result = await this.transaction.record.updateMany({
-      where: {
-        id: recordId,
-        tenantId: this.context.tenantId,
-        version: expectedVersion,
-        deletedAt: null,
-      },
-      data: {
-        data: toPrismaJson(input.values),
-        title: input.title,
-        ownerMemberId: input.ownerMemberId,
-        version: { increment: 1 },
-      },
-    });
-    if (result.count !== 1) return null;
-    const record = await this.transaction.record.findUnique({
-      where: { id: recordId },
-    });
-    return record
-      ? (await this.preserveStoredMoney([fromPrismaRecord(record)]))[0]
-      : null;
-  }
-
-  /**
-   * ORDINARY-UPDATE intent. The ACTIVE-owner lock is UNCONDITIONAL and
-   * deliberate: it preserves the exact semantics of the pre-refactor
-   * `updateRecord`, which locked `input.ownerMemberId` before every write. An
-   * ordinary update therefore fails with OWNER_INVALID when the record's
-   * CURRENT owner is not an ACTIVE member/user, or with WORKSPACE_FORBIDDEN
-   * when the ACTOR's member/user is no longer ACTIVE or its role moved. Do not
-   * make it conditional on an owner change: `resolveUpdateOwner` keeps the
-   * existing owner on an ordinary update, so a deactivated owner would
-   * silently start being accepted here.
-   *
-   * Consequence for later tasks: reassigning a record away from a deactivated
-   * owner cannot go through an ordinary update; it needs the explicit
-   * ASSIGN_OWNER path, which takes the lock for the new owner itself.
+   * Ordinary edits always lock the actor and the resulting owner, including
+   * an unchanged owner who may have been disabled since the page loaded.
    */
   async applyRecordPatch(
     input: ApplySourceRecordPatchStoreInput,
@@ -963,22 +901,8 @@ class PrismaRecordsStore implements RecordsStore {
   }
 
   /**
-   * WORKFLOW-TRANSITION intent. This deliberately takes NO ACTIVE-owner lock:
-   * the pre-refactor `applyWorkflowTransition` never called `lockActiveOwners`
-   * and relied on `expectedVersion` alone, so a transition may advance a record
-   * whose current owner has since been offboarded. That matters in this
-   * product because the 离职交接 (offboarding handover) flow does not rewrite
-   * every record, so records owned by deactivated members legitimately exist
-   * and an admin must still be able to move them.
-   *
-   * The actor half of the lock would also be redundant on the HTTP path:
-   * `workflow-runtime.controller.ts` applies `WorkspaceGuard`, which
-   * re-resolves member and tenant status before the transition runs.
-   *
-   * This asymmetry is INHERITED from the pre-refactor code, NOT a new policy
-   * decision. If the product later wants transitions to require an ACTIVE
-   * owner too, that is a separate, deliberate change — do not consolidate
-   * these two intents back into one method.
+   * A transition may advance a record whose owner was disabled. Explicit
+   * owner changes are validated when preparing the source patch.
    */
   applyTransition(
     input: ApplySourceRecordPatchStoreInput,

@@ -475,28 +475,6 @@ class MemoryRecordsStore implements RecordsStore {
     return record;
   }
 
-  updateRecord(
-    recordId: string,
-    expectedVersion: number,
-    input: {
-      values: Record<string, unknown>;
-      title: string;
-      ownerMemberId: string | null;
-    },
-  ): Promise<DynamicRecord | null> {
-    const record = this.records.find(
-      (candidate) => candidate.id === recordId && candidate.deletedAt === null,
-    );
-    if (!record || record.version !== expectedVersion)
-      return Promise.resolve(null);
-    record.values = structuredClone(input.values);
-    record.title = input.title;
-    record.ownerMemberId = input.ownerMemberId;
-    record.version += 1;
-    record.updatedAt = '2026-08-21T11:00:00.000Z';
-    return Promise.resolve(structuredClone(record));
-  }
-
   softDeleteRecord(
     recordId: string,
     expectedVersion: number,

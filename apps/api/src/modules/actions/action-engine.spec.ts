@@ -299,9 +299,6 @@ class MemoryStore implements RecordsStore {
     }
     return record;
   }
-  updateRecord(): Promise<never> {
-    return Promise.reject(new Error('updateRecord is superseded'));
-  }
   softDeleteRecord(): Promise<boolean> {
     return Promise.resolve(false);
   }
