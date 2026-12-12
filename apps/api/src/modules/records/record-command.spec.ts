@@ -749,6 +749,7 @@ describe('HTTP-compatible tenant transaction commands', () => {
   it('applies one ordinary owner-locking update and returns its persisted audit ID', async () => {
     const store = new MemoryStore();
     await seed(store);
+    const read = jest.spyOn(store, 'findRecord');
     const result = await updateRecordCommand({
       store,
       resolved: resolved(),
@@ -764,6 +765,7 @@ describe('HTTP-compatible tenant transaction commands', () => {
       values: { name: 'new', source: '官网' },
     });
     expect(result.record.values).not.toHaveProperty('secret');
+    expect(read).toHaveBeenCalledTimes(1);
     expect(store.recordPatchCalls).toHaveLength(1);
     expect(store.transitionCalls).toHaveLength(0);
     expect(result.auditId).toBe(store.auditIds[0]);
