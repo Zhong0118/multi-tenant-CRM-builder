@@ -55,15 +55,27 @@ export function DashboardRenderer({
             key={widget.id}
             widget={widget}
             className={TYPE_CLASS[widget.type]}
+            action={
+              widget.type === "METRIC" &&
+              widget.state === "READY" &&
+              widget.source &&
+              runtime.publication &&
+              runtime.dashboardCode ? (
+                <MetricDetails
+                  key={`${tenantCode}:${runtime.publication.id}:${runtime.period.from}:${runtime.period.to}`}
+                  tenantCode={tenantCode}
+                  dashboardCode={runtime.dashboardCode}
+                  publicationId={runtime.publication.id}
+                  period={runtime.period}
+                  widget={widget}
+                />
+              ) : null
+            }
           >
             {widget.state === "UNAVAILABLE" ? (
               <UnavailableWidget widget={widget} />
             ) : (
-              <ReadyWidget
-                runtime={runtime}
-                tenantCode={tenantCode}
-                widget={widget}
-              />
+              <ReadyWidget tenantCode={tenantCode} widget={widget} />
             )}
           </WidgetSurface>
         ))}
@@ -101,12 +113,16 @@ const TYPE_CLASS: Record<DashboardRuntimeWidget["type"], string> = {
 function WidgetSurface({
   widget,
   children,
+  action,
   className,
 }: {
   widget: DashboardRuntimeWidget;
+  action: React.ReactNode;
   children: React.ReactNode;
   className?: string;
 }) {
+  const source = widget.state === "READY" ? widget.source : undefined;
+  const isMetric = widget.type === "METRIC";
   return (
     <section
       className={`${styles.widget} ${className ?? ""}`.trim()}
@@ -119,18 +135,34 @@ function WidgetSurface({
       <div className={styles.widgetHeading}>
         <div>
           <h2>{widget.title}</h2>
-          {widget.state === "READY" && widget.source ? (
-            <SourceCaption source={widget.source} />
+          {!isMetric && source ? <SourceCaption source={source} /> : null}
+          {(!isMetric || !source) && widget.description ? (
+            <p>{widget.description}</p>
           ) : null}
-          {widget.description ? <p>{widget.description}</p> : null}
         </div>
+        {action}
       </div>
       {children}
+      {isMetric && source ? (
+        <SourceCaption
+          source={source}
+          metric
+          description={widget.description}
+        />
+      ) : null}
     </section>
   );
 }
 
-function SourceCaption({ source }: { source: DashboardWidgetSource }) {
+function SourceCaption({
+  source,
+  metric,
+  description,
+}: {
+  source: DashboardWidgetSource;
+  metric?: boolean;
+  description?: string | null;
+}) {
   const measure =
     source.aggregation &&
     {
@@ -141,16 +173,23 @@ function SourceCaption({ source }: { source: DashboardWidgetSource }) {
   const scope = source.periodFields.length
     ? `按${source.periodFields.join("、")}统计`
     : "不随时段变化";
+  const filters = source.filterCount ? `${source.filterCount} 个条件` : null;
+  if (metric) {
+    return (
+      <details className={analysis.caption}>
+        <summary title="查看统计口径">
+          {[measure, scope].filter(Boolean).join(" · ")}
+        </summary>
+        <div>
+          来源 · {[source.objectName, filters].filter(Boolean).join(" · ")}
+        </div>
+        {description ? <div>{description}</div> : null}
+      </details>
+    );
+  }
   return (
     <div className={analysis.caption}>
-      {[
-        source.objectName,
-        measure,
-        scope,
-        source.filterCount ? `${source.filterCount} 个条件` : null,
-      ]
-        .filter(Boolean)
-        .join(" · ")}
+      {[source.objectName, measure, scope, filters].filter(Boolean).join(" · ")}
     </div>
   );
 }
@@ -158,11 +197,9 @@ function SourceCaption({ source }: { source: DashboardWidgetSource }) {
 function ReadyWidget({
   tenantCode,
   widget,
-  runtime,
 }: {
   tenantCode: string;
   widget: Exclude<DashboardRuntimeWidget, { state: "UNAVAILABLE" }>;
-  runtime: DisplayRuntime;
 }) {
   const format = widget.source?.money ? "MONEY" : "NUMBER";
   const formatPoint = (value: number) => formatValue(value, format);
@@ -172,21 +209,9 @@ function ReadyWidget({
       const display = widget.data.format ?? format;
       return (
         <>
-          <div className={analysis.metric}>
-            <strong className={styles.metricValue} data-numeric>
-              {formatValue(value, display)}
-            </strong>
-            {runtime.publication && runtime.dashboardCode && widget.source ? (
-              <MetricDetails
-                key={`${tenantCode}:${runtime.publication.id}:${runtime.period.from}:${runtime.period.to}`}
-                tenantCode={tenantCode}
-                dashboardCode={runtime.dashboardCode}
-                publicationId={runtime.publication.id}
-                period={runtime.period}
-                widget={widget}
-              />
-            ) : null}
-          </div>
+          <strong className={styles.metricValue} data-numeric>
+            {formatValue(value, display)}
+          </strong>
           {previous !== undefined ? (
             <div className={analysis.comparison} data-numeric>
               <span>上期 {formatValue(previous, display)}</span>

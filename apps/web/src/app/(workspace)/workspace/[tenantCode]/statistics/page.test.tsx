@@ -34,6 +34,7 @@ const period = {
 const metric = {
   id: "orders",
   title: "确认金额",
+  description: "按签约日归属，剔除已取消订单",
   type: "METRIC",
   state: "READY",
   width: "QUARTER",
@@ -113,7 +114,13 @@ it("preserves period and dashboard switches, opens a scoped metric and returns t
   expect(
     screen.getByRole("link", { name: "team" }).getAttribute("href"),
   ).toContain("dashboardCode=team&from=2026-08-01");
-  expect(screen.getByText(/按签约日期统计/)).toBeInTheDocument();
+  const measure = screen.getByText("合同额合计 · 按签约日期统计");
+  const explanation = screen.getByText("按签约日归属，剔除已取消订单");
+  expect(measure).toBeVisible();
+  expect(explanation).not.toBeVisible();
+  fireEvent.click(measure);
+  expect(explanation).toBeVisible();
+  expect(screen.getByText("来源 · 订单 · 2 个条件")).toBeVisible();
   expect(screen.getByText(/增加 .*1,234.56/)).toBeInTheDocument();
   expect(clientGet).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "查看确认金额明细" }));

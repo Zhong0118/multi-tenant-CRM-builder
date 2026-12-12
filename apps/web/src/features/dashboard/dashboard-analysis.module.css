@@ -1,5 +1,4 @@
 .toolbar,
-.metric,
 .comparison {
   display: flex;
   flex-wrap: wrap;
@@ -7,12 +6,8 @@
   gap: 8px 12px;
 }
 
-.toolbar,
-.metric {
-  justify-content: space-between;
-}
-
 .toolbar {
+  justify-content: space-between;
   margin-bottom: 12px;
 }
 
@@ -33,12 +28,27 @@
   overflow-wrap: anywhere;
 }
 
-.metric strong {
-  overflow-wrap: anywhere;
+details.caption {
+  margin-top: 8px;
+}
+
+.caption summary {
+  cursor: pointer;
+}
+
+.caption summary:hover,
+.caption[open] summary {
+  color: var(--color-primary);
+}
+
+.caption > div {
+  margin-top: 4px;
 }
 
 .comparison {
   margin-top: 8px;
+  gap: 2px 12px;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 
@@ -58,6 +68,7 @@
 
 .detailsButton {
   min-height: 28px;
+  flex: none;
   padding: 0;
   border: 0;
   background: none;
