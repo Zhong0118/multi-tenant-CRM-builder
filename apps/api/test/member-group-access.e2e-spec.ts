@@ -961,6 +961,38 @@ describe('GROUP read boundaries over HTTP', () => {
         }),
       ).toBe(0);
     });
+    it('drops pending contact counts and titles when a leader loses access to their own records', async () => {
+      await h.adminDatabase.objectDefinition.update({
+        where: { id: f.object.id },
+        data: { poolEnabled: true, poolLifecycleEnabled: true },
+      });
+      await h.adminDatabase.record.update({
+        where: { id: f.ownedRecord.id },
+        data: {
+          poolStage: 'PENDING_CONTACT',
+          poolOrigin: 'LEAD_POOL',
+          poolClaimedAt: new Date(),
+          ownershipExpiresAt: new Date(Date.now() + 86400_000),
+        },
+      });
+      const pending = async () =>
+        (await get(`${base()}/follow-ups/workbench`).expect(200))
+          .body as unknown;
+      const expected = {
+        pendingContacts: { count: 1, items: [{ recordId: f.ownedRecord.id }] },
+      };
+      expect(await pending()).toMatchObject(expected);
+      await hideOwnTitle();
+      await get(`${records()}/${f.otherRecord.id}`).expect(200);
+      await get(`${records()}/${f.ownedRecord.id}`).expect(404);
+      expect(await pending()).toMatchObject({
+        pendingContacts: { count: 0, items: [] },
+      });
+      await h.adminDatabase.memberFieldPermission.deleteMany({
+        where: { tenantId: f.tenantA.id, memberId: f.employee.memberId },
+      });
+      expect(await pending()).toMatchObject(expected);
+    });
     it('keeps mine and export scopes inside own-title readability while returning peer lists with pool counts', async () => {
       await hideOwnTitle();
       await h.adminDatabase.objectDefinition.update({

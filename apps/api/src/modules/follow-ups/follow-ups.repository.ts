@@ -317,7 +317,14 @@ export class FollowUpsRepository {
         ownerMemberId: context.memberId,
         poolStage: 'PENDING_CONTACT',
         deletedAt: null,
-        objectId: { in: scopes.map((scope) => scope.objectId) },
+        // A leader may retain peer access after losing their own title field.
+        objectId: {
+          in: scopes
+            .filter((scope) =>
+              recordOwnerMatches(scope.ownerMemberId, context.memberId),
+            )
+            .map((scope) => scope.objectId),
+        },
         object: {
           status: 'ACTIVE',
           deletedAt: null,
