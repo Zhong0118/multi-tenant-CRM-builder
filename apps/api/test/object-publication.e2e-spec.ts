@@ -15,6 +15,7 @@ interface Fixture {
   adminCookie: string;
   employeeCookie: string;
   employeeMemberId: string;
+  adminUserId: string;
 }
 
 interface AnalysisResponse {
@@ -97,6 +98,134 @@ describe('Object publication chain (e2e)', () => {
     await cleanup(adminDatabase);
     await app?.close();
     await adminDatabase?.$disconnect();
+  });
+
+  it('publishes a journal where employees submit entries and only an administrator reviews them', async () => {
+    const base = `/api/v1/workspaces/${tenantCode}`;
+    const api = (
+      cookie: string,
+      method: 'post' | 'put' | 'patch' | 'get',
+      path: string,
+    ) =>
+      request(app.getHttpServer())
+        [method](base + path)
+        .set('Origin', origin)
+        .set('Cookie', cookie);
+    const { adminCookie, employeeCookie } = fixture;
+    const created = await api(adminCookie, 'post', '/object-definitions')
+      .send({
+        code: 'journal',
+        name: '期刊',
+        titleFieldKey: 'journal_name',
+        initialFields: [
+          {
+            fieldKey: 'journal_name',
+            label: '期刊名称',
+            type: 'TEXT',
+            required: true,
+          },
+          {
+            fieldKey: 'journal_date',
+            label: '日期',
+            type: 'DATE',
+            required: true,
+          },
+          {
+            fieldKey: 'admin_confirmation',
+            label: '管理员确认',
+            type: 'TEXT',
+            required: false,
+          },
+          {
+            fieldKey: 'final_rating',
+            label: '最终评级',
+            type: 'TEXT',
+            required: false,
+          },
+        ],
+      })
+      .expect(201);
+    const { object } = created.body as DraftResponse;
+    const definition = '/object-definitions/' + object.id;
+    const permitted = await api(adminCookie, 'put', definition + '/permissions')
+      .send({
+        expectedVersion: object.version,
+        canCreate: true,
+        canRead: true,
+        canImport: true,
+        canUpdate: true,
+        canDelete: false,
+        readScope: 'OWN',
+        updateScope: 'OWN',
+        fields: {
+          journal_name: 'EDIT',
+          journal_date: 'EDIT',
+          admin_confirmation: 'READ_ONLY',
+          final_rating: 'READ_ONLY',
+        },
+      })
+      .expect(200);
+    await api(adminCookie, 'post', definition + '/publications')
+      .send({
+        expectedVersion: (permitted.body as DraftResponse).object.version,
+      })
+      .expect(201);
+
+    const records = '/objects/journal/records';
+    const entry = { journal_name: '合成样刊', journal_date: '2026-10-28' };
+    const review = { admin_confirmation: '已确认', final_rating: 'A' };
+    const submitted = await api(employeeCookie, 'post', records)
+      .send({ values: entry })
+      .expect(201);
+    const { id, version, ownerMemberId } = submitted.body as RecordResponse;
+    expect(ownerMemberId).toBe(fixture.employeeMemberId);
+    const detail = records + '/' + id;
+    const rows = Object.entries(review).map(([field, value], i) => ({
+      rowNumber: i + 2,
+      values: { ...entry, [field]: value },
+    }));
+    for (const { values } of rows) {
+      await api(employeeCookie, 'patch', detail)
+        .send({ version, values })
+        .expect(403);
+    }
+    for (const dryRun of [true, false]) {
+      const result = await api(employeeCookie, 'post', records + '/import')
+        .send({ rows, dryRun })
+        .expect(201);
+      expect(result.body).toMatchObject({
+        created: 0,
+        failed: 2,
+        items: Object.keys(review).map((field) => ({
+          status: 'FAILED',
+          error: { code: 'FIELD_READ_ONLY', fields: [field] },
+        })),
+      });
+    }
+    expect(
+      await adminDatabase.record.count({
+        where: { tenantId: fixture.tenantId, objectId: object.id },
+      }),
+    ).toBe(1);
+    await api(adminCookie, 'patch', detail)
+      .send({ version, values: review })
+      .expect(200);
+    const viewed = await api(employeeCookie, 'get', detail).expect(200);
+    expect(viewed.body).toMatchObject({
+      version: version + 1,
+      values: { ...entry, ...review },
+    });
+    const changes = await adminDatabase.auditLog.findMany({
+      where: {
+        tenantId: fixture.tenantId,
+        resourceId: id,
+        action: 'record.updated',
+      },
+      select: { actorId: true, after: true },
+    });
+    expect(changes).toMatchObject([
+      { actorId: fixture.adminUserId, after: { values: review } },
+    ]);
   });
 
   it('configures, publishes and then serves an object employees can use', async () => {
@@ -466,6 +595,7 @@ async function provision(database: PrismaClient): Promise<Fixture> {
     adminCookie: `crm_session=${adminToken}`,
     employeeCookie: `crm_session=${employeeToken}`,
     employeeMemberId: employeeMember.id,
+    adminUserId: adminUser.id,
   };
 }
 
