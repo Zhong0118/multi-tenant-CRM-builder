@@ -163,8 +163,8 @@ describe('workspace files', () => {
     expect(file).toMatchObject({
       versionNumber: 2,
       parseStatus: 'UNSUPPORTED',
-      versions: expect.any(Array),
     });
+    expect(file.versions).toBeInstanceOf(Array);
     expect(file.versions).toHaveLength(2);
     await absent(employee, id);
     expect((await page(employee)).total).toBe(0);

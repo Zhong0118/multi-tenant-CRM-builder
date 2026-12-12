@@ -4,7 +4,7 @@ import { AuthService } from '../src/modules/auth/auth.service';
 import { SessionService } from '../src/modules/auth/session.service';
 import type { DatabaseService } from '../src/infrastructure/database/database.service';
 import { createDatabaseClient } from '@crm/database';
-import type { PrismaClient } from '@crm/database';
+import { assertIsolatedTestDatabase } from './helpers/isolated-database';
 import type { PasswordHasher } from '../src/modules/auth/password-hasher';
 import type { VerificationSender } from '../src/infrastructure/verification/verification-sender';
 import type { RateLimiter } from '../src/infrastructure/rate-limit/rate-limiter';
@@ -14,6 +14,7 @@ const runtimeUrl = process.env.TEST_DATABASE_URL;
 if (!adminUrl || !runtimeUrl)
   throw new Error('TEST_DATABASE_ADMIN_URL and TEST_DATABASE_URL are required');
 
+assertIsolatedTestDatabase(runtimeUrl, adminUrl);
 const admin = createDatabaseClient(adminUrl);
 const runtime = createDatabaseClient(runtimeUrl);
 const repository = new PrismaAuthRepository({
@@ -26,11 +27,11 @@ const sessions = new SessionService(
   () => 'integration-session-token',
   repository,
 );
-const sender: VerificationSender = { send: async () => undefined };
-const limiter: RateLimiter = { consume: async () => undefined };
+const sender: VerificationSender = { send: () => Promise.resolve() };
+const limiter: RateLimiter = { consume: () => Promise.resolve() };
 const hasher: PasswordHasher = {
-  hash: async (value) => `hash:${value}`,
-  verify: async (value, candidate) => value === `hash:${candidate}`,
+  hash: (value) => Promise.resolve(`hash:${value}`),
+  verify: (value, candidate) => Promise.resolve(value === `hash:${candidate}`),
 };
 const clock = () => new Date();
 const service = new AuthService(
@@ -46,8 +47,7 @@ const service = new AuthService(
 const phone = `+86139${String(Date.now()).slice(-8)}`;
 const hashCode = (code: string) =>
   createHash('sha256').update(code).digest('hex');
-let challengeIds: string[] = [];
-let userId: string | undefined;
+const challengeIds: string[] = [];
 
 beforeAll(async () => {
   await admin.$executeRaw`SELECT 1`;
@@ -129,7 +129,7 @@ describe('AuthService persistence with PostgreSQL repository', () => {
     for (let attempt = 1; attempt <= 5; attempt += 1) {
       await expect(registration()).rejects.toMatchObject({
         code: 'VERIFICATION_INVALID',
-        getStatus: expect.any(Function),
+        getStatus: expect.any(Function) as unknown,
       });
       const persisted = await admin.verificationChallenge.findUniqueOrThrow({
         where: { id: challenge.id },
@@ -202,13 +202,10 @@ describe('AuthService persistence with PostgreSQL repository', () => {
         isPlatformAdmin: false,
       },
     });
-    userId = verifiedUser.id;
     const challenge = await createChallenge('RESET_PASSWORD');
     const failingHasher: PasswordHasher = {
       ...hasher,
-      hash: async () => {
-        throw new Error('simulated business write failure');
-      },
+      hash: () => Promise.reject(new Error('simulated business write failure')),
     };
     const failingService = new AuthService(
       repository,
@@ -248,6 +245,5 @@ describe('AuthService persistence with PostgreSQL repository', () => {
         .passwordHash,
     ).toBe('hash:new');
     await admin.user.delete({ where: { id: verifiedUser.id } });
-    userId = undefined;
   });
 });

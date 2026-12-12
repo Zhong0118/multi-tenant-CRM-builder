@@ -139,13 +139,17 @@ describe('in-app notifications HTTP with real PostgreSQL and crm_app RLS', () =>
       VALUES (${f.tenantA.id}::uuid,${f.admin.memberId}::uuid,'AI_QUOTA_80','2026-11'),
              (${f.tenantA.id}::uuid,${f.admin.memberId}::uuid,'AI_QUOTA_100','2026-11')`;
     const alerts = json<Inbox>(await get('', f.admin).expect(200)).items;
-    expect(alerts.map(item => item.kind).sort()).toEqual(['AI_QUOTA_100','AI_QUOTA_80']);
+    expect(alerts.map((item) => item.kind).sort()).toEqual([
+      'AI_QUOTA_100',
+      'AI_QUOTA_80',
+    ]);
     for (const item of alerts) {
       expect(item.message).not.toContain('null');
       expect(item.canOpen).toBe(true);
-      expect((await get('/'+item.id+'/target',f.admin).expect(200)).body.href)
-        .toBe('/workspace/'+f.tenantA.code+'/settings/ai');
-      await get('/'+item.id+'/target',f.employee).expect(404);
+      expect(
+        (await get('/' + item.id + '/target', f.admin).expect(200)).body,
+      ).toHaveProperty('href', '/workspace/' + f.tenantA.code + '/settings/ai');
+      await get('/' + item.id + '/target', f.employee).expect(404);
     }
     expect((await inbox()).items).toHaveLength(0);
   });
