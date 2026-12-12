@@ -24,11 +24,11 @@
 
 - **跟进和交接**　从[待办](docs/screenshots/follow-ups.png)进入[记录动态](docs/screenshots/record-detail.png)，跟进结果与原记录关联。公海预览限制沟通历史，领取后重新核验。停用成员前可交接负责记录和未完工作。
 - **一张表，多种用法**　[业务表设计器](docs/screenshots/designer.png)管理表单顺序、列表、权限和流程。员工可从[业务列表](docs/screenshots/records.png)搜索、筛选、保存个人视图，按授权进行批量操作和导入导出。
-- **可追查的指标**　[工作台配置](docs/screenshots/builder.png)支持指标、趋势、状态分布、排行和记录列表。[数据分析](docs/screenshots/statistics.png)复用已发布定义和当前权限。只有联动时段的指标支持上期对比，明细最多列最近更新的 20 条。
+- **可追查的指标**　[工作台配置](docs/screenshots/builder.png)支持指标、趋势、状态分布、排行和记录列表。[数据分析](docs/screenshots/statistics.png)复用已发布定义和当前权限。只有联动时段的指标支持上期对比。可逐页核对匹配记录，每页重新检查权限。在同一标签页打开记录后，返回时保留时段和页码。
 
-![本期预计金额、上期对比、时区与组成金额的商机](docs/screenshots/details.png)
+![近 30 天预计金额、上期对比、时区与第 2 页商机明细](docs/screenshots/details.png)
 
-截图来自本机运行的 Web、API 和隔离 PostgreSQL，全部使用合成数据。[复现演示](docs/guides/local-development.md#复现产品演示) · [手机视口](docs/screenshots/employee-mobile.png) · [指标口径](docs/guides/workbench-sales-metrics.md)
+截图来自本机运行的 Web、API 和隔离 PostgreSQL，全部使用合成数据。[复现演示](docs/guides/local-development.md#复现产品演示) · [分页样本](docs/audits/product-renewal/README.md#操作结果) · [手机工作台](docs/screenshots/employee-mobile.png) · [手机明细](docs/screenshots/metric-mobile.png) · [指标口径](docs/guides/workbench-sales-metrics.md)
 
 ## 技术结构
 
@@ -69,6 +69,6 @@ pnpm build
 
 ## 当前边界与下一步
 
-优先验证存量企业的字段映射、历史数据和回收期限，扩大筛选、导入及经营查询的容量测试，补齐数据库与文件卷的一致恢复演练。平台操作记录目前聚焦模板应用。AI、邮件、短信与电话保留已有接入，真实供应商送达、计费与可用性需在目标环境单独验证。
+上线前可用[只读核对工具](docs/guides/offline-tenant-review.md)检查企业副本中的字段映射、历史归属与公海期限。已有[导入与筛选实测](docs/audits/product-renewal/business.md)和[数据库、附件与头像恢复演练](docs/deployment/internal-trial-runbook.md#backup-and-restore-drill)。业务口径、目标容量与恢复时间仍需在企业批准的环境签收。平台操作记录目前聚焦模板应用。AI、邮件、短信与电话保留已有接入，真实供应商送达、计费与可用性需在目标环境单独验证。
 
 [本轮整改与后续路线](docs/audits/product-renewal/README.md) · [试运行与恢复](docs/deployment/internal-trial-runbook.md) · [正式域名操作记录](docs/deployment/official-domain-runbook.md)
