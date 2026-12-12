@@ -2,6 +2,7 @@
 
 import {
   useCallback,
+  useEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -95,8 +96,33 @@ export function ProductDemo() {
 
   const touch = useCallback(() => setTouched(true), []);
 
+  // A linked tab can be last in the vertical list. Keep the entire example
+  // in view, including its header, on both initial visits and in-page jumps.
+  useEffect(() => {
+    function openLinkedScenario() {
+      const index = SCENARIOS.findIndex(
+        ({ id }) => window.location.hash === `#scenario-tab-${id}`,
+      );
+      if (index < 0) return;
+      setActive(index);
+      const tab = tabRefs.current[index];
+      tab?.focus({ preventScroll: true });
+      tab?.parentElement?.scrollIntoView?.({ block: "start" });
+    }
+    openLinkedScenario();
+    window.addEventListener("hashchange", openLinkedScenario);
+    return () => window.removeEventListener("hashchange", openLinkedScenario);
+  }, []);
+
   const select = (index: number, focus = false) => {
     const next = (index + SCENARIOS.length) % SCENARIOS.length;
+    if (window.location.hash === `#scenario-tab-${scenario.id}`) {
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `#scenario-tab-${SCENARIOS[next].id}`,
+      );
+    }
     setActive(next);
     if (focus) tabRefs.current[next]?.focus();
   };

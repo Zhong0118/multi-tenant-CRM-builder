@@ -1,3 +1,8 @@
 "use client";
 
-export { ArrowRightOutlined, PlayCircleOutlined } from "@ant-design/icons";
+export {
+  ArrowRightOutlined,
+  PlayCircleOutlined,
+  TableOutlined,
+} from "@ant-design/icons";
+export { AiSparkIcon } from "@/components/icons/ai-spark-icon";

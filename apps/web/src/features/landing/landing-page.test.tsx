@@ -6,6 +6,7 @@ import { LandingPage } from "./landing-page";
 
 afterEach(() => {
   vi.useRealTimers();
+  window.history.replaceState(null, "", "/");
 });
 
 const panel = (id: string) => document.getElementById(`scenario-panel-${id}`)!;
@@ -32,7 +33,14 @@ describe("LandingPage", () => {
         expect(["/", "/login", "/register"]).toContain(href);
       }
     }
-    for (const label of ["产品", "使用场景", "常见问题"]) {
+    for (const label of [
+      "产品",
+      "业务表",
+      "AI 助手",
+      "使用场景",
+      "如何开通",
+      "常见问题",
+    ]) {
       expect(
         within(screen.getByRole("navigation", { name: "页面导航" })).getByRole(
           "link",
@@ -40,6 +48,30 @@ describe("LandingPage", () => {
         ),
       ).toBeInTheDocument();
     }
+  });
+
+  it("opens a linked AI example, including after navigating away and following the same link", () => {
+    window.history.replaceState(null, "", "/#scenario-tab-ai");
+    render(<LandingPage />);
+    expect(panel("ai")).toBeVisible();
+    expect(tab("ai")).toHaveFocus();
+    expect(screen.getByRole("link", { name: "试试 AI 助手" })).toHaveAttribute(
+      "href",
+      "#scenario-tab-ai",
+    );
+    fireEvent.click(tab("team"));
+    expect(window.location.hash).toBe("#scenario-tab-team");
+    for (const name of ["体验 AI 跟进示例", "试试导入客户名单"]) {
+      const hash = screen.getByRole("link", { name }).getAttribute("href")!;
+      window.history.pushState(null, "", hash);
+      fireEvent(window, new HashChangeEvent("hashchange"));
+      expect(document.querySelector(hash)).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      expect(document.querySelector(hash)).toHaveFocus();
+    }
+    expect(panel("import")).toBeVisible();
   });
 
   it("previews workspace screenshots independently of the practice scenarios", () => {

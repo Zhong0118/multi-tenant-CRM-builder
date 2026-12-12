@@ -7,7 +7,7 @@ import { NAV_LINKS } from "./content";
 import { LogoMark } from "./logo-mark";
 import styles from "./landing.module.css";
 
-const WIDE = "(min-width: 760px)";
+const WIDE = "(min-width: 900px)";
 
 export function LandingNav() {
   const [open, setOpen] = useState(false);

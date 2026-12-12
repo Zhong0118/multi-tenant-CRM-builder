@@ -23,6 +23,7 @@
 }
 .tabs {
   position: relative;
+  scroll-margin-top: calc(var(--nav-height) + 24px);
   display: flex;
   gap: 6px;
   padding: 4px 4px 6px;

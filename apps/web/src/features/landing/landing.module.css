@@ -119,9 +119,13 @@
   border-color: var(--rule-strong);
   background: var(--paper);
 }
+.buttonSecondary svg {
+  color: var(--color-ai);
+  font-size: 19px;
+}
 .buttonSecondary:hover {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
+  border-color: var(--color-ai);
+  color: var(--color-ai);
 }
 :is(.buttonPrimary, .buttonSecondary):active {
   transform: scale(0.97);
@@ -295,7 +299,7 @@
   padding: 16px var(--gutter) 22px;
 }
 
-@media (max-width: 759px) {
+@media (max-width: 899px) {
   .navLinks,
   .navRegister {
     display: none;
@@ -319,7 +323,7 @@
     display: inline-flex;
   }
 }
-@media (min-width: 760px) {
+@media (min-width: 900px) {
   .menuPanel {
     display: none;
   }
@@ -368,6 +372,82 @@
 }
 .actions .buttonPrimary svg {
   font-size: 19px;
+}
+.feature {
+  --accent: var(--color-primary-hover);
+  border-top: 1px solid var(--rule);
+  padding-block: clamp(44px, 5vw, 76px);
+}
+.featureLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.62fr);
+  gap: clamp(32px, 5vw, 72px);
+  align-items: center;
+}
+.ai {
+  --accent: var(--color-ai);
+  border-color: var(--color-ai-border);
+  background: color-mix(in srgb, var(--color-ai-soft) 55%, var(--paper));
+}
+.ai .featureLayout {
+  grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr);
+}
+.ai .copy {
+  order: 1;
+}
+.copy .label,
+.copy a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 600;
+}
+.label svg {
+  font-size: 19px;
+}
+.copy h2 {
+  margin-block: 9px 24px;
+  font-size: clamp(26px, 2.7vw, 36px);
+}
+.copy dl {
+  display: grid;
+  gap: 16px;
+}
+.copy dt {
+  font-weight: 600;
+}
+.copy dd {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.65;
+}
+.copy a {
+  min-height: 44px;
+  margin-top: 12px;
+}
+.copy a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (max-width: 959px) {
+  .featureLayout,
+  .ai .featureLayout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    max-width: 792px;
+  }
+  .ai .copy {
+    order: initial;
+  }
+  .copy dl {
+    gap: 10px;
+  }
+  .copy h2 {
+    margin-block: 6px 16px;
+  }
 }
 .section,
 .start {
@@ -530,7 +610,7 @@
   font-size: 12px;
 }
 
-@media (max-width: 899px) {
+@media (min-width: 900px) and (max-width: 1059px) {
   .navInner {
     gap: 18px;
   }
@@ -561,7 +641,7 @@
   }
   .actions a {
     min-height: 44px;
-    padding-inline: 16px;
+    padding-inline: clamp(10px, 3.6vw, 16px);
     font-size: 15px;
   }
   .hero {

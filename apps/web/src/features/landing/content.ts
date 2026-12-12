@@ -4,8 +4,11 @@ export const COMPANY = "山东百杰网络科技有限公司";
 
 export const NAV_LINKS = [
   { href: "#product", label: "产品" },
+  { href: "#tables", label: "业务表" },
+  { href: "#ai", label: "AI 助手" },
   { href: "#journey", label: "业务流程" },
   { href: "#scenarios", label: "使用场景" },
+  { href: "#start", label: "如何开通" },
   { href: "#faq", label: "常见问题" },
 ] as const;
 
