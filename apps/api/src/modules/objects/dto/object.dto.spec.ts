@@ -2,15 +2,50 @@ import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
 
 import {
+  DefaultViewDto,
   DefaultViewSortDto,
   CreateFieldDefinitionDto,
   CreateObjectDefinitionDto,
   EmployeePermissionsDto,
   ExpectedVersionDto,
   UpdateFieldDefinitionDto,
+  UpdateObjectDefinitionDto,
 } from './object.dto';
 
 describe('object configuration DTOs', () => {
+  it('accepts legacy keys in references but keeps new field keys lowercase', async () => {
+    const expectedVersion = 1;
+    for (const dto of [
+      plainToInstance(UpdateObjectDefinitionDto, {
+        expectedVersion,
+        titleFieldKey: 'displayName',
+      }),
+      plainToInstance(UpdateFieldDefinitionDto, {
+        expectedVersion,
+        fieldKey: 'closeDate',
+      }),
+      plainToInstance(DefaultViewDto, {
+        expectedVersion,
+        name: '商机',
+        columnFieldKeys: ['displayName', 'closeDate'],
+        searchFieldKeys: ['displayName'],
+        sort: { field: 'closeDate', direction: 'asc' },
+      }),
+    ]) {
+      expect(await validate(dto)).toEqual([]);
+    }
+    const field = plainToInstance(CreateFieldDefinitionDto, {
+      expectedVersion,
+      fieldKey: 'closeDate',
+      label: '日期',
+      type: 'DATE',
+      required: false,
+    });
+    expect((await validate(field)).map((error) => error.property)).toEqual([
+      'fieldKey',
+    ]);
+  });
+
   it.each(['business_date', 'signDate'])(
     'accepts business field %s sorting and a boolean date interpretation setting',
     async (sortField) => {

@@ -4,7 +4,8 @@ import {
   type PoolOrigin,
   type PoolQuality,
 } from '../record-ownership';
-import { Type } from 'class-transformer';
+import { FIELD_KEY_REFERENCE_PATTERN } from '../../objects/object-code';
+import { Transform, Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
@@ -114,9 +115,14 @@ export class RecordListQueryDto {
       'Personal visible field keys for this list or export. Hidden fields are ignored. Omit to use the published default list columns.',
   })
   @IsOptional()
+  // A single repeated query parameter arrives as a string in Express.
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? [value] : value,
+  )
   @IsArray()
   @ArrayUnique()
-  @Matches(/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/, { each: true })
+  @Matches(FIELD_KEY_REFERENCE_PATTERN, { each: true })
+  @MaxLength(64, { each: true })
   columns?: string[];
 }
 

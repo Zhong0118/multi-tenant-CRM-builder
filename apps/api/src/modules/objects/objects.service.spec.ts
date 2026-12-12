@@ -934,6 +934,51 @@ describe('ObjectsService', () => {
     });
   });
 
+  it('preserves the exact key of a legacy field during field and search edits', async () => {
+    const { service, store } = fixture();
+    const draft = await createPublishableDraft(service);
+    const legacy = {
+      ...draft.fields[0],
+      id: 'legacy',
+      fieldKey: 'contactName',
+    };
+    store.objects[0].fields.push(legacy);
+    const updated = await service.updateField(
+      admin,
+      draft.object.id,
+      legacy.id,
+      {
+        expectedVersion: draft.object.version,
+        fieldKey: legacy.fieldKey,
+        label: '联系人',
+      },
+      meta,
+    );
+    expect(updated.fields[1].fieldKey).toBe(legacy.fieldKey);
+    await expect(
+      service.updateField(
+        admin,
+        draft.object.id,
+        legacy.id,
+        { expectedVersion: updated.object.version, fieldKey: 'newKey' },
+        meta,
+      ),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    const saved = await service.updateDefaultView(
+      admin,
+      draft.object.id,
+      {
+        expectedVersion: updated.object.version,
+        name: '全部线索',
+        columnFieldKeys: ['name', legacy.fieldKey],
+        searchFieldKeys: [legacy.fieldKey],
+        sort: { field: 'updatedAt', direction: 'desc' },
+      },
+      meta,
+    );
+    expect(saved.defaultView?.searchFieldKeys).toEqual([legacy.fieldKey]);
+  });
+
   it('stores explicit extra search fields on the default view', async () => {
     const { service } = fixture();
     let draft = await createPublishableDraft(service);

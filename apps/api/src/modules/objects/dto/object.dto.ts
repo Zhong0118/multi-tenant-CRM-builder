@@ -1,4 +1,4 @@
-import { FIELD_KEY_PATTERN } from '../object-code';
+import { FIELD_KEY_PATTERN, FIELD_KEY_REFERENCE_PATTERN } from '../object-code';
 import { Type } from 'class-transformer';
 import {
   ApiProperty,
@@ -163,7 +163,8 @@ export class UpdateObjectDefinitionDto extends ExpectedVersionDto {
 
   @ApiPropertyOptional()
   @IsOptional()
-  @Matches(FIELD_KEY_PATTERN)
+  @Matches(FIELD_KEY_REFERENCE_PATTERN)
+  @MaxLength(64)
   titleFieldKey?: string;
 }
 
@@ -355,7 +356,8 @@ export class InitialFieldDefinitionDto extends OmitType(
 export class UpdateFieldDefinitionDto extends ExpectedVersionDto {
   @ApiPropertyOptional()
   @IsOptional()
-  @Matches(FIELD_KEY_PATTERN)
+  @Matches(FIELD_KEY_REFERENCE_PATTERN)
+  @MaxLength(64)
   fieldKey?: string;
 
   @ApiPropertyOptional()
@@ -445,7 +447,8 @@ export class DefaultViewDto extends ExpectedVersionDto {
   @ApiProperty({ type: String, isArray: true })
   @IsArray()
   @ArrayUnique()
-  @Matches(FIELD_KEY_PATTERN, { each: true })
+  @Matches(FIELD_KEY_REFERENCE_PATTERN, { each: true })
+  @MaxLength(64, { each: true })
   columnFieldKeys!: string[];
 
   @ApiPropertyOptional({
@@ -457,7 +460,8 @@ export class DefaultViewDto extends ExpectedVersionDto {
   @IsOptional()
   @IsArray()
   @ArrayUnique()
-  @Matches(FIELD_KEY_PATTERN, { each: true })
+  @Matches(FIELD_KEY_REFERENCE_PATTERN, { each: true })
+  @MaxLength(64, { each: true })
   searchFieldKeys?: string[];
 
   @ApiProperty()

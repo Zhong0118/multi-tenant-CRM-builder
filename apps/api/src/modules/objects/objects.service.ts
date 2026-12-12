@@ -383,11 +383,11 @@ export class ObjectsService {
         ) {
           throw validationError('type', '字段发布后不能修改类型。');
         }
-        if (input.fieldKey !== undefined) {
-          const fieldKey = normalizeFieldKey(input.fieldKey);
-          if (publishedType && fieldKey !== field.fieldKey) {
+        if (input.fieldKey !== undefined && input.fieldKey !== field.fieldKey) {
+          if (publishedType) {
             throw validationError('fieldKey', '字段发布后不能修改字段键。');
           }
+          const fieldKey = requireNewFieldKey(input.fieldKey);
           if (
             draft.fields.some(
               (candidate) =>
@@ -828,7 +828,10 @@ function normalizeObjectCode(value: string): string {
 }
 
 function normalizeFieldKey(value: string): string {
-  const fieldKey = value.trim().toLowerCase();
+  return requireNewFieldKey(value.trim().toLowerCase());
+}
+
+function requireNewFieldKey(fieldKey: string): string {
   if (!FIELD_KEY_PATTERN.test(fieldKey)) {
     throw validationError('fieldKey', '仅支持小写字母、数字和下划线。');
   }
@@ -839,7 +842,7 @@ function normalizeSearchFieldKeys(
   value: string[] | undefined,
   fields: PublicationDraftField[],
 ): string[] {
-  const requested = [...new Set((value ?? []).map(normalizeFieldKey))];
+  const requested = [...new Set(value)];
   const active = new Map(
     fields
       .filter((field) => field.status === 'ACTIVE')
