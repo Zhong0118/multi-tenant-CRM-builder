@@ -1,5 +1,6 @@
 "use client";
 
+import type { operations } from "@crm/contracts";
 import { toApiError } from "@/lib/api/api-error";
 import { browserApiClient } from "@/lib/api/browser-client";
 import {
@@ -19,7 +20,7 @@ const PUBLICATION_PATH = `${DASHBOARD_PATH}/publications` as const;
 export async function loadMetricRecords(
   tenantCode: string,
   dashboardCode: string,
-  query: { from: string; to: string; widgetId: string; publicationId: string },
+  query: operations["DashboardsController_metricRecords"]["parameters"]["query"],
   signal: AbortSignal,
 ) {
   const result = await browserApiClient.GET(`${DASHBOARD_PATH}/metric-records`, {

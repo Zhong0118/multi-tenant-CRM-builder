@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Drawer, Skeleton } from "antd";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
+import { OVERLAY_SIZE } from "@/components/feedback/overlay-size";
+import { toApiError } from "@/lib/api/api-error";
 import { sourceRecordHref } from "@/features/records/source-navigation";
 import { loadMetricRecords } from "./dashboard-api";
 import type {
@@ -16,6 +18,7 @@ import {
   dashboardMeasureLabel,
   formatDashboardValue,
 } from "./dashboard-value-format";
+import { workbenchPeriodHref } from "./workbench-period";
 import styles from "./dashboard-analysis.module.css";
 
 type MetricDetailsProps = {
@@ -27,7 +30,30 @@ type MetricDetailsProps = {
 };
 
 export function MetricDetails(props: MetricDetailsProps) {
-  const [open, setOpen] = useState(false);
+  const client = useQueryClient();
+  const pathname = usePathname();
+  const search = useSearchParams().toString();
+  // Pin rolling periods to the exact instants the user inspected.
+  const source = workbenchPeriodHref(`${pathname}?${search}`, props.period);
+  const returnKey = useMemo(
+    () => [
+      "workspace",
+      props.tenantCode,
+      "metric-return",
+      source,
+      props.publicationId,
+      props.widget.id,
+    ],
+    [props.tenantCode, source, props.publicationId, props.widget.id],
+  );
+  // A short-lived, single-use return marker. Never cache rows for navigation.
+  const [cursors, setCursors] = useState<string[] | null>(
+    () => client.getQueryData<string[]>(returnKey) ?? null,
+  );
+  useEffect(() => {
+    client.removeQueries({ queryKey: returnKey, exact: true });
+  }, [client, returnKey]);
+  const open = cursors !== null;
   return (
     <>
       <button
@@ -35,18 +61,26 @@ export function MetricDetails(props: MetricDetailsProps) {
         type="button"
         aria-label={`查看${props.widget.title}明细`}
         aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
+        onClick={() => setCursors([])}
       >
         查看明细
       </button>
       <Drawer
         title={`${props.widget.title} · 记录明细`}
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={() => setCursors(null)}
         destroyOnHidden
-        size={460}
+        size={OVERLAY_SIZE.narrow}
       >
-        {open ? <MetricRecords {...props} /> : null}
+        {open ? (
+          <MetricRecords
+            {...props}
+            source={source}
+            cursors={cursors}
+            changePage={setCursors}
+            rememberPage={() => client.setQueryData(returnKey, cursors)}
+          />
+        ) : null}
       </Drawer>
     </>
   );
@@ -58,11 +92,25 @@ function MetricRecords({
   publicationId,
   period: { from, to, timezone },
   widget,
-}: MetricDetailsProps) {
-  const pathname = usePathname();
-  const search = useSearchParams().toString();
-  const source = `${pathname}${search ? `?${search}` : ""}`;
-  const query = { from, to, widgetId: widget.id, publicationId };
+  source,
+  cursors,
+  changePage,
+  rememberPage,
+}: MetricDetailsProps & {
+  source: string;
+  cursors: string[];
+  changePage: (cursors: string[]) => void;
+  rememberPage: () => void;
+}) {
+  const router = useRouter();
+  const cursor = cursors.at(-1);
+  const query = {
+    from,
+    to,
+    widgetId: widget.id,
+    publicationId,
+    ...(cursor ? { cursor } : {}),
+  };
   const records = useQuery({
     queryKey: ["workspace", tenantCode, "metric-records", dashboardCode, query],
     queryFn: ({ signal }) =>
@@ -72,17 +120,38 @@ function MetricRecords({
     retry: false,
   });
   if (records.isFetching) return <Skeleton active />;
-  if (records.isError || !records.data)
+  if (records.isError || !records.data) {
+    const { status, requestId } = toApiError(records.error);
+    const unavailable = [401, 403, 404].includes(status);
+    const expired = status === 400 && cursor;
     return (
       <Alert
         type="error"
         showIcon
-        title="明细暂时无法加载"
-        description="若工作台版本或权限已变更，请刷新页面。"
-        action={<Button onClick={() => void records.refetch()}>重试</Button>}
+        title={
+          unavailable
+            ? "工作台版本或访问权限已变更"
+            : expired
+              ? "翻页位置已失效"
+              : "明细暂时无法加载"
+        }
+        description={
+          requestId !== "req_unknown" ? `请求编号 ${requestId}` : undefined
+        }
+        action={
+          unavailable ? (
+            <Button onClick={() => router.refresh()}>刷新页面</Button>
+          ) : expired ? (
+            <Button onClick={() => changePage([])}>返回第一页</Button>
+          ) : (
+            <Button onClick={() => void records.refetch()}>重试</Button>
+          )
+        }
       />
     );
-  const { items, hasMore } = records.data;
+  }
+  const { items, nextCursor } = records.data;
+  const paged = !!cursor || !!nextCursor;
   const format =
     widget.data.format ?? (widget.source?.money ? "MONEY" : "NUMBER");
   const measure = widget.source
@@ -100,7 +169,7 @@ function MetricRecords({
     ? `${day.format(Date.parse(from))} 至 ${day.format(Date.parse(to) - 1)} · ${timezone}`
     : "不随工作台时段变化";
   return (
-    <>
+    <div className={styles.detailsContent}>
       <section className={styles.metricSummary} aria-label="指标汇总">
         <div>
           <span>
@@ -116,12 +185,12 @@ function MetricRecords({
           <span>日期字段含首尾两天，日期时间字段按实际时段统计</span>
         )}
       </section>
-      <p className={styles.help}>
+      <p className={styles.help} role="status">
         {!items.length
-          ? "当前没有符合该指标条件的记录。"
-          : hasMore
-            ? "仅显示最近更新的 20 条记录"
-            : `共 ${items.length} 条记录，按最近更新排序，最多显示 20 条`}
+          ? cursor
+            ? "记录已变化，本页暂无可见记录。"
+            : "当前没有符合该指标条件的记录。"
+          : `${paged ? "本页" : "共"} ${items.length} 条记录，按最近更新排序`}
       </p>
       {items.length ? (
         <ul className={styles.detailsList}>
@@ -129,6 +198,7 @@ function MetricRecords({
             <li key={record.id}>
               <Link
                 prefetch={false}
+                onNavigate={rememberPage}
                 href={sourceRecordHref(
                   tenantCode,
                   widget.objectCode,
@@ -147,6 +217,25 @@ function MetricRecords({
           ))}
         </ul>
       ) : null}
-    </>
+      {paged && (
+        <nav className={styles.detailsPager} aria-label="明细翻页">
+          <Button
+            disabled={!cursor}
+            onClick={() => changePage(cursors.slice(0, -1))}
+          >
+            上一页
+          </Button>
+          <span data-numeric aria-live="polite">
+            第 {cursors.length + 1} 页
+          </span>
+          <Button
+            disabled={!nextCursor}
+            onClick={() => nextCursor && changePage([...cursors, nextCursor])}
+          >
+            下一页
+          </Button>
+        </nav>
+      )}
+    </div>
   );
 }
