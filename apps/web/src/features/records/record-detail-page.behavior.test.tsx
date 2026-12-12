@@ -550,3 +550,18 @@ it("opens the communication draft in the current record activity area", async ()
   );
   expect(await screen.findByLabelText("沟通原文")).toBeInTheDocument();
 });
+
+it.each([
+  ["/workspace/northwind/statistics?dashboardCode=sales&compare=1", "返回数据分析"],
+  ["/workspace/northwind/follow-ups?status=OVERDUE", "返回跟进待办"],
+  ["/workspace/northwind/dashboards/sales", "返回工作台"],
+])("names the validated source and preserves its URL for %s", (returnTo,label) => {
+  const onClose=vi.fn();
+  render(<QueryClientProvider client={new QueryClient()}>
+    <RecordDetailPage tenantCode="northwind" schema={schema} record={record} onClose={onClose} onChanged={vi.fn()} returnTo={returnTo}/>
+  </QueryClientProvider>);
+  const link = screen.getByRole("link", {name:label});
+  expect(link).toHaveAttribute("href", returnTo);
+  fireEvent.click(link);
+  expect(onClose).toHaveBeenCalledOnce();
+});

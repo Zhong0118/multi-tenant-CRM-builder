@@ -232,7 +232,7 @@ describe("record workspace navigation", () => {
       expect(screen.getByRole("button", { name: "更多操作" })).toBeDisabled();
       expect(screen.queryByRole("button", { name: /^编\s*辑$/ })).not.toBeInTheDocument();
       expect(remove).toHaveBeenCalledTimes(1);
-      fireEvent.click(screen.getByRole("button", { name: "返回列表" }));
+      fireEvent.click(screen.getByRole("button", { name: "返回跟进待办" }));
       expect(router.replace).toHaveBeenCalledWith("/workspace/northwind/follow-ups?status=OPEN&page=1");
       expect(sessionStorage.getItem("crm:source-return-focus")).toBe("/workspace/northwind/follow-ups?status=OPEN&page=1");
     }
