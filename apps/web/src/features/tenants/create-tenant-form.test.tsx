@@ -72,7 +72,7 @@ describe("CreateTenantForm", () => {
         initialization: "BLANK",
       }),
     );
-    expect(screen.getByText(/是空白公司/)).toBeInTheDocument();
+    expect(screen.getByText(/是空白公司.*由平台启用公司，再由公司管理员创建业务表/)).toBeInTheDocument();
     expect(await screen.findByText("公司草稿已创建")).toBeInTheDocument();
     expect(screen.getByText("等待管理员接受邀请")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "查看开通详情" })).toHaveAttribute(

@@ -113,7 +113,7 @@ export function InvitationList({
       </h1>
       <p className={styles.waitingLead}>
         {invited
-          ? "接受后即可进入工作区。"
+          ? "接受邀请后可查看工作空间。新公司需等待平台启用后才能进入。"
           : "把手机号发给公司管理员，邀请会出现在这里。"}
       </p>
       {error ? (

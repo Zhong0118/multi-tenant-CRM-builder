@@ -55,6 +55,7 @@ describe("InvitationList", () => {
     expect(
       screen.getByRole("heading", { name: "你收到了公司邀请" }),
     ).toBeInTheDocument();
+    expect(screen.getByText(/新公司需等待平台启用/)).toBeVisible();
     expect(screen.getByText("星云科技演示公司")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /查看邀请/ })).toHaveAttribute(
       "href",

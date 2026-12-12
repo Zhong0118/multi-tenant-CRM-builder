@@ -412,9 +412,12 @@ describe("WorkspaceHomeView", () => {
       />,
     );
 
-    expect(screen.getByText("还没有业务表")).toBeInTheDocument();
+    expect(screen.getByText("还没有已发布的业务表")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "查看业务表草稿" })).toHaveAttribute(
+      "href", "/workspace/northwind/settings/objects",
+    );
     expect(
-      screen.getAllByRole("link", { name: "创建第一张业务表" })[0],
+      screen.getByRole("link", { name: "创建第一张业务表" }),
     ).toHaveAttribute("href", "/workspace/northwind/settings/objects/new");
     expect(screen.getByRole("link", { name: "用 AI 描述生成" })).toHaveAttribute(
       "href", "/workspace/northwind/settings/objects/ai-builder",
