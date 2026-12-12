@@ -8,6 +8,7 @@ import type { Prisma } from '@crm/database';
 
 import { ApiException } from '../../common/errors/api.exception';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
+import { isPoolPreview } from '../records/record-visibility';
 import type { AuditEvent, DomainAuditCorrelation } from '../audit/audit-event';
 import type { AuditService } from '../audit/audit.service';
 
@@ -57,10 +58,14 @@ export interface FollowUpRecordScope {
 }
 
 export function presentFollowUp(
+  context: TenantContext,
   task: FollowUpTask,
   canManage = true,
   now = new Date(),
 ) {
+  // An assigned task may still be visible after release. Its result belongs
+  // to the record's communication history and follows that stricter boundary.
+  const preview = isPoolPreview(context, task.record);
   return {
     id: task.id,
     assigneeMemberId: task.assigneeMemberId,
@@ -78,20 +83,21 @@ export function presentFollowUp(
     status: task.status,
     version: task.version,
     overdue: task.status === 'OPEN' && task.dueAt < now,
-    canManage,
-    completionResult: task.completionActivity
-      ? {
-          activityId: task.completionActivity.id,
-          activityType: task.completionActivity.activityType,
-          content: task.completionActivity.content,
-          outcome: task.completionActivity.resultKey,
-          actorDisplayName:
-            task.completionActivity.actor?.displayName ??
-            task.completionActivity.actor?.user.displayName ??
-            null,
-          completedAt: task.completedAt!.toISOString(),
-        }
-      : null,
+    canManage: !preview && canManage,
+    completionResult:
+      !preview && task.completionActivity
+        ? {
+            activityId: task.completionActivity.id,
+            activityType: task.completionActivity.activityType,
+            content: task.completionActivity.content,
+            outcome: task.completionActivity.resultKey,
+            actorDisplayName:
+              task.completionActivity.actor?.displayName ??
+              task.completionActivity.actor?.user.displayName ??
+              null,
+            completedAt: task.completedAt!.toISOString(),
+          }
+        : null,
   };
 }
 
@@ -128,7 +134,7 @@ export async function lockFollowUpRecord(
       FOR UPDATE
     `;
   if (!rows.length) throw new ApiException('RECORD_NOT_FOUND', 404);
-  if (rows[0].inPublicPool && context.role !== 'TENANT_ADMIN')
+  if (isPoolPreview(context, rows[0]))
     throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
 }
 
@@ -262,5 +268,5 @@ export async function createFollowUpCommand(
       after,
     );
   }
-  return presentFollowUp(item);
+  return presentFollowUp(context, item);
 }

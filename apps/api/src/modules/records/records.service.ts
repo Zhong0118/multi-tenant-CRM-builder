@@ -13,6 +13,7 @@ import {
 } from './record-list-query';
 import { Inject, Injectable } from '@nestjs/common';
 
+import { isPoolPreview } from './record-visibility';
 import { initialPoolPlacement } from './record-pool-placement';
 import {
   assertAssignableOwner,
@@ -222,7 +223,7 @@ export class RecordsService {
       const result = await store.listRecords(query);
       // Public-pool previews do not expose the previous owner's communication history.
       const activityRecordIds = result.items
-        .filter((record) => canReadActivities(context, record))
+        .filter((record) => !isPoolPreview(context, record))
         .map((record) => record.id);
       const latest = await store.latestActivities(activityRecordIds);
       const activityVisible = new Set(activityRecordIds);
@@ -990,7 +991,7 @@ export class RecordsService {
         recordId,
         'READ',
       );
-      if (!canReadActivities(context, record))
+      if (isPoolPreview(context, record))
         throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403, {
           message: '请先领取公共池记录，再查看沟通历史。',
         });
@@ -1096,13 +1097,6 @@ export class RecordsService {
       },
     );
   }
-}
-
-function canReadActivities(
-  context: TenantContext,
-  record: { inPublicPool?: boolean },
-) {
-  return context.role === 'TENANT_ADMIN' || !record.inPublicPool;
 }
 
 function invalidAggregate(): ApiException {

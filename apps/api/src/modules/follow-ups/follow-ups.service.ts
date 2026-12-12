@@ -8,6 +8,7 @@ import { isISO8601 } from 'class-validator';
 import { ApiException } from '../../common/errors/api.exception';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { PublishedObjectService } from '../objects/published-object.service';
+import { isPoolPreview } from '../records/record-visibility';
 import { validateRecordActivityInput } from '../records/record-command';
 import type {
   CreateFollowUpDto,
@@ -345,7 +346,7 @@ export class FollowUpsService {
     ) {
       throw new ApiException('RECORD_NOT_FOUND', 404);
     }
-    if (record.inPublicPool && context.role !== 'TENANT_ADMIN')
+    if (isPoolPreview(context, record))
       throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
     return {
       objectId: resolved.schema.object.id,
