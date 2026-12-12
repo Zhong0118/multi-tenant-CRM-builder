@@ -155,6 +155,18 @@ describe('Platform tenant API (e2e)', () => {
         });
       });
 
+    const corrections = await platform
+      .get('/api/v1/platform/audit')
+      .query({ tenantId, action: 'platform.tenant.admin_phone_corrected' })
+      .expect(200);
+    expect(corrections.body).toMatchObject({
+      total: 2,
+      items: [
+        { before: null, after: null },
+        { before: null, after: null },
+      ],
+    });
+
     const activeSummary = await platform
       .get('/api/v1/platform/tenants/summary')
       .expect(200);

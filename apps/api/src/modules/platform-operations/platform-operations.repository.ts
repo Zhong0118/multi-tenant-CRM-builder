@@ -11,6 +11,48 @@ import type {
   PlatformOperationItem,
 } from './platform-operations.types';
 
+// A platform operator may also be a tenant member. The platform feed has
+// its own scope, independent of that membership. Restrict before pagination,
+// totals and facets so even event counts cannot reveal company business.
+const platformAuditScope: Prisma.AuditLogWhereInput = {
+  OR: [
+    {
+      tenantId: null,
+      OR: [
+        { action: { in: ['platform.admin.granted', 'account.mail_test'] } },
+        {
+          resourceType: {
+            in: [
+              'business_template',
+              'business_template_version',
+              'ai_plan',
+              'ai_settings',
+              'ai_model_provider',
+              'telephony_plan',
+              'telephony_platform_settings',
+            ],
+          },
+        },
+      ],
+    },
+    {
+      action: {
+        in: [
+          'platform.tenant.created',
+          'platform.tenant.status_changed',
+          'platform.tenant.admin_invitation_renewed',
+          'platform.tenant.admin_phone_corrected',
+          'platform.template.applied',
+          'ai.plan_assigned',
+          'ai.quota_added',
+          'telephony.plan_assigned',
+          'telephony.minutes_added',
+        ],
+      },
+    },
+  ],
+};
+
 @Injectable()
 export class PrismaPlatformOperationsRepository implements PlatformOperationsRepository {
   constructor(private readonly runner: DatabaseContextRunner) {}
@@ -21,7 +63,10 @@ export class PrismaPlatformOperationsRepository implements PlatformOperationsRep
     tenantId?: string,
   ): Promise<PlatformAuditFacets> {
     return this.runner.withUser(actorId, async (transaction) => {
-      const where = tenantId ? { tenantId } : {};
+      const where = {
+        ...platformAuditScope,
+        ...(tenantId ? { tenantId } : {}),
+      };
       const [actions, resourceTypes] = await Promise.all([
         transaction.auditLog.groupBy({
           by: ['action'],
@@ -57,6 +102,7 @@ export class PrismaPlatformOperationsRepository implements PlatformOperationsRep
   ): Promise<PageResult<PlatformAuditItem>> {
     return this.runner.withUser(actorId, async (transaction) => {
       const where: Prisma.AuditLogWhereInput = {
+        ...platformAuditScope,
         ...(query.tenantId ? { tenantId: query.tenantId } : {}),
         ...(query.action
           ? { action: { contains: query.action, mode: 'insensitive' } }
@@ -121,8 +167,15 @@ export class PrismaPlatformOperationsRepository implements PlatformOperationsRep
           action: row.action,
           resourceType: row.resourceType,
           resourceId: row.resourceId,
-          before: row.before,
-          after: row.after,
+          // The correction event is useful, historical phone numbers are not.
+          before:
+            row.action === 'platform.tenant.admin_phone_corrected'
+              ? null
+              : row.before,
+          after:
+            row.action === 'platform.tenant.admin_phone_corrected'
+              ? null
+              : row.after,
           reason: row.reason,
           requestId: row.requestId,
           ip: row.ip,

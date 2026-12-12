@@ -51,12 +51,6 @@ const ACTOR_TYPES = [
   { value: "INTEGRATION", label: "集成服务" },
 ];
 
-/**
- * Every change across the platform as a log people can read, in the same
- * grammar as each company's own audit: who did what to which thing and when,
- * grouped by day; the fields that changed in a side panel, with the complete
- * stored snapshots one click away.
- */
 export function PlatformAuditView({
   data,
   tenants,
@@ -100,7 +94,7 @@ export function PlatformAuditView({
       <PageHeader
         title="日志中心"
         count={data.total}
-        description="平台和各公司的关键变更：谁、在什么时候、对什么做了什么，以及变更前后的内容。"
+        description="查看公司开通、状态、模板应用和平台服务变更。业务记录变更由公司管理员在公司审计中查看。"
       />
       {!facets ? (
         <Alert

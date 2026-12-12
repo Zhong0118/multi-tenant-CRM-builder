@@ -88,6 +88,78 @@ describe('Critical API E2E', () => {
     ).toBe(before);
   });
 
+  it('limits platform operators to operational events, including when they also administer the company', async () => {
+    const server = harness.app.getHttpServer();
+    const workspace = `/api/v1/workspaces/${fixture.tenantA.code}`;
+    const platform = '/api/v1/platform';
+    const tenantId = fixture.tenantA.id;
+    await request(server)
+      .post(`${workspace}/objects/${fixture.object.code}/records`)
+      .set('Cookie', fixture.admin.cookie)
+      .set('Origin', 'http://localhost:3000')
+      .send({ values: { name: 'Private lead', secret: 'Private details' } })
+      .expect(201);
+
+    await request(server)
+      .get(`${platform}/audit`)
+      .set('Cookie', fixture.admin.cookie)
+      .expect(403);
+    await harness.adminDatabase.user.updateMany({
+      where: { id: { in: [fixture.admin.userId, fixture.tenantBAdmin.userId] } },
+      data: { isPlatformAdmin: true },
+    });
+    await request(server)
+      .get(`${workspace}/audit`)
+      .set('Cookie', fixture.tenantBAdmin.cookie)
+      .expect(403);
+    const company = await request(server)
+      .get(`${workspace}/audit?action=record.created`)
+      .set('Cookie', fixture.admin.cookie)
+      .expect(200);
+    expect(company.text).toContain('Private details');
+
+    await request(server)
+      .patch(`${platform}/tenants/${tenantId}/status`)
+      .set('Cookie', fixture.tenantBAdmin.cookie)
+      .set('Origin', 'http://localhost:3000')
+      .send({ status: 'SUSPENDED', reason: 'Requested pause' })
+      .expect(200);
+    for (const actor of [fixture.tenantBAdmin, fixture.admin]) {
+      const list = await request(server)
+        .get(`${platform}/audit`)
+        .query({ tenantId })
+        .set('Cookie', actor.cookie)
+        .expect(200);
+      expect(list.text).not.toContain('Private');
+      expect(list.body).toMatchObject({
+        total: 1,
+        items: [
+          {
+            action: 'platform.tenant.status_changed',
+            before: { status: 'ACTIVE' },
+            after: { status: 'SUSPENDED' },
+            reason: 'Requested pause',
+          },
+        ],
+      });
+      const facets = await request(server)
+        .get(`${platform}/audit/facets`)
+        .query({ tenantId })
+        .set('Cookie', actor.cookie)
+        .expect(200);
+      expect(facets.body).toEqual({
+        actions: [{ value: 'platform.tenant.status_changed', count: 1 }],
+        resourceTypes: [{ value: 'tenant', count: 1 }],
+      });
+      const filtered = await request(server)
+        .get(`${platform}/audit`)
+        .query({ tenantId, action: 'record.created' })
+        .set('Cookie', actor.cookie)
+        .expect(200);
+      expect(filtered.body).toMatchObject({ total: 0, items: [] });
+    }
+  });
+
   it('enforces OWN scope, hidden fields, and optimistic locking on records', async () => {
     const base = `/api/v1/workspaces/${fixture.tenantA.code}/objects/${fixture.object.code}/records`;
 
