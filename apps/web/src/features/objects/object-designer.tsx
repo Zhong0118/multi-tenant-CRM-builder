@@ -763,8 +763,8 @@ export function ObjectDesigner({
                 <div className={styles.fieldListColumn}>
                   <div className={styles.fieldListHeading}>
                     <p className={designer.orderNote}>
-                      <strong>表单顺序</strong>
-                      ：拖动或用键盘调整新建、编辑表单和详情页中的字段顺序。表格的列顺序在
+                      拖动或用键盘调整<strong>新建、编辑表单和详情页中的字段顺序</strong>。
+                      要调整表格列，请前往
                       <Button
                         type="link"
                         size="small"
@@ -773,7 +773,7 @@ export function ObjectDesigner({
                       >
                         列表展示与搜索
                       </Button>
-                      中单独设置。
+                      。
                     </p>
                     {!archived && (
                       <FeatureGate feature="table_builder"><Button href={`/workspace/${tenantCode}/settings/objects/ai-builder?objectId=${objectId}`}>
