@@ -131,6 +131,9 @@ jobs:
       - name: Run workspace tests
         run: pnpm test
 
+      - name: Check recovery point integrity and failure cleanup
+        run: node --test scripts/deployment/recovery-point.test.mjs
+
       - name: Check natural language filter scoring and preview permissions
         run: |
           pnpm --filter @crm/api eval:nl-filter:test

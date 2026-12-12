@@ -38,6 +38,28 @@ count="$(psql -XwqAt "$DRILL_DATABASE_URL" -v ON_ERROR_STOP=1 -c "
   WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'")"
 [[ "$count" == 0 ]] || { echo "drill database is not empty ($count user objects)" >&2; exit 2; }
 
+# pg_restore cannot repair cluster-wide roles. Refuse an unusable or
+# privileged runtime login, including membership of the function owners.
+safe_roles="$(psql -XwqAt "$DRILL_DATABASE_URL" -v ON_ERROR_STOP=1 -c "
+  WITH owners AS (
+    SELECT * FROM pg_roles WHERE rolname IN (
+      'crm_registration_probe', 'crm_pool_reclaimer', 'crm_notification_writer',
+      'crm_ai_writer', 'crm_telephony_writer'
+    )
+  )
+  SELECT EXISTS (
+    SELECT FROM pg_roles app
+    WHERE app.rolname = 'crm_app' AND app.rolcanlogin
+      AND NOT (app.rolsuper OR app.rolbypassrls OR app.rolcreatedb OR app.rolcreaterole OR app.rolreplication)
+      AND NOT EXISTS (
+        SELECT FROM pg_roles r WHERE (r.rolsuper OR r.rolbypassrls OR r.rolcreaterole OR r.oid IN (SELECT oid FROM owners))
+          AND pg_has_role(app.oid, r.oid, 'MEMBER')
+      )
+  ) AND NOT EXISTS (
+    SELECT FROM owners WHERE rolcanlogin OR rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole OR rolreplication
+  )")"
+[[ "$safe_roles" == t ]] || { echo 'drill requires a restricted crm_app login and isolated function owners' >&2; exit 2; }
+
 umask 077
 # Cluster roles must already exist. Preserve object ownership and RLS. An
 # absent role or an invalid dump must not leave a half-restored schema.
