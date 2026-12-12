@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { ConfigProvider } from "antd";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -345,6 +346,10 @@ describe("DashboardBuilder", () => {
       screen.getByRole("button", { name: "编辑组件 第二个指标" }),
     );
     expect(screen.getByLabelText("当前组件")).toHaveValue("第二个指标");
+    expect(screen.getByLabelText("组件宽度 第二个指标")).toHaveFocus();
+    expect(screen.getAllByRole("button", { name: /^删除组件/ })).toHaveLength(
+      1,
+    );
   });
 
   it("saves metadata immediately without saving or publishing a dirty component draft", async () => {
@@ -400,20 +405,38 @@ describe("DashboardBuilder", () => {
     expect(screen.getByText("有未保存修改")).toBeInTheDocument();
   });
 
-  it("selects, copies, and deletes a component without discarding the draft", () => {
+  it("only exposes actions for the selected component and confirms deletion", async () => {
+    // jsdom does not finish the modal's CSS entrance animation.
     render(
-      <DashboardBuilder
-        tenantCode="northwind"
-        dashboardCode="home"
-        initial={initial}
-      />,
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <DashboardBuilder
+          tenantCode="northwind"
+          dashboardCode="home"
+          initial={initial}
+        />
+      </ConfigProvider>,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "添加指标卡" }));
     fireEvent.click(screen.getByRole("button", { name: "复制组件 指标卡 1" }));
     expect(screen.getAllByRole("article", { name: /组件/ })).toHaveLength(2);
 
-    fireEvent.click(screen.getByRole("button", { name: "删除组件 指标卡 2" }));
+    expect(screen.getAllByRole("button", { name: /^复制组件/ })).toHaveLength(
+      1,
+    );
+    expect(
+      screen.queryByRole("button", { name: "删除组件 指标卡 1" }),
+    ).toBeNull();
+    const remove = screen.getByRole("button", { name: "删除组件 指标卡 2" });
+    fireEvent.click(remove);
+    const confirm = await screen.findByRole("dialog");
+    await waitFor(() => expect(confirm).toBeVisible());
+    expect(confirm).toHaveTextContent("从草稿移除「指标卡 2」？");
+    fireEvent.click(screen.getByRole("button", { name: /取\s*消/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getAllByRole("article", { name: /组件/ })).toHaveLength(2);
+    fireEvent.click(remove);
+    fireEvent.click(await screen.findByRole("button", { name: "确认删除" }));
     expect(screen.getAllByRole("article", { name: /组件/ })).toHaveLength(1);
     expect(screen.getByLabelText("当前组件")).toHaveValue("指标卡 1");
   });
@@ -501,7 +524,9 @@ describe("DashboardBuilder", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "添加指标卡" }));
     fireEvent.click(screen.getByRole("button", { name: "添加指标卡" }));
+    fireEvent.click(screen.getByRole("button", { name: "编辑组件 指标卡 1" }));
     fireEvent.click(screen.getByRole("button", { name: "删除组件 指标卡 1" }));
+    fireEvent.click(await screen.findByRole("button", { name: "确认删除" }));
     fireEvent.click(screen.getByRole("button", { name: "添加指标卡" }));
     fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
 
@@ -720,7 +745,7 @@ describe("DashboardBuilder", () => {
     expect(screen.getByLabelText("业务表")).toHaveFocus();
   });
 
-  it("deletes only the removed component's issues", () => {
+  it("deletes only the removed component's issues", async () => {
     const first = metricWidget("metric-first", "第一个指标", 1);
     const second = metricWidget("metric-second", "第二个指标", 2);
     render(
@@ -748,6 +773,7 @@ describe("DashboardBuilder", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "删除组件 第一个指标" }),
     );
+    fireEvent.click(await screen.findByRole("button", { name: "确认删除" }));
 
     expect(
       screen.queryByRole("button", { name: "查看问题 删除时一起移除的问题。" }),

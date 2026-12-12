@@ -15,7 +15,9 @@ import {
   useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { CopyOutlined, DeleteOutlined, EditOutlined } from "@ant-design/icons";
+import { EditOutlined } from "@ant-design/icons";
+import { Modal } from "antd";
+import { useRef } from "react";
 import { WIDGETS } from "./dashboard-widget-library";
 import type {
   DashboardCandidate,
@@ -53,7 +55,11 @@ export function DashboardCanvas({
       coordinateGetter: sortableKeyboardCoordinates,
     }),
   );
+  const widthControl = useRef<HTMLSelectElement>(null);
+  const [modal, modalHolder] = Modal.useModal();
   const ids = widgets.map((widget) => widget.id);
+  const index = selectedId ? ids.indexOf(selectedId) : -1;
+  const selected = widgets[index];
   function dragEnd(event: DragEndEvent) {
     if (!event.over || event.active.id === event.over.id) return;
     const from = ids.indexOf(String(event.active.id));
@@ -62,12 +68,78 @@ export function DashboardCanvas({
   }
   return (
     <main className={styles.canvas} aria-label="工作台画布">
+      {modalHolder}
       <div className={styles.canvasHeading}>
         <span>草稿画布</span>
-        <small>
-          与发布后的布局一致：宽屏四列，较窄时两列，手机一列 · 拖动或用 ↑↓
-          调整顺序
-        </small>
+        <small>选择组件调整宽度和顺序，也可拖动手柄排序</small>
+        {selected ? (
+          <div
+            className={styles.selectionTools}
+            role="group"
+            aria-label={`${selected.title} 组件操作`}
+          >
+            <strong title={selected.title}>
+              {String(index + 1).padStart(2, "0")} · {selected.title}
+            </strong>
+            <select
+              ref={widthControl}
+              aria-label={`组件宽度 ${selected.title}`}
+              value={selected.width}
+              onChange={(event) =>
+                onWidth(
+                  selected.id,
+                  event.target.value as DashboardWidgetDraft["width"],
+                )
+              }
+            >
+              <option value="QUARTER">1/4 宽</option>
+              <option value="HALF">1/2 宽</option>
+              <option value="FULL">整行</option>
+            </select>
+            <button
+              type="button"
+              aria-label={`上移组件 ${selected.title}`}
+              disabled={index === 0}
+              onClick={() => onMove(index, index - 1)}
+            >
+              上移
+            </button>
+            <button
+              type="button"
+              aria-label={`下移组件 ${selected.title}`}
+              disabled={index === widgets.length - 1}
+              onClick={() => onMove(index, index + 1)}
+            >
+              下移
+            </button>
+            <button
+              type="button"
+              aria-label={`复制组件 ${selected.title}`}
+              onClick={() => onCopy(selected.id)}
+            >
+              复制
+            </button>
+            <button
+              type="button"
+              data-danger
+              aria-label={`删除组件 ${selected.title}`}
+              aria-haspopup="dialog"
+              onClick={() => {
+                modal.confirm({
+                  title: `从草稿移除「${selected.title}」？`,
+                  content: "已发布的工作台会保持原样，直到下次发布。",
+                  okText: "确认删除",
+                  cancelText: "取消",
+                  okButtonProps: { danger: true },
+                  focusable: { autoFocusButton: "cancel" },
+                  onOk: () => onDelete(selected.id),
+                });
+              }}
+            >
+              删除
+            </button>
+          </div>
+        ) : null}
       </div>
       {widgets.length ? (
         <DndContext
@@ -92,17 +164,15 @@ export function DashboardCanvas({
                   }
                   widget={widget}
                   index={index}
-                  total={widgets.length}
                   selected={selectedId === widget.id}
                   issues={issues.filter((issue) =>
                     issue.path.startsWith(`widgets[${index}]`),
                   )}
-                  onSelect={onSelect}
+                  onSelect={(keyboard) => {
+                    onSelect(widget.id);
+                    if (keyboard) widthControl.current?.focus();
+                  }}
                   onIssue={onIssue}
-                  onCopy={onCopy}
-                  onDelete={onDelete}
-                  onWidth={onWidth}
-                  onMove={onMove}
                 />
               ))}
             </div>
@@ -120,28 +190,18 @@ function WidgetCard({
   objectName,
   widget,
   index,
-  total,
   selected,
   issues,
   onSelect,
   onIssue,
-  onCopy,
-  onDelete,
-  onWidth,
-  onMove,
 }: {
   objectName?: string;
   widget: DashboardWidgetDraft;
   index: number;
-  total: number;
   selected: boolean;
   issues: DashboardConfigurationIssue[];
-  onSelect: (id: string) => void;
+  onSelect: (keyboard: boolean) => void;
   onIssue: (id: string, path: string) => void;
-  onCopy: (id: string) => void;
-  onDelete: (id: string) => void;
-  onWidth: (id: string, width: DashboardWidgetDraft["width"]) => void;
-  onMove: (from: number, to: number) => void;
 }) {
   const { setNodeRef, attributes, listeners, transform, transition } =
     useSortable({ id: widget.id });
@@ -153,7 +213,7 @@ function WidgetCard({
       className={`${styles.widgetCard} ${selected ? styles.widgetSelected : ""}`}
       data-width={widget.width}
       aria-label={`${widget.title} 组件`}
-      onClick={() => onSelect(widget.id)}
+      onClick={() => onSelect(false)}
     >
       <div className={styles.widgetToolbar}>
         <button
@@ -166,78 +226,18 @@ function WidgetCard({
           ⠿
         </button>
         <span>{String(index + 1).padStart(2, "0")}</span>
-        <div>
-          <button
-            type="button"
-            title="编辑属性"
-            aria-label={`编辑组件 ${widget.title}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              onSelect(widget.id);
-            }}
-          >
-            <EditOutlined aria-hidden />
-          </button>
-          <button
-            type="button"
-            aria-label={`上移组件 ${widget.title}`}
-            disabled={index === 0}
-            onClick={(event) => {
-              event.stopPropagation();
-              onMove(index, index - 1);
-            }}
-          >
-            ↑
-          </button>
-          <button
-            type="button"
-            aria-label={`下移组件 ${widget.title}`}
-            disabled={index === total - 1}
-            onClick={(event) => {
-              event.stopPropagation();
-              onMove(index, index + 1);
-            }}
-          >
-            ↓
-          </button>
-          <select
-            aria-label={`组件宽度 ${widget.title}`}
-            value={widget.width}
-            onChange={(event) =>
-              onWidth(
-                widget.id,
-                event.target.value as DashboardWidgetDraft["width"],
-              )
-            }
-          >
-            <option value="QUARTER">1/4 宽</option>
-            <option value="HALF">1/2 宽</option>
-            <option value="FULL">整行</option>
-          </select>
-          <button
-            type="button"
-            title="复制"
-            aria-label={`复制组件 ${widget.title}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              onCopy(widget.id);
-            }}
-          >
-            <CopyOutlined aria-hidden />
-          </button>
-          <button
-            type="button"
-            title="删除"
-            data-danger
-            aria-label={`删除组件 ${widget.title}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              onDelete(widget.id);
-            }}
-          >
-            <DeleteOutlined aria-hidden />
-          </button>
-        </div>
+        <button
+          type="button"
+          title="编辑属性"
+          aria-pressed={selected}
+          aria-label={`编辑组件 ${widget.title}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onSelect(event.detail === 0);
+          }}
+        >
+          <EditOutlined aria-hidden />
+        </button>
       </div>
       <h2>{widget.title}</h2>
       <p>

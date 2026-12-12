@@ -194,6 +194,7 @@
 
 .canvas {
   grid-area: canvas;
+  container: canvas / inline-size;
   min-width: 0;
   min-height: 0;
   height: 100%;
@@ -428,8 +429,7 @@
 
 .widgetToolbar {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 6px;
+  gap: 4px;
   align-items: center;
   min-height: 36px;
   margin: 0 -14px 10px;
@@ -445,17 +445,37 @@
   font-size: 11px;
 }
 
-.widgetToolbar > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  align-items: center;
+.widgetToolbar button:last-child {
   margin-left: auto;
 }
 
-.widgetToolbar button {
-  min-width: 24px;
-  height: 24px;
+.selectionTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 4px 6px 4px 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+}
+
+.selectionTools strong {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.widgetToolbar button,
+.selectionTools button,
+.selectionTools select {
+  min-width: 28px;
+  height: 28px;
   padding: 0 6px;
   border: 0;
   border-radius: 4px;
@@ -465,54 +485,47 @@
   cursor: pointer;
 }
 
-.widgetToolbar button:hover:not(:disabled) {
+.selectionTools select {
+  border: 1px solid var(--border-default);
+}
+
+.widgetToolbar button:hover,
+.selectionTools button:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
 
-.widgetToolbar button[data-danger]:hover:not(:disabled) {
+.selectionTools button[data-danger] {
+  color: var(--color-danger);
+}
+
+.selectionTools button[data-danger]:hover {
   background: var(--color-danger-soft);
   color: var(--color-danger);
 }
 
-/* Card tools stay out of the way until the card is pointed at, focused or
-   selected; they remain in the tab order. */
-.widgetToolbar > div {
-  opacity: 0;
-  transition: opacity var(--motion-fast) var(--ease-standard);
-}
-
-.widgetCard:hover .widgetToolbar > div,
-.widgetCard:focus-within .widgetToolbar > div,
-.widgetSelected .widgetToolbar > div {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .widgetToolbar > div {
-    opacity: 1;
-  }
-}
-
-.widgetToolbar button:disabled {
+.selectionTools button:disabled {
   color: var(--text-disabled);
   cursor: not-allowed;
 }
 
 .widgetToolbar button:focus-visible,
-.widgetToolbar select:focus-visible {
+.selectionTools button:focus-visible,
+.selectionTools select:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
 
-.widgetToolbar select {
-  height: 24px;
-  padding: 0 4px;
-  border: 1px solid var(--border-default);
-  border-radius: 4px;
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: 12px;
+@container canvas (max-width: 470px) {
+  .canvasGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container canvas (max-width: 360px) {
+  .selectionTools strong {
+    flex-basis: 100%;
+  }
 }
 
 .dragHandle.dragHandle {
@@ -696,6 +709,7 @@
 
 @media (max-width: 1120px) {
   .builderHeader {
+    position: static;
     flex-direction: column;
     align-items: flex-start;
   }
@@ -746,7 +760,6 @@
   }
 
   .builderHeader {
-    position: static;
     margin: -8px -4px 12px;
     padding: 12px;
   }
@@ -777,12 +790,9 @@
     padding-block: 4px;
   }
 
-  .widgetToolbar > div {
-    margin-left: 0;
-  }
-
   .widgetToolbar button,
-  .widgetToolbar select,
+  .selectionTools button,
+  .selectionTools select,
   .headerActions :global(.ant-btn),
   .settings summary {
     min-height: 40px;
@@ -791,8 +801,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .libraryItem,
-  .widgetCard,
-  .widgetToolbar > div {
+  .widgetCard {
     transition: none;
   }
 }
