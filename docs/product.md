@@ -24,7 +24,8 @@
 
 | 页面 | 身份与操作 | 数据范围、限制 | 证据 |
 | --- | --- | --- | --- |
-| `/`、`/register`、`/login`、`/forgot-password` | 访客了解产品、手机验证注册、登录、找回密码 | 注册创建个人账号。可用的找回方式受短信、邮件和账号验证状态制约 | auth、email-identity |
+| `/` | 访客切换[五张实景截图](screenshots/landing.webp)，在[本地示例](screenshots/landing-team.webp)中操作导入、公海、跟进和经营明细 | 截图与试用分别使用合成数据。试用不读写公司记录，重置或刷新后清空。AI 问答为预设演示 | landing-page、product-demo |
+| `/register`、`/login`、`/forgot-password` | 手机验证注册、登录、找回密码 | 注册创建个人账号。可用的找回方式受短信、邮件和账号验证状态制约 | auth、email-identity |
 | `/waiting`、`/invitations/{invitationId}` | 已登录用户查看、接受、拒绝邀请 | 仅匹配当前账号的有效邀请。接受建立成员关系。草稿公司的首位管理员仍需等待平台启用后才能进入配置。已撤销、过期、重复接受不可重复入职 | onboarding、platform-tenants |
 | `/workspaces` | 所有已登录用户选择公司 | 一家可用时默认进入。无成员关系的普通账号转等待页。公司未启用或成员已停用时可返回选择页 | Web WorkspacesPage、critical-api |
 | `/account/profile`、`/account/security` | 本人维护昵称、头像、各公司职位、密码、邮箱、通知偏好和登录会话 | 个人资料与公司显示名分开。绑定邮箱需验证，撤销会话影响被撤销的登录端 | account-profile、email-identity、auth-persistence |
