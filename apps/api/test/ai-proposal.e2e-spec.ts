@@ -1,3 +1,4 @@
+import type { AssistantBatchResult } from '@crm/contracts';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { assertIsolatedTestDatabase } from './helpers/isolated-database';
@@ -84,9 +85,8 @@ describe('isolated AI proposal atomic confirmation', () => {
       status: 'COMPLETED' as const,
       content: 'Proposal awaiting approval',
     };
-    const rejectFinalize = async () => {
-      throw new Error('simulate finalize rollback');
-    };
+    const rejectFinalize = () =>
+      Promise.reject(new Error('simulate finalize rollback'));
     await expect(
       service.completeWithProposal(
         context,
@@ -666,7 +666,7 @@ describe('isolated AI proposal atomic confirmation', () => {
       post(begun.turnId, { items }).expect(200),
     ]);
     for (const response of confirmations)
-      expect(response.body.items).toMatchObject([
+      expect((response.body as AssistantBatchResult).items).toMatchObject([
         { proposalId: success.proposalId, status: 'EXECUTED' },
         { proposalId: conflict.proposalId, status: 'CONFLICTED' },
       ]);
