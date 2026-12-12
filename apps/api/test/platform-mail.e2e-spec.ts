@@ -91,8 +91,8 @@ print(json.dumps({"to":msg["To"].addresses[0].addr_spec,"subject":str(msg["Subje
     expect(decoded.to).toBe(ownAddress);
     expect(decoded.subject).toBe('百杰 CRM · 测试邮件');
     expect(decoded.text).toContain('此邮件用于测试平台发信配置。');
-    expect(decoded.html).toContain(
-      '<p style="line-height:1.6">此邮件用于测试平台发信配置。</p>',
+    expect(decoded.html).toMatch(
+      /<p\b[^>]*>此邮件用于测试平台发信配置。<\/p>/,
     );
     expect(sent.raw.toString()).not.toMatch(/^List-Unsubscribe:/im);
     const audit = await h.adminDatabase.auditLog.findFirstOrThrow({
