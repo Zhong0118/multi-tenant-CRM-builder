@@ -53,10 +53,8 @@ jobs:
       - name: Build internal prerequisites
         run: pnpm --filter @crm/contracts --filter @crm/database build
 
-      - name: Lint API production sources and Web
-        run: |
-          pnpm --filter @crm/api exec eslint 'src/**/*.ts' --ignore-pattern '**/*.spec.ts'
-          pnpm --filter @crm/web lint
+      - name: Lint workspace including API tests
+        run: pnpm lint
 
       - name: Typecheck
         run: pnpm typecheck
