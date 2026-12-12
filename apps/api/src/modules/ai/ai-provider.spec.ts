@@ -1,3 +1,4 @@
+import { ReadableStream } from 'node:stream/web';
 import { z } from 'zod';
 import { modelFetch } from './governance/model-transport';
 import { communicationWireSchema } from './communication-output';
@@ -98,7 +99,9 @@ describe('FakeAiProvider', () => {
   });
 
   it('proposes a follow-up with a due date in the future', async () => {
-    const execute = jest.fn().mockResolvedValue({ accepted: true });
+    const execute = jest
+      .fn<Promise<{ accepted: boolean }>, [unknown, string]>()
+      .mockResolvedValue({ accepted: true });
     const startedAt = Date.now();
     await collect(
       new FakeAiProvider().streamTurn({
@@ -121,7 +124,10 @@ describe('FakeAiProvider', () => {
       }),
     );
     expect(execute).toHaveBeenCalledTimes(1);
-    const dueAt = new Date(execute.mock.calls[0][0].dueAt as string).getTime();
+    const input = z
+      .object({ dueAt: z.string() })
+      .parse(execute.mock.calls[0][0]);
+    const dueAt = new Date(input.dueAt).getTime();
     expect(dueAt).toBeGreaterThan(startedAt + 23 * 60 * 60 * 1000);
     expect(dueAt).toBeLessThan(Date.now() + 25 * 60 * 60 * 1000);
   });
@@ -162,7 +168,7 @@ describe('FakeAiProvider', () => {
     expect(events).toEqual([
       {
         type: 'TOOL_CALL_REQUESTED',
-        callId: expect.any(String),
+        callId: expect.any(String) as jest.AsymmetricMatcher,
         toolName: 'search_records',
       },
       {
@@ -266,14 +272,14 @@ describe('VercelOpenAiProvider mapping', () => {
 
   it('resets previous-step narration before streaming the next step without losing final deltas', async () => {
     (streamText as jest.Mock).mockReturnValue({
-      fullStream: (async function* () {
-        yield { type: 'start-step' };
-        yield { type: 'text-delta', text: 'Let me inspect the objects' };
-        yield { type: 'start-step' };
-        yield { type: 'text-delta', text: '合计 ' };
-        yield { type: 'text-delta', text: '255000 元' };
-        yield { type: 'finish', finishReason: 'stop' };
-      })(),
+      fullStream: ReadableStream.from([
+        { type: 'start-step' },
+        { type: 'text-delta', text: 'Let me inspect the objects' },
+        { type: 'start-step' },
+        { type: 'text-delta', text: '合计 ' },
+        { type: 'text-delta', text: '255000 元' },
+        { type: 'finish', finishReason: 'stop' },
+      ]),
     });
     const events = await collect(
       new VercelOpenAiProvider({ apiKey: 'test', modelKey: 'test' }).streamTurn(
@@ -294,22 +300,22 @@ describe('VercelOpenAiProvider mapping', () => {
     const error = new Error('hidden field and private invalid args');
     error.name = 'AI_InvalidToolInputError';
     (streamText as jest.Mock).mockReturnValue({
-      fullStream: (async function* () {
-        yield {
+      fullStream: ReadableStream.from([
+        {
           type: 'tool-call',
           toolCallId: 'invalid-sdk',
           toolName: 'search_records',
-        };
-        yield {
+        },
+        {
           type: 'tool-error',
           toolCallId: 'invalid-sdk',
           toolName: 'search_records',
           error,
-        };
-        yield { type: 'start-step' };
-        yield { type: 'text-delta', text: '查询失败，请重试' };
-        yield { type: 'finish', finishReason: 'stop' };
-      })(),
+        },
+        { type: 'start-step' },
+        { type: 'text-delta', text: '查询失败，请重试' },
+        { type: 'finish', finishReason: 'stop' },
+      ]),
     });
     const events = await collect(
       new VercelOpenAiProvider({ apiKey: 'test', modelKey: 'test' }).streamTurn(
@@ -321,8 +327,8 @@ describe('VercelOpenAiProvider mapping', () => {
         type: 'TOOL_CALL_FAILED',
         callId: 'invalid-sdk',
         code: 'INVALID_TOOL_ARGUMENT',
-        startedAt: expect.any(String),
-        durationMs: expect.any(Number),
+        startedAt: expect.any(String) as jest.AsymmetricMatcher,
+        durationMs: expect.any(Number) as jest.AsymmetricMatcher,
       }),
     );
     expect(JSON.stringify(events)).not.toMatch(
@@ -332,13 +338,13 @@ describe('VercelOpenAiProvider mapping', () => {
 
   it('rejects an empty final step even after earlier process narration', async () => {
     (streamText as jest.Mock).mockReturnValue({
-      fullStream: (async function* () {
-        yield { type: 'start-step' };
-        yield { type: 'text-delta', text: '正在查询' };
-        yield { type: 'start-step' };
-        yield { type: 'text-delta', text: '  ' };
-        yield { type: 'finish', finishReason: 'stop' };
-      })(),
+      fullStream: ReadableStream.from([
+        { type: 'start-step' },
+        { type: 'text-delta', text: '正在查询' },
+        { type: 'start-step' },
+        { type: 'text-delta', text: '  ' },
+        { type: 'finish', finishReason: 'stop' },
+      ]),
     });
     const events = await collect(
       new VercelOpenAiProvider({ apiKey: 'test', modelKey: 'test' }).streamTurn(
@@ -352,10 +358,10 @@ describe('VercelOpenAiProvider mapping', () => {
     'does not complete a %s answer',
     async (finishReason) => {
       (streamText as jest.Mock).mockReturnValue({
-        fullStream: (async function* () {
-          yield { type: 'text-delta', text: '部分答复' };
-          yield { type: 'finish', finishReason };
-        })(),
+        fullStream: ReadableStream.from([
+          { type: 'text-delta', text: '部分答复' },
+          { type: 'finish', finishReason },
+        ]),
       });
       const events = await collect(
         new VercelOpenAiProvider({
@@ -369,20 +375,20 @@ describe('VercelOpenAiProvider mapping', () => {
 
   it('keeps actual aggregate values in the final text after tool steps', async () => {
     (streamText as jest.Mock).mockReturnValue({
-      fullStream: (async function* () {
-        yield {
+      fullStream: ReadableStream.from([
+        {
           type: 'tool-call',
           toolCallId: 'sum',
           toolName: 'aggregate_records',
-        };
-        yield { type: 'tool-result', output: { value: '255000', groups: [] } };
-        yield { type: 'start-step' };
-        yield {
+        },
+        { type: 'tool-result', output: { value: '255000', groups: [] } },
+        { type: 'start-step' },
+        {
           type: 'text-delta',
           text: '已流失商机的预计金额合计 255000 元',
-        };
-        yield { type: 'finish', finishReason: 'stop' };
-      })(),
+        },
+        { type: 'finish', finishReason: 'stop' },
+      ]),
     });
     const events = await collect(
       new VercelOpenAiProvider({ apiKey: 'test', modelKey: 'test' }).streamTurn(
@@ -398,22 +404,22 @@ describe('VercelOpenAiProvider mapping', () => {
 
   it('can continue tool use beyond four steps and rejects a final tool-call-only response', async () => {
     (streamText as jest.Mock).mockReturnValue({
-      fullStream: (async function* () {
-        yield { type: 'text-delta', text: '我改用记录检索' };
-        yield {
+      fullStream: ReadableStream.from([
+        { type: 'text-delta', text: '我改用记录检索' },
+        {
           type: 'tool-call',
           toolCallId: 'last',
           toolName: 'search_records',
-        };
-        yield { type: 'finish', finishReason: 'tool-calls' };
-      })(),
+        },
+        { type: 'finish', finishReason: 'tool-calls' },
+      ]),
     });
     const events = await collect(
       new VercelOpenAiProvider({ apiKey: 'test', modelKey: 'test' }).streamTurn(
         streamInput,
       ),
     );
-    const options = (streamText as jest.Mock).mock.calls[0][0];
+    const options = jest.mocked(streamText).mock.calls[0][0];
     expect(options.stopWhen).toEqual([]);
     expect(options.prepareStep).toBeUndefined();
     expect(events.at(-1)).toEqual({ type: 'FAILED', code: 'AI_TURN_FAILED' });
@@ -426,13 +432,13 @@ describe('VercelOpenAiProvider mapping', () => {
 
   it('uses official OpenAI identity when baseURL is unset', async () => {
     (streamText as jest.Mock).mockReturnValue({
-      fullStream: (async function* () {
-        yield { type: 'text-delta', text: 'ok' };
-        yield {
+      fullStream: ReadableStream.from([
+        { type: 'text-delta', text: 'ok' },
+        {
           type: 'finish',
           totalUsage: { inputTokens: 1, outputTokens: 1 },
-        };
-      })(),
+        },
+      ]),
     });
     const provider = new VercelOpenAiProvider({
       apiKey: 'sk-test',
@@ -452,19 +458,21 @@ describe('VercelOpenAiProvider mapping', () => {
       fetch: modelFetch,
     });
     expect(createOpenAI).toHaveBeenCalledWith(
-      expect.not.objectContaining({ baseURL: expect.anything() }),
+      expect.not.objectContaining({
+        baseURL: expect.anything() as jest.AsymmetricMatcher,
+      }),
     );
   });
 
   it('uses openai-compatible identity when a deployment baseURL is set', async () => {
     (streamText as jest.Mock).mockReturnValue({
-      fullStream: (async function* () {
-        yield { type: 'text-delta', text: 'ok' };
-        yield {
+      fullStream: ReadableStream.from([
+        { type: 'text-delta', text: 'ok' },
+        {
           type: 'finish',
           totalUsage: { inputTokens: 1, outputTokens: 1 },
-        };
-      })(),
+        },
+      ]),
     });
     const provider = new VercelOpenAiProvider({
       apiKey: 'sk-test',
@@ -494,33 +502,33 @@ describe('VercelOpenAiProvider mapping', () => {
 
   it('maps text-delta, tool-call, and finish; never forwards raw or reasoning payloads', async () => {
     (streamText as jest.Mock).mockReturnValue({
-      fullStream: (async function* () {
-        yield { type: 'reasoning-delta', text: 'hidden-chain-of-thought' };
-        yield {
+      fullStream: ReadableStream.from([
+        { type: 'reasoning-delta', text: 'hidden-chain-of-thought' },
+        {
           type: 'raw',
           rawValue: { apiKey: 'sk-live-secret', body: 'dump' },
-        };
-        yield { type: 'file', file: { mediaType: 'image/png' } };
-        yield {
+        },
+        { type: 'file', file: { mediaType: 'image/png' } },
+        {
           type: 'source',
           sourceType: 'url',
           url: 'https://internal.example',
-        };
-        yield { type: 'text-delta', text: '你好' };
-        yield { type: 'text-delta', delta: '世界' };
-        yield {
+        },
+        { type: 'text-delta', text: '你好' },
+        { type: 'text-delta', delta: '世界' },
+        {
           type: 'tool-call',
           toolCallId: 'call_1',
           toolName: 'search_records',
           input: { q: 'secret-filter' },
-        };
-        yield { type: 'start-step' };
-        yield { type: 'text-delta', text: '最终答案' };
-        yield {
+        },
+        { type: 'start-step' },
+        { type: 'text-delta', text: '最终答案' },
+        {
           type: 'finish',
           totalUsage: { inputTokens: 11, outputTokens: 7 },
-        };
-      })(),
+        },
+      ]),
     });
 
     const provider = new VercelOpenAiProvider({
@@ -540,7 +548,7 @@ describe('VercelOpenAiProvider mapping', () => {
       { type: 'USAGE', inputTokens: 11, outputTokens: 7 },
       { type: 'COMPLETED' },
     ]);
-    expect((streamText as jest.Mock).mock.calls[0][0]).toMatchObject({
+    expect(jest.mocked(streamText).mock.calls[0][0]).toMatchObject({
       maxOutputTokens: 4096,
       maxRetries: 0,
     });
@@ -559,12 +567,12 @@ describe('VercelOpenAiProvider mapping', () => {
 
   it('normalizes provider errors to public FAILED codes without raw strings', async () => {
     (streamText as jest.Mock).mockReturnValue({
-      fullStream: (async function* () {
-        yield {
+      fullStream: ReadableStream.from([
+        {
           type: 'error',
           error: new Error('OpenAI 401 invalid_api_key sk-live-secret'),
-        };
-      })(),
+        },
+      ]),
     });
     const provider = new VercelOpenAiProvider({
       apiKey: 'sk-test',
@@ -579,12 +587,10 @@ describe('VercelOpenAiProvider mapping', () => {
   });
 
   it('maps timeout failures to AI_PROVIDER_TIMEOUT', async () => {
+    const error = new Error('The operation was aborted due to timeout');
+    error.name = 'TimeoutError';
     (streamText as jest.Mock).mockReturnValue({
-      fullStream: (async function* () {
-        const error = new Error('The operation was aborted due to timeout');
-        error.name = 'TimeoutError';
-        yield { type: 'error', error };
-      })(),
+      fullStream: ReadableStream.from([{ type: 'error', error }]),
     });
     const provider = new VercelOpenAiProvider({
       apiKey: 'sk-test',
