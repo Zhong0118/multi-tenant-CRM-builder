@@ -328,6 +328,77 @@ describe('Critical API E2E', () => {
     ).toBe(auditCountBefore);
   });
 
+  it('rotates a pending invitation on resend and prevents joining after revocation', async () => {
+    const client = request(harness.app.getHttpServer());
+    const base = `/api/v1/workspaces/${fixture.tenantA.code}/invitations`;
+    const headers = {
+      Cookie: fixture.admin.cookie,
+      Origin: 'http://localhost:3000',
+    };
+    const invite = await client
+      .post(base)
+      .set(headers)
+      .send({ phone: '13911113004', role: 'EMPLOYEE' })
+      .expect(201);
+    const { id } = invite.body as { id: string };
+    const read = () =>
+      harness.adminDatabase.tenantInvitation.findUniqueOrThrow({
+        where: { id },
+      });
+    const original = await read();
+    const endpoint = `${base}/${id}`;
+    await client
+      .post(endpoint + '/revoke')
+      .set({ ...headers, Cookie: fixture.employee.cookie })
+      .expect(403);
+    const resent = await client
+      .post(endpoint + '/resend')
+      .set(headers)
+      .expect(201);
+    const renewed = await read();
+    expect(renewed.status).toBe('PENDING');
+    expect(renewed.invitationCodeHash).not.toBe(original.invitationCodeHash);
+    expect(renewed.expiresAt.getTime()).toBeGreaterThan(
+      original.expiresAt.getTime(),
+    );
+    expect(resent.body).toEqual({
+      accepted: true,
+      expiresAt: renewed.expiresAt.toISOString(),
+    });
+
+    await client
+      .post(endpoint + '/revoke')
+      .set(headers)
+      .expect(201, { accepted: true });
+    await client
+      .post(endpoint + '/resend')
+      .set(headers)
+      .expect(404);
+    await client
+      .post(`/api/v1/me/invitations/${id}/accept`)
+      .set({ ...headers, Cookie: fixture.tenantBAdmin.cookie })
+      .expect(404);
+    expect((await read()).status).toBe('REVOKED');
+    expect(
+      await harness.adminDatabase.tenantMember.count({
+        where: {
+          tenantId: fixture.tenantA.id,
+          userId: fixture.tenantBAdmin.userId,
+        },
+      }),
+    ).toBe(0);
+    const events = await harness.adminDatabase.auditLog.findMany({
+      where: { tenantId: fixture.tenantA.id, resourceId: id },
+      select: { action: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(events.map((event) => event.action)).toEqual([
+      'invitation.created',
+      'invitation.resent',
+      'invitation.revoked',
+    ]);
+  });
+
   it('serializes accepting invitations with company roster changes under runtime RLS', async () => {
     const invitation = await request(harness.app.getHttpServer())
       .post(`/api/v1/workspaces/${fixture.tenantA.code}/invitations`)

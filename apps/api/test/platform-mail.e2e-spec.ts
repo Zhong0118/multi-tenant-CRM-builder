@@ -44,6 +44,38 @@ describe('platform mail HTTP and account delivery', () => {
     if (h) await closeCriticalHarness(h);
     for (const key of Object.keys(secretEnv)) delete process.env[key];
   });
+  it('persists new-device email preferences only for the signed-in account', async () => {
+    const client = request(h.app.getHttpServer());
+    const settings = '/api/v1/me/notification-settings';
+    const headers = {
+      Cookie: fixture.employee.cookie,
+      Origin: 'http://localhost:3000',
+    };
+    const enabled = { newDeviceMailEnabled: true };
+    const disabled = { newDeviceMailEnabled: false };
+    await client.get(settings).set(headers).expect(200, enabled);
+    await client
+      .patch(settings)
+      .set(headers)
+      .send(disabled)
+      .expect(200, disabled);
+    await client
+      .patch(settings)
+      .set(headers)
+      .send({ newDeviceMailEnabled: 'true' })
+      .expect(400);
+    await client.get(settings).set(headers).expect(200, disabled);
+    await client
+      .get(settings)
+      .set('Cookie', fixture.otherEmployee.cookie)
+      .expect(200, enabled);
+    await client
+      .patch(settings)
+      .set(headers)
+      .send(enabled)
+      .expect(200, enabled);
+    await client.get(settings).set(headers).expect(200, enabled);
+  });
   it('allows only the platform administrator, rate limits concurrent attempts, audits the masked recipient', async () => {
     const actor = fixture.tenantBAdmin;
     for (const other of [fixture.admin, fixture.employee]) {

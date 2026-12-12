@@ -545,4 +545,40 @@ describe('Company-configured workbench metrics', () => {
       await db.memberFieldPermission.delete({ where: { id: override.id } });
     }
   });
+
+  it('persists the complete dashboard order and rejects partial or employee changes', async () => {
+    const client = request(h.app.getHttpServer());
+    const path = `/api/v1/workspaces/${f.tenantA.code}/dashboards`;
+    const headers = { Cookie: f.admin.cookie, Origin: 'http://localhost:3000' };
+    for (const name of ['回款进度', '销售排名']) {
+      await client.post(path).set(headers).send({ name }).expect(201);
+    }
+    const read = async () => {
+      const list = await client.get(path).set(headers).expect(200);
+      return (list.body as { code: string }[]).map((item) => item.code);
+    };
+    const original = await read();
+    const dashboardCodes = [...original].reverse();
+    const order = path + '/order';
+    await client.put(order).set(headers).send({ dashboardCodes }).expect(200);
+    expect(await read()).toEqual(dashboardCodes);
+    await client
+      .put(order)
+      .set(headers)
+      .send({ dashboardCodes: original.slice(1) })
+      .expect(400);
+    await client
+      .put(order)
+      .set({ ...headers, Cookie: f.employee.cookie })
+      .send({ dashboardCodes: original })
+      .expect(403);
+    expect(await read()).toEqual(dashboardCodes);
+    const events = await h.adminDatabase.auditLog.findMany({
+      where: { tenantId: f.tenantA.id, action: 'dashboard.order_updated' },
+      select: { actorId: true, after: true },
+    });
+    expect(events).toEqual([
+      { actorId: f.admin.userId, after: { dashboardCodes } },
+    ]);
+  });
 });
