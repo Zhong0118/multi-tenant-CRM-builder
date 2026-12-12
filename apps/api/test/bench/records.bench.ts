@@ -11,7 +11,8 @@ import {
 } from '../helpers/critical-fixture';
 import { assertIsolatedTestDatabase } from '../helpers/isolated-database';
 
-jest.setTimeout(120_000);
+const includeWorksheet = process.env.CRM_BENCH_WORKSHEET === '1';
+jest.setTimeout(includeWorksheet ? 240_000 : 120_000);
 
 async function seed(h: CriticalHarness, f: CriticalFixture) {
   const db = h.adminDatabase;
@@ -137,16 +138,22 @@ async function measureImport(
     rowNumber: i + 2,
     values: { name: names[i] ?? '新线索-' + i },
   }));
-  const post = async (label: string, dryRun: boolean) => {
-    const start = performance.now();
+  const submit = async (data: typeof rows, dryRun: boolean, id = batchId) => {
     const result = await request(h.app.getHttpServer())
       .post(path + '/import')
       .set('Cookie', f.employee.cookie)
       .set('Origin', 'http://localhost:3000')
-      .send({ batchId, matchFields: ['name'], rows, dryRun });
-    console.log(label + ' (ms)', performance.now() - start);
+      .send({ batchId: id, matchFields: ['name'], rows: data, dryRun });
     expect(result.status).toBe(201);
     return result.body as RecordImportResponse;
+  };
+  const post = async (label: string, dryRun: boolean) => {
+    const start = performance.now();
+    try {
+      return await submit(rows, dryRun);
+    } finally {
+      console.log(label + ' (ms)', performance.now() - start);
+    }
   };
   const scope = { tenantId: f.tenantA.id, objectId: f.object.id };
   const db = h.adminDatabase;
@@ -181,6 +188,53 @@ async function measureImport(
       where: { tenantId: f.tenantA.id, action: 'record.created' },
     }),
   ).toBe(498);
+
+  if (!includeWorksheet) return;
+  // A maximum-size worksheet, split like Web's short-row requests (100 per
+  // call). The first row of each later chunk repeats a prior chunk's value.
+  const file = randomUUID();
+  const chunks = Array.from({ length: 100 }, (_, chunk) =>
+    Array.from({ length: 100 }, (_, i) => {
+      const index = 100 * chunk + i;
+      return {
+        rowNumber: index + 2,
+        values: { name: '工作表-' + (i === 0 ? 0 : index) },
+      };
+    }),
+  );
+  for (const phase of ['preview', 'create', 'replay']) {
+    const start = performance.now();
+    const ready = new Set<string>();
+    let created = 0,
+      skipped = 0;
+    for (const data of chunks) {
+      const response = await submit(data, phase === 'preview', file);
+      expect(response.failed).toBe(0);
+      expect(response.items).toHaveLength(data.length);
+      if (phase === 'preview') {
+        for (const item of response.items) {
+          if (item.status !== 'READY' || !item.matchKey)
+            throw new Error('Unexpected preview result');
+          ready.add(item.matchKey);
+        }
+      }
+      created += response.created;
+      skipped += response.skipped ?? 0;
+    }
+    console.log('worksheet ' + phase + ' (ms)', performance.now() - start);
+    if (phase === 'preview') expect(ready.size).toBe(9901);
+    expect(created).toBe(phase === 'create' ? 9901 : 0);
+    expect(skipped).toBe(
+      phase === 'preview' ? 0 : phase === 'create' ? 99 : 10000,
+    );
+    const added = phase === 'preview' ? 498 : 10399;
+    expect(await db.record.count({ where: scope })).toBe(before + added);
+    expect(
+      await db.auditLog.count({
+        where: { tenantId: f.tenantA.id, action: 'record.created' },
+      }),
+    ).toBe(added);
+  }
 }
 
 it('measures scoped filters, concurrent reads and a full import with matching and replay', async () => {
