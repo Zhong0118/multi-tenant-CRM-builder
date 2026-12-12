@@ -1,27 +1,18 @@
 import { reviewTenant } from '../src/scripts/review-tenant';
 import {
-  closeCriticalHarness,
-  createCriticalHarness,
+  useCriticalHarness,
   provisionCriticalFixture,
   type CriticalFixture,
   type CriticalHarness,
 } from './helpers/critical-fixture';
-import { assertIsolatedTestDatabase } from './helpers/isolated-database';
 
 describe('offline review on a restricted PostgreSQL connection', () => {
   let h: CriticalHarness;
   let f: CriticalFixture;
 
-  beforeAll(async () => {
-    assertIsolatedTestDatabase(
-      process.env.TEST_DATABASE_URL,
-      process.env.TEST_DATABASE_ADMIN_URL,
-    );
-    h = await createCriticalHarness();
+  useCriticalHarness(async (harness) => {
+    h = harness;
     f = await provisionCriticalFixture(h);
-  });
-  afterAll(async () => {
-    if (h) await closeCriticalHarness(h);
   });
 
   it('keeps same-code tables separate, projects actions and counts only nondeleted deadlines', async () => {

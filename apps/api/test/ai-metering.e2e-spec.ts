@@ -1,7 +1,6 @@
 import request from 'supertest';
 import {
-  closeCriticalHarness,
-  createCriticalHarness,
+  useCriticalHarness,
   provisionCriticalFixture,
   type CriticalFixture,
   type CriticalHarness,
@@ -9,21 +8,9 @@ import {
 
 describe('governed model calls from the filter endpoint', () => {
   let h: CriticalHarness, f: CriticalFixture;
-  let setup: Promise<void>;
-  beforeAll(() => {
-    setup = createCriticalHarness().then(async (harness) => {
-      h = harness;
-      f = await provisionCriticalFixture(h);
-    });
-    return setup;
-  });
-  afterAll(async () => {
-    // Wait for late startup before cleaning the shared database or listener.
-    try {
-      await setup;
-    } finally {
-      if (h) await closeCriticalHarness(h);
-    }
+  useCriticalHarness(async (harness) => {
+    h = harness;
+    f = await provisionCriticalFixture(h);
   });
   const send = () =>
     request(h.app.getHttpServer())

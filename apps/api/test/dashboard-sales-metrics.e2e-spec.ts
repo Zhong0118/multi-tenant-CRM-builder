@@ -1,7 +1,6 @@
 import request from 'supertest';
 import {
-  closeCriticalHarness,
-  createCriticalHarness,
+  useCriticalHarness,
   provisionCriticalFixture,
   publishObject,
   type CriticalFixture,
@@ -11,13 +10,9 @@ import {
 describe('Company-configured workbench metrics', () => {
   let h: CriticalHarness;
   let f: CriticalFixture;
-  beforeAll(async () => {
-    h = await createCriticalHarness();
+  useCriticalHarness(async (harness) => {
+    h = harness;
     f = await provisionCriticalFixture(h);
-  });
-
-  afterAll(async () => {
-    if (h) await closeCriticalHarness(h);
   });
 
   it('includes the final calendar day of a confirmed-order trend until an exclusive midnight boundary', async () => {

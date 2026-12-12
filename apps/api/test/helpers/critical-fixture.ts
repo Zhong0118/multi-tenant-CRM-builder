@@ -4,6 +4,7 @@ import type { Prisma, PrismaClient } from '@crm/database';
 import type { App } from 'supertest/types';
 
 import { createHttpTestApp } from './http-app';
+import { assertIsolatedTestDatabase } from './isolated-database';
 import { hashSessionToken } from '../../src/modules/auth/session.service';
 import { resetFakeAiProviderCapture } from '../../src/modules/ai/providers/fake-ai.provider';
 
@@ -49,6 +50,10 @@ export interface CriticalFixture {
 }
 
 export async function createCriticalHarness(): Promise<CriticalHarness> {
+  assertIsolatedTestDatabase(
+    process.env.TEST_DATABASE_URL,
+    process.env.TEST_DATABASE_ADMIN_URL,
+  );
   process.env.NODE_ENV = 'test';
   process.env.DEV_VERIFICATION_CODE = '123456';
   process.env.WEB_ORIGIN = origin;
@@ -66,6 +71,29 @@ export async function createCriticalHarness(): Promise<CriticalHarness> {
   );
   const app = await createHttpTestApp();
   return { app, adminDatabase, runtimeDatabase };
+}
+
+// A timed-out beforeAll does not cancel the promise. Wait for late startup
+// before releasing the database and the application's loopback listener.
+export function useCriticalHarness(
+  initialize: (harness: CriticalHarness) => void | Promise<void>,
+) {
+  let harness: CriticalHarness | undefined;
+  let startup: Promise<void>;
+  beforeAll(() => {
+    startup = createCriticalHarness().then((created) => {
+      harness = created;
+      return initialize(created);
+    });
+    return startup;
+  });
+  afterAll(async () => {
+    try {
+      await startup;
+    } finally {
+      if (harness) await closeCriticalHarness(harness);
+    }
+  });
 }
 
 export async function provisionCriticalFixture(
@@ -480,12 +508,15 @@ export async function provisionCriticalFixture(
 export async function closeCriticalHarness(
   harness: CriticalHarness,
 ): Promise<void> {
-  await cleanupCriticalData(harness.adminDatabase);
-  await harness.app.close();
-  await Promise.allSettled([
-    harness.adminDatabase.$disconnect(),
-    harness.runtimeDatabase.$disconnect(),
-  ]);
+  try {
+    await cleanupCriticalData(harness.adminDatabase);
+  } finally {
+    await Promise.all([
+      harness.app.close(),
+      harness.adminDatabase.$disconnect(),
+      harness.runtimeDatabase.$disconnect(),
+    ]);
+  }
 }
 
 async function cleanupCriticalData(database: PrismaClient): Promise<void> {
