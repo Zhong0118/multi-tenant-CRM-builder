@@ -41,9 +41,9 @@
 | --- | --- |
 | auth → invitations → memberships | User 与 Tenant 通过 TenantMember 建立多对多关系。邀请接受与名册变更串行处理。离职交接把负责记录与未完工作移交在职管理员，保留完成历史，再停用原成员。测试见 onboarding、work-assignment |
 | business-templates → objects → 发布 | 模板版本和对象发布分别记录来源。应用时为目标公司分配对象和字段标识。对象草稿引用字段、默认视图、权限、流程和自动化，发布分析校验依赖，运行时解析不可变快照。停用保留历史，并检查引用和计时器。测试见 workflow-template-inheritance、object-publication、object-lifecycle |
-| records → RecordCommand → RecordsStore | 稳定列保留租户、对象、负责人、编号、工作流、版本和删除状态，动态值落 `records.data`。对象内编号与版本约束独立，冲突不能自动覆盖。导入有预检和批次去重，批改使用保存点隔离业务失败。测试见 dynamic-records、record-views、cross-table-automation |
+| records → RecordCommand → RecordsStore | 稳定列保留租户、对象、负责人、编号、工作流、版本和删除状态，动态值落 `records.data`。对象内编号与版本约束独立，冲突不能自动覆盖。管理员在[单条建档](../apps/api/src/modules/records/record-pool-placement.ts)、导入和[改派](../apps/api/src/modules/records/record-command.ts)时都按新负责人本人的读写范围校验。导入按批检查接手人，批改按行用保存点隔离失败。测试见 member-group-access、dynamic-records、record-views |
 | 公海 → 领取或分配 → 活动与跟进 | [归属策略](../apps/api/src/modules/records/record-ownership.ts)校验动作、版本、阶段、负责人和期限。[锁定逻辑](../apps/api/src/modules/records/record-ownership-locks.ts)检查实际接手人的可写范围。完成跟进并登记成功联系可在同一事务新增活动、推进阶段并关闭待办。数据库保护触发器可推进记录版本，需回读最终值 |
-| workflows / automations → actions → 领域命令 | [Action Engine](../apps/api/src/modules/actions/action-engine.ts)处理创建、更新、分配、建立关系、创建跟进。执行流转时核验来源、目标、状态和角色，同一流转的动作整体提交或回滚。[工作流运行时](../apps/api/src/modules/workflows/workflow-runtime.service.ts)仅对写冲突重试整个事务，最多三次。失败事务之外补记审计仍依赖后续写入可用 |
+| workflows / automations → actions → 领域命令 | [Action Engine](../apps/api/src/modules/actions/action-engine.ts)处理创建、更新、分配、建立关系、创建跟进。执行时核验来源、目标、状态和角色，动作整体提交或回滚。员工可经流程向仅有创建权限的表提交记录，归属本人不额外授予读取或改派权。见 action-engine、cross-table-automation。[工作流运行时](../apps/api/src/modules/workflows/workflow-runtime.service.ts)仅对写冲突重试整个事务，最多三次。失败事务之外补记审计仍依赖后续写入可用 |
 | 工作台 → dashboards → work | 管理员可保存草稿、预览、发布，选择角色默认值。[引擎](../apps/api/src/modules/dashboards/dashboard-engine.ts)按受众和当前权限构造计划，[执行器](../apps/api/src/modules/dashboards/dashboards.repository.ts)在租户事务执行。对比仅适用于绑定时段的指标。指标下钻要求仍可见的指定工作台、当前发布 ID 和对应组件，重新应用同一查询条件。日报与团队动态使用员工默认工作台的适用指标 |
 | files → attachments | 公司资料按版本和生效范围选择，个人文件仅本人，表和记录附件另查实时授权。元数据与磁盘原件都要恢复。历史数据库原件与磁盘文件可同时存在 |
 | AI、电话与通知 | AI 在功能开关、用量和用户权限下生成候选，确认前重验并复用领域命令。电话接口校验绑定、套餐和号码字段，回调单独认证并按已有呼叫核对。通知按收件人查询，跳转时重验目标。测试使用假供应商或受控回调，不能代替外部送达、计费和可用性验收 |
