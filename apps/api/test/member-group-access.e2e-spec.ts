@@ -876,6 +876,91 @@ describe('GROUP read boundaries over HTTP', () => {
       await assign().expect(201);
       await get(`${records()}/${unassignedId}`).expect(200);
     });
+    it.each(['create', 'update'] as const)(
+      'rejects an unreadable new owner on ordinary %s until access is restored',
+      async (operation) => {
+        await hideOwnTitle();
+        const ownerMemberId = f.employee.memberId;
+        const values = { name: '普通表指派' };
+        const write = () => {
+          const http = request(h.app.getHttpServer());
+          return (
+            operation === 'create'
+              ? http.post(records())
+              : http.patch(`${records()}/${unassignedId}`)
+          )
+            .set('Cookie', f.admin.cookie)
+            .set('Origin', origin)
+            .send({
+              ...(operation === 'update' ? { version: 1 } : {}),
+              ownerMemberId,
+              values,
+            });
+        };
+        const denied = await write().expect(400);
+        expect(denied.body).toHaveProperty('code', 'OWNER_INVALID');
+        expect(
+          await h.adminDatabase.record.count({
+            where: { tenantId: f.tenantA.id, title: values.name },
+          }),
+        ).toBe(0);
+        await h.adminDatabase.memberFieldPermission.deleteMany({
+          where: { tenantId: f.tenantA.id, memberId: ownerMemberId },
+        });
+        const accepted = await write().expect(
+          operation === 'create' ? 201 : 200,
+        );
+        expect(accepted.body).toMatchObject({ ownerMemberId, values });
+        const { id } = accepted.body as { id: string };
+        await get(`${records()}/${id}`).expect(200);
+      },
+    );
+    it('rejects only new assignments in a mixed batch and keeps the failed record and audit unchanged', async () => {
+      await hideOwnTitle();
+      const response = await request(h.app.getHttpServer())
+        .post(`${records()}/batch`)
+        .set('Cookie', f.admin.cookie)
+        .set('Origin', origin)
+        .send({
+          items: [
+            { recordId: unassignedId, version: 1 },
+            { recordId: f.ownedRecord.id, version: 1 },
+          ],
+          ownerMemberId: f.employee.memberId,
+          values: { name: '仅修改既有负责人的记录' },
+        })
+        .expect(201);
+      expect(response.body).toMatchObject({
+        updated: 1,
+        failed: 1,
+        items: [
+          {
+            recordId: unassignedId,
+            status: 'FAILED',
+            error: { code: 'OWNER_INVALID' },
+          },
+          {
+            recordId: f.ownedRecord.id,
+            status: 'UPDATED',
+            record: { version: 2 },
+          },
+        ],
+      });
+      expect(
+        await h.adminDatabase.record.findUniqueOrThrow({
+          where: { id: unassignedId },
+        }),
+      ).toMatchObject({ ownerMemberId: null, version: 1, title: '未分配记录' });
+      expect(
+        await h.adminDatabase.auditLog.count({
+          where: {
+            tenantId: f.tenantA.id,
+            resourceId: unassignedId,
+            action: 'record.updated',
+          },
+        }),
+      ).toBe(0);
+    });
     it('keeps mine and export scopes inside own-title readability while returning peer lists with pool counts', async () => {
       await hideOwnTitle();
       await h.adminDatabase.objectDefinition.update({
