@@ -458,7 +458,12 @@ export class DashboardsService {
         widgets: [],
       };
     }
-    const catalog = await this.repository.listPublishedObjects(context);
+    // Only legacy definitions need a catalog to compile. Runtime access for
+    // bound objects is still resolved from current permissions by the engine.
+    const catalog =
+      publication.configuration.kind === 'LEGACY'
+        ? await this.repository.listPublishedObjects(context)
+        : [];
     const result = await this.engine.evaluate({
       publication: publication.configuration,
       catalog,
@@ -503,7 +508,7 @@ export class DashboardsService {
     }
     return this.engine.evaluate({
       publication: publication.configuration,
-      catalog: await this.repository.listPublishedObjects(context),
+      catalog: [],
       context,
       period,
       workReport: { memberId },

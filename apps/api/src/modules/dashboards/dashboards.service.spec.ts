@@ -347,6 +347,7 @@ describe('DashboardsService', () => {
       }),
     );
 
+    expect(repository.listPublishedObjects).not.toHaveBeenCalled();
     expect(engine.evaluate.mock.calls).toContainEqual([
       expect.objectContaining({
         publication: active.configuration,
@@ -354,6 +355,18 @@ describe('DashboardsService', () => {
         preview: false,
       }),
     ]);
+  });
+
+  it('still supplies the current catalog to legacy publications', async () => {
+    const { service, repository, engine } = setup();
+    repository.getActivePublication.mockResolvedValue({
+      ...publication('published-1'),
+      configuration: { kind: 'LEGACY', raw: {} },
+    });
+    engine.evaluate.mockResolvedValue(runtimeResult('READY'));
+    await service.getOverview(adminContext(), period);
+    expect(repository.listPublishedObjects).toHaveBeenCalledWith(adminContext());
+    expect(engine.evaluate.mock.calls[0][0].catalog).toHaveLength(1);
   });
 
   it('returns the selected dashboard code when a named workbench is unpublished', async () => {
