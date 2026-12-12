@@ -56,7 +56,7 @@ describe("PlatformOverview", () => {
     expect(screen.getAllByRole("row")).toHaveLength(9); // header + 8
     expect(screen.queryByText("今日新增记录")).not.toBeInTheDocument();
     expect(
-      screen.getByRole("region", { name: "最近开通的公司" }),
+      screen.getByRole("region", { name: "最近创建的公司" }),
     ).toHaveAttribute("data-surface", "data");
   });
 
@@ -98,6 +98,34 @@ describe("PlatformOverview", () => {
     ).toHaveLength(0);
   });
 
+  it("surfaces service exceptions without conflating email setup and development mode", () => {
+    render(
+      <PlatformOverview
+        summary={{ total: 1, draft: 1, active: 0, suspended: 0, closed: 0 }}
+        tenants={{ items: [], page: 1, limit: 8, total: 1 }}
+        services={[
+          {
+            key: "mail",
+            label: "邮件",
+            status: "ACTION_REQUIRED",
+            detail: "未设置发件人",
+          },
+          {
+            key: "sms",
+            label: "短信",
+            status: "DEVELOPMENT",
+            detail: "开发模式",
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "系统设置" })).toHaveAttribute(
+      "href",
+      "/platform/settings",
+    );
+    expect(screen.getByText("需处理")).toBeInTheDocument();
+    expect(screen.getByText("开发模式")).toBeInTheDocument();
+  });
   it("says when the latest change could not be read", () => {
     render(
       <PlatformOverview

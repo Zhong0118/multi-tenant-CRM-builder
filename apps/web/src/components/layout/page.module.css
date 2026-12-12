@@ -166,3 +166,19 @@
     min-width: 0;
   }
 }
+
+.primary {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 14px;
+  min-height: 32px;
+  background: var(--color-primary);
+  color: white;
+  border-radius: var(--radius-control);
+  font-size: 14px;
+  font-weight: 500;
+}
+.primary:hover {
+  color: white;
+  background: var(--color-primary-hover);
+}
