@@ -8,6 +8,7 @@ jest.mock('../objects/published-object-transaction', () => ({
   resolvePublishedObjectInTransaction: jest.fn(),
 }));
 
+const containing = (value: object): unknown => expect.objectContaining(value);
 const resolved = {
   schema: {
     object: { id: 'object-id', titleFieldKey: 'name' },
@@ -70,13 +71,21 @@ function setup(
     .mockReset()
     .mockResolvedValue(resolved as never);
   const queryRaw = jest.fn().mockResolvedValue([{ ...operation }]);
-  const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+  const updateMany = jest
+    .fn<Promise<{ count: number }>, [unknown]>()
+    .mockResolvedValue({ count: 1 });
   const findFirst = jest.fn().mockResolvedValue(operation);
   const tx = {
     $queryRaw: queryRaw,
-    record: { findMany: jest.fn().mockResolvedValue([{ id }]) },
+    record: {
+      findMany: jest
+        .fn<Promise<{ id: string }[]>, [{ where: unknown }]>()
+        .mockResolvedValue([{ id }]),
+    },
     recordFollowUp: {
-      findMany: jest.fn().mockResolvedValue([{ id: 'task-id' }]),
+      findMany: jest
+        .fn<Promise<{ id: string }[]>, [unknown]>()
+        .mockResolvedValue([{ id: 'task-id' }]),
     },
     aiOperation: {
       updateMany,
@@ -85,7 +94,14 @@ function setup(
       create: jest.fn().mockResolvedValue(operation),
     },
   };
-  const runner = { withTenant: jest.fn(async (_context, work) => work(tx)) };
+  const runner = {
+    withTenant: jest.fn(
+      (
+        _context: TenantContext,
+        work: (transaction: typeof tx) => Promise<unknown>,
+      ) => work(tx),
+    ),
+  };
   const repo = new AiOperationRepository(
     runner as unknown as DatabaseContextRunner,
     {
@@ -176,7 +192,7 @@ describe('AiOperationRepository', () => {
           { label: 'Legacy', before: 'legacy-secret', after: 'legacy-secret' },
         ],
       },
-    } as never);
+    });
     const view = await repo.getOwned(context, id);
     expect(view).toMatchObject({
       targetSummary: 'Record',
@@ -197,7 +213,7 @@ describe('AiOperationRepository', () => {
         changes: [],
         validationWarnings: [],
       },
-    } as never);
+    });
     const view = await repo.getOwned(context, id);
     expect(view?.targetSummary).toBe('');
     expect(JSON.stringify(view)).not.toContain('titleFieldKey');
@@ -222,19 +238,17 @@ describe('AiOperationRepository', () => {
         config: { options },
       },
     ];
-    jest
-      .mocked(resolvePublishedObjectInTransaction)
-      .mockResolvedValue({
-        ...resolved,
-        schema: {
-          ...resolved.schema,
-          fields: [...resolved.schema.fields, ...fields],
-        },
-        access: {
-          ...resolved.access,
-          fields: { ...resolved.access.fields, stage: 'READ', tags: 'READ' },
-        },
-      } as never);
+    jest.mocked(resolvePublishedObjectInTransaction).mockResolvedValue({
+      ...resolved,
+      schema: {
+        ...resolved.schema,
+        fields: [...resolved.schema.fields, ...fields],
+      },
+      access: {
+        ...resolved.access,
+        fields: { ...resolved.access.fields, stage: 'READ', tags: 'READ' },
+      },
+    } as never);
     tx.aiOperation.findFirst.mockResolvedValueOnce({
       ...row,
       operationType: 'UPDATE_RECORD',
@@ -252,7 +266,7 @@ describe('AiOperationRepository', () => {
           { fieldKey: 'phone', label: '隐藏', after: 'secret' },
         ],
       },
-    } as never);
+    });
     expect((await repo.getOwned(context, id))?.changes).toEqual([
       { label: '当前阶段', before: '报价', after: '签约' },
       { label: '标签', before: '选项已不可用', after: '报价、签约' },
@@ -264,7 +278,7 @@ describe('AiOperationRepository', () => {
         ...row.displayChangesJson,
         changes: [{ label: 'NOTE', after: '回访完成' }],
       },
-    } as never);
+    });
     expect((await repo.getOwned(context, id))?.changes).toEqual([
       { label: '沟通纪要', after: '回访完成' },
     ]);
@@ -280,7 +294,7 @@ describe('AiOperationRepository', () => {
         changes: [{ label: '跟进', after: '原待办内容' }],
       },
       resultJson: { objectCode: 'demo', recordId: id, followUpId: 'task-id' },
-    } as never);
+    });
     tx.recordFollowUp.findMany.mockResolvedValue([]);
     const view = await repo.getOwned(context, id);
     expect(view).toMatchObject({
@@ -303,7 +317,7 @@ describe('AiOperationRepository', () => {
       operationType: 'CREATE_FOLLOW_UP',
       status: 'EXECUTED',
       resultJson: { objectCode: 'demo', recordId: id, followUpId: 'task-id' },
-    } as never);
+    });
     expect(await repo.getOwned(context, id)).toMatchObject({
       result: { objectCode: 'demo', recordId: id, followUpId: 'task-id' },
     });
@@ -317,7 +331,7 @@ describe('AiOperationRepository', () => {
         targetSummary: 'old untracked title',
         changes: [],
       },
-    } as never);
+    });
     expect(await repo.getOwned(context, id)).toMatchObject({
       targetSummary: '',
     });
@@ -327,7 +341,7 @@ describe('AiOperationRepository', () => {
     tx.aiOperation.findFirst.mockResolvedValueOnce({
       ...row,
       targetRefJson: null,
-    } as never);
+    });
     expect(await repo.getOwned(context, id)).toMatchObject({
       targetSummary: '',
       changes: [],
@@ -450,7 +464,7 @@ describe('AiOperationRepository', () => {
     expect(tx.record.findMany).toHaveBeenCalledTimes(1);
     expect(tx.record.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ id: { in: [id, 'second-record'] } }),
+        where: containing({ id: { in: [id, 'second-record'] } }),
       }),
     );
   });
@@ -473,13 +487,13 @@ describe('AiOperationRepository', () => {
     expect(outcome).toMatchObject({ kind: 'EXPIRED' });
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({
+        where: containing({
           id,
           tenantId: context.tenantId,
           requestedByMemberId: context.memberId,
           status: 'PROPOSED',
         }),
-        data: expect.objectContaining({ status: 'EXPIRED' }),
+        data: containing({ status: 'EXPIRED' }),
       }),
     );
     expect(runner.withTenant).not.toHaveBeenCalled();
@@ -504,12 +518,12 @@ describe('AiOperationRepository', () => {
     await repo.markExecuted(tx as never, context, id, id, { recordId: id });
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({
+        where: containing({
           id,
           status: 'PROPOSED',
           requestedByMemberId: context.memberId,
         }),
-        data: expect.objectContaining({
+        data: containing({
           status: 'EXECUTED',
           auditId: id,
           confirmedByMemberId: context.memberId,
@@ -540,12 +554,12 @@ describe('AiOperationRepository', () => {
     expect(runner.withTenant).toHaveBeenCalledTimes(1);
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({
+        where: containing({
           id,
           status: 'PROPOSED',
           requestedByMemberId: context.memberId,
         }),
-        data: expect.objectContaining({
+        data: containing({
           status: 'CONFLICTED',
           failureCode: 'RECORD_VERSION_CONFLICT',
         }),
@@ -575,7 +589,7 @@ describe('AiOperationRepository', () => {
       ...row,
       operationType: 'UPDATE_RECORD',
       displayChangesJson: display,
-    } as never);
+    });
     const view = await repo.createValidatedInTransaction(
       tx as never,
       context,
@@ -598,7 +612,7 @@ describe('AiOperationRepository', () => {
     expect(JSON.stringify(view)).not.toMatch(/fieldKey|titleFieldKey/);
     expect(tx.aiOperation.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ displayChangesJson: display }),
+        data: containing({ displayChangesJson: display }),
       }),
     );
   });
@@ -636,7 +650,7 @@ describe('AiOperationRepository', () => {
     );
     expect(runner.withTenant).not.toHaveBeenCalled();
     expect(tx.aiOperation.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
+      data: containing({
         createdAt: new Date('2026-09-24T12:34:56.789Z'),
         expiresAt: new Date('2026-09-24T12:49:56.789Z'),
       }),
@@ -673,7 +687,7 @@ describe('AiOperationRepository', () => {
       },
     );
     expect(tx.aiOperation.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
+      data: containing({
         createdAt,
         expiresAt: new Date('2026-09-24T12:49:56.789Z'),
       }),
@@ -720,10 +734,10 @@ describe('AiOperationRepository', () => {
     });
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ id, status: 'PROPOSED' }),
-        data: expect.objectContaining({
+        where: containing({ id, status: 'PROPOSED' }),
+        data: containing({
           status: 'FAILED',
-          displayChangesJson: expect.objectContaining({
+          displayChangesJson: containing({
             failureFieldCodes: {
               name: 'FIELD_INVALID',
               phone: 'FIELD_REQUIRED',
@@ -743,7 +757,11 @@ describe('AiOperationRepository', () => {
       ['x'.repeat(121)]: 'FIELD_REQUIRED',
     } as never);
     expect(
-      updateMany.mock.calls[0][0].data.displayChangesJson.failureFieldCodes,
+      (
+        updateMany.mock.calls[0][0] as {
+          data: { displayChangesJson: { failureFieldCodes: unknown } };
+        }
+      ).data.displayChangesJson.failureFieldCodes,
     ).toEqual({
       name: 'FIELD_INVALID',
     });
@@ -774,7 +792,7 @@ describe('AiOperationRepository', () => {
       displayChangesJson: {
         ...row.displayChangesJson,
         failureFieldCodes: Object.assign(
-          Object.create({ inherited: 'FIELD_INVALID' }),
+          Object.create({ inherited: 'FIELD_INVALID' }) as object,
           {
             name: 'FIELD_REQUIRED',
             phone: 'FIELD_INVALID',
@@ -783,7 +801,7 @@ describe('AiOperationRepository', () => {
           },
         ),
       },
-    } as never);
+    });
     const view = await repo.getOwned(context, id);
     expect(view?.fieldErrors).toEqual({
       name: ['客户名称：请填写必填字段。'],
@@ -814,9 +832,9 @@ describe('AiOperationRepository', () => {
     tx.aiOperation.findFirst.mockResolvedValueOnce({
       ...failed,
       status: 'PROPOSED',
-    } as never);
+    });
     expect((await repo.getOwned(context, id))?.fieldErrors).toEqual({});
-    tx.aiOperation.findFirst.mockResolvedValueOnce(failed as never);
+    tx.aiOperation.findFirst.mockResolvedValueOnce(failed);
     jest.mocked(resolvePublishedObjectInTransaction).mockResolvedValue({
       ...resolved,
       access: {
@@ -849,7 +867,7 @@ describe('AiOperationRepository', () => {
         ...row.displayChangesJson,
         failureFieldCodes: { name: 'FIELD_INVALID' },
       },
-    } as never);
+    });
     tx.record.findMany
       .mockResolvedValueOnce([{ id }])
       .mockResolvedValueOnce([]);
@@ -857,7 +875,7 @@ describe('AiOperationRepository', () => {
     expect(view?.targetSummary).toBe('Record');
     expect(view?.fieldErrors).toEqual({});
     expect(tx.record.findMany).toHaveBeenCalledWith({
-      where: expect.objectContaining({ ownerMemberId: context.memberId }),
+      where: containing({ ownerMemberId: context.memberId }),
       select: { id: true },
     });
   });
@@ -888,7 +906,7 @@ describe('AiOperationRepository', () => {
           constructor: 'FIELD_INVALID',
         },
       },
-    } as never);
+    });
     expect((await repo.getOwned(context, id))?.fieldErrors).toEqual({});
   });
 
@@ -900,7 +918,7 @@ describe('AiOperationRepository', () => {
         ...row.displayChangesJson,
         failureFieldCodes: null,
       },
-    } as never);
+    });
     expect((await repo.getOwned(context, id))?.fieldErrors).toEqual({});
   });
 

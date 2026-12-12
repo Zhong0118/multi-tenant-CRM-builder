@@ -559,7 +559,10 @@ it('offers an opt-in hand-entered amount in the local single-table demo', async 
     expect.arrayContaining([
       expect.objectContaining({
         tableId: t.id,
-        manualField: expect.objectContaining({ label: '毛利', type: 'MONEY' }),
+        manualField: expect.objectContaining({
+          label: '毛利',
+          type: 'MONEY',
+        }) as unknown,
       }),
     ]),
   );

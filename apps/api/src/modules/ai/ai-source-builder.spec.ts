@@ -92,7 +92,10 @@ describe('AiSourceBuilder.fromTool', () => {
     expect(
       AiSourceBuilder.fromTool({
         toolName: 'list_activities',
-        input: { objectCode: 'leads', recordId: '0198ad18-a74d-7b69-b81a-49a74f9a3e01' },
+        input: {
+          objectCode: 'leads',
+          recordId: '0198ad18-a74d-7b69-b81a-49a74f9a3e01',
+        },
         result: { items: [{ id: 'a1' }, { id: 'a2' }], total: 2 },
       }),
     ).toEqual({
@@ -106,7 +109,9 @@ describe('AiSourceBuilder.fromTool', () => {
       AiSourceBuilder.fromTool({
         toolName: 'list_followups',
         input: { objectCode: 'leads', limit: 20 },
-        result: [{ id: 'f1', objectCode: 'leads', objectName: '线索', recordId: 'r1' }],
+        result: [
+          { id: 'f1', objectCode: 'leads', objectName: '线索', recordId: 'r1' },
+        ],
       }),
     ).toEqual({
       kind: 'TIMELINE',

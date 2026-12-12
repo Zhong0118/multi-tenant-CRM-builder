@@ -6,12 +6,18 @@ import { InMemoryRateLimiter } from '../../../infrastructure/rate-limit/rate-lim
 const actor = { tenantId: 'company', memberId: 'employee' } as TenantContext;
 function fixture() {
   const ledger = {
-    reserve: jest.fn(),
-    settle: jest.fn(),
+    reserve: jest.fn<
+      ReturnType<AiLedgerService['reserve']>,
+      Parameters<AiLedgerService['reserve']>
+    >(),
+    settle: jest.fn<
+      ReturnType<AiLedgerService['settle']>,
+      Parameters<AiLedgerService['settle']>
+    >(),
     recordDenial: jest.fn(),
   };
   const meter = new ModelMeter(
-    ledger as unknown as AiLedgerService,
+    ledger,
     new InMemoryRateLimiter(),
     actor,
     'filter',
@@ -58,8 +64,14 @@ describe('model request metering', () => {
 
 it('rejects a second long call and releases only its own reservation', async () => {
   const ledger = {
-    reserve: jest.fn(),
-    settle: jest.fn(),
+    reserve: jest.fn<
+      ReturnType<AiLedgerService['reserve']>,
+      Parameters<AiLedgerService['reserve']>
+    >(),
+    settle: jest.fn<
+      ReturnType<AiLedgerService['settle']>,
+      Parameters<AiLedgerService['settle']>
+    >(),
     recordDenial: jest.fn(),
   };
   const limiter = new InMemoryRateLimiter();
@@ -85,8 +97,14 @@ it('rejects a second long call and releases only its own reservation', async () 
 
 it('reserves with the original allocation and price, before sending', async () => {
   const ledger = {
-    reserve: jest.fn(),
-    settle: jest.fn(),
+    reserve: jest.fn<
+      ReturnType<AiLedgerService['reserve']>,
+      Parameters<AiLedgerService['reserve']>
+    >(),
+    settle: jest.fn<
+      ReturnType<AiLedgerService['settle']>,
+      Parameters<AiLedgerService['settle']>
+    >(),
     recordDenial: jest.fn(),
   };
   const snapshot = {

@@ -177,7 +177,7 @@ function sortRows<T extends Record<string, unknown>>(
   if (!orderBy?.length) return rows;
   return [...rows].sort((left, right) => {
     for (const order of orderBy) {
-      const [field, direction] = Object.entries(order)[0]!;
+      const [field, direction] = Object.entries(order)[0];
       const a = left[field];
       const b = right[field];
       if (a === b) continue;
@@ -851,7 +851,7 @@ describe('ConversationRepository member lock and turn lifecycle', () => {
       });
       turns.push(begun.turnId);
     }
-    const retried = await fixture.repository.retryTurn(context, turns[0]!);
+    const retried = await fixture.repository.retryTurn(context, turns[0]);
     expect(retried.assistant.status).toBe('GENERATING');
     expect(
       (retried.assistant.providerUsage as { providerAttempts: number })
@@ -1037,7 +1037,7 @@ describe('ConversationRepository member lock and turn lifecycle', () => {
       title: 'Note',
     });
     expect(JSON.stringify(page)).not.toContain('proposalJson');
-    fixture.conversations[0]!.deletedAt = new Date();
+    fixture.conversations[0].deletedAt = new Date();
     await expect(
       fixture.service.messages(context, begun.conversationId, {}),
     ).rejects.toMatchObject({ code: 'AI_CONVERSATION_NOT_FOUND' });

@@ -64,7 +64,7 @@ describe('assistant turn protocol', () => {
     },
   ])('rejects malformed input', (input) =>
     expect(() => parse(input)).toThrow(
-      expect.objectContaining({ code: 'VALIDATION_FAILED' }),
+      expect.objectContaining({ code: 'VALIDATION_FAILED' }) as Error,
     ),
   );
 });
