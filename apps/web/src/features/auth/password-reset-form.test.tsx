@@ -8,6 +8,24 @@ import { PasswordResetForm } from "./password-reset-form";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 describe("PasswordResetForm", () => {
+  it("asks for a valid phone first and announces only the relevant error", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PasswordResetForm />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByText("重置密码"));
+    const phone = screen.getByLabelText("手机号");
+    expect(phone).toHaveFocus();
+    expect(phone).toHaveAccessibleDescription("请输入有效的中国大陆手机号。");
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(phone, { target: { value: "13800138000" } });
+    fireEvent.click(screen.getByText("重置密码"));
+    expect(screen.getByLabelText("验证码")).toHaveAccessibleDescription(
+      "请先获取这个手机号的验证码。",
+    );
+  });
+
   it("requests a reset code, changes the password, and returns to login", async () => {
     const api: AuthApi = {
       requestRegisterCode: vi.fn(),

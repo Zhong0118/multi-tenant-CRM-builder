@@ -18,6 +18,52 @@ function renderForm(ui: ReactNode) {
 }
 
 describe("RegisterForm", () => {
+  it("explains the invitation and identifies a missing phone before requesting a code", () => {
+    renderForm(<RegisterForm />);
+    fireEvent.click(screen.getByRole("button", { name: "创建账号" }));
+    const phone = screen.getByLabelText("手机号");
+    expect(phone).toHaveFocus();
+    expect(phone).toHaveAttribute("aria-invalid", "true");
+    expect(phone).toHaveAccessibleDescription("请输入有效的中国大陆手机号。");
+    expect(screen.getByText(/接受邀请才能加入公司/)).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows and announces a required name after a valid code request", async () => {
+    const api: AuthApi = {
+      requestRegisterCode: vi.fn().mockResolvedValue({ accepted: true }),
+      register: vi.fn(),
+      login: vi.fn(),
+      requestPasswordResetCode: vi.fn(),
+      resetPassword: vi.fn(),
+      listWorkspaces: vi.fn(),
+    };
+    renderForm(<RegisterForm api={api} />);
+    fireEvent.change(screen.getByLabelText("手机号"), {
+      target: { value: "13800138000" },
+    });
+    fireEvent.click(screen.getByText("获取验证码"));
+    await screen.findByText(/验证码已发送/);
+    fireEvent.change(screen.getByLabelText("验证码"), {
+      target: { value: "123456" },
+    });
+    fireEvent.change(screen.getByLabelText("设置密码"), {
+      target: { value: "account-password1" },
+    });
+    fireEvent.click(screen.getByText("创建账号"));
+    const name = screen.getByLabelText("姓名");
+    await waitFor(() => expect(name).toHaveFocus());
+    await waitFor(() => expect(screen.getByText("请输入姓名。")).toBeVisible());
+    expect(name).toHaveAccessibleDescription("请输入姓名。");
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(api.register).not.toHaveBeenCalled();
+    fireEvent.change(name, { target: { value: "周航" } });
+    await waitFor(() =>
+      expect(name).not.toHaveAttribute("aria-invalid", "true"),
+    );
+    expect(name).not.toHaveAttribute("aria-describedby");
+  });
+
   it("shows the password rule only once typing starts", () => {
     const api: AuthApi = {
       requestRegisterCode: vi.fn(),
@@ -39,6 +85,7 @@ describe("RegisterForm", () => {
       target: { value: "a" },
     });
     expect(screen.getByText(rule)).toBeInTheDocument();
+    expect(screen.getByLabelText("设置密码")).toHaveAccessibleDescription(rule);
   });
 
   it("requests a code, starts a 60-second lock, and enters the only workspace", async () => {

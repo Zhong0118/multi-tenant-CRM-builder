@@ -81,6 +81,12 @@ describe("LoginForm", () => {
     fireEvent.click(screen.getByRole("button", { name: /登\s*录/ }));
 
     expect(await screen.findByText("请输入密码。")).toBeInTheDocument();
+    expect(screen.getByLabelText("手机号")).toHaveAccessibleDescription(
+      "请输入有效的中国大陆手机号。",
+    );
+    expect(screen.getByLabelText("密码")).toHaveAccessibleDescription(
+      "请输入密码。",
+    );
     expect(screen.queryByText(/请检查手机号和密码/)).not.toBeInTheDocument();
     expect(api.login).not.toHaveBeenCalled();
   });

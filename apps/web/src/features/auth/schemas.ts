@@ -21,7 +21,11 @@ export const passwordSchema = z
 export const registerSchema = z.object({
   phone: phoneSchema,
   code: verificationCodeSchema,
-  displayName: z.string().trim().min(1, "请输入姓名。").max(100),
+  displayName: z
+    .string()
+    .trim()
+    .min(1, "请输入姓名。")
+    .max(100, "姓名最多允许 100 个字符。"),
   password: passwordSchema,
   deviceSummary: z.string().trim().max(300),
 });
