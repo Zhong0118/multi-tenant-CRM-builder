@@ -12,7 +12,10 @@ import type {
   DashboardRuntime,
   DashboardRuntimeWidget,
 } from "./dashboard-types";
-import { formatDashboardValue } from "./dashboard-value-format";
+import {
+  dashboardMeasureLabel,
+  formatDashboardValue,
+} from "./dashboard-value-format";
 import styles from "./dashboard-analysis.module.css";
 
 type MetricDetailsProps = {
@@ -53,7 +56,7 @@ function MetricRecords({
   tenantCode,
   dashboardCode,
   publicationId,
-  period: { from, to },
+  period: { from, to, timezone },
   widget,
 }: MetricDetailsProps) {
   const pathname = usePathname();
@@ -80,41 +83,67 @@ function MetricRecords({
       />
     );
   const { items, hasMore } = records.data;
-  if (!items.length) return <p>当前没有符合该指标条件的记录。</p>;
+  const format =
+    widget.data.format ?? (widget.source?.money ? "MONEY" : "NUMBER");
+  const measure = widget.source
+    ? dashboardMeasureLabel(widget.source)
+    : undefined;
+  const followsPeriod = !!widget.source?.periodFields.length;
+  const day = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  // The end instant is excluded, including local midnight.
+  const range = followsPeriod
+    ? `${day.format(Date.parse(from))} 至 ${day.format(Date.parse(to) - 1)} · ${timezone}`
+    : "不随工作台时段变化";
   return (
     <>
+      <section className={styles.metricSummary} aria-label="指标汇总">
+        <div>
+          <span>
+            {followsPeriod ? "本期" : ""}
+            {measure ?? "指标值"}
+          </span>
+          <strong data-numeric>
+            {formatDashboardValue(widget.data.value, format)}
+          </strong>
+        </div>
+        <span>{range}</span>
+      </section>
       <p className={styles.help}>
-        {hasMore
-          ? "仅显示最近更新的 20 条记录"
-          : `共 ${items.length} 条记录，按最近更新排序`}
-        {widget.source?.valueLabel ? ` · ${widget.source.valueLabel}` : ""}
+        {!items.length
+          ? "当前没有符合该指标条件的记录。"
+          : hasMore
+            ? "仅显示最近更新的 20 条记录"
+            : `共 ${items.length} 条记录，按最近更新排序，最多显示 20 条`}
       </p>
-      <ul className={styles.detailsList}>
-        {items.map((record) => (
-          <li key={record.id}>
-            <Link
-              prefetch={false}
-              href={sourceRecordHref(
-                tenantCode,
-                widget.objectCode,
-                record.id,
-                source,
-              )}
-            >
-              <span>{record.title}</span>
-              {record.value !== null ? (
-                <strong data-numeric>
-                  {formatDashboardValue(
-                    Number(record.value),
-                    widget.data.format ??
-                      (widget.source?.money ? "MONEY" : "NUMBER"),
-                  )}
-                </strong>
-              ) : null}
-            </Link>
-          </li>
-        ))}
-      </ul>
+      {items.length ? (
+        <ul className={styles.detailsList}>
+          {items.map((record) => (
+            <li key={record.id}>
+              <Link
+                prefetch={false}
+                href={sourceRecordHref(
+                  tenantCode,
+                  widget.objectCode,
+                  record.id,
+                  source,
+                )}
+              >
+                <span>{record.title}</span>
+                {record.value !== null ? (
+                  <strong data-numeric>
+                    {formatDashboardValue(Number(record.value), format)}
+                  </strong>
+                ) : null}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </>
   );
 }

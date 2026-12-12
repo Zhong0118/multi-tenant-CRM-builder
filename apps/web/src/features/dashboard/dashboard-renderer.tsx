@@ -1,6 +1,9 @@
 "use client";
 
-import { formatDashboardValue as formatValue } from "./dashboard-value-format";
+import {
+  dashboardMeasureLabel,
+  formatDashboardValue as formatValue,
+} from "./dashboard-value-format";
 
 import { displayValue } from "@/features/records/record-display-value";
 import { MetricDetails } from "./dashboard-metric-details";
@@ -163,13 +166,7 @@ function SourceCaption({
   metric?: boolean;
   description?: string | null;
 }) {
-  const measure =
-    source.aggregation &&
-    {
-      COUNT: "记录数",
-      SUM: `${source.valueLabel ?? ""}合计`,
-      AVG: `${source.valueLabel ?? ""}平均值`,
-    }[source.aggregation];
+  const measure = dashboardMeasureLabel(source);
   const scope = source.periodFields.length
     ? `按${source.periodFields.join("、")}统计`
     : "不随时段变化";

@@ -128,6 +128,11 @@ it("preserves period and dashboard switches, opens a scoped metric and returns t
     "href",
     "/workspace/northwind/objects/orders/r1?returnTo=%2Fworkspace%2Fnorthwind%2Fstatistics%3FdashboardCode%3Dsales%26compare%3D1",
   );
+  expect(screen.getByText("本期合同额合计")).toBeVisible();
+  expect(
+    screen.getByText("2026/08/01 至 2026/09/01 · Asia/Shanghai"),
+  ).toBeVisible();
+  expect(screen.getByText(/共 1 条记录.*最多显示 20 条/)).toBeVisible();
   expect(clientGet).toHaveBeenCalledWith(
     "/api/v1/workspaces/{tenantCode}/dashboards/{dashboardCode}/metric-records",
     expect.objectContaining({
@@ -174,4 +179,34 @@ it("does not imply an administrator action on an empty employee dashboard", asyn
   await showPage();
   expect(screen.getByText("当前没有可查看的分析组件")).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "配置工作台" })).toBeNull();
+});
+
+it("keeps the full metric separate from a capped sample and does not claim a period for fixed metrics", async () => {
+  get.mockResolvedValue({
+    data: {
+      ...data,
+      widgets: [
+        {
+          ...metric,
+          data: { value: 4500 },
+          source: { ...metric.source, periodFields: [] },
+        },
+      ],
+    },
+  });
+  clientGet.mockResolvedValue({
+    data: {
+      items: Array.from({ length: 20 }, (_, i) => ({
+        id: String(i),
+        title: `订单${i}`,
+        value: "100",
+      })),
+      hasMore: true,
+    },
+  });
+  await showPage();
+  fireEvent.click(screen.getByRole("button", { name: "查看确认金额明细" }));
+  expect(await screen.findByText("仅显示最近更新的 20 条记录")).toBeVisible();
+  expect(screen.getByRole("dialog")).toHaveTextContent(/合同额合计.*4,500/);
+  expect(screen.getByRole("dialog")).not.toHaveTextContent(/本期|2026/);
 });
