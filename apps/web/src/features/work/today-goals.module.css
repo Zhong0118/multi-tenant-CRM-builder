@@ -1,0 +1,42 @@
+.goals,
+.goals div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.goals {
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.goals a {
+  font-weight: 600;
+}
+.goals progress {
+  width: 72px;
+  height: 8px;
+  accent-color: var(--color-primary);
+}
+.goals strong {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.retry {
+  width: fit-content;
+  border: 0;
+  background: none;
+  color: var(--color-danger);
+  cursor: pointer;
+}
+@media (max-width: 560px) {
+  .goals a {
+    width: 100%;
+  }
+  .goals {
+    gap: 6px 12px;
+  }
+  .goals progress {
+    width: 44px;
+  }
+}

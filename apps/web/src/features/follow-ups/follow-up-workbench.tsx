@@ -6,15 +6,22 @@ import { sourceRecordHref } from "@/features/records/source-navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Button, Skeleton } from "antd";
 import { useContext, useState } from "react";
-import { WorkspaceMemberContext, useAiFeature } from "@/features/ai-governance/access";
+import {
+  WorkspaceMemberContext,
+  useAiFeature,
+} from "@/features/ai-governance/access";
 import { briefApi } from "@/features/daily-brief/brief-api";
-import { AttentionList, BriefSuggestions } from "@/features/daily-brief/workbench-brief";
+import {
+  AttentionList,
+  BriefSuggestions,
+} from "@/features/daily-brief/workbench-brief";
 import {
   followUpApi,
   followUpQueryKeys,
   type FollowUpWorkbench,
   type FollowUpWorkbenchItem,
 } from "./follow-up-api";
+import { TodayGoals } from "@/features/work/today-goals";
 import { PendingContacts } from "./pending-contacts";
 import { FollowUpCompletionDialog } from "./follow-up-completion";
 import { describeDue } from "@/lib/format/due";
@@ -45,10 +52,12 @@ export function PersonalFollowUpWorkbench({
   tenantCode,
   api = followUpApi,
   work = workApi,
+  showGoals = true,
 }: {
   tenantCode: string;
   api?: typeof followUpApi;
   work?: WorkApi;
+  showGoals?: boolean;
 }) {
   const pathname = usePathname();
   const search = useSearchParams().toString();
@@ -78,6 +87,9 @@ export function PersonalFollowUpWorkbench({
   const brief = rules.isError ? undefined : rules.data;
 
   const data: FollowUpWorkbench | undefined = query.data;
+  const hasAttention = brief?.groups.some(
+    (group) => group.key !== "overdue" && group.total > 0,
+  );
   const hasItems =
     data !== undefined &&
     BUCKETS.some((bucket) => data.preview[bucket.key].length > 0);
@@ -129,16 +141,22 @@ export function PersonalFollowUpWorkbench({
           <Link href={`/workspace/${tenantCode}/work`}>任务与日报</Link>
         </span>
       </header>
-      {allowed && memberId && brief && (
-        <BriefSuggestions
-          key={tenantCode + memberId + brief.localDate}
-          tenantCode={tenantCode}
-          memberId={memberId}
-          localDate={brief.localDate}
-          timezone={brief.timezone}
-          hasCandidates={brief.groups.some((group) => group.total > 0)}
-        />
+      {showGoals && memberId && (
+        <TodayGoals tenantCode={tenantCode} memberId={memberId} />
       )}
+      {allowed &&
+        memberId &&
+        brief &&
+        brief.groups.some((group) => group.total > 0) && (
+          <BriefSuggestions
+            key={tenantCode + memberId + brief.localDate}
+            tenantCode={tenantCode}
+            memberId={memberId}
+            localDate={brief.localDate}
+            timezone={brief.timezone}
+            hasCandidates={brief.groups.some((group) => group.total > 0)}
+          />
+        )}
       {query.isLoading && <Skeleton active paragraph={{ rows: 2 }} />}
       {query.isError && (
         <Alert
@@ -154,13 +172,21 @@ export function PersonalFollowUpWorkbench({
           }
         />
       )}
+      {query.isError && !data && (
+        <MyOpenTasks tenantCode={tenantCode} now={now} query={tasks} />
+      )}
       {data && quiet ? (
         <p className={styles.workbenchEmpty}>
           今天没有需要处理的跟进事项，也没有进行中的任务。
         </p>
       ) : null}
       {data && !quiet ? (
-        <div className={styles.agendaBody}>
+        <div
+          className={styles.agendaBody}
+          data-wide={
+            (!data.pendingContacts.count && !hasAttention) || undefined
+          }
+        >
           <div className={styles.agendaColumn}>
             <h3 className={styles.agendaColumnTitle}>跟进</h3>
             {!hasItems && (
@@ -247,15 +273,37 @@ export function PersonalFollowUpWorkbench({
               query={tasks}
             />
           </div>
-          <div className={styles.agendaColumn}>
-            <PendingContacts tenantCode={tenantCode} data={data} />
-          </div>
+          {data.pendingContacts.count || hasAttention ? (
+            <div className={styles.agendaColumn}>
+              <PendingContacts tenantCode={tenantCode} data={data} />
+              {hasAttention && brief && (
+                <AttentionList tenantCode={tenantCode} data={brief} />
+              )}
+            </div>
+          ) : null}
         </div>
       ) : null}
-      {memberId&&rules.isLoading&&<Skeleton active paragraph={{rows:1}}/>}
-      {rules.isError&&<Alert type="error" title="关注清单加载失败" action={<Button onClick={()=>void rules.refetch()}>重试</Button>}/>}
-      {brief&&<AttentionList tenantCode={tenantCode} data={brief}/>}
-      {completing ? <FollowUpCompletionDialog tenantCode={tenantCode} task={completing} api={api} onClose={() => setCompleting(undefined)} /> : null}
+      {memberId && rules.isLoading && (
+        <Skeleton active paragraph={{ rows: 1 }} />
+      )}
+      {rules.isError && (
+        <Alert
+          type="error"
+          title="关注清单加载失败"
+          action={<Button onClick={() => void rules.refetch()}>重试</Button>}
+        />
+      )}
+      {(quiet || !data) && hasAttention && brief && (
+        <AttentionList tenantCode={tenantCode} data={brief} />
+      )}
+      {completing ? (
+        <FollowUpCompletionDialog
+          tenantCode={tenantCode}
+          task={completing}
+          api={api}
+          onClose={() => setCompleting(undefined)}
+        />
+      ) : null}
     </section>
   );
 }
@@ -268,7 +316,7 @@ function MyOpenTasks({
   query,
 }: {
   tenantCode: string;
-  timeZone: string;
+  timeZone?: string;
   now: number;
   query: ReturnType<typeof useQuery<WorkTaskPage>>;
 }) {
@@ -299,12 +347,16 @@ function MyOpenTasks({
       ) : (
         <ul className={styles.list}>
           {open.slice(0, 5).map((task) => {
-            const due = describeDue(task.dueAt, timeZone, now);
+            const due = timeZone
+              ? describeDue(task.dueAt, timeZone, now)
+              : undefined;
             return (
               <li key={task.id} className={styles.task}>
                 <div className={styles.taskBody}>
                   <div className={styles.taskTitle}>
-                    <strong>{task.title}</strong>
+                    <Link href={`/workspace/${tenantCode}/work`}>
+                      <strong>{task.title}</strong>
+                    </Link>
                   </div>
                   <span className={styles.muted}>
                     {task.createdByMemberId === task.assigneeMemberId
@@ -314,11 +366,16 @@ function MyOpenTasks({
                 </div>
                 <time
                   dateTime={task.dueAt}
-                  title={due.full}
+                  title={due?.full}
                   className={styles.due}
-                  data-tone={due.tone}
+                  data-tone={due?.tone}
                 >
-                  <span>{due.label}</span>
+                  <span>
+                    {due?.label ??
+                      new Date(task.dueAt).toLocaleString("zh-CN", {
+                        timeZone: "UTC",
+                      }) + " UTC"}
+                  </span>
                 </time>
               </li>
             );

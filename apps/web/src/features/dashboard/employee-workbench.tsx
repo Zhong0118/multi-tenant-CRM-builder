@@ -8,12 +8,14 @@ import type { DashboardRuntimeResult } from "./dashboard-types";
 import { DashboardRenderer } from "./dashboard-renderer";
 import { WorkbenchPeriodNav, WorkbenchSwitcher } from "./workbench-chrome";
 import { BusinessObjectBar } from "./workbench-elements";
-import { workbenchPath } from "./workbench-period";
+import { statisticsPath, workbenchPath } from "./workbench-period";
 import styles from "./workbench.module.css";
+import page from "@/components/layout/page.module.css";
+import Link from "next/link";
 
 export function EmployeeWorkbench({
   tenantCode,
-  tenantName,
+  userName,
   overview,
   businessObjects,
 }: {
@@ -26,16 +28,29 @@ export function EmployeeWorkbench({
   return (
     <div className={styles.workbench}>
       <PageHeader
-        title={overview.title}
+        title="我的工作台"
+        extra={
+          <Link
+            className={page.primary}
+            href={statisticsPath(
+              tenantCode,
+              overview.dashboardCode,
+              overview.period,
+            )}
+          >
+            数据分析
+          </Link>
+        }
         description={
           <>
-            {`${tenantName}的已发布工作台。`}
+            {`${userName}，`}
             <span>数据只显示你当前有权查看的结果。</span>
           </>
         }
       />
       <PersonalFollowUpWorkbench tenantCode={tenantCode} />
       <div className={styles.workbenchChrome}>
+        <h2 className={styles.sectionTitle}>{overview.title}</h2>
         <WorkbenchSwitcher
           tenantCode={tenantCode}
           currentCode={overview.dashboardCode}

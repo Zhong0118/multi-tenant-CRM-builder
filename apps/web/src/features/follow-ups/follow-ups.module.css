@@ -510,6 +510,12 @@
   gap: 16px 24px;
 }
 
+.agendaBody[data-wide] { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.agendaColumn > section[aria-label="需要关注"] {
+  padding:0;
+  border:0;
+}
+.agendaColumn > section[aria-label="需要关注"] :global(.ant-segmented) { max-width:100%;overflow-x:auto; }
 .agendaColumn {
   display: flex;
   flex-direction: column;
@@ -570,7 +576,7 @@
 }
 
 @media (max-width: 900px) {
-  .agendaBody {
+  .agendaBody, .agendaBody[data-wide] {
     grid-template-columns: minmax(0, 1fr);
   }
 }

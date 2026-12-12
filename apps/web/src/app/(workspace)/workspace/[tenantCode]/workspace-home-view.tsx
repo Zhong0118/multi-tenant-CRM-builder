@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { StatePanel } from "@/components/workbench/state-panel";
 import { AdminWorkbench } from "@/features/dashboard/admin-workbench";
 import type { DashboardRuntimeResult } from "@/features/dashboard/dashboard-types";
+import { TeamAttention } from "@/features/dashboard/team-attention";
 import { EmployeeWorkbench } from "@/features/dashboard/employee-workbench";
 import { dashboardSettingsPath } from "@/features/dashboard/workbench-period";
 import { BusinessObjectBar } from "@/features/dashboard/workbench-elements";
@@ -27,9 +28,13 @@ export type WorkspaceHomeViewProps = {
 );
 
 export function WorkspaceHomeView(props: WorkspaceHomeViewProps) {
-  return <Page><SourceReturnFocus tenantCode={props.tenantCode} heading="h1">
-    <WorkspaceHomeContent {...props} />
-  </SourceReturnFocus></Page>;
+  return (
+    <Page>
+      <SourceReturnFocus tenantCode={props.tenantCode} heading="h1">
+        <WorkspaceHomeContent {...props} />
+      </SourceReturnFocus>
+    </Page>
+  );
 }
 
 function WorkspaceHomeContent({
@@ -50,7 +55,9 @@ function WorkspaceHomeContent({
         />
         {role === "EMPLOYEE" ? (
           <PersonalFollowUpWorkbench tenantCode={tenantCode} />
-        ) : null}
+        ) : (
+          <TeamAttention tenantCode={tenantCode} />
+        )}
         <WorkbenchOverviewFailure requestId={overviewFailure.requestId} />
         <BusinessObjectBar
           tenantCode={tenantCode}
@@ -64,20 +71,20 @@ function WorkspaceHomeContent({
     if (role === "TENANT_ADMIN") {
       return (
         <div className={styles.home}>
-          <PageHeader
-            title="管理工作台"
-            description={`${userName}，这里会使用 ${tenantName} 的真实业务记录生成工作摘要。`}
-          />
+          <PageHeader title="管理工作台" description={tenantName} />
+          <TeamAttention tenantCode={tenantCode} />
           <StatePanel
             title={emptyHomeTitle(role, businessObjects.length)}
             description={emptyHomeDescription(role, businessObjects.length)}
             action={emptyHomeAction(
               tenantCode,
-              role,
               businessObjects.length,
               overview.dashboardCode,
             )}
           />
+          <Link href={`/workspace/${tenantCode}/members`}>
+            邀请成员与管理权限
+          </Link>
           <BusinessObjectBar
             tenantCode={tenantCode}
             objects={businessObjects}
@@ -94,10 +101,7 @@ function WorkspaceHomeContent({
      */
     return (
       <div className={styles.home}>
-        <PageHeader
-          title="我的工作台"
-          description={`${userName}，这里会使用 ${tenantName} 的真实业务记录生成工作摘要。`}
-        />
+        <PageHeader title="我的工作台" description={tenantName} />
         <PersonalFollowUpWorkbench tenantCode={tenantCode} />
         <StatePanel
           title="工作台尚未启用"
@@ -153,11 +157,9 @@ function emptyHomeDescription(
 
 function emptyHomeAction(
   tenantCode: string,
-  role: WorkspaceHomeViewProps["role"],
   objectCount: number,
   dashboardCode?: string,
 ) {
-  if (role !== "TENANT_ADMIN") return undefined;
   if (objectCount === 0) {
     return (
       <Link href={`/workspace/${tenantCode}/settings/objects/new`}>

@@ -1,6 +1,5 @@
 "use client";
 
-import { Button } from "antd";
 import Link from "next/link";
 
 import { PersonalFollowUpWorkbench } from "@/features/follow-ups/follow-up-workbench";
@@ -12,12 +11,16 @@ import { DashboardRenderer } from "./dashboard-renderer";
 import { TeamAttention } from "./team-attention";
 import { WorkbenchPeriodNav, WorkbenchSwitcher } from "./workbench-chrome";
 import { BusinessObjectBar } from "./workbench-elements";
-import { dashboardSettingsPath, workbenchPath } from "./workbench-period";
+import {
+  dashboardSettingsPath,
+  statisticsPath,
+  workbenchPath,
+} from "./workbench-period";
 import styles from "./workbench.module.css";
+import page from "@/components/layout/page.module.css";
 
 export function AdminWorkbench({
   tenantCode,
-  tenantName,
   overview,
   businessObjects,
 }: {
@@ -31,19 +34,29 @@ export function AdminWorkbench({
     <div className={styles.workbench}>
       <PageHeader
         title={overview.title}
-        description={`${tenantName} · 按当前权限实时统计`}
+
         extra={
           <>
             <Link
               href={dashboardSettingsPath(tenantCode, overview.dashboardCode)}
             >
-              <Button>配置工作台</Button>
+              配置工作台
+            </Link>
+            <Link
+              className={page.primary}
+              href={statisticsPath(
+                tenantCode,
+                overview.dashboardCode,
+                overview.period,
+              )}
+            >
+              数据分析
             </Link>
           </>
         }
       />
       <TeamAttention tenantCode={tenantCode} />
-      <PersonalFollowUpWorkbench tenantCode={tenantCode} />
+
       <div className={styles.workbenchChrome}>
         <WorkbenchSwitcher
           tenantCode={tenantCode}
@@ -57,6 +70,7 @@ export function AdminWorkbench({
         />
       </div>
       <DashboardRenderer tenantCode={tenantCode} runtime={overview} />
+      <PersonalFollowUpWorkbench tenantCode={tenantCode} showGoals={false} />
       <BusinessObjectBar
         tenantCode={tenantCode}
         objects={businessObjects}

@@ -207,6 +207,10 @@ describe("WorkspaceHomeView", () => {
       "/workspace/northwind/objects/orders/record-1?returnTo=%2Fworkspace%2Fnorthwind",
     );
 
+    const analysis = new URL((screen.getByRole("link", {name:"数据分析"}) as HTMLAnchorElement).href);
+    expect(analysis.pathname).toBe("/workspace/northwind/statistics");
+    expect(analysis.searchParams.get("from")).toBe(readyOverview.period.from);
+    expect(analysis.searchParams.get("to")).toBe(readyOverview.period.to);
     // Published widgets keep the configurator's order and widths.
     const widgets = container.querySelectorAll("[data-dashboard-widget]");
     expect(
@@ -370,8 +374,7 @@ describe("WorkspaceHomeView", () => {
       "href",
       "/workspace/northwind/settings/dashboards/home",
     );
-    // The tenant-admin home is deliberately untouched by this task: no personal
-    // workbench is added there.
+    expect(screen.getByTestId("team-attention")).toBeInTheDocument();
     expect(
       screen.queryByTestId("personal-follow-up-workbench"),
     ).not.toBeInTheDocument();
