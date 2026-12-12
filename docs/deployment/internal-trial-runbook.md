@@ -49,7 +49,9 @@ PYTHON
 
 Compose explicitly passes only the API settings needed at runtime; the API and Web do not receive database-owner credentials. The database owner is privileged and used only for provisioning, migrations, and deliberate administrative jobs. Docker administrators can inspect container environment values; restrict Docker/socket access. The [Docker ignore file](../../.dockerignore) excludes local env files, keys, dependency directories, build outputs, and dumps from build context. Never store secrets under ordinary source names.
 
-`NEXT_PUBLIC_API_ORIGIN` is a Docker build argument embedded into the browser bundle. Changing it requires rebuilding the image; runtime environment changes cannot update the bundle. [Dockerfile](../../Dockerfile) builds all packages and retains tooling for the explicit migration/admin jobs. This minimal image runs as root; container hardening and image-size optimization remain follow-up work.
+`NEXT_PUBLIC_API_ORIGIN` is a Docker build argument embedded into the browser bundle. Changing it requires rebuilding the image; runtime environment changes cannot update the bundle. [Dockerfile](../../Dockerfile) builds all packages and retains tooling for the explicit migration/admin jobs. It installs Bookworm’s libssl3 for Prisma, builds packages serially, and leaves the Next.js build cache out of the runtime image. The image still runs as root. Restrict access to the host and Docker daemon.
+
+Prefer building on a separate runner when memory is tight. With 3.83 GiB shared between compilation and the trial stack, an earlier parallel build exhausted the local Docker VM’s memory and Redis was killed. Check container restarts and `State.OOMKilled` alongside both health routes after a build on a shared host. A successful build alone does not confirm that the existing services survived.
 
 Attachments use private API-mediated disk storage at `/var/lib/crm/attachments`, persisted in `attachments_data`; metadata remains in PostgreSQL. Back up both database and this volume together. This is single-host private storage, not verified private object storage, and requires a single API instance or shared storage before scaling.
 
