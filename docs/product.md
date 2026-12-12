@@ -24,7 +24,7 @@
 
 | 页面 | 身份与操作 | 数据范围、限制 | 证据 |
 | --- | --- | --- | --- |
-| `/` | 访客切换[五张实景截图](screenshots/landing.webp)，在[本地示例](screenshots/landing-team.webp)中操作导入、公海、跟进和经营明细 | 截图与试用分别使用合成数据。试用不读写公司记录，重置或刷新后清空。AI 问答为预设演示 | landing-page、product-demo |
+| `/` | 访客可切换[八张实景截图](screenshots/landing.webp)，预览[字段权限与关联合同](screenshots/landing-tables.webp)、[行业建表方案](screenshots/landing-builder.webp)，练习导入、公海、跟进和[团队商机核对](screenshots/landing-team.webp) | 只用合成数据。AI 问答与跟进场景共用本页待办，确认后模拟新增，拒绝不新增。重置清空五个试用场景的操作，刷新还原整页。所有公开示例均不调用模型或公司接口 | landing-page、table-preview、builder-preview、ai-follow-up、product-demo |
 | `/register`、`/login`、`/forgot-password` | 手机验证注册、登录、找回密码 | 注册创建个人账号。可用的找回方式受短信、邮件和账号验证状态制约 | auth、email-identity |
 | `/waiting`、`/invitations/{invitationId}` | 已登录用户查看、接受、拒绝邀请 | 仅匹配当前账号的有效邀请。接受建立成员关系。草稿公司的首位管理员仍需等待平台启用后才能进入配置。已撤销、过期、重复接受不可重复入职 | onboarding、platform-tenants |
 | `/workspaces` | 所有已登录用户选择公司 | 一家可用时默认进入。无成员关系的普通账号转等待页。公司未启用或成员已停用时可返回选择页 | Web WorkspacesPage、critical-api |
@@ -48,7 +48,7 @@
 | --- | --- | --- | --- |
 | 首页、`/dashboards/{dashboardCode}` | 管理工作台，查看团队和本公司经营结果 | 我的工作台，处理本人跟进、任务、目标及可见组件 | 按角色默认值和已发布受众选择，查不到可用定义时保留业务入口。组件还要通过对象、记录、字段检查。dashboard-sales-metrics、dashboards-leaderboard |
 | `/statistics` | 核对经营指标、时段和口径 | 在获准范围内分析 | 复用工作台定义。跟随时段的指标可与紧邻的等长上期比较。可下钻的指标按最近更新时间及记录编号稳定排序，每页至多 20 条，逐页重验当前权限。打开记录后可在同一标签页短时返回原页。数据变化时以重新查询为准。[统计口径](guides/workbench-sales-metrics.md) |
-| `/objects/{objectCode}` | 全表、负责人、公海视图，管理共享视图和本人视图 | 在可读范围搜索、筛选、排序、保存本人视图，使用可用的共享视图 | 侧栏动态生成。个人视图仅本人可管理，管理员也不能读取他人个人视图。record-views、record-filter、record-pagination |
+| `/objects/{objectCode}` | 全表、负责人、公海视图，管理共享视图和本人视图 | 在可读范围搜索、筛选、排序、保存本人视图，使用可用的共享视图 | 侧栏动态生成。个人视图仅本人可管理，管理员也不能读取他人个人视图。桌面[显示设置](screenshots/record-columns.webp)可按名称检索已显示和可添加的列，仅限可见业务字段及可用系统列。清空搜索后可调整顺序。record-views、record-filter、record-pagination、record-list |
 | `/objects/{objectCode}/new`、列表批量操作 | 新建、指定负责人、批改、删除 | 需对应授权，新建归本人。批改逐条验证，不可删除记录 | 管理员指定新负责人时，对方须在职且能读写归给自己的记录。普通表和公海一致。仅改字段时不追溯重判旧指派。批改最多 100 条，逐行返回冲突或失败。dynamic-records、member-group-access |
 | 列表内导入导出、`/import-export` | 选择对象，校验映射、查重、指定归属或按设置导入公海，导出所选范围 | 读且可创建并获导入许可方可导入。读且获导出许可方可导出 | 执行入口在具体表。CSV/XLS/XLSX 前端每文件 10 MB、单表 10,000 行、40 列。按行数和字节分批，API 每次最多 500 行，CSV 导出最多 5,000 行。[独立开关与旧版本规则](guides/member-record-transfers.md) |
 | `/objects/{objectCode}/{recordId}` | 查看、编辑、改归属、追加活动、删除允许删除的成员沟通活动 | 查看可读字段、修改可写字段、按权限追加活动 | 公海未领取时员工不可查看沟通历史。删除完成结果对应的活动不重开待办。record-activity-preview、record-pool、follow-up-results |

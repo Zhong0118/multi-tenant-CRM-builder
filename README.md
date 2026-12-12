@@ -6,7 +6,9 @@
 
 ![公司管理员从团队积压查看商机金额、阶段分布和负责人排行](docs/screenshots/admin.png)
 
-启动后打开[本机首页](http://localhost:3000/)，切换五种产品视图。点击「体验产品」可直接试用合成数据，无需账号。也可以先看[桌面首页](docs/screenshots/landing.webp)、[手机首页](docs/screenshots/landing-mobile.webp)和[团队商机明细](docs/screenshots/landing-team.webp)。
+启动后打开[本机首页](http://localhost:3000/)，切换八张工作区实景。免登录试用[业务表](http://localhost:3000/#tables)时，可以隐藏预计金额，查看关联合同的预览怎样变化。切到 [AI 建表](http://localhost:3000/#ai)对照三个行业的方案，或在 [AI 助手](http://localhost:3000/#try-ai)里确认一条跟进，再到待办里找到它。公开示例只在浏览器中运行，不调用模型。
+
+[桌面首页](docs/screenshots/landing.webp) · [手机首页](docs/screenshots/landing-mobile.webp) · [字段权限与关联合同](docs/screenshots/landing-tables.webp) · [AI 建表示例](docs/screenshots/landing-builder.webp) · [团队商机明细](docs/screenshots/landing-team.webp)
 
 ## 一条业务线如何运转
 
@@ -25,7 +27,8 @@
 ![员工工作台把已逾期、今日和近期跟进与任务、目标放在同一屏](docs/screenshots/employee.png)
 
 - **跟进和交接**　从[待办](docs/screenshots/follow-ups.png)进入[记录动态](docs/screenshots/record-detail.png)，跟进结果与原记录关联。公海预览限制沟通历史，领取后重新核验。停用成员前可交接负责记录和未完工作。
-- **一张表，多种用法**　[业务表设计器](docs/screenshots/designer.png)管理表单顺序、列表、权限和流程。员工可从[业务列表](docs/screenshots/records.png)搜索、筛选、保存个人视图，按授权进行批量操作和导入导出。
+- **一张表，多种用法**　[业务表设计器](docs/screenshots/designer.png)管理表单顺序、列表、权限和流程。员工可从[业务列表](docs/screenshots/records.png)搜索、筛选、保存个人视图，在[显示设置](docs/screenshots/record-columns.webp)查找可用列，按授权进行批量操作和导入导出。
+- **业务中的 AI**　公司开通并授权后，可在[商机表旁](apps/web/src/features/landing/screens/assistant.webp)描述筛选条件、整理沟通或查询自己的跟进。创建跟进需本人确认。管理员可以从业务描述预览表结构，检查草稿与权限后再发布。
 - **可追查的指标**　[工作台配置](docs/screenshots/builder.png)支持指标、趋势、状态分布、排行和记录列表。[数据分析](docs/screenshots/statistics.png)复用已发布定义和当前权限。只有联动时段的指标支持上期对比。可逐页核对匹配记录，每页重新检查权限。在同一标签页打开记录后，返回时保留时段和页码。
 
 ![近 30 天预计金额、上期对比、时区与第 2 页商机明细](docs/screenshots/details.png)
