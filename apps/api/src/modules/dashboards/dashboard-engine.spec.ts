@@ -64,6 +64,7 @@ describe('DashboardEngine', () => {
         ownerMemberId: input.context.memberId,
         period,
       }),
+      undefined,
     );
   });
 
@@ -497,7 +498,7 @@ function setup(
 
 class FakeQueryExecutor implements DashboardQueryExecutor {
   plans: DashboardQueryPlan[] = [];
-  metricRecords = jest.fn().mockResolvedValue({ items: [], hasMore: false });
+  metricRecords = jest.fn().mockResolvedValue({ items: [], next: null });
   resultFor: (plan: DashboardQueryPlan) => DashboardWidgetResult = ready;
 
   execute(_context: TenantContext, plans: DashboardQueryPlan[]) {

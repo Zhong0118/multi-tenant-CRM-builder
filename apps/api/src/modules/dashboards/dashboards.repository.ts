@@ -14,6 +14,7 @@ import { migrateLegacyDashboard } from './dashboard-definition';
 import type {
   DashboardQueryExecutor,
   DashboardQueryPlan,
+  MetricPosition,
 } from './dashboard-engine';
 import type {
   DashboardDefinitionV2,
@@ -87,7 +88,8 @@ export class PrismaDashboardQueryExecutor implements DashboardQueryExecutor {
   async metricRecords(
     context: TenantContext,
     plan: DashboardQueryPlan,
-  ): Promise<DashboardMetricRecords> {
+    after?: MetricPosition,
+  ) {
     const { widget } = plan;
     if (widget.type !== 'METRIC') throw new Error('Expected a metric');
     const title = recordTitle(plan);
@@ -96,16 +98,27 @@ export class PrismaDashboardQueryExecutor implements DashboardQueryExecutor {
       ? Prisma.sql`NULL`
       : dashboardNumericExpression(widget.valueFieldKey!);
     const limit = 20;
+    const boundary = after
+      ? Prisma.sql`AND (r.updated_at, r.id) < (${after.updatedAt}, ${after.id}::uuid)`
+      : Prisma.empty;
+    type Row = DashboardMetricRecords['items'][number] & MetricPosition;
     const rows = await this.runner.withTenant(context, (tx) =>
-      tx.$queryRaw<DashboardMetricRecords['items']>(Prisma.sql`
-        SELECT r.id::text AS id, ${title} AS title, (${numeric})::text AS value
+      tx.$queryRaw<Row[]>(Prisma.sql`
+        SELECT r.id::text AS id, r.updated_at AS "updatedAt", ${title} AS title, (${numeric})::text AS value
         FROM records r WHERE ${commonPredicates(context, plan)}
           ${counted ? Prisma.empty : Prisma.sql`AND (${numeric}) IS NOT NULL`}
+          ${boundary}
         ORDER BY r.updated_at DESC, r.id DESC
         LIMIT ${limit + 1}
       `),
     );
-    return { items: rows.slice(0, limit), hasMore: rows.length > limit };
+    const last = rows.length > limit ? rows[limit - 1] : null;
+    return {
+      items: rows
+        .slice(0, limit)
+        .map(({ id, title, value }) => ({ id, title, value })),
+      next: last ? { updatedAt: last.updatedAt, id: last.id } : null,
+    };
   }
 
   async execute(

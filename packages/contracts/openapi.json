@@ -3180,9 +3180,13 @@
               "$ref": "#/components/schemas/DashboardMetricRecordDto"
             },
             "type": "array"
+          },
+          "nextCursor": {
+            "nullable": true,
+            "type": "string"
           }
         },
-        "required": ["items", "hasMore"],
+        "required": ["items", "hasMore", "nextCursor"],
         "type": "object"
       },
       "DashboardMetricWidgetDto": {
@@ -20883,6 +20887,16 @@
             "required": true,
             "schema": {
               "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Use nextCursor from the same metric, viewer, publication and period.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "maxLength": 160,
               "type": "string"
             }
           },

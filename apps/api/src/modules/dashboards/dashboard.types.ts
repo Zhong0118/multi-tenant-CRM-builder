@@ -156,6 +156,7 @@ export interface DashboardWidgetSource {
 export interface DashboardMetricRecords {
   items: Array<{ id: string; title: string; value: string | null }>;
   hasMore: boolean;
+  nextCursor: string | null;
 }
 
 interface DashboardWidgetResultBase {

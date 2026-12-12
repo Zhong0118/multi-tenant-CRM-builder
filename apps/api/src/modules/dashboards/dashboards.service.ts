@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { isUUID } from 'class-validator';
 import { Inject, Injectable } from '@nestjs/common';
 
 import { ApiException } from '../../common/errors/api.exception';
@@ -28,6 +30,7 @@ import type {
   DashboardConfigurationIssue,
   DashboardDefinitionV2,
   DashboardPeriod,
+  DashboardMetricRecords,
   DashboardRuntimeResult,
   PublishedDashboardDefinitionV2,
 } from './dashboard.types';
@@ -492,11 +495,12 @@ export class DashboardsService {
     input: {
       dashboardCode: string;
       widgetId: string;
+      cursor?: string;
       publicationId: string;
       from: Date;
       to: Date;
     },
-  ) {
+  ): Promise<DashboardMetricRecords> {
     // Never substitute a fallback dashboard on drill-down.
     const visible = await this.list(context);
     if (
@@ -517,7 +521,25 @@ export class DashboardsService {
       throw new ApiException('DASHBOARD_NOT_FOUND', 404);
     }
     const timezone = await this.loadTenantTimezone(context);
-    return this.engine.metricRecords(
+    const period = dashboardPeriod({
+      from: input.from,
+      to: input.to,
+      timezone,
+    });
+    // Prevent accidentally reusing a position across queries. This is not a
+    // permission grant: the engine resolves current access on every page.
+    const scope = createHash('sha256')
+      .update(
+        JSON.stringify([
+          context.tenantId,
+          context.memberId,
+          publication.id,
+          input.widgetId,
+          period,
+        ]),
+      )
+      .digest('base64url');
+    const { items, next } = await this.engine.metricRecords(
       {
         context,
         publication: publication.configuration,
@@ -525,10 +547,20 @@ export class DashboardsService {
           publication.configuration.kind === 'LEGACY'
             ? await this.repository.listPublishedObjects(context)
             : [],
-        period: dashboardPeriod({ from: input.from, to: input.to, timezone }),
+        period,
       },
       input.widgetId,
+      input.cursor ? decodeMetricCursor(input.cursor, scope) : undefined,
     );
+    return {
+      items,
+      hasMore: !!next,
+      nextCursor: next
+        ? Buffer.from(
+            [scope, next.updatedAt.toISOString(), next.id].join('|'),
+          ).toString('base64url')
+        : null,
+    };
   }
 
   /** Shared published rules, always sourced from the employee default dashboard. */
@@ -665,6 +697,23 @@ function versionConflict(currentVersion?: number): ApiException {
         ? {}
         : { currentVersion: [String(currentVersion)] },
   });
+}
+
+function decodeMetricCursor(cursor: string, scope: string) {
+  const bytes = Buffer.from(cursor, 'base64url');
+  const [key, at, id, extra] = bytes.toString().split('|');
+  const updatedAt = new Date(at);
+  if (
+    bytes.toString('base64url') !== cursor ||
+    key !== scope ||
+    extra !== undefined ||
+    !isUUID(id) ||
+    !Number.isFinite(updatedAt.getTime()) ||
+    updatedAt.toISOString() !== at
+  ) {
+    throw new ApiException('VALIDATION_FAILED', 400);
+  }
+  return { updatedAt, id };
 }
 
 function dashboardPeriod(input: {

@@ -208,6 +208,17 @@ export class PreviewDashboardDto {
 }
 
 export class DashboardMetricRecordsQueryDto extends DashboardPeriodInputDto {
+  @ApiPropertyOptional({
+    maxLength: 160,
+    description:
+      'Use nextCursor from the same metric, viewer, publication and period.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  @Matches(/^[A-Za-z0-9_-]+$/)
+  cursor?: string;
+
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
   publicationId!: string;
@@ -228,6 +239,8 @@ export class DashboardMetricRecordsDto implements DashboardMetricRecords {
   @ApiProperty({ type: DashboardMetricRecordDto, isArray: true })
   items!: DashboardMetricRecordDto[];
   @ApiProperty() hasMore!: boolean;
+  @ApiProperty({ type: String, nullable: true })
+  nextCursor!: string | null;
 }
 
 export class DashboardOverviewQueryDto {

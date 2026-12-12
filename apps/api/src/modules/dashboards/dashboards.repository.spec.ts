@@ -351,7 +351,9 @@ describe('PrismaDashboardQueryExecutor', () => {
   });
 
   it('projects only a record number when drilling into hidden titles and bounds the result', async () => {
+    const updatedAt = new Date();
     const rows = Array.from({ length: 21 }, (_, id) => ({
+      updatedAt,
       id: String(id),
       title: String(id),
       value: null,
@@ -366,7 +368,8 @@ describe('PrismaDashboardQueryExecutor', () => {
       context,
       metricPlan('new', { canReadTitle: false, ownerMemberId: 'member-1' }),
     );
-    expect(result.hasMore).toBe(true);
+    expect(result.next).toEqual({ updatedAt, id: '19' });
+    expect(result.items[0]).not.toHaveProperty('updatedAt');
     expect(result.items).toHaveLength(20);
     const statement = query.mock.calls[0][0];
     expect(statement.sql).toMatch(/r\.record_no::text AS title/);

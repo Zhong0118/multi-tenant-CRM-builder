@@ -4388,6 +4388,7 @@ export interface components {
     DashboardMetricRecordsDto: {
       hasMore: boolean;
       items: components["schemas"]["DashboardMetricRecordDto"][];
+      nextCursor: string | null;
     };
     DashboardMetricWidgetDto: {
       data: components["schemas"]["DashboardMetricDataDto"];
@@ -11390,6 +11391,8 @@ export interface operations {
   DashboardsController_metricRecords: {
     parameters: {
       query: {
+        /** @description Use nextCursor from the same metric, viewer, publication and period. */
+        cursor?: string;
         from: string;
         publicationId: string;
         to: string;

@@ -52,11 +52,20 @@ export interface DashboardQueryPlan {
   compare?: 'previous';
 }
 
+export interface MetricPosition {
+  updatedAt: Date;
+  id: string;
+}
+
 export interface DashboardQueryExecutor {
   metricRecords(
     context: TenantContext,
     plan: DashboardQueryPlan,
-  ): Promise<DashboardMetricRecords>;
+    after?: MetricPosition,
+  ): Promise<{
+    items: DashboardMetricRecords['items'];
+    next: MetricPosition | null;
+  }>;
   execute(
     context: TenantContext,
     plans: DashboardQueryPlan[],
@@ -180,11 +189,12 @@ export class DashboardEngine {
       'context' | 'publication' | 'catalog' | 'period'
     >,
     widgetId: string,
+    after?: MetricPosition,
   ) {
     const { plans } = await this.plan(input, widgetId);
     const [plan] = plans;
     if (!plan) throw new ApiException('DASHBOARD_NOT_FOUND', 404);
-    return this.executor.metricRecords(input.context, plan);
+    return this.executor.metricRecords(input.context, plan, after);
   }
 
   async evaluate(

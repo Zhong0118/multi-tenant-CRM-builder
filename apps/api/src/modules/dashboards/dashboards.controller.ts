@@ -205,6 +205,7 @@ export class DashboardsController {
       ...periodFrom(query),
       dashboardCode,
       widgetId: query.widgetId,
+      cursor: query.cursor,
       publicationId: query.publicationId,
     });
   }
