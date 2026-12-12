@@ -96,9 +96,11 @@ docker compose -f compose.test.yaml up -d --wait
   export DATABASE_ADMIN_URL="$TEST_DATABASE_ADMIN_URL"
   export DATABASE_URL="$TEST_DATABASE_URL"
   pnpm --filter @crm/database prisma:migrate:deploy
-  pnpm --filter @crm/api test:e2e --runInBand
+  pnpm --filter @crm/api test:e2e
   pnpm --filter @crm/database test:integration
 )
 ```
+
+全量 API E2E 共用隔离测试库，由 Jest 的单个工作进程串行执行。每套完成后若堆使用量超过 1 GB，Jest 会换一个工作进程继续。该阈值不限制单套峰值，也不延长测试或数据库事务超时。全量命令请保留默认参数，显式加 `--runInBand` 会让套件留在主进程中。
 
 日常按变更范围选择测试，快速链路可执行 `pnpm --filter @crm/api test:e2e:critical`。停止本机服务前确认当前 Compose 项目，分别用 `docker compose -f compose.test.yaml down` 和 `docker compose down`，保留数据卷。

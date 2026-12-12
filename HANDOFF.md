@@ -18,7 +18,7 @@
 数据库测试使用**专用空测试库**，其中数据会被写入和清理。按[本地开发指南](docs/guides/local-development.md)的连接示例设置 `TEST_DATABASE_ADMIN_URL` 和 `TEST_DATABASE_URL`，两者须指向同一 loopback 主机、端口与测试库，区分 `crm` 和 `crm_app`。为测试库执行迁移后，在同一库上串行运行下列命令。
 
 ```bash
-pnpm --filter @crm/api test:e2e --runInBand
+pnpm --filter @crm/api test:e2e
 pnpm --filter @crm/database test:integration
 ```
 
