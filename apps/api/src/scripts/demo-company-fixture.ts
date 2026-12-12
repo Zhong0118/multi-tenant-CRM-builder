@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { compileDashboardPublication } from '../modules/dashboards/dashboard-definition';
 
 import type {
   BusinessTemplateConfiguration,
@@ -7,7 +8,7 @@ import type {
 } from '../modules/business-templates/business-template.schema';
 import type {
   DashboardDefinitionV2,
-  DashboardPublishedField,
+  DashboardPublishedObject,
   DashboardWidgetDraft,
   PublishedDashboardDefinitionV2,
 } from '../modules/dashboards/dashboard.types';
@@ -386,7 +387,7 @@ function buildRecords(employees: DemoUser[]): DemoRecord[] {
   return employees.flatMap((employee, employeeIndex) =>
     [1, 2].flatMap((sequence) => {
       const serial = employeeIndex * 2 + sequence;
-      const day = String(10 + ((serial - 1) % 18)).padStart(2, '0');
+      const day = relativeDate(-serial);
       const suffix = `${employee.displayName}-${sequence}`;
       const stage = ['discovery', 'proposal', 'negotiation', 'won', 'lost'][
         (serial - 1) % 5
@@ -434,21 +435,21 @@ function buildRecords(employees: DemoUser[]): DemoRecord[] {
         demoRecord('activities', employee, `客户沟通 ${suffix}`, null, {
           subject: `客户沟通 ${suffix}`,
           activityType: ['call', 'visit'][sequence - 1],
-          happenedAt: `2026-08-${day}T09:30:00.000Z`,
+          happenedAt: `${day}T09:30:00.000Z`,
           result: '客户确认继续推进，需准备下一版方案。',
-          nextDate: `2026-09-${day}`,
+          nextDate: relativeDate(2 + serial),
         }),
         demoRecord('contracts', employee, `销售合同 ${suffix}`, 'active', {
           name: `销售合同 ${suffix}`,
-          contractNo: `HT-2026-${String(serial).padStart(4, '0')}`,
+          contractNo: `HT-${day.slice(0, 4)}-${String(serial).padStart(4, '0')}`,
           amount: (80000 + serial * 5000).toFixed(2),
-          signDate: `2026-08-${day}`,
+          signDate: `${day}`,
           status: 'active',
         }),
         demoRecord('payments', employee, `首期回款 ${suffix}`, null, {
           name: `首期回款 ${suffix}`,
           amount: (30000 + serial * 2000).toFixed(2),
-          paymentDate: `2026-08-${day}`,
+          paymentDate: `${day}`,
           method: 'transfer',
           note: '演示数据：首期款已登记。',
         }),
@@ -505,6 +506,8 @@ export function buildDemoDashboardDraft(): DashboardDefinitionV2 {
       {
         ...opportunity,
         id: 'opportunity-amount',
+        filters: [{ fieldKey: 'closeDate', operator: 'DASHBOARD_PERIOD' }],
+        description: '按预计成交日统计所选时段内的商机金额',
         type: 'METRIC',
         title: '预计金额',
         width: 'QUARTER',
@@ -557,7 +560,7 @@ export function buildDemoDashboardDraft(): DashboardDefinitionV2 {
         width: 'HALF',
         sortOrder: 4,
         dateFieldKey: DEMO_DASHBOARD_CONFIGURATION.opportunity.dateFieldKey,
-        granularity: 'MONTH',
+        granularity: 'AUTO',
         aggregation: 'SUM',
         valueFieldKey: DEMO_DASHBOARD_CONFIGURATION.opportunity.amountFieldKey,
       },
@@ -612,72 +615,7 @@ export function buildDemoDashboardDraft(): DashboardDefinitionV2 {
 export function demoPublishedDashboard(
   rawObjectConfiguration: unknown,
 ): PublishedDashboardDefinitionV2 {
-  const raw = rawObjectConfiguration as Record<string, unknown>;
-  const publication = raw.publication as Record<string, unknown>;
-  const object = raw.object as Record<string, unknown>;
-  const fields = raw.fields as Array<Record<string, unknown>>;
-  const field = (fieldKey: string): DashboardPublishedField => {
-    const value = fields.find((item) => item.fieldKey === fieldKey);
-    if (!value) throw new Error(`Demo dashboard field ${fieldKey} is missing`);
-    return {
-      fieldKey,
-      label: String(value.label),
-      type: value.type as DashboardPublishedField['type'],
-    };
-  };
-  const stage = field('stage');
-  const amount = field('amount');
-  const closeDate = field('closeDate');
-  const stageConfig = fields.find((item) => item.fieldKey === 'stage')
-    ?.config as { options?: unknown[] } | undefined;
-  const options = (stageConfig?.options ?? []).map((option) => {
-    const value = option as Record<string, unknown>;
-    return {
-      key: String(value.key),
-      label: String(value.label),
-      color: String(value.color),
-    };
-  });
-  return {
-    schemaVersion: 2,
-    title: '销售运营工作台',
-    widgets: buildDemoDashboardDraft().widgets.map((widget) => {
-      const published = {
-        ...widget,
-        objectCode: object.code as string,
-        objectName: object.name as string,
-        objectPublicationId: publication.id as string,
-        objectPublicationNumber: publication.number as number,
-        filterFields: widget.filters.map((filter) => field(filter.fieldKey)),
-      };
-      if (widget.type === 'STATUS_DISTRIBUTION') {
-        return {
-          ...published,
-          groupByField: stage,
-          options,
-          valueField: amount,
-        };
-      }
-      if (widget.type === 'TREND') {
-        return {
-          ...published,
-          dateField: closeDate,
-          valueField: amount,
-        };
-      }
-      if (widget.type === 'LEADERBOARD') {
-        return {
-          ...published,
-          valueField: amount,
-        };
-      }
-      if (widget.type === 'RECORD_LIST') {
-        return {
-          ...published,
-          displayFields: [stage, amount, closeDate],
-        };
-      }
-      return published;
-    }),
-  };
+  return compileDashboardPublication(buildDemoDashboardDraft(), [
+    rawObjectConfiguration as DashboardPublishedObject,
+  ]);
 }

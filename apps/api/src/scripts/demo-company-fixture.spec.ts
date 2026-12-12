@@ -6,7 +6,21 @@ import {
   demoPublishedDashboard,
 } from './demo-company-fixture';
 
+import { checkShowcaseTarget } from './showcase';
+
 describe('demo company fixture', () => {
+  it('rejects non-local, shared, redirected and production showcase targets', () => {
+    const local = 'postgresql://127.0.0.1:5432/crm_showcase';
+    expect(() => checkShowcaseTarget(local, 'development')).not.toThrow();
+    for (const url of [
+      local.replace('127.0.0.1', 'remote.example'),
+      local.replace('crm_showcase', 'crm'),
+      local + '?host=remote',
+    ]) {
+      expect(() => checkShowcaseTarget(url)).toThrow();
+    }
+    expect(() => checkShowcaseTarget(local, 'production')).toThrow();
+  });
   it('builds ten company members and gives every employee data in all six tables', () => {
     const fixture = buildDemoCompanyFixture();
     const administrators = fixture.users.filter(
@@ -124,7 +138,11 @@ describe('demo company fixture', () => {
           fieldKey: 'stage',
           label: '商机阶段',
           type: 'SINGLE_SELECT',
-          config: { options: [] },
+          config: buildDemoCompanyFixture()
+            .template.configuration.objects.find(
+              (object) => object.code === 'opportunities',
+            )!
+            .fields.find((field) => field.fieldKey === 'stage')!.config,
         },
         { fieldKey: 'amount', label: '预计金额', type: 'NUMBER' },
         { fieldKey: 'closeDate', label: '预计成交日', type: 'DATE' },
@@ -146,6 +164,14 @@ describe('demo company fixture', () => {
       { fieldKey: 'stage', label: '商机阶段', type: 'SINGLE_SELECT' },
     ]);
     expect(total?.filterFields).toEqual([]);
+    expect(
+      published.widgets.find((widget) => widget.id === 'opportunity-amount')
+        ?.valueField,
+    ).toMatchObject({ fieldKey: 'amount' });
+    expect(
+      published.widgets.find((widget) => widget.id === 'opportunity-amount')
+        ?.filterFields,
+    ).toEqual([{ fieldKey: 'closeDate', label: '预计成交日', type: 'DATE' }]);
     expect(
       published.widgets
         .filter((widget) => widget.filters.length > 0)

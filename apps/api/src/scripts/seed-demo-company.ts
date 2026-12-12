@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
+import {
+  checkShowcaseTarget,
+  createShowcasePlatform,
+  createShowcaseWork,
+} from './showcase';
+import { parsePublishedObjectSchema } from '../modules/objects/published-object.service';
 import argon2 from 'argon2';
 import { createDatabaseClient, Prisma } from '@crm/database';
 
@@ -24,7 +30,54 @@ async function main(): Promise<void> {
   const databaseUrl = process.env.DATABASE_ADMIN_URL?.trim();
   if (!databaseUrl) throw new Error('DATABASE_ADMIN_URL is required');
 
+  const showcase = process.argv.includes('--showcase');
   const fixture = buildDemoCompanyFixture();
+  if (showcase) {
+    checkShowcaseTarget(databaseUrl, process.env.NODE_ENV);
+    const password = process.env.CRM_SHOWCASE_PASSWORD;
+    if (!password || password.length < 12)
+      throw new Error('Set CRM_SHOWCASE_PASSWORD (12+ characters)');
+    fixture.password = password;
+    const names = [
+      '云帆物流',
+      '衡远制造',
+      '海榆科技',
+      '恒丰建材',
+      '晴川文旅',
+      '锦华贸易',
+      '林海精工',
+      '明川电气',
+      '云间设计',
+      '盛禾食品',
+      '远帆教育',
+      '南岭医材',
+      '正合工业',
+      '嘉禾供应链',
+      '森海零售',
+      '秋泽电子',
+    ];
+    fixture.records
+      .filter((row) => row.objectCode === 'opportunities')
+      .forEach((row, i) => {
+        row.title =
+          names[i] +
+          ' · ' +
+          ['渠道协同', '销售数字化', '门店升级', '服务续约'][i % 4];
+        row.values.name = row.title;
+        row.values.closeDate = new Date(Date.now() - (i * 2 + 1) * 86400000)
+          .toISOString()
+          .slice(0, 10);
+      });
+    for (const code of ['leads', 'customers']) {
+      fixture.records
+        .filter((row) => row.objectCode === code)
+        .forEach((row, i) => {
+          row.title = names[i];
+          row.values.name = row.title;
+          row.values.phone = null;
+        });
+    }
+  }
   const analysis = analyzeTemplatePublication(
     fixture.template.configuration,
     null,
@@ -50,6 +103,8 @@ async function main(): Promise<void> {
   try {
     const result = await database.$transaction(
       async (transaction) => {
+        if (showcase)
+          await createShowcasePlatform(transaction, passwordHash, new Date());
         const existingTenant = await transaction.tenant.findUnique({
           where: { code: DEMO_COMPANY_CODE },
           include: {
@@ -202,6 +257,7 @@ async function main(): Promise<void> {
               code: object.code,
               name: object.name,
               kind: 'GENERIC',
+              poolEnabled: showcase && object.code === 'opportunities',
               titleFieldKey: object.titleFieldKey,
               icon: object.icon,
               status: 'DRAFT',
@@ -384,13 +440,14 @@ async function main(): Promise<void> {
                 objectId,
                 recordNo,
                 ownerMemberId,
+                inPublicPool: showcase && !ownerMemberId,
                 statusKey: record.statusKey,
                 title: record.title,
                 data: jsonInput(record.values),
                 source: 'MANUAL',
                 createdByMemberId: ownerMemberId ?? publishingMemberId,
                 version: 1,
-                createdAt: now,
+                createdAt: daysBefore(now, 35 + recordIndex),
                 updatedAt:
                   objectCode === 'opportunities' && recordIndex % 4 === 0
                     ? daysBefore(now, 10)
@@ -408,6 +465,13 @@ async function main(): Promise<void> {
           });
         }
 
+        if (showcase)
+          await createShowcaseWork(
+            transaction,
+            tenantId,
+            publishingMemberId,
+            now,
+          );
         const dashboardObject = await transaction.objectDefinition.findFirst({
           where: { tenantId, code: 'opportunities' },
           include: { activePublication: true },
@@ -467,7 +531,7 @@ async function main(): Promise<void> {
         {
           ...result,
           company: fixture.company,
-          password: fixture.password,
+          password: showcase ? undefined : fixture.password,
           accounts: fixture.users.map((user) => ({
             displayName: user.displayName,
             phone: user.phone,
@@ -655,7 +719,9 @@ async function ensureDemoDashboardPublication(
             draftConfiguration: jsonInput(draft),
           },
         });
-  const published = demoPublishedDashboard(objectConfiguration);
+  const published = demoPublishedDashboard(
+    parsePublishedObjectSchema(objectConfiguration),
+  );
   if (
     definition?.activePublication &&
     JSON.stringify(definition.activePublication.configuration) ===
