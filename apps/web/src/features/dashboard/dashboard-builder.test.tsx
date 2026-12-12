@@ -345,7 +345,7 @@ describe("DashboardBuilder", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "编辑组件 第二个指标" }),
     );
-    expect(screen.getByLabelText("当前组件")).toHaveValue("第二个指标");
+    expect(screen.getByLabelText("组件标题")).toHaveValue("第二个指标");
     expect(screen.getByLabelText("组件宽度 第二个指标")).toHaveFocus();
     expect(screen.getAllByRole("button", { name: /^删除组件/ })).toHaveLength(
       1,
@@ -438,7 +438,7 @@ describe("DashboardBuilder", () => {
     fireEvent.click(remove);
     fireEvent.click(await screen.findByRole("button", { name: "确认删除" }));
     expect(screen.getAllByRole("article", { name: /组件/ })).toHaveLength(1);
-    expect(screen.getByLabelText("当前组件")).toHaveValue("指标卡 1");
+    expect(screen.getByLabelText("组件标题")).toHaveValue("指标卡 1");
   });
 
   it("publishes an existing saved draft after reload and disables publishing only while dirty", async () => {
@@ -656,7 +656,7 @@ describe("DashboardBuilder", () => {
       screen.getByRole("button", { name: "查看问题 请选择业务表。" }),
     );
 
-    expect(screen.getByLabelText("当前组件")).toHaveValue("本月商机");
+    expect(screen.getByLabelText("组件标题")).toHaveValue("本月商机");
     expect(screen.getByLabelText("业务表")).toHaveFocus();
 
     fireEvent.change(screen.getByLabelText("业务表"), {
@@ -741,7 +741,7 @@ describe("DashboardBuilder", () => {
         name: "查看问题 第一个组件需重新选择业务表。",
       }),
     );
-    expect(screen.getByLabelText("当前组件")).toHaveValue("第一个指标");
+    expect(screen.getByLabelText("组件标题")).toHaveValue("第一个指标");
     expect(screen.getByLabelText("业务表")).toHaveFocus();
   });
 
@@ -864,7 +864,7 @@ describe("DashboardBuilder", () => {
         name: "查看问题 请选择可用的业务表。",
       }),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText("当前组件")).toHaveValue("本月商机");
+    expect(screen.getByLabelText("组件标题")).toHaveValue("本月商机");
     expect(screen.getByLabelText("业务表")).toHaveFocus();
 
     const publishButton = screen.getByText("发布工作台").closest("button");

@@ -112,6 +112,9 @@ function MetricRecords({
           </strong>
         </div>
         <span>{range}</span>
+        {followsPeriod && (
+          <span>日期字段含首尾两天，日期时间字段按实际时段统计</span>
+        )}
       </section>
       <p className={styles.help}>
         {!items.length

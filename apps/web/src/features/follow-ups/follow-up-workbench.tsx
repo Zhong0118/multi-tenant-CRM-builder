@@ -129,7 +129,7 @@ export function PersonalFollowUpWorkbench({
               </strong>
             </li>
             <li>
-              全部待办
+              待跟进共
               <strong data-testid="workbench-count-all">
                 {data.counts.allOpen}
               </strong>

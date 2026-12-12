@@ -72,10 +72,6 @@ export function DashboardWidgetInspector({
     >
       <RailHeading type={widget.type} />
       <label>
-        当前组件
-        <input aria-label="当前组件" readOnly value={widget.title} />
-      </label>
-      <label>
         标题
         <input
           aria-label="组件标题"

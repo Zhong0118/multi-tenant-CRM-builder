@@ -120,7 +120,7 @@ export default async function StatisticsPage({
             </div>
             {comparable && compare ? (
               <p className={styles.help}>
-                仅对比跟随时段的指标。上期取紧邻本期的等长区间，日期字段按公司时区的完整自然日计算。
+                仅对比跟随时段的指标。上期紧邻本期。日期字段按公司时区计入所示首尾两天，日期时间字段按实际时长计算。
               </p>
             ) : null}
             {overview.state === "UNCONFIGURED" || !overview.widgets.length ? (

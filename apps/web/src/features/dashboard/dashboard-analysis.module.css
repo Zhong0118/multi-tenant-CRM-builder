@@ -102,6 +102,11 @@ details.caption {
   overflow-wrap: anywhere;
 }
 
+.metricSummary > span {
+  display: block;
+  line-height: 1.5;
+}
+
 .metricSummary div {
   display: flex;
   flex-wrap: wrap;
