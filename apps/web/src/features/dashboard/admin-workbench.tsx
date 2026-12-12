@@ -34,7 +34,6 @@ export function AdminWorkbench({
     <div className={styles.workbench}>
       <PageHeader
         title={overview.title}
-
         extra={
           <>
             <Link

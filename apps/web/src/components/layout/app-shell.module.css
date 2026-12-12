@@ -647,17 +647,18 @@
     padding: 0 12px;
   }
 
-  .main {
+  .mainPadded {
     padding: 14px;
   }
 
   .pageHeader {
-    flex-direction: column;
-    margin-bottom: 18px;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
   }
 
   .pageHeaderActions {
-    width: 100%;
+    max-width: 100%;
   }
 }
 

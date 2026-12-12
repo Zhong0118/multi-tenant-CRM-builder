@@ -250,10 +250,7 @@
     padding 140ms ease;
 }
 
-.table
-  :global(.ant-table-row:is(:hover, :focus-within))
-  .titleCell
-  .directAction:global(.ant-btn) {
+.titleCell:is(:hover, :focus-within) .directAction:global(.ant-btn) {
   max-width: 72px;
   padding-inline: 5px;
   opacity: 1;

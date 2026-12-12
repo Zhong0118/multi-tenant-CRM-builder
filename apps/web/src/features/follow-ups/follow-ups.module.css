@@ -582,6 +582,11 @@
 }
 
 @media (max-width: 560px) {
+  .agendaCounts li {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+
   .agendaLinks {
     margin-left: 0;
   }
