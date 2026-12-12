@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Prisma } from '@crm/database';
 
 export function checkShowcaseTarget(url: string, environment?: string) {
@@ -31,6 +31,7 @@ export async function createShowcasePlatform(
       isPlatformAdmin: true,
     },
   });
+  const administrators = [];
   for (const [index, name] of [
     '禾川供应链',
     '青野设计',
@@ -38,7 +39,9 @@ export async function createShowcasePlatform(
     '澜舟设备',
     '松原商贸',
   ].entries()) {
-    const createdAt = new Date(now.getTime() - (index + 1) * 82_800_000);
+    const createdAt = new Date(
+      now.getTime() - [1, 9, 3, 4, 5][index] * 86_400_000,
+    );
     const status = index === 2 ? 'SUSPENDED' : index === 4 ? 'CLOSED' : 'DRAFT';
     const tenant = await tx.tenant.create({
       data: {
@@ -48,6 +51,50 @@ export async function createShowcasePlatform(
         createdAt,
         activatedAt: status === 'DRAFT' ? null : createdAt,
       },
+    });
+    const phone = '+861880000200' + index;
+    const admin = await tx.user.create({
+      data: {
+        displayName: ['许月', '李夏', '张怀远', '陈艾', '苏禾'][index],
+        phone,
+        passwordHash,
+        phoneVerifiedAt: createdAt,
+      },
+    });
+    const accepted = index >= 2;
+    const invitation = await tx.tenantInvitation.create({
+      data: {
+        tenantId: tenant.id,
+        targetPhone: phone,
+        targetUserId: admin.id,
+        role: 'TENANT_ADMIN',
+        createdByUserId: actor.id,
+        createdAt,
+        expiresAt: new Date(createdAt.getTime() + 7 * 86_400_000),
+        status: accepted ? 'ACCEPTED' : index === 1 ? 'EXPIRED' : 'PENDING',
+        acceptedByUserId: accepted ? admin.id : null,
+        acceptedAt: accepted ? createdAt : null,
+        invitationCodeHash: createHash('sha256')
+          .update(randomUUID())
+          .digest('hex'),
+      },
+    });
+    if (accepted) {
+      await tx.tenantMember.create({
+        data: {
+          tenantId: tenant.id,
+          userId: admin.id,
+          role: 'TENANT_ADMIN',
+          displayName: admin.displayName,
+          joinedAt: createdAt,
+          createdAt,
+        },
+      });
+    }
+    administrators.push({
+      company: name,
+      phone,
+      invitation: invitation.status,
     });
     await tx.auditLog.create({
       data: {
@@ -62,6 +109,7 @@ export async function createShowcasePlatform(
       },
     });
   }
+  return administrators;
 }
 
 export async function createShowcaseWork(

@@ -56,6 +56,9 @@ async function main(): Promise<void> {
       '森海零售',
       '秋泽电子',
     ];
+    // Include several opportunities on one business day, independent of deal size.
+    const daysAgo = [2, 8, 19, 6, 12, 23, 15, 26, 17, 2, 27, 12, 5, 21, 8, 31];
+    const now = Date.now();
     fixture.records
       .filter((row) => row.objectCode === 'opportunities')
       .forEach((row, i) => {
@@ -64,7 +67,7 @@ async function main(): Promise<void> {
           ' · ' +
           ['渠道协同', '销售数字化', '门店升级', '服务续约'][i % 4];
         row.values.name = row.title;
-        row.values.closeDate = new Date(Date.now() - (i * 2 + 1) * 86400000)
+        row.values.closeDate = new Date(now - daysAgo[i] * 86400000)
           .toISOString()
           .slice(0, 10);
       });
@@ -103,8 +106,9 @@ async function main(): Promise<void> {
   try {
     const result = await database.$transaction(
       async (transaction) => {
-        if (showcase)
-          await createShowcasePlatform(transaction, passwordHash, new Date());
+        const invitedAdmins = showcase
+          ? await createShowcasePlatform(transaction, passwordHash, new Date())
+          : undefined;
         const existingTenant = await transaction.tenant.findUnique({
           where: { code: DEMO_COMPANY_CODE },
           include: {
@@ -511,6 +515,7 @@ async function main(): Promise<void> {
 
         return {
           created: true,
+          invitedAdmins,
           tenantId,
           templateId,
           templateVersionId,

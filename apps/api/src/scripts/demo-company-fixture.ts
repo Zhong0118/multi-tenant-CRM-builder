@@ -598,7 +598,7 @@ export function buildDemoDashboardDraft(): DashboardDefinitionV2 {
         id: 'opportunity-records',
         type: 'RECORD_LIST',
         title: '近期商机',
-        width: 'FULL',
+        width: 'HALF',
         sortOrder: 7,
         fieldKeys: [
           DEMO_DASHBOARD_CONFIGURATION.opportunity.stageFieldKey,
