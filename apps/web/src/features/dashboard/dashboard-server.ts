@@ -42,7 +42,7 @@ export function dashboardOverviewQuery(
 export async function loadDashboardOverview(
   tenantCode: string,
   dashboardCode?: string,
-  period?: { from?: string; to?: string },
+  period?: { from?: string; to?: string; compare?: "previous" },
 ): Promise<DashboardRuntimeResult> {
   const client = await createServerApiClient();
   const query = period ?? {};
@@ -60,7 +60,7 @@ export async function loadDashboardOverview(
 export async function loadWorkspaceDashboardOverview(
   tenantCode: string,
   dashboardCode?: string,
-  period?: { from?: string; to?: string },
+  period?: { from?: string; to?: string; compare?: "previous" },
 ): Promise<
   | { overview: DashboardRuntimeResult; overviewFailure?: never }
   | {

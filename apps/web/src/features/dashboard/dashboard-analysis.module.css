@@ -1,0 +1,110 @@
+.toolbar,
+.metric,
+.comparison {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.toolbar,
+.metric {
+  justify-content: space-between;
+}
+
+.toolbar {
+  margin-bottom: 12px;
+}
+
+.help,
+.caption,
+.comparison {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.help {
+  margin: 0 0 12px;
+}
+
+.caption {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.metric strong {
+  overflow-wrap: anywhere;
+}
+
+.comparison {
+  margin-top: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.comparison strong {
+  font-weight: 550;
+  color: var(--text-primary);
+}
+
+.detailsButton,
+.link,
+.compare {
+  color: var(--color-primary);
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.detailsButton {
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+}
+
+.compare {
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-data);
+  padding: 5px 10px;
+  background: var(--bg-surface);
+}
+
+.compare[aria-current="true"] {
+  border-color: var(--color-primary);
+  background: var(--bg-selected);
+}
+
+.detailsButton:hover,
+.link:hover {
+  text-decoration: underline;
+}
+
+.detailsList {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.detailsList a {
+  display: flex;
+  gap: 16px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--border-default);
+  font-size: 14px;
+  color: var(--color-primary);
+  overflow-wrap: anywhere;
+}
+
+.detailsList strong {
+  color: var(--text-primary);
+  font-weight: 550;
+}
+
+.detailsList a:hover,
+.compare:hover {
+  background: var(--bg-hover);
+}

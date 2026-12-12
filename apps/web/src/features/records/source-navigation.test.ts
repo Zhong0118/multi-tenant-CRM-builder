@@ -16,6 +16,7 @@ describe("record source navigation", () => {
     expect(sessionStorage.getItem("crm:source-return-focus")).toBeNull();
   });
   it.each([
+    "/workspace/northwind/statistics?dashboardCode=team-2&compare=1&from=2026-10-01&to=2026-10-04",
     "/workspace/northwind?from=2026-10-01&to=2026-10-04",
     "/workspace/northwind/dashboards/sales?from=2026-10-01&to=2026-10-04",
     "/workspace/northwind/follow-ups?status=DONE&page=3",
@@ -24,6 +25,8 @@ describe("record source navigation", () => {
   });
   it.each([
     "https://evil.example/workspace/northwind", "//evil.example/workspace/northwind",
+    "/workspace/northwind/statistics?dashboardCode=../other", "/workspace/northwind/statistics?compare=evil",
+    "/workspace/other/statistics", "/workspace/northwind/statistics?dashboardCode=home&dashboardCode=sales",
     "/workspace/other", "/workspace/northwind/settings", "/workspace/northwind/members",
     "/workspace/northwind/dashboards/sales/edit", "/workspace/northwind/dashboards/%2e%2e",
     "/workspace/northwind/../other", "/workspace/northwind\\evil", "/workspace/northwind#evil",

@@ -81,14 +81,33 @@ export function workbenchPeriodHref(
   pathname: string,
   range: { from: string; to: string },
 ): string {
-  const params = new URLSearchParams({ from: range.from, to: range.to });
-  return `${pathname}?${params.toString()}`;
+  const [path, query] = pathname.split("?");
+  const params = new URLSearchParams(query);
+  params.set("from", range.from);
+  params.set("to", range.to);
+  return `${path}?${params.toString()}`;
 }
 
 export function workbenchPath(tenantCode: string, dashboardCode?: string) {
   return dashboardCode && dashboardCode !== "home"
     ? `/workspace/${tenantCode}/dashboards/${dashboardCode}`
     : `/workspace/${tenantCode}`;
+}
+
+export function statisticsPath(
+  tenantCode: string,
+  dashboardCode?: string,
+  period?: { from: string; to: string },
+  compare = false,
+) {
+  const query = new URLSearchParams();
+  if (dashboardCode) query.set("dashboardCode", dashboardCode);
+  if (period) {
+    query.set("from", period.from);
+    query.set("to", period.to);
+  }
+  if (compare) query.set("compare", "1");
+  return `/workspace/${encodeURIComponent(tenantCode)}/statistics${query.size ? `?${query}` : ""}`;
 }
 
 export function dashboardSettingsPath(

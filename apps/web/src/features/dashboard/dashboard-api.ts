@@ -16,6 +16,20 @@ const CONFIGURATION_PATH = `${DASHBOARD_PATH}/configuration` as const;
 const PREVIEW_PATH = `${DASHBOARD_PATH}/preview` as const;
 const PUBLICATION_PATH = `${DASHBOARD_PATH}/publications` as const;
 
+export async function loadMetricRecords(
+  tenantCode: string,
+  dashboardCode: string,
+  query: { from: string; to: string; widgetId: string; publicationId: string },
+  signal: AbortSignal,
+) {
+  const result = await browserApiClient.GET(`${DASHBOARD_PATH}/metric-records`, {
+    params: { path: { tenantCode, dashboardCode }, query },
+    signal,
+  });
+  if (result.data) return result.data;
+  throw toApiError(result.error, result.response.status);
+}
+
 export async function saveDashboardDraft(
   tenantCode: string,
   dashboardCode: string,
@@ -37,7 +51,7 @@ export async function previewDashboardDraft(
   input: { expectedVersion: number },
 ) {
   const to = new Date();
-  const from = new Date(to.getTime() - 31 * 24 * 60 * 60 * 1000);
+  const from = new Date(to.getTime() - 30 * 24 * 60 * 60 * 1000);
   const result = await browserApiClient.POST(PREVIEW_PATH, {
     params: { path: { tenantCode, dashboardCode } },
     body: {

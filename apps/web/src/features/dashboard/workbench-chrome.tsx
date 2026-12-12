@@ -13,6 +13,7 @@ import { StatusTag } from "@/components/workbench/status-tag";
 import type { DashboardListItem, DashboardRuntime } from "./dashboard-types";
 import {
   WORKBENCH_PERIOD_PRESETS,
+  statisticsPath,
   workbenchPath,
   workbenchPeriodHref,
   workbenchPeriodPreset,
@@ -65,6 +66,7 @@ export function WorkbenchPeriodNav({
       <PeriodLabel period={period} publication={publication} />
       {WORKBENCH_PERIOD_PRESETS.map((preset) => (
         <Link
+          prefetch={false}
           key={preset.key}
           href={workbenchPeriodHref(
             pathname,
@@ -83,7 +85,9 @@ export function WorkbenchSwitcher({
   tenantCode,
   currentCode,
   dashboards,
+  statistics,
 }: {
+  statistics?: { period: DashboardRuntime["period"]; compare: boolean };
   tenantCode: string;
   currentCode?: string;
   dashboards?: DashboardListItem[];
@@ -91,13 +95,24 @@ export function WorkbenchSwitcher({
   const visible = (dashboards ?? []).filter(
     (dashboard) => dashboard.status === "ACTIVE",
   );
-  if (visible.length < 2) return null;
+  if (visible.length < 2 && visible[0]?.code === currentCode) return null;
+  if (!visible.length) return null;
   return (
     <nav className={styles.workbenchSwitcher} aria-label="工作台">
       {visible.map((dashboard) => (
         <Link
+          prefetch={false}
           key={dashboard.code}
-          href={workbenchPath(tenantCode, dashboard.code)}
+          href={
+            statistics
+              ? statisticsPath(
+                  tenantCode,
+                  dashboard.code,
+                  statistics.period,
+                  statistics.compare,
+                )
+              : workbenchPath(tenantCode, dashboard.code)
+          }
           aria-current={dashboard.code === currentCode ? "page" : undefined}
         >
           {dashboard.name}

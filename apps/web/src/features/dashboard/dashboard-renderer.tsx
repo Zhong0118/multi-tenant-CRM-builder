@@ -3,7 +3,8 @@
 import { formatDashboardValue as formatValue } from "./dashboard-value-format";
 
 import { displayValue } from "@/features/records/record-display-value";
-import type { PublishedFieldView } from "@/features/objects/object-types";
+import { MetricDetails } from "./dashboard-metric-details";
+import analysis from "./dashboard-analysis.module.css";
 import { Table } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import Link from "next/link";
@@ -12,25 +13,30 @@ import { sourceRecordHref } from "@/features/records/source-navigation";
 
 import type {
   DashboardRuntime,
+  DashboardRuntimeResult,
   DashboardRuntimeWidget,
+  DashboardWidgetSource,
 } from "./dashboard-types";
 import { TrendChart } from "./workbench-charts";
 import { MemberIdentity } from "@/components/identity/member-identity";
 import styles from "./workbench.module.css";
+
+type DisplayRuntime = DashboardRuntime &
+  Pick<DashboardRuntimeResult, "publication" | "dashboardCode">;
 
 export function DashboardRenderer({
   tenantCode,
   runtime,
 }: {
   tenantCode: string;
-  runtime: DashboardRuntime;
+  runtime: DisplayRuntime;
 }) {
   if (!runtime.widgets.length) {
     return (
       <WidgetEmpty
         kind="unconfigured"
         title="当前发布的工作台没有可显示的组件"
-        description="添加组件并发布后，这里会显示真实业务结果。"
+        description="请确认工作台的发布状态、受众和业务表权限。"
       />
     );
   }
@@ -53,7 +59,11 @@ export function DashboardRenderer({
             {widget.state === "UNAVAILABLE" ? (
               <UnavailableWidget widget={widget} />
             ) : (
-              <ReadyWidget tenantCode={tenantCode} widget={widget} />
+              <ReadyWidget
+                runtime={runtime}
+                tenantCode={tenantCode}
+                widget={widget}
+              />
             )}
           </WidgetSurface>
         ))}
@@ -109,6 +119,9 @@ function WidgetSurface({
       <div className={styles.widgetHeading}>
         <div>
           <h2>{widget.title}</h2>
+          {widget.state === "READY" && widget.source ? (
+            <SourceCaption source={widget.source} />
+          ) : null}
           {widget.description ? <p>{widget.description}</p> : null}
         </div>
       </div>
@@ -117,34 +130,98 @@ function WidgetSurface({
   );
 }
 
+function SourceCaption({ source }: { source: DashboardWidgetSource }) {
+  const measure =
+    source.aggregation &&
+    {
+      COUNT: "记录数",
+      SUM: `${source.valueLabel ?? ""}合计`,
+      AVG: `${source.valueLabel ?? ""}平均值`,
+    }[source.aggregation];
+  const scope = source.periodFields.length
+    ? `按${source.periodFields.join("、")}统计`
+    : "不随时段变化";
+  return (
+    <div className={analysis.caption}>
+      {[
+        source.objectName,
+        measure,
+        scope,
+        source.filterCount ? `${source.filterCount} 个条件` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+    </div>
+  );
+}
+
 function ReadyWidget({
   tenantCode,
   widget,
+  runtime,
 }: {
   tenantCode: string;
   widget: Exclude<DashboardRuntimeWidget, { state: "UNAVAILABLE" }>;
+  runtime: DisplayRuntime;
 }) {
+  const format = widget.source?.money ? "MONEY" : "NUMBER";
+  const formatPoint = (value: number) => formatValue(value, format);
   switch (widget.type) {
-    case "METRIC":
+    case "METRIC": {
+      const { value, previous } = widget.data;
+      const display = widget.data.format ?? format;
       return (
-        <MetricWidget value={widget.data.value} format={widget.data.format} />
+        <>
+          <div className={analysis.metric}>
+            <strong className={styles.metricValue} data-numeric>
+              {formatValue(value, display)}
+            </strong>
+            {runtime.publication && runtime.dashboardCode && widget.source ? (
+              <MetricDetails
+                key={`${tenantCode}:${runtime.publication.id}:${runtime.period.from}:${runtime.period.to}`}
+                tenantCode={tenantCode}
+                dashboardCode={runtime.dashboardCode}
+                publicationId={runtime.publication.id}
+                period={runtime.period}
+                widget={widget}
+              />
+            ) : null}
+          </div>
+          {previous !== undefined ? (
+            <div className={analysis.comparison} data-numeric>
+              <span>上期 {formatValue(previous, display)}</span>
+              {value !== null && previous !== null ? (
+                <strong>{formatChange(value, previous, display)}</strong>
+              ) : null}
+            </div>
+          ) : null}
+        </>
       );
+    }
     case "STATUS_DISTRIBUTION":
       return (
         <DistributionWidget
           id={widget.id}
           title={widget.title}
           data={widget.data}
+          formatPoint={formatPoint}
         />
       );
     case "TREND":
       return widget.data.items.length ? (
-        <TrendChart title={widget.title} data={widget.data.items} />
+        <TrendChart
+          title={widget.title}
+          data={widget.data.items}
+          formatValue={formatPoint}
+          zeroBaseline={widget.source?.aggregation === "COUNT"}
+        />
       ) : (
         <NoDataEmpty />
       );
     case "LEADERBOARD":
-      return <LeaderboardWidget rows={widget.data.items} />;
+      return (
+        <LeaderboardWidget rows={widget.data.items} formatPoint={formatPoint} />
+      );
     case "RECORD_LIST":
       return (
         <RecordListWidget
@@ -156,25 +233,29 @@ function ReadyWidget({
   }
 }
 
-function MetricWidget({
-  value,
-  format,
-}: {
-  value: number | null;
-  format?: "NUMBER" | "MONEY" | "PERCENT";
-}) {
-  return (
-    <strong className={styles.metricValue} data-numeric>
-      {formatValue(value, format)}
-    </strong>
-  );
+function formatChange(
+  value: number,
+  previous: number,
+  format: "NUMBER" | "MONEY" | "PERCENT",
+) {
+  if (value === previous) return "持平";
+  const delta = Math.abs(value - previous);
+  const change =
+    format === "PERCENT"
+      ? `${formatValue(delta)} 个百分点`
+      : formatValue(delta, format);
+  return `${value > previous ? "增加" : "减少"} ${change}`;
 }
+
+type FormatPoint = (value: number) => string;
 
 function DistributionWidget({
   id,
   title,
   data,
+  formatPoint,
 }: {
+  formatPoint: FormatPoint;
   id: string;
   title: string;
   data: Extract<
@@ -185,16 +266,29 @@ function DistributionWidget({
   if (!data.items.length) return <NoDataEmpty />;
 
   if (data.display === "FUNNEL")
-    return <FunnelDistribution title={title} data={data} />;
+    return (
+      <FunnelDistribution title={title} data={data} formatPoint={formatPoint} />
+    );
   if (data.display === "DONUT")
-    return <DonutDistribution id={id} title={title} data={data} />;
+    return (
+      <DonutDistribution
+        id={id}
+        title={title}
+        data={data}
+        formatPoint={formatPoint}
+      />
+    );
 
   const largest = Math.max(
     1,
     ...data.items.map((item) => Math.abs(item.value)),
   );
   return (
-    <div className={styles.distributionList} data-display={data.display}>
+    <div
+      className={styles.distributionList}
+      data-display={data.display}
+      data-signed={data.items.some((item) => item.value < 0)}
+    >
       {data.items.map((item) => {
         const direction = valueDirection(item.value);
         const width = `${(Math.abs(item.value) / largest) * 100}%`;
@@ -232,7 +326,7 @@ function DistributionWidget({
                 ) : null}
               </span>
             </span>
-            <strong data-numeric>{formatValue(item.value)}</strong>
+            <strong data-numeric>{formatPoint(item.value)}</strong>
           </div>
         );
       })}
@@ -243,7 +337,9 @@ function DistributionWidget({
 function FunnelDistribution({
   title,
   data,
+  formatPoint,
 }: {
+  formatPoint: FormatPoint;
   title: string;
   data: Extract<
     DashboardRuntimeWidget,
@@ -262,25 +358,25 @@ function FunnelDistribution({
           <li
             key={item.optionKey}
             className={styles.funnelItem}
-            data-funnel-stage
             data-direction={direction}
             aria-label={
               direction === "negative"
-                ? `${item.label}：${formatValue(item.value)}，负值`
+                ? `${item.label}：${formatPoint(item.value)}，负值`
                 : undefined
             }
-            style={{
-              width: `${(Math.abs(item.value) / largest) * 100}%`,
-              backgroundColor: optionColor(item.color),
-            }}
           >
-            {direction === "negative" ? (
-              <span className={styles.negativeMark} aria-hidden>
-                −
-              </span>
-            ) : null}
+            <div className={styles.funnelTrack} aria-hidden>
+              <i
+                data-funnel-stage
+                data-direction={direction}
+                style={{
+                  width: `${(Math.abs(item.value) / largest) * 100}%`,
+                  backgroundColor: optionColor(item.color),
+                }}
+              />
+            </div>
             <span>{item.label}</span>
-            <strong data-numeric>{formatValue(item.value)}</strong>
+            <strong data-numeric>{formatPoint(item.value)}</strong>
           </li>
         );
       })}
@@ -292,7 +388,9 @@ function DonutDistribution({
   id,
   title,
   data,
+  formatPoint,
 }: {
+  formatPoint: FormatPoint;
   id: string;
   title: string;
   data: Extract<
@@ -367,15 +465,24 @@ function DonutDistribution({
           </svg>
         )}
       </div>
-      <DonutLegend title={title} items={data.items} />
+      <DonutLegend
+        title={title}
+        items={data.items}
+        formatPoint={formatPoint}
+        total={hasNegative ? 0 : total}
+      />
     </div>
   );
 }
 
 function DonutLegend({
+  total,
   title,
   items,
+  formatPoint,
 }: {
+  total: number;
+  formatPoint: FormatPoint;
   title: string;
   items: Extract<
     DashboardRuntimeWidget,
@@ -383,12 +490,21 @@ function DonutLegend({
   >["data"]["items"];
 }) {
   return (
-    <ul className={styles.donutLegend} aria-label={`${title}数值`}>
+    <ul
+      className={styles.donutLegend}
+      data-shares={total > 0}
+      aria-label={`${title}数值`}
+    >
       {items.map((item) => (
         <li key={item.optionKey}>
           <i style={{ backgroundColor: optionColor(item.color) }} aria-hidden />
           <span>{item.label}</span>
-          <strong data-numeric>{formatValue(item.value)}</strong>
+          <strong data-numeric>{formatPoint(item.value)}</strong>
+          {total > 0 ? (
+            <small data-numeric>
+              {formatValue((item.value / total) * 100, "PERCENT")}
+            </small>
+          ) : null}
         </li>
       ))}
     </ul>
@@ -397,7 +513,9 @@ function DonutLegend({
 
 function LeaderboardWidget({
   rows,
+  formatPoint,
 }: {
+  formatPoint: FormatPoint;
   rows: Extract<
     DashboardRuntimeWidget,
     { type: "LEADERBOARD"; state: "READY" }
@@ -427,7 +545,7 @@ function LeaderboardWidget({
       dataIndex: "value",
       key: "value",
       align: "right",
-      render: (value: number) => <span data-numeric>{formatValue(value)}</span>,
+      render: (value: number) => <span data-numeric>{formatPoint(value)}</span>,
     },
   ];
   return (
@@ -482,7 +600,7 @@ function RecordListWidget({
       render: (_: unknown, row: (typeof data.items)[number]) =>
         displayValue(
           {
-            type: field.type as PublishedFieldView["type"],
+            type: field.type,
             config: field.config ?? {},
             validation: field.validation ?? {},
           },
@@ -554,7 +672,7 @@ function WidgetEmpty({
 function unavailableKind(
   reason?: Extract<DashboardRuntimeWidget, { state: "UNAVAILABLE" }>["reason"],
 ): "unconfigured" | "no-data" | "no-permission" | "query-failed" {
-  if (reason === "QUERY_FAILED") return "query-failed";
+  if (!reason || reason === "QUERY_FAILED") return "query-failed";
   if (
     reason === "FIELD_HIDDEN" ||
     reason === "OBJECT_ACCESS_DENIED" ||
@@ -603,7 +721,7 @@ function unavailableReason(
     | "FIELD_HIDDEN"
     | "QUERY_FAILED",
 ) {
-  if (!reason) return "当前权限或组件状态暂时不允许显示此结果。";
+  if (!reason) return "查询暂时不可用，请稍后重试。";
   return {
     QUERY_FAILED: "查询暂时不可用，请稍后重试。",
     FIELD_HIDDEN: "当前权限不允许读取此组件所需的数据。",
