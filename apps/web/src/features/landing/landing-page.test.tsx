@@ -49,7 +49,10 @@ describe("LandingPage", () => {
     const roles = gallery.getAllByRole("tab");
     expect(roles.map((item) => item.textContent)).toEqual([
       "经营概览",
+      "商机列表",
+      "AI 助手",
       "员工待办",
+      "记录动态",
       "数据分析",
       "业务配置",
       "平台运营",
@@ -58,13 +61,20 @@ describe("LandingPage", () => {
     fireEvent.keyDown(roles[0], { key: "ArrowRight" });
     expect(roles[1]).toHaveFocus();
     expect(roles[1]).toHaveAttribute("aria-selected", "true");
-    expect(gallery.getByRole("img", { name: /员工.*待办/ })).toBeVisible();
+    expect(
+      gallery.getByRole("img", { name: /跟单商机表按负责人/ }),
+    ).toBeVisible();
     fireEvent.keyDown(roles[1], { key: "End" });
-    expect(roles[4]).toHaveFocus();
+    expect(roles.at(-1)).toHaveFocus();
     expect(gallery.getByText(/平台身份不会自动获得/)).toBeVisible();
-    fireEvent.keyDown(roles[4], { key: "ArrowRight" });
+    fireEvent.keyDown(roles.at(-1)!, { key: "ArrowRight" });
     expect(roles[0]).toHaveFocus();
     fireEvent.click(roles[2]);
+    expect(gallery.getByRole("img", { name: /打开 AI 助手/ })).toBeVisible();
+    expect(gallery.getByText(/问题尚未发送/)).toBeVisible();
+    fireEvent.click(roles[3]);
+    expect(gallery.getByRole("img", { name: /员工.*待办/ })).toBeVisible();
+    fireEvent.click(gallery.getByRole("tab", { name: "数据分析" }));
     expect(
       gallery.getByRole("button", { name: /放大.*数据分析/ }),
     ).toBeVisible();

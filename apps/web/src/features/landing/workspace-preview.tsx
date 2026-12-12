@@ -5,20 +5,27 @@ import {
   BarChartOutlined,
   CloseOutlined,
   DashboardOutlined,
+  FileTextOutlined,
   FormOutlined,
   FullscreenOutlined,
   ScheduleOutlined,
+  TableOutlined,
   ZoomInOutlined,
   ZoomOutOutlined,
 } from "@ant-design/icons";
 import Image from "next/image";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
+import { AiSparkIcon } from "@/components/icons/ai-spark-icon";
+
 import admin from "./screens/admin.webp";
+import assistant from "./screens/assistant.webp";
 import employee from "./screens/employee.webp";
 import details from "./screens/details.webp";
 import designer from "./screens/designer.webp";
 import platform from "./screens/platform.webp";
+import records from "./screens/records.webp";
+import activity from "./screens/record-detail.webp";
 import styles from "./workspace-preview.module.css";
 
 const views = [
@@ -32,12 +39,39 @@ const views = [
       "公司管理员先看团队逾期，再按统计时段查看商机趋势和负责人排行。",
   },
   {
+    label: "商机列表",
+    icon: TableOutlined,
+    image: records,
+    start: 0.2,
+    alt: "跟单商机表按负责人、商机阶段和预计成交日筛选记录",
+    description:
+      "选好常用列和筛选条件，保存个人视图。管理员还能给团队配置共享视图。",
+  },
+  {
+    label: "AI 助手",
+    icon: AiSparkIcon,
+    image: assistant,
+    start: 1,
+    alt: "在跟单商机表旁打开 AI 助手，输入按预计金额和阶段筛选的请求",
+    description:
+      "在当前业务表旁描述筛选条件，预览后再应用。图中问题尚未发送，正式使用需开通 AI。",
+  },
+  {
     label: "员工待办",
     icon: ScheduleOutlined,
     image: employee,
     start: 0.16,
     alt: "员工工作台的今日待办、跟进目标和需要关注的记录",
     description: "员工从逾期和今日待办开始，打开关联记录，登记沟通结果。",
+  },
+  {
+    label: "记录动态",
+    icon: FileTextOutlined,
+    image: activity,
+    start: 0.38,
+    alt: "跟单商机详情中的沟通动态、跟进、关联记录、附件与自动化入口",
+    description:
+      "在同一条商机上回顾沟通、安排跟进、查找附件，顺着关联查看合同。",
   },
   {
     label: "数据分析",
@@ -117,6 +151,7 @@ export function WorkspacePreview() {
           <button
             type="button"
             role="tab"
+            className={Icon === AiSparkIcon ? styles.assistant : undefined}
             id={`preview-tab-${i}`}
             key={label}
             ref={(el) => {
