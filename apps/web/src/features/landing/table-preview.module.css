@@ -1,0 +1,244 @@
+.preview {
+  container-type: inline-size;
+  min-width: 0;
+  width: 100%;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-overlay);
+  box-shadow: var(--shadow-panel);
+  color: var(--text-primary);
+  font-size: var(--font-size-md);
+  line-height: 1.5;
+}
+
+.preview > * {
+  --inset: clamp(12px, 3.2cqi, 24px);
+}
+
+.title,
+.toolbar,
+.preview label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.title {
+  padding: 15px var(--inset);
+  border-bottom: 1px solid var(--border-default);
+  color: var(--text-secondary);
+}
+
+.title svg {
+  color: var(--color-primary);
+  font-size: 19px;
+}
+
+.title strong {
+  font-size: var(--font-size-lg);
+  color: var(--text-primary);
+}
+
+.title small {
+  margin-left: auto;
+  padding: 2px 7px;
+  background: var(--bg-hover);
+  font-size: var(--font-size-xs);
+  border-radius: var(--radius-status);
+}
+
+.toolbar {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 10px var(--inset);
+  gap: 2px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.preview label,
+.preview input {
+  cursor: pointer;
+}
+
+.toolbar label {
+  min-height: 36px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.toolbar input {
+  appearance: none;
+  border: 0;
+  background: var(--text-tertiary);
+  width: 36px;
+  padding: 3px;
+  border-radius: 10px;
+}
+
+.toolbar input::before {
+  content: "";
+  display: block;
+  border-radius: 50%;
+  background: white;
+  width: 14px;
+  height: 14px;
+}
+
+.toolbar input:checked {
+  background: var(--color-primary);
+}
+
+.toolbar input:checked::before {
+  transform: translateX(16px);
+}
+
+@media (forced-colors: active) {
+  .toolbar input {
+    appearance: auto;
+    height: 20px;
+  }
+
+  .toolbar input::before {
+    content: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .toolbar input::before {
+    transition: transform var(--motion-fast) var(--ease-standard);
+  }
+}
+
+.preview table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.preview :is(th, td) {
+  border-block: 1px solid var(--border-hairline);
+  padding-inline: 6px;
+  font-weight: 400;
+}
+
+.preview thead th {
+  background: var(--bg-page);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  height: 36px;
+}
+
+.preview tr > :first-child {
+  padding-left: var(--inset);
+}
+
+.preview tr > :last-child {
+  padding-right: var(--inset);
+}
+
+.preview tbody tr {
+  position: relative;
+}
+
+.preview tbody tr:hover {
+  background: var(--bg-surface-subtle);
+}
+
+.preview tbody tr:has(:checked) {
+  background: var(--bg-selected);
+}
+
+.preview tbody label {
+  min-height: 48px;
+  font-weight: 500;
+}
+
+/* Enlarge the native radio's hit area to the entire row. */
+.preview tbody label::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.preview tbody input {
+  position: relative;
+  z-index: 1;
+  accent-color: var(--color-primary);
+  width: 16px;
+  height: 16px;
+}
+
+.amount {
+  text-align: right;
+}
+
+.contract {
+  margin: 16px var(--inset) 0;
+}
+
+.contract strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-primary-hover);
+  font-weight: 600;
+}
+
+.contract dl {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  margin-block: 10px;
+}
+
+.contract dl > div:last-child {
+  text-align: right;
+}
+
+.contract dt,
+.note {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.contract dd {
+  margin-top: 4px;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+}
+
+.contract p {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  margin-block: 10px;
+  color: var(--color-warning);
+}
+
+.note {
+  padding: 0 var(--inset) 16px;
+}
+
+@container (max-width: 500px) {
+  .item {
+    display: none;
+  }
+}
+
+@container (max-width: 399px) {
+  .date,
+  .company {
+    display: none;
+  }
+
+  .toolbar label {
+    width: 100%;
+    justify-content: space-between;
+    min-height: 44px;
+  }
+
+  .contract dt {
+    font-size: var(--font-size-xs);
+  }
+}
