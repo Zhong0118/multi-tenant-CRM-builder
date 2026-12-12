@@ -38,7 +38,7 @@
 }
 
 /* Anchored sections land below the sticky navigation. */
-.page :is(section, [id]) {
+.page :where(section, [id]) {
   scroll-margin-top: var(--nav-height);
 }
 
