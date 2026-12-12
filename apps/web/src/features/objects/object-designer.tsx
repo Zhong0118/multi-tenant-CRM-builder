@@ -1904,8 +1904,8 @@ function PermissionsSection({
                       id={`employee-${key}-scope`}
                       aria-label={scopeLabel}
                       size="small"
-                      disabled={locked}
-                      value={scope}
+                      disabled={locked || !allowed}
+                      value={allowed ? scope : "NONE"}
                       className={designer.scopeSelect}
                       onChange={key === "read" ? setReadScope : setUpdateScope}
                       options={scopeOptions()}
@@ -2078,5 +2078,6 @@ function scopeOptions() {
   return (["ALL", "OWN", "NONE"] as PublishedDataScope[]).map((scope) => ({
     value: scope,
     label: DATA_SCOPE_LABELS[scope],
+    disabled: scope === "NONE",
   }));
 }
