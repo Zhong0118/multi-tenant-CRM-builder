@@ -2,7 +2,6 @@
 
 import {
   useCallback,
-  useEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -23,6 +22,7 @@ export type ScenarioId = "import" | "pool" | "follow-up" | "team" | "ai";
 interface Scenario {
   id: ScenarioId;
   label: string;
+  short: string;
   summary: string;
   module: string;
   viewer: Viewer;
@@ -32,6 +32,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "import",
     label: "导入与整理",
+    short: "导入",
     summary: "把 Excel 名单导进客户表，先检查再写入。",
     module: "客户 · 导入",
     viewer: ADMIN,
@@ -39,6 +40,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "pool",
     label: "分配与领取",
+    short: "领取",
     summary: "线索放进公海，领取后限时联系。",
     module: "客户 · 线索公海",
     viewer: STAFF,
@@ -46,6 +48,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "follow-up",
     label: "跟进与提醒",
+    short: "跟进",
     summary: "今天要做什么、什么到期，打开就知道。",
     module: "我的工作台",
     viewer: STAFF,
@@ -53,6 +56,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "team",
     label: "团队进展",
+    short: "团队",
     summary: "从预计金额查到每一笔商机，再安排团队任务。",
     module: "数据分析与团队动态",
     viewer: ADMIN,
@@ -60,6 +64,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "ai",
     label: "AI 问答",
+    short: "AI 问答",
     summary: "预设问答演示，确认后才模拟写入。",
     module: "AI 助手",
     viewer: STAFF,
@@ -88,21 +93,6 @@ export function ProductDemo() {
   );
   const scenario = SCENARIOS[active];
 
-  // On narrow screens the scenarios scroll sideways; keep the selected one
-  // in view without moving the page vertically.
-  useEffect(() => {
-    const tab = tabRefs.current[active];
-    const list = tab?.parentElement;
-    if (!tab || !list || list.scrollWidth <= list.clientWidth) return;
-    const left = tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2;
-    const reduce = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    list.scrollTo({
-      left: Math.max(0, left),
-      behavior: reduce ? "auto" : "smooth",
-    });
-  }, [active]);
   const touch = useCallback(() => setTouched(true), []);
 
   const select = (index: number, focus = false) => {
@@ -171,6 +161,7 @@ export function ProductDemo() {
               </span>
               <span className={styles.tabText}>
                 <span className={styles.tabLabel}>{item.label}</span>
+                <span className={styles.shortLabel}>{item.short}</span>
                 <span className={styles.tabSummary}>{item.summary}</span>
               </span>
             </button>

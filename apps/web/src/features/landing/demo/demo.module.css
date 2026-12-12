@@ -27,12 +27,6 @@
   gap: 6px;
   padding: 4px 4px 6px;
   overflow-x: auto;
-  scroll-padding-inline: 4px;
-  scroll-snap-type: x proximity;
-  scrollbar-width: none;
-}
-.tabs::-webkit-scrollbar {
-  display: none;
 }
 .tab {
   display: flex;
@@ -49,7 +43,6 @@
   line-height: 1.4;
   text-align: left;
   cursor: pointer;
-  scroll-snap-align: start;
   transition:
     background-color 160ms ease,
     border-color 160ms ease,
@@ -96,8 +89,35 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.tabSummary {
+.tabSummary,
+.shortLabel {
   display: none;
+}
+
+@media (max-width: 639px) {
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(max-content, 1.3fr);
+    padding-inline: 0;
+    gap: 5px;
+  }
+  .tab {
+    justify-content: center;
+    min-height: 44px;
+    padding-inline: 5px;
+    font-size: 14px;
+  }
+  .tab:focus-visible {
+    outline-offset: -3px;
+  }
+  .tabLabel {
+    display: none;
+  }
+  .shortLabel {
+    display: block;
+    white-space: nowrap;
+    font-weight: 600;
+  }
 }
 
 @media (min-width: 1024px) {
