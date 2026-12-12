@@ -432,7 +432,7 @@ class MemoryRecordsStore implements RecordsStore {
     if (query.groupByFieldKey) {
       for (const record of filtered) {
         const raw = record.values[query.groupByFieldKey];
-        const key = raw === null || raw === undefined ? null : String(raw);
+        const key = raw === null || raw === undefined ? null : fieldText(raw);
         const current = buckets.get(key) ?? { value: 0, count: 0, numbers: [] };
         current.count += 1;
         const numeric = numericOf(record);
@@ -678,6 +678,11 @@ class MemoryRecordsRepository implements RecordsRepository {
   }
 }
 
+function fieldText(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
 function matchesSearch(
   record: DynamicRecord,
   query: RecordReadPredicate,
@@ -686,9 +691,7 @@ function matchesSearch(
   const needle = query.search.toLowerCase();
   if (record.title.toLowerCase().includes(needle)) return true;
   return query.searchFieldKeys.some((fieldKey) =>
-    String(record.values[fieldKey] ?? '')
-      .toLowerCase()
-      .includes(needle),
+    fieldText(record.values[fieldKey]).toLowerCase().includes(needle),
   );
 }
 
@@ -741,7 +744,7 @@ function matchesListFilter(
     return filter.values.includes(String(value));
   }
   if (filter.mode === 'TEXT_CONTAINS') {
-    return String(value ?? '')
+    return fieldText(value)
       .toLowerCase()
       .includes(filter.contains.toLowerCase());
   }
@@ -799,7 +802,7 @@ function compareFieldSort(
     const keys = sort.optionKeys ?? [];
     return optionSortIndex(leftValue, keys) - optionSortIndex(rightValue, keys);
   }
-  return String(leftValue ?? '').localeCompare(String(rightValue ?? ''));
+  return fieldText(leftValue).localeCompare(fieldText(rightValue));
 }
 
 function isEmptyFieldValue(value: unknown): boolean {
@@ -1240,7 +1243,7 @@ describe('RecordsService', () => {
         await service.list(admin, 'leads', {
           ...query,
           scope: 'mine',
-        } as typeof query)
+        })
       ).items,
     ).toEqual([]);
     expect(
@@ -1248,7 +1251,7 @@ describe('RecordsService', () => {
         await service.list(employee, 'leads', {
           ...query,
           scope: 'mine',
-        } as typeof query)
+        })
       ).items.map((item) => item.id),
     ).toEqual([mine.id]);
   });
@@ -1270,7 +1273,7 @@ describe('RecordsService', () => {
       service.list(employee, 'leads', {
         ...query,
         scope: 'all',
-      } as typeof query),
+      }),
     ).rejects.toThrow(ApiException);
   });
 
@@ -2539,7 +2542,7 @@ describe('RecordsService', () => {
     await expect(
       service.detail(employee, 'leads', first.id),
     ).resolves.toMatchObject({
-      values: expect.objectContaining({ lead_status: 'following' }),
+      values: { lead_status: 'following' },
     });
     await expect(
       service.detail(employee, 'leads', second.id),
@@ -2851,15 +2854,15 @@ describe('RecordsService', () => {
       store.audits.filter(
         (event) => event.action === 'record.activity_created',
       ),
-    ).toEqual([
-      expect.objectContaining({
+    ).toMatchObject([
+      {
         actorId: employee.userId,
         resourceId: note.id,
-        after: expect.objectContaining({
+        after: {
           recordId: record.id,
           activityType: 'NOTE',
-        }),
-      }),
+        },
+      },
     ]);
   });
 
@@ -3080,42 +3083,21 @@ describe('RecordsService', () => {
       is_vip: false,
     });
 
-    await expect(
-      service.aggregate(employee, 'leads', {
+    for (const [groupByFieldKey, labels] of [
+      ['lead_status', ['待联系', '未填写']],
+      ['assignee', ['员工', '未填写']],
+      ['is_vip', ['true', 'false']],
+    ] as const) {
+      const result = await service.aggregate(employee, 'leads', {
         aggregation: 'COUNT',
-        groupByFieldKey: 'lead_status',
+        groupByFieldKey,
         limit: 20,
-      }),
-    ).resolves.toMatchObject({
-      groups: expect.arrayContaining([
-        expect.objectContaining({ key: '待联系', count: 1 }),
-        expect.objectContaining({ key: '未填写', count: 1 }),
-      ]),
-    });
-    await expect(
-      service.aggregate(employee, 'leads', {
-        aggregation: 'COUNT',
-        groupByFieldKey: 'assignee',
-        limit: 20,
-      }),
-    ).resolves.toMatchObject({
-      groups: expect.arrayContaining([
-        expect.objectContaining({ key: '员工', count: 1 }),
-        expect.objectContaining({ key: '未填写', count: 1 }),
-      ]),
-    });
-    await expect(
-      service.aggregate(employee, 'leads', {
-        aggregation: 'COUNT',
-        groupByFieldKey: 'is_vip',
-        limit: 20,
-      }),
-    ).resolves.toMatchObject({
-      groups: expect.arrayContaining([
-        expect.objectContaining({ key: 'true', count: 1 }),
-        expect.objectContaining({ key: 'false', count: 1 }),
-      ]),
-    });
+      });
+      for (const key of labels)
+        expect(result.groups).toContainEqual(
+          expect.objectContaining({ key, count: 1 }),
+        );
+    }
   });
 });
 
