@@ -1,10 +1,16 @@
 /* The public demo inherits the workspace accent and landing page surfaces. */
 
 .demo {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 20px;
   align-items: start;
+}
+.demo .target {
+  position: absolute;
+  top: 0;
+  scroll-margin-top: calc(var(--nav-height) + 24px);
 }
 @media (min-width: 1024px) {
   .demo {
@@ -23,7 +29,6 @@
 }
 .tabs {
   position: relative;
-  scroll-margin-top: calc(var(--nav-height) + 24px);
   display: flex;
   gap: 6px;
   padding: 4px 4px 6px;

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import type { NewTask, Task } from "./demo-data";
 import styles from "./demo.module.css";
 import ai from "./ai-scenario.module.css";
 
@@ -14,28 +15,49 @@ const QUESTIONS = [
 type Question = (typeof QUESTIONS)[number]["key"];
 type Proposal = "pending" | "confirmed" | "rejected";
 
-// A fixed example of the employee's inbox, independent of the interactive task list.
-function Today() {
+const DELIVERY: NewTask = {
+  record: "南湖实验学校",
+  what: "上门送样",
+  when: "下周一 10:00",
+  bucket: "week",
+};
+
+function Today({ tasks }: { tasks: Task[] }) {
+  const overdue = tasks.filter(
+    (task) => !task.done && task.bucket === "overdue",
+  );
+  const today = tasks.filter((task) => !task.done && task.bucket === "today");
+  const pending = [...overdue, ...today];
+
   return (
     <>
-      <strong>今天有 2 条跟进到期，另有 1 条已逾期</strong>
-      <ul className={ai.tasks} aria-label="我的跟进">
-        <li>
-          <span className={ai.overdue}>逾期 2 天</span>
-          <b>滨江职业学校</b>
-          <span>补发合同盖章页</span>
-        </li>
-        <li>
-          <span>16:00</span>
-          <b>南湖实验学校</b>
-          <span>确认报价单</span>
-        </li>
-        <li>
-          <span>17:30</span>
-          <b>城东社区医院</b>
-          <span>回访样品意见</span>
-        </li>
-      </ul>
+      {pending.length ? (
+        <>
+          <strong>
+            {today.length
+              ? `今天有 ${today.length} 条跟进到期`
+              : "今天没有到期跟进"}
+            {overdue.length
+              ? `，另有 ${overdue.length} 条已逾期`
+              : "，没有逾期跟进"}
+          </strong>
+          <ul className={ai.tasks} aria-label="我的跟进">
+            {pending.map((task) => (
+              <li key={task.id}>
+                <span
+                  className={task.bucket === "overdue" ? ai.overdue : undefined}
+                >
+                  {task.when}
+                </span>
+                <b>{task.record}</b>
+                <span>{task.what}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <strong>今天没有待处理的到期或逾期跟进</strong>
+      )}
       <p className={styles.meta}>来源 · 我的跟进，仅含你有权查看的客户记录</p>
     </>
   );
@@ -59,7 +81,9 @@ function CommunicationDraft() {
           </div>
           <div>
             <dt>跟进</dt>
-            <dd>下周一 10:00 · 上门送样</dd>
+            <dd>
+              {DELIVERY.when} · {DELIVERY.what}
+            </dd>
           </div>
         </dl>
       </div>
@@ -67,7 +91,17 @@ function CommunicationDraft() {
   );
 }
 
-export function AiScenario({ onTouch }: { onTouch: () => void }) {
+export function AiScenario({
+  tasks,
+  onSchedule,
+  onOpenFollowUps,
+  onTouch,
+}: {
+  tasks: Task[];
+  onSchedule: (task: NewTask) => void;
+  onOpenFollowUps: () => void;
+  onTouch: () => void;
+}) {
   const [asked, setAsked] = useState<Question>("today");
   const [proposal, setProposal] = useState<Proposal>("pending");
   const result = useRef<HTMLParagraphElement>(null);
@@ -113,7 +147,7 @@ export function AiScenario({ onTouch }: { onTouch: () => void }) {
 
       <div aria-live="polite">
         <div key={asked} className={`${styles.fadeIn} ${ai.answer}`}>
-          {asked === "today" ? <Today /> : null}
+          {asked === "today" ? <Today tasks={tasks} /> : null}
           {asked === "draft" ? <CommunicationDraft /> : null}
           {asked === "proposal" ? (
             <>
@@ -132,15 +166,15 @@ export function AiScenario({ onTouch }: { onTouch: () => void }) {
                 <dl>
                   <div>
                     <dt>记录</dt>
-                    <dd>南湖实验学校</dd>
+                    <dd>{DELIVERY.record}</dd>
                   </div>
                   <div>
                     <dt>事项</dt>
-                    <dd>上门送样</dd>
+                    <dd>{DELIVERY.what}</dd>
                   </div>
                   <div>
                     <dt>时间</dt>
-                    <dd>下周一 10:00（建议）</dd>
+                    <dd>{DELIVERY.when}（建议）</dd>
                   </div>
                 </dl>
                 {proposal === "pending" ? (
@@ -149,6 +183,7 @@ export function AiScenario({ onTouch }: { onTouch: () => void }) {
                       type="button"
                       className={styles.primary}
                       onClick={() => {
+                        onSchedule(DELIVERY);
                         setProposal("confirmed");
                         onTouch();
                       }}
@@ -174,10 +209,21 @@ export function AiScenario({ onTouch }: { onTouch: () => void }) {
                     ref={result}
                   >
                     {proposal === "confirmed"
-                      ? "模拟确认完成。实际执行时会复核权限和记录版本，并记录审计。"
+                      ? "模拟确认完成，已加入未来 7 天的跟进。正式执行时会复核权限和记录版本。"
                       : "已拒绝，未创建跟进。"}
                   </p>
                 )}
+                {proposal === "confirmed" ? (
+                  <div className={styles.proposalActions}>
+                    <button
+                      type="button"
+                      className={styles.secondary}
+                      onClick={onOpenFollowUps}
+                    >
+                      查看跟进与提醒
+                    </button>
+                  </div>
+                ) : null}
               </div>
             </>
           ) : null}

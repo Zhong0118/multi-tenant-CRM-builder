@@ -11,7 +11,14 @@ import {
 
 import { LogoMark } from "../logo-mark";
 import { AiScenario } from "./ai-scenario";
-import { ADMIN, DEMO_COMPANY, STAFF, type Viewer } from "./demo-data";
+import {
+  ADMIN,
+  DEMO_COMPANY,
+  INITIAL_TASKS,
+  STAFF,
+  type NewTask,
+  type Viewer,
+} from "./demo-data";
 import { FollowUpScenario } from "./follow-up-scenario";
 import { ImportScenario } from "./import-scenario";
 import { PoolScenario, type Stage } from "./pool-scenario";
@@ -85,6 +92,7 @@ export function ProductDemo() {
   const [resetKey, setResetKey] = useState(0);
   const [touched, setTouched] = useState(false);
   const [importedToPool, setImportedToPool] = useState(false);
+  const [tasks, setTasks] = useState(INITIAL_TASKS);
   const [poolStage, setPoolStage] = useState<Stage>("pool");
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const vertical = useSyncExternalStore(
@@ -96,18 +104,14 @@ export function ProductDemo() {
 
   const touch = useCallback(() => setTouched(true), []);
 
-  // A linked tab can be last in the vertical list. Keep the entire example
-  // in view, including its header, on both initial visits and in-page jumps.
   useEffect(() => {
     function openLinkedScenario() {
       const index = SCENARIOS.findIndex(
-        ({ id }) => window.location.hash === `#scenario-tab-${id}`,
+        ({ id }) => window.location.hash === `#try-${id}`,
       );
       if (index < 0) return;
       setActive(index);
-      const tab = tabRefs.current[index];
-      tab?.focus({ preventScroll: true });
-      tab?.parentElement?.scrollIntoView?.({ block: "start" });
+      tabRefs.current[index]?.focus({ preventScroll: true });
     }
     openLinkedScenario();
     window.addEventListener("hashchange", openLinkedScenario);
@@ -116,23 +120,37 @@ export function ProductDemo() {
 
   const select = (index: number, focus = false) => {
     const next = (index + SCENARIOS.length) % SCENARIOS.length;
-    if (window.location.hash === `#scenario-tab-${scenario.id}`) {
+    if (window.location.hash === `#try-${scenario.id}`) {
       window.history.replaceState(
         window.history.state,
         "",
-        `#scenario-tab-${SCENARIOS[next].id}`,
+        `#try-${SCENARIOS[next].id}`,
       );
     }
     setActive(next);
     if (focus) tabRefs.current[next]?.focus();
   };
 
-  function openImportedLeads() {
-    setPoolStage("pool");
+  function openScenario(id: ScenarioId) {
     select(
-      SCENARIOS.findIndex((item) => item.id === "pool"),
+      SCENARIOS.findIndex((item) => item.id === id),
       true,
     );
+  }
+
+  function openImportedLeads() {
+    setPoolStage("pool");
+    openScenario("pool");
+  }
+
+  function completeTask(id: number) {
+    setTasks((current) =>
+      current.map((task) => (task.id === id ? { ...task, done: true } : task)),
+    );
+  }
+
+  function scheduleTask(task: NewTask) {
+    setTasks((current) => [...current, { ...task, id: current.length + 1 }]);
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -152,6 +170,7 @@ export function ProductDemo() {
   const reset = () => {
     setResetKey((key) => key + 1);
     setImportedToPool(false);
+    setTasks(INITIAL_TASKS);
     setPoolStage("pool");
     setTouched(false);
     tabRefs.current[active]?.focus();
@@ -159,6 +178,11 @@ export function ProductDemo() {
 
   return (
     <div className={styles.demo}>
+      {/* Native fragment navigation also runs on repeat clicks, when there is
+          no hashchange event. All links should land at the top of the example. */}
+      {SCENARIOS.map(({ id }) => (
+        <span key={id} id={`try-${id}`} className={styles.target} aria-hidden />
+      ))}
       <div className={styles.picker}>
         <div
           role="tablist"
@@ -251,11 +275,21 @@ export function ProductDemo() {
                   onStageChange={setPoolStage}
                 />
               ) : item.id === "follow-up" ? (
-                <FollowUpScenario onTouch={touch} />
+                <FollowUpScenario
+                  tasks={tasks}
+                  onComplete={completeTask}
+                  onSchedule={scheduleTask}
+                  onTouch={touch}
+                />
               ) : item.id === "team" ? (
                 <TeamScenario onTouch={touch} />
               ) : (
-                <AiScenario onTouch={touch} />
+                <AiScenario
+                  tasks={tasks}
+                  onSchedule={scheduleTask}
+                  onOpenFollowUps={() => openScenario("follow-up")}
+                  onTouch={touch}
+                />
               )}
             </section>
           ))}

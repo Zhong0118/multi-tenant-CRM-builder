@@ -51,25 +51,25 @@ describe("LandingPage", () => {
   });
 
   it("opens a linked AI example, including after navigating away and following the same link", () => {
-    window.history.replaceState(null, "", "/#scenario-tab-ai");
+    window.history.replaceState(null, "", "/#try-ai");
     render(<LandingPage />);
     expect(panel("ai")).toBeVisible();
     expect(tab("ai")).toHaveFocus();
     expect(screen.getByRole("link", { name: "试试 AI 助手" })).toHaveAttribute(
       "href",
-      "#scenario-tab-ai",
+      "#try-ai",
     );
     fireEvent.click(tab("team"));
-    expect(window.location.hash).toBe("#scenario-tab-team");
-    for (const name of ["体验 AI 跟进示例", "试试导入客户名单"]) {
+    expect(window.location.hash).toBe("#try-team");
+    for (const [name, id] of [
+      ["体验 AI 跟进示例", "ai"],
+      ["试试导入客户名单", "import"],
+    ]) {
       const hash = screen.getByRole("link", { name }).getAttribute("href")!;
       window.history.pushState(null, "", hash);
       fireEvent(window, new HashChangeEvent("hashchange"));
-      expect(document.querySelector(hash)).toHaveAttribute(
-        "aria-selected",
-        "true",
-      );
-      expect(document.querySelector(hash)).toHaveFocus();
+      expect(tab(id)).toHaveAttribute("aria-selected", "true");
+      expect(tab(id)).toHaveFocus();
     }
     expect(panel("import")).toBeVisible();
   });

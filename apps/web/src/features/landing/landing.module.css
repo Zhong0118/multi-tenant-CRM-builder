@@ -381,8 +381,20 @@
 .featureLayout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.62fr);
-  gap: clamp(32px, 5vw, 72px);
-  align-items: center;
+  grid-template-areas: "heading example" "copy example";
+  gap: 24px clamp(32px, 5vw, 72px);
+}
+.featureHeading {
+  grid-area: heading;
+  align-self: end;
+}
+.example {
+  grid-area: example;
+  align-self: center;
+}
+.copy {
+  grid-area: copy;
+  align-self: start;
 }
 .ai {
   --accent: var(--color-ai);
@@ -391,11 +403,9 @@
 }
 .ai .featureLayout {
   grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr);
+  grid-template-areas: "example heading" "example copy";
 }
-.ai .copy {
-  order: 1;
-}
-.copy .label,
+.label,
 .copy a {
   display: inline-flex;
   align-items: center;
@@ -407,8 +417,8 @@
 .label svg {
   font-size: 19px;
 }
-.copy h2 {
-  margin-block: 9px 24px;
+.featureHeading h2 {
+  margin-top: 9px;
   font-size: clamp(26px, 2.7vw, 36px);
 }
 .copy dl {
@@ -436,17 +446,12 @@
   .featureLayout,
   .ai .featureLayout {
     grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
+    grid-template-areas: "heading" "example" "copy";
+    gap: 22px;
     max-width: 792px;
-  }
-  .ai .copy {
-    order: initial;
   }
   .copy dl {
     gap: 10px;
-  }
-  .copy h2 {
-    margin-block: 6px 16px;
   }
 }
 .section,

@@ -40,7 +40,7 @@ export function LandingPage() {
                 <a href="#scenarios" className={styles.buttonPrimary}>
                   <PlayCircleOutlined aria-hidden /> 体验产品
                 </a>
-                <a href="#scenario-tab-ai" className={styles.buttonSecondary}>
+                <a href="#try-ai" className={styles.buttonSecondary}>
                   <AiSparkIcon aria-hidden /> 试试 AI 助手
                 </a>
               </div>
@@ -54,11 +54,16 @@ export function LandingPage() {
           aria-labelledby="tables-title"
         >
           <div className={`${styles.container} ${styles.featureLayout}`}>
-            <div className={styles.copy}>
+            <header className={styles.featureHeading}>
               <span className={styles.label}>
                 <TableOutlined aria-hidden /> 业务表
               </span>
               <h2 id="tables-title">从一条商机，到一份合同</h2>
+            </header>
+            <div className={styles.example}>
+              <TablePreview />
+            </div>
+            <div className={styles.copy}>
               <dl>
                 <div>
                   <dt>自定义字段和视图</dt>
@@ -79,11 +84,10 @@ export function LandingPage() {
                   </dd>
                 </div>
               </dl>
-              <a href="#scenario-tab-import">
+              <a href="#try-import">
                 试试导入客户名单 <ArrowRightOutlined aria-hidden />
               </a>
             </div>
-            <TablePreview />
           </div>
         </section>
         <section
@@ -92,11 +96,16 @@ export function LandingPage() {
           aria-labelledby="ai-title"
         >
           <div className={`${styles.container} ${styles.featureLayout}`}>
-            <div className={styles.copy}>
+            <header className={styles.featureHeading}>
               <span className={styles.label}>
                 <AiSparkIcon aria-hidden /> AI 助手
               </span>
-              <h2 id="ai-title">说说业务，让 AI 帮你建表</h2>
+              <h2 id="ai-title">说出需求，AI 帮你建表</h2>
+            </header>
+            <div className={styles.example}>
+              <BuilderPreview />
+            </div>
+            <div className={styles.copy}>
               <dl>
                 <div>
                   <dt>建表和导入</dt>
@@ -118,11 +127,10 @@ export function LandingPage() {
                   </dd>
                 </div>
               </dl>
-              <a href="#scenario-tab-ai">
+              <a href="#try-ai">
                 体验 AI 跟进示例 <ArrowRightOutlined aria-hidden />
               </a>
             </div>
-            <BuilderPreview />
           </div>
         </section>
         <RecordJourney />

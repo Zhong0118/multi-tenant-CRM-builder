@@ -16,6 +16,48 @@ export const STAFF: Viewer = { name: "周航", role: "staff" };
 
 export const COLLEAGUES = ["周航", "唐悦"] as const;
 
+export interface Task {
+  id: number;
+  what: string;
+  record: string;
+  when: string;
+  bucket: "today" | "overdue" | "week";
+  done?: boolean;
+}
+
+export type NewTask = Omit<Task, "id" | "done">;
+
+export const INITIAL_TASKS: Task[] = [
+  {
+    id: 1,
+    what: "补发合同盖章页",
+    record: "滨江职业学校",
+    when: "逾期 2 天",
+    bucket: "overdue",
+  },
+  {
+    id: 2,
+    what: "确认报价单",
+    record: "南湖实验学校",
+    when: "16:00",
+    bucket: "today",
+  },
+  {
+    id: 3,
+    what: "回访样品意见",
+    record: "城东社区医院",
+    when: "17:30",
+    bucket: "today",
+  },
+  {
+    id: 4,
+    what: "上门量尺",
+    record: "启明设计事务所",
+    when: "周五 10:00",
+    bucket: "week",
+  },
+];
+
 export interface Lead {
   name: string;
   contact: string;

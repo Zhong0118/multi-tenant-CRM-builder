@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { AiScenario } from "./ai-scenario";
+import { INITIAL_TASKS } from "./demo-data";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -11,9 +12,22 @@ function exampleButton(name: string) {
   return screen.getByRole("button", { name });
 }
 
-it("opens on the actor’s readable follow-ups without making reset available", () => {
+function showExample() {
   const onTouch = vi.fn();
-  render(<AiScenario onTouch={onTouch} />);
+  const onSchedule = vi.fn();
+  render(
+    <AiScenario
+      tasks={INITIAL_TASKS}
+      onSchedule={onSchedule}
+      onOpenFollowUps={vi.fn()}
+      onTouch={onTouch}
+    />,
+  );
+  return { onTouch, onSchedule };
+}
+
+it("opens on the actor’s readable follow-ups without making reset available", () => {
+  const { onTouch } = showExample();
 
   const today = exampleButton("我今天要跟进什么？");
   expect(today).toHaveAttribute("aria-pressed", "true");
@@ -32,7 +46,7 @@ it("opens on the actor’s readable follow-ups without making reset available", 
 });
 
 it("previews the original conversation alongside a note and a suggested follow-up", () => {
-  render(<AiScenario onTouch={vi.fn()} />);
+  const { onSchedule } = showExample();
   fireEvent.click(exampleButton("帮我整理这段沟通"));
 
   expect(screen.getByText(/王老师.*下周一上午十点/)).toBeVisible();
@@ -40,6 +54,7 @@ it("previews the original conversation alongside a note and a suggested follow-u
   expect(screen.getByText("仅预览")).toBeVisible();
   expect(screen.getByText(/下周一 10:00.*上门送样/)).toBeVisible();
   expect(screen.queryByText("确认执行")).toBeNull();
+  expect(onSchedule).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -50,7 +65,7 @@ it.each([
   (action, outcome) => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
-    render(<AiScenario onTouch={vi.fn()} />);
+    const { onSchedule } = showExample();
     const proposal = exampleButton(
       "南湖实验学校报价确认后，帮我约下周一上门送样",
     );
@@ -67,6 +82,7 @@ it.each([
     expect(screen.getByText(/不会联系客户/)).toBeVisible();
     expect(screen.queryByText("确认执行")).toBeNull();
     expect(screen.queryByRole("button", { name: "拒绝" })).toBeNull();
+    expect(onSchedule).toHaveBeenCalledTimes(action === "确认执行" ? 1 : 0);
     expect(fetch).not.toHaveBeenCalled();
   },
 );
