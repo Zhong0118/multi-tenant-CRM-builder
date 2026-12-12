@@ -170,6 +170,11 @@
   padding-top: 10px;
   overflow-wrap: anywhere;
 }
+.serviceIssue {
+  display: block;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
 .actions strong {
   display: block;
   margin-bottom: 2px;

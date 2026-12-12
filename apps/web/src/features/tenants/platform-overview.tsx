@@ -39,7 +39,6 @@ export function PlatformOverview({
     <>
       <PageHeader
         title="平台总览"
-
         extra={
           summary.total > 0 && (
             <Link href="/platform/tenants/new" className={page.primary}>
@@ -120,8 +119,15 @@ export function PlatformOverview({
             </div>
             {services?.length ? (
               services.map((service) => (
-                <div key={service.key} title={service.detail}>
-                  {service.label}
+                <div key={service.key}>
+                  <div>
+                    {service.label}
+                    {service.status === "ACTION_REQUIRED" && (
+                      <span className={styles.serviceIssue}>
+                        {service.detail}
+                      </span>
+                    )}
+                  </div>
                   <StatusTag
                     tone={
                       service.status === "ACTION_REQUIRED"
@@ -135,9 +141,9 @@ export function PlatformOverview({
                       ? "开发模式"
                       : service.status === "ACTION_REQUIRED"
                         ? "需处理"
-                        : service.key === "webOrigin" || service.key === "sms"
-                          ? "已配置"
-                          : "已就绪"}
+                        : service.key === "database" || service.key === "redis"
+                          ? "已就绪"
+                          : "已配置"}
                   </StatusTag>
                 </div>
               ))

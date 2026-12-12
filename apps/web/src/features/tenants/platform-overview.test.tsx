@@ -124,8 +124,22 @@ describe("PlatformOverview", () => {
       "/platform/settings",
     );
     expect(screen.getByText("需处理")).toBeInTheDocument();
+    expect(screen.getByText("未设置发件人")).toBeVisible();
     expect(screen.getByText("开发模式")).toBeInTheDocument();
   });
+  it("describes mail configuration without claiming delivery readiness", () => {
+    render(
+      <PlatformOverview
+        summary={{ total: 0, draft: 0, active: 0, suspended: 0, closed: 0 }}
+        tenants={{ items: [], page: 1, limit: 8, total: 0 }}
+        services={[
+          { key: "mail", label: "邮件", status: "READY", detail: "配置有效" },
+        ]}
+      />,
+    );
+    expect(screen.getByText("已配置")).toBeVisible();
+  });
+
   it("says when the latest change could not be read", () => {
     render(
       <PlatformOverview
