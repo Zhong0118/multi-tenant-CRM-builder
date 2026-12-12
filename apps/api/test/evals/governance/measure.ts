@@ -24,7 +24,7 @@ async function sample(language: 'zh' | 'en', feature: GenerationFeature) {
   const label = feature + '-' + language;
   const calls = new Map<string, Row>();
   const ledger: MeterLedger = {
-    async reserve(_, r) {
+    reserve(_, r) {
       const row = {
         sample: label,
         feature,
@@ -35,17 +35,19 @@ async function sample(language: 'zh' | 'en', feature: GenerationFeature) {
       };
       calls.set(r.callId, row);
       rows.push(row);
+      return Promise.resolve();
     },
-    async settle(_, s) {
+    settle(_, s) {
       const row = calls.get(s.callId)!;
       Object.assign(row, {
         status: s.status,
         input: s.inputTokens,
         output: s.outputTokens,
       });
+      return Promise.resolve();
     },
-    async recordDenial() {
-      throw new Error('unexpected denial');
+    recordDenial() {
+      return Promise.reject(new Error('unexpected denial'));
     },
   };
   const actor: TenantContext = {
@@ -98,7 +100,7 @@ async function sample(language: 'zh' | 'en', feature: GenerationFeature) {
           name: 'lookup',
           description: 'Read the example value',
           inputSchema: z.object({}),
-          execute: async () => ({ value: 42 }),
+          execute: () => Promise.resolve({ value: 42 }),
         },
       ],
       abortSignal: signal,
