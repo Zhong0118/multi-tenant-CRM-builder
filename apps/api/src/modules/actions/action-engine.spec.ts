@@ -241,14 +241,14 @@ class MemoryStore implements RecordsStore {
   lockImportMatching(): Promise<void> {
     return Promise.resolve();
   }
-  findImportDuplicate(): Promise<string | null> {
-    return Promise.resolve(null);
+  findImportDuplicates(): Promise<Map<number, string>> {
+    return Promise.resolve(new Map<number, string>());
   }
   lockImportBatch(): Promise<void> {
     return Promise.resolve();
   }
-  findImportedRecordId(): Promise<string | null> {
-    return Promise.resolve(null);
+  findImportedRows(): Promise<Set<number>> {
+    return Promise.resolve(new Set<number>());
   }
   saveImportedRecordId(): Promise<void> {
     return Promise.resolve();

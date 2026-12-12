@@ -228,7 +228,11 @@ export interface ApplySourceRecordPatchStoreInput {
 export interface ImportDuplicateQuery {
   objectId: string;
   ownerMemberId?: RecordOwnerFilter | null;
-  values: Record<string, string | number | boolean>;
+  fields: string[];
+  rows: Array<{
+    rowNumber: number;
+    values: Record<string, string | number | boolean>;
+  }>;
 }
 
 export interface RecordsStore {
@@ -248,13 +252,15 @@ export interface RecordsStore {
     previous: ResolvedObjectSchema,
   ): Promise<ResolvedObjectSchema>;
   lockImportMatching(objectId: string): Promise<void>;
-  findImportDuplicate(query: ImportDuplicateQuery): Promise<string | null>;
+  findImportDuplicates(
+    query: ImportDuplicateQuery,
+  ): Promise<Map<number, string>>;
   lockImportBatch(objectId: string, batchId: string): Promise<void>;
-  findImportedRecordId(
+  findImportedRows(
     objectId: string,
     batchId: string,
-    rowNumber: number,
-  ): Promise<string | null>;
+    rowNumbers: number[],
+  ): Promise<Set<number>>;
   saveImportedRecordId(
     objectId: string,
     batchId: string,
@@ -561,22 +567,31 @@ class PrismaRecordsStore implements RecordsStore {
       .$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text`;
   }
 
-  async findImportDuplicate(
+  async findImportDuplicates(
     query: ImportDuplicateQuery,
-  ): Promise<string | null> {
-    const record = await this.transaction.record.findFirst({
-      where: {
-        tenantId: this.context.tenantId,
-        objectId: query.objectId,
-        deletedAt: null,
-        ownerMemberId: query.ownerMemberId,
-        AND: Object.entries(query.values).map(([key, value]) => ({
-          data: { path: [key], equals: value },
-        })),
-      },
-      select: { id: true },
-    });
-    return record?.id ?? null;
+  ): Promise<Map<number, string>> {
+    if (!query.fields.length || !query.rows.length) return new Map();
+    // Join on typed JSONB scalars. Text casts would conflate false with "false".
+    // Multiple records can match. Only one stable ID per source row is needed for replay.
+    const matches = Prisma.join(
+      query.fields.map(
+        (key) =>
+          Prisma.sql`(r.data -> ${key}::text) = (candidate.values -> ${key}::text)`,
+      ),
+      ' AND ',
+    );
+    const rows = await this.transaction.$queryRaw<
+      Array<{ rowNumber: number; recordId: string }>
+    >(Prisma.sql`
+      SELECT candidate."rowNumber", min(r.id::text) AS "recordId"
+      FROM jsonb_to_recordset(${JSON.stringify(query.rows)}::jsonb)
+        AS candidate("rowNumber" integer, values jsonb)
+      JOIN records r ON ${matches}
+      WHERE r.tenant_id = ${this.context.tenantId}::uuid AND r.object_id = ${query.objectId}::uuid
+        AND r.deleted_at IS NULL AND ${recordOwnerSql(query.ownerMemberId, Prisma.sql`r.owner_member_id`)}
+      GROUP BY candidate."rowNumber"
+    `);
+    return new Map(rows.map((row) => [row.rowNumber, row.recordId]));
   }
 
   async lockImportBatch(objectId: string, batchId: string): Promise<void> {
@@ -585,17 +600,18 @@ class PrismaRecordsStore implements RecordsStore {
       .$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text`;
   }
 
-  async findImportedRecordId(
+  async findImportedRows(
     objectId: string,
     batchId: string,
-    rowNumber: number,
-  ): Promise<string | null> {
-    const rows = await this.transaction.$queryRaw<Array<{ recordId: string }>>`
-      SELECT record_id AS "recordId" FROM record_import_rows
+    rowNumbers: number[],
+  ): Promise<Set<number>> {
+    const rows = await this.transaction.$queryRaw<Array<{ rowNumber: number }>>`
+      SELECT row_number AS "rowNumber" FROM record_import_rows
       WHERE tenant_id = ${this.context.tenantId}::uuid AND object_id = ${objectId}::uuid
-        AND member_id = ${this.context.memberId}::uuid AND batch_id = ${batchId}::uuid AND row_number = ${rowNumber}
+        AND member_id = ${this.context.memberId}::uuid AND batch_id = ${batchId}::uuid
+        AND row_number = ANY(${rowNumbers}::int[])
     `;
-    return rows[0]?.recordId ?? null;
+    return new Set(rows.map((row) => row.rowNumber));
   }
 
   async saveImportedRecordId(

@@ -549,12 +549,10 @@ describe('PrismaRecordsStore.aggregateRecords', () => {
 
 describe('PrismaRecordsRepository import matching', () => {
   function importRepository() {
-    const findFirst = jest.fn().mockResolvedValue({ id: 'duplicate-id' });
     const $queryRaw = jest.fn().mockResolvedValue([]);
     const transaction = {
       $queryRawUnsafe: () => Promise.resolve([]),
       $queryRaw,
-      record: { findFirst },
     };
     const database = {
       transaction: (work: (client: unknown) => unknown) => work(transaction),
@@ -564,43 +562,80 @@ describe('PrismaRecordsRepository import matching', () => {
         new DatabaseContextRunner(database),
         {} as AuditService,
       ),
-      findFirst,
       $queryRaw,
     };
   }
 
-  it('queries a tenant/object/owner scoped exact JSON tuple without returning record contents', async () => {
-    const { repository, findFirst } = importRepository();
+  it('matches exact JSON tuples in one tenant/object/owner scoped query returning only IDs', async () => {
+    const { repository, $queryRaw } = importRepository();
+    $queryRaw.mockResolvedValueOnce([
+      { rowNumber: 13, recordId: 'duplicate-id' },
+    ]);
+    const rows = [
+      { rowNumber: 5, values: { email: 'one@example.com', is_vip: true } },
+      { rowNumber: 13, values: { email: 'two@example.com', is_vip: false } },
+    ];
     const result = await repository.withTenant(actor, (store) =>
-      store.findImportDuplicate({
+      store.findImportDuplicates({
         objectId: OBJECT_ID,
         ownerMemberId: OWNER_MEMBER_ID,
-        values: { email: 'a@example.com', is_vip: false },
+        fields: ['email', 'is_vip'],
+        rows,
       }),
     );
-    expect(result).toBe('duplicate-id');
-    expect(findFirst).toHaveBeenCalledWith({
-      where: {
-        tenantId: actor.tenantId,
-        objectId: OBJECT_ID,
-        ownerMemberId: OWNER_MEMBER_ID,
-        deletedAt: null,
-        AND: [
-          { data: { path: ['email'], equals: 'a@example.com' } },
-          { data: { path: ['is_vip'], equals: false } },
-        ],
-      },
-      select: { id: true },
-    });
-    findFirst.mockResolvedValueOnce(null);
+    expect(result).toEqual(new Map([[13, 'duplicate-id']]));
+    expect($queryRaw).toHaveBeenCalledTimes(1);
+    const [[query]] = $queryRaw.mock.calls as [
+      [{ sql: string; values: unknown[] }],
+    ];
+    expect(query.sql).toContain(
+      'r.tenant_id = ?::uuid AND r.object_id = ?::uuid',
+    );
+    expect(query.sql).toContain(
+      'r.deleted_at IS NULL AND r.owner_member_id = ?::uuid',
+    );
+    expect(query.sql.match(/r.data -> \?::text/g)).toHaveLength(2);
+    expect(query.sql).not.toContain('->>');
+    expect(query.values).toEqual([
+      JSON.stringify(rows),
+      'email',
+      'email',
+      'is_vip',
+      'is_vip',
+      actor.tenantId,
+      OBJECT_ID,
+      OWNER_MEMBER_ID,
+    ]);
     expect(
       await repository.withTenant(actor, (store) =>
-        store.findImportDuplicate({
+        store.findImportDuplicates({
           objectId: OBJECT_ID,
-          values: { name: 'absent' },
+          ownerMemberId: { in: [] },
+          fields: ['email'],
+          rows,
         }),
       ),
-    ).toBeNull();
+    ).toEqual(new Map());
+    const [, [denied]] = $queryRaw.mock.calls as [[unknown], [{ sql: string }]];
+    expect(denied.sql).toContain('r.deleted_at IS NULL AND FALSE');
+  });
+
+  it('loads replay markers for just this member and the requested rows without reading records', async () => {
+    const { repository, $queryRaw } = importRepository();
+    $queryRaw.mockResolvedValueOnce([{ rowNumber: 9 }]);
+    const imported = await repository.withTenant(actor, (store) =>
+      store.findImportedRows(OBJECT_ID, 'batch-a', [4, 9]),
+    );
+    expect(imported).toEqual(new Set([9]));
+    expect($queryRaw).toHaveBeenCalledTimes(1);
+    expect($queryRaw).toHaveBeenCalledWith(
+      expect.any(Array),
+      actor.tenantId,
+      OBJECT_ID,
+      actor.memberId,
+      'batch-a',
+      [4, 9],
+    );
   });
 
   it('uses the same transaction lock for different importing members and a separate key for each tenant/object', async () => {

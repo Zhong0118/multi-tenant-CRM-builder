@@ -1,7 +1,4 @@
-import {
-  recordOwnerMatches,
-  type RecordOwnerFilter,
-} from '../objects/record-read-scope';
+import { recordOwnerMatches } from '../objects/record-read-scope';
 import type { Prisma } from '@crm/database';
 
 import { ApiException } from '../../common/errors/api.exception';
@@ -29,6 +26,7 @@ import {
 import type {
   ApplySourceRecordPatchStoreInput,
   DynamicRecord,
+  ImportDuplicateQuery,
   RecordAggregateQuery,
   RecordListQuery,
   RecordReadPredicate,
@@ -266,30 +264,27 @@ class MemoryRecordsStore implements RecordsStore {
   imports = new Map<string, string>();
   async lockImportBatch() {}
   async lockImportMatching() {}
-  findImportDuplicate(query: {
-    objectId: string;
-    ownerMemberId?: RecordOwnerFilter | null;
-    values: Record<string, unknown>;
-  }) {
-    return Promise.resolve(
-      this.records.find(
+  findImportDuplicates(query: ImportDuplicateQuery) {
+    const matches = new Map<number, string>();
+    for (const row of query.rows) {
+      const found = this.records.find(
         (record) =>
           record.objectId === query.objectId &&
           !record.deletedAt &&
-          (query.ownerMemberId === undefined ||
-            (typeof query.ownerMemberId === 'object' &&
-            query.ownerMemberId !== null
-              ? query.ownerMemberId.in.includes(record.ownerMemberId ?? '')
-              : record.ownerMemberId === query.ownerMemberId)) &&
-          Object.entries(query.values).every(
-            ([key, value]) => record.values[key] === value,
-          ),
-      )?.id ?? null,
-    );
+          recordOwnerMatches(query.ownerMemberId, record.ownerMemberId) &&
+          query.fields.every((key) => record.values[key] === row.values[key]),
+      );
+      if (found) matches.set(row.rowNumber, found.id);
+    }
+    return Promise.resolve(matches);
   }
-  findImportedRecordId(objectId: string, batchId: string, rowNumber: number) {
+  findImportedRows(objectId: string, batchId: string, rowNumbers: number[]) {
     return Promise.resolve(
-      this.imports.get(`${objectId}:${batchId}:${rowNumber}`) ?? null,
+      new Set(
+        rowNumbers.filter((rowNumber) =>
+          this.imports.has(`${objectId}:${batchId}:${rowNumber}`),
+        ),
+      ),
     );
   }
   saveImportedRecordId(
@@ -1324,6 +1319,102 @@ describe('RecordsService', () => {
     });
   });
 
+  it.each([true, false])(
+    'rechecks read permission inside the import transaction before matching (dryRun=%s)',
+    async (dryRun) => {
+      const { service, store } = fixture();
+      const match = jest.spyOn(store, 'findImportDuplicates');
+      const ledger = jest.spyOn(store, 'findImportedRows');
+      jest.spyOn(store, 'resolveCurrentObject').mockImplementation((previous) =>
+        Promise.resolve({
+          ...previous,
+          access: { ...previous.access, canRead: false },
+        }),
+      );
+      await expect(
+        service.importRows(
+          employee,
+          'leads',
+          {
+            dryRun,
+            batchId: 'file',
+            matchFields: ['name'],
+            rows: [{ rowNumber: 2, values: { name: 'Example' } }],
+          },
+          meta,
+        ),
+      ).rejects.toMatchObject({ code: 'OBJECT_ACTION_FORBIDDEN' });
+      expect(match).not.toHaveBeenCalled();
+      expect(ledger).not.toHaveBeenCalled();
+      expect(store.records).toHaveLength(0);
+    },
+  );
+
+  it('queries the ledger once and only matches valid, distinct, normalized pending rows', async () => {
+    const { service, store } = fixture();
+    const input = {
+      batchId: 'file',
+      matchFields: ['email'],
+      rows: [
+        { rowNumber: 11, values: { name: 'Failed', email: 'invalid' } },
+        { rowNumber: 7, values: { name: 'First', email: 'ONE@example.com' } },
+        { rowNumber: 3, values: { name: 'Same', email: 'one@example.com' } },
+        { rowNumber: 5, values: { name: 'Other', email: 'two@example.com' } },
+      ],
+    };
+    const ledger = jest.spyOn(store, 'findImportedRows');
+    const matches = jest.spyOn(store, 'findImportDuplicates');
+    const result = await service.importRows(employee, 'leads', input, meta);
+    expect(result.items.map((item) => [item.rowNumber, item.status])).toEqual([
+      [11, 'FAILED'],
+      [7, 'CREATED'],
+      [3, 'SKIPPED'],
+      [5, 'CREATED'],
+    ]);
+    expect(ledger).toHaveBeenCalledTimes(1);
+    expect(matches).toHaveBeenCalledTimes(1);
+    expect(matches.mock.calls[0][0].rows).toEqual([
+      { rowNumber: 7, values: { email: 'one@example.com' } },
+      { rowNumber: 5, values: { email: 'two@example.com' } },
+    ]);
+    expect(
+      await service.importRows(employee, 'leads', input, meta),
+    ).toMatchObject({ failed: 1, skipped: 3, created: 0 });
+    expect(ledger).toHaveBeenCalledTimes(2);
+    expect(matches).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not mark a tuple as seen if the first create fails after validation', async () => {
+    const { service, store } = fixture();
+    jest
+      .spyOn(store, 'createRecord')
+      .mockRejectedValueOnce(new ApiException('OWNER_INVALID', 400));
+    const result = await service.importRows(
+      employee,
+      'leads',
+      {
+        batchId: 'file',
+        matchFields: ['name'],
+        rows: [2, 3, 4].map((rowNumber) => ({
+          rowNumber,
+          values: { name: 'Same' },
+        })),
+      },
+      meta,
+    );
+    expect(result.items.map((item) => item.status)).toEqual([
+      'FAILED',
+      'CREATED',
+      'SKIPPED',
+    ]);
+    expect(store.audits).toHaveLength(1);
+    expect(store.imports.size).toBe(2);
+    expect([...store.imports.values()]).toEqual([
+      store.records[0].id,
+      store.records[0].id,
+    ]);
+  });
+
   it('places employee imports in the contact stage and audits creation only once on retry', async () => {
     const { service, store } = fixture();
     Object.assign(store, {
@@ -1783,6 +1874,15 @@ describe('RecordsService', () => {
         (item) => item.status,
       ),
     ).toEqual(['READY', 'SKIPPED']);
+  });
+
+  it('rejects row numbers outside the import ledger range before any writes', async () => {
+    const { service, store } = fixture();
+    const rows = [{ rowNumber: 2_147_483_648, values: { name: 'Test' } }];
+    await expect(
+      service.importRows(employee, 'leads', { rows, batchId: 'file' }, meta),
+    ).rejects.toMatchObject({ code: 'RECORD_IMPORT_INVALID' });
+    expect(store.records).toHaveLength(0);
   });
 
   it('rejects over 500 rows before any writes', async () => {

@@ -329,6 +329,46 @@ describe('GROUP read boundaries over HTTP', () => {
     expect(adminSchema.body).not.toHaveProperty('ownerMembers');
   });
 
+  it('limits import matching to readable records of this object and scopes replay to the acting member', async () => {
+    const batchId = randomUUID();
+    const names = [
+      '他人线索',
+      '其他组记录',
+      '回滚商机',
+      '租户 B 线索',
+      '回滚商机',
+    ];
+    const send = (actor: CriticalActor, dryRun: boolean) =>
+      request(h.app.getHttpServer())
+        .post(records() + '/import')
+        .set('Cookie', actor.cookie)
+        .set('Origin', origin)
+        .send({
+          batchId,
+          matchFields: ['name'],
+          dryRun,
+          rows: names.map((name, index) => ({
+            rowNumber: index + 2,
+            values: { name },
+          })),
+        })
+        .expect(201);
+    const preview = await send(f.employee, true);
+    expect(preview.body).toMatchObject({
+      items: ['SKIPPED', 'READY', 'READY', 'READY', 'SKIPPED'].map(
+        (status) => ({ status }),
+      ),
+    });
+    expect(JSON.stringify(preview.body)).not.toContain(f.otherRecord.id);
+    const created = await send(f.employee, false);
+    expect(created.body).toMatchObject({ created: 3, skipped: 2, failed: 0 });
+    // The peer owns the first row but cannot read the leader's new records.
+    const peer = await send(f.otherEmployee, false);
+    expect(peer.body).toMatchObject({ created: 3, skipped: 2, failed: 0 });
+    const replay = await send(f.employee, false);
+    expect(replay.body).toMatchObject({ created: 0, skipped: 5, failed: 0 });
+  });
+
   it('scopes list, search, counts and CSV to the current group and retains hidden fields', async () => {
     const response = await get(records()).expect(200);
     const page = response.body as {
