@@ -243,8 +243,11 @@ it("pages fixed-scope results without changing the full metric or inventing a pe
       nextCursor: null,
     },
   });
-  fireEvent.click(drawer.getByRole("button", { name: "下一页" }));
+  const next = drawer.getByRole("button", { name: "下一页" });
+  next.focus();
+  fireEvent.click(next);
   expect(await drawer.findByRole("link", { name: /尾页订单/ })).toBeVisible();
+  expect(drawer.getByRole("status")).toHaveFocus();
   expect(clientGet).toHaveBeenLastCalledWith(
     expect.stringContaining("metric-records"),
     expect.objectContaining({
@@ -263,8 +266,11 @@ it("pages fixed-scope results without changing the full metric or inventing a pe
   expect(drawer.getByText("第 2 页")).toBeVisible();
   expect(drawer.getByRole("button", { name: "下一页" })).toBeDisabled();
   expect(screen.getByRole("dialog")).toHaveTextContent(/合同额合计.*4,500/);
-  fireEvent.click(drawer.getByRole("button", { name: "上一页" }));
+  const previous = drawer.getByRole("button", { name: "上一页" });
+  previous.focus();
+  fireEvent.click(previous);
   expect(await drawer.findByRole("link", { name: /订单0/ })).toBeVisible();
+  expect(drawer.getByRole("status")).toHaveFocus();
   expect(clientGet).toHaveBeenCalledTimes(3);
   expect(clientGet.mock.calls[2][1].params.query).toEqual(
     clientGet.mock.calls[0][1].params.query,
@@ -281,7 +287,9 @@ async function openSecondPage(client = new QueryClient()) {
   });
   const page = await showPage({}, client);
   fireEvent.click(screen.getByRole("button", { name: "查看确认金额明细" }));
-  fireEvent.click(await screen.findByRole("button", { name: "下一页" }));
+  const next = await screen.findByRole("button", { name: "下一页" });
+  next.focus();
+  fireEvent.click(next);
   return page;
 }
 
@@ -329,13 +337,32 @@ it("removes earlier results if a later page is denied and identifies the request
   expect(await screen.findByText(/版本或访问权限已变更/)).toBeVisible();
   expect(screen.getByText(/req_details/)).toBeVisible();
   expect(screen.queryByText("前页记录")).toBeNull();
-  expect(screen.getByRole("button", { name: "刷新页面" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "刷新页面" })).toHaveFocus();
+});
+
+it("does not take focus back from the drawer close button after a slow page", async () => {
+  let finish!: () => void;
+  clientGet.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = () =>
+          resolve({ data: { items: [], hasMore: false, nextCursor: null } });
+      }),
+  );
+  await openSecondPage();
+  // Only the close button is mounted while the new page loads.
+  const close = within(screen.getByRole("dialog")).getByRole("button");
+  close.focus();
+  finish();
+  expect(await screen.findByText(/本页暂无可见记录/)).toBeVisible();
+  expect(close).toHaveFocus();
 });
 
 it("offers a fresh first page when a position expires", async () => {
   clientGet.mockResolvedValue({ response: { status: 400 } });
   await openSecondPage();
   const reset = await screen.findByRole("button", { name: "返回第一页" });
+  expect(reset).toHaveFocus();
   clientGet.mockResolvedValue({
     data: { items: [], hasMore: false, nextCursor: null },
   });

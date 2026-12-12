@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Drawer, Skeleton } from "antd";
 import Link from "next/link";
@@ -77,7 +77,7 @@ export function MetricDetails(props: MetricDetailsProps) {
             {...props}
             source={source}
             cursors={cursors}
-            changePage={setCursors}
+            setPage={setCursors}
             rememberPage={() => client.setQueryData(returnKey, cursors)}
           />
         ) : null}
@@ -94,12 +94,12 @@ function MetricRecords({
   widget,
   source,
   cursors,
-  changePage,
+  setPage,
   rememberPage,
 }: MetricDetailsProps & {
   source: string;
   cursors: string[];
-  changePage: (cursors: string[]) => void;
+  setPage: (cursors: string[]) => void;
   rememberPage: () => void;
 }) {
   const router = useRouter();
@@ -119,6 +119,19 @@ function MetricRecords({
     staleTime: 0,
     retry: false,
   });
+  // Loading unmounts the active pager. Keep Tab inside the drawer without
+  // taking focus back from someone who already moved to another control.
+  const restoreFocus = useRef(false);
+  function changePage(next: string[]) {
+    restoreFocus.current = true;
+    setPage(next);
+  }
+  function focusResult(node: HTMLElement | null) {
+    if (!node || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    if (document.activeElement === document.body)
+      node.focus({ preventScroll: true });
+  }
   if (records.isFetching) return <Skeleton active />;
   if (records.isError || !records.data) {
     const { status, requestId } = toApiError(records.error);
@@ -139,13 +152,17 @@ function MetricRecords({
           requestId !== "req_unknown" ? `请求编号 ${requestId}` : undefined
         }
         action={
-          unavailable ? (
-            <Button onClick={() => router.refresh()}>刷新页面</Button>
-          ) : expired ? (
-            <Button onClick={() => changePage([])}>返回第一页</Button>
-          ) : (
-            <Button onClick={() => void records.refetch()}>重试</Button>
-          )
+          <Button
+            ref={focusResult}
+            onClick={() => {
+              if (unavailable) return router.refresh();
+              if (expired) return changePage([]);
+              restoreFocus.current = true;
+              void records.refetch();
+            }}
+          >
+            {unavailable ? "刷新页面" : expired ? "返回第一页" : "重试"}
+          </Button>
         }
       />
     );
@@ -185,7 +202,7 @@ function MetricRecords({
           <span>日期字段含首尾两天，日期时间字段按实际时段统计</span>
         )}
       </section>
-      <p className={styles.help} role="status">
+      <p className={styles.help} role="status" tabIndex={-1} ref={focusResult}>
         {!items.length
           ? cursor
             ? "记录已变化，本页暂无可见记录。"
