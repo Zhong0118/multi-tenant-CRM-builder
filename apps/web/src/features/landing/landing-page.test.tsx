@@ -12,7 +12,8 @@ const panel = (id: string) => document.getElementById(`scenario-panel-${id}`)!;
 const tab = (id: string) => document.getElementById(`scenario-tab-${id}`)!;
 const filings = {
   "鲁ICP备2026063095号-1": "https://beian.miit.gov.cn/",
-  "鲁公网安备37081102000896号": "https://beian.mps.gov.cn/#/query/webSearch?code=37081102000896",
+  鲁公网安备37081102000896号:
+    "https://beian.mps.gov.cn/#/query/webSearch?code=37081102000896",
 };
 
 describe("LandingPage", () => {
@@ -41,6 +42,86 @@ describe("LandingPage", () => {
     }
   });
 
+  it("previews workspace screenshots independently of the practice scenarios", () => {
+    render(<LandingPage />);
+    const gallery = within(screen.getByRole("region", { name: "产品预览" }));
+    expect(gallery.getByRole("img", { name: /销售运营工作台/ })).toBeVisible();
+    const roles = gallery.getAllByRole("tab");
+    expect(roles.map((item) => item.textContent)).toEqual([
+      "经营概览",
+      "员工待办",
+      "数据分析",
+      "业务配置",
+      "平台运营",
+    ]);
+    roles[0].focus();
+    fireEvent.keyDown(roles[0], { key: "ArrowRight" });
+    expect(roles[1]).toHaveFocus();
+    expect(roles[1]).toHaveAttribute("aria-selected", "true");
+    expect(gallery.getByRole("img", { name: /员工.*待办/ })).toBeVisible();
+    fireEvent.keyDown(roles[1], { key: "End" });
+    expect(roles[4]).toHaveFocus();
+    expect(gallery.getByText(/平台身份不会自动获得/)).toBeVisible();
+    fireEvent.keyDown(roles[4], { key: "ArrowRight" });
+    expect(roles[0]).toHaveFocus();
+    fireEvent.click(roles[2]);
+    expect(
+      gallery.getByRole("button", { name: /放大.*数据分析/ }),
+    ).toBeVisible();
+    expect(tab("import")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("explains the separate steps for company activation and personal registration", () => {
+    render(<LandingPage />);
+    const start = within(screen.getByRole("region", { name: "如何开通" }));
+    expect(start.getByText(/平台.*首位.*管理员/)).toBeVisible();
+    expect(start.getByText(/注册.*个人账号/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "体验产品" })).toHaveAttribute(
+      "href",
+      "#scenarios",
+    );
+    expect(
+      screen.getAllByRole("link", { name: "创建账号" })[0],
+    ).toHaveAttribute("href", "/register");
+  });
+
+  it("opens the selected screenshot, toggles zoom, and clears zoom on close", () => {
+    const { container } = render(<LandingPage />);
+    fireEvent.click(screen.getByRole("tab", { name: "数据分析" }));
+    const dialog = container.querySelector("dialog")!;
+    dialog.showModal = () => dialog.setAttribute("open", "");
+    dialog.close = () => {
+      dialog.removeAttribute("open");
+      dialog.dispatchEvent(new Event("close"));
+    };
+    fireEvent.click(
+      screen.getByRole("button", { name: "放大查看数据分析截图" }),
+    );
+    const preview = within(
+      screen.getByRole("dialog", { name: "数据分析截图" }),
+    );
+    expect(preview.getByRole("img", { name: /商机明细/ })).toBeVisible();
+    fireEvent.click(preview.getByRole("button", { name: "放大细节" }));
+    expect(preview.getByRole("button", { name: "适应窗口" })).toBeVisible();
+    fireEvent.click(preview.getByRole("button", { name: "关闭截图" }));
+    expect(dialog.open).toBe(false);
+    fireEvent.click(
+      screen.getByRole("button", { name: "放大查看数据分析截图" }),
+    );
+    expect(preview.getByRole("button", { name: "放大细节" })).toBeVisible();
+  });
+
+  it("dismisses the mobile menu when the visitor leaves the header", () => {
+    render(<LandingPage />);
+    const toggle = screen.getByRole("button", { name: "菜单" });
+    fireEvent.click(toggle);
+    fireEvent.pointerDown(screen.getByRole("main"));
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    fireEvent.focusIn(screen.getByRole("link", { name: "体验产品" }));
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("exposes every customer stage without requiring scroll animation", () => {
     render(<LandingPage />);
     const flow = within(screen.getByRole("list", { name: "客户完整流转说明" }));
@@ -64,7 +145,10 @@ describe("LandingPage", () => {
     const filingsGroup = screen.getByRole("group", { name: "网站备案" });
     expect(filingsGroup.closest("footer")).not.toBeNull();
     for (const [name, href] of Object.entries(filings)) {
-      expect(within(filingsGroup).getByRole("link", { name })).toHaveAttribute("href", href);
+      expect(within(filingsGroup).getByRole("link", { name })).toHaveAttribute(
+        "href",
+        href,
+      );
     }
   });
 

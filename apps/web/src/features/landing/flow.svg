@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 640" preserveAspectRatio="none" fill="none">
+  <defs>
+    <linearGradient id="ink">
+      <stop stop-color="#2baf97" stop-opacity=".4"/>
+      <stop offset=".31" stop-color="#5aa392" stop-opacity="0"/>
+      <stop offset=".67" stop-color="#5aa392" stop-opacity="0"/>
+      <stop offset="1" stop-color="#2ba18f" stop-opacity=".48"/>
+    </linearGradient>
+    <g id="lines" stroke="url(#ink)" stroke-width=".9">
+      <path d="M-60 100C170 132 103 384 565 348S1156 440 1338 264S1540 135 1660 68"/>
+      <path d="M-60 108C170 137 116 379 565 353S1156 433 1338 271S1540 133 1660 78"/>
+      <path d="M-60 116C170 142 129 374 565 358S1156 426 1338 278S1540 131 1660 88"/>
+      <path d="M-60 124C170 147 142 369 565 363S1156 419 1338 285S1540 129 1660 98"/>
+    </g>
+  </defs>
+  <use href="#lines"/>
+  <use href="#lines" transform="translate(0 32) scale(1 .95)"/>
+  <use href="#lines" transform="translate(0 64) scale(1 .9)"/>
+  <use href="#lines" transform="translate(0 96) scale(1 .85)"/>
+  <use href="#lines" transform="translate(0 128) scale(1 .8)"/>
+  <use href="#lines" transform="translate(0 160) scale(1 .75)"/>
+  <use href="#lines" transform="translate(0 192) scale(1 .7)"/>
+  <use href="#lines" transform="translate(0 224) scale(1 .65)"/>
+  <use href="#lines" transform="translate(0 256) scale(1 .6)"/>
+</svg>

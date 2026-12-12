@@ -1,0 +1,210 @@
+"use client";
+
+import {
+  ApartmentOutlined,
+  BarChartOutlined,
+  CloseOutlined,
+  DashboardOutlined,
+  FormOutlined,
+  FullscreenOutlined,
+  ScheduleOutlined,
+  ZoomInOutlined,
+  ZoomOutOutlined,
+} from "@ant-design/icons";
+import Image from "next/image";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+
+import admin from "./screens/admin.webp";
+import employee from "./screens/employee.webp";
+import details from "./screens/details.webp";
+import designer from "./screens/designer.webp";
+import platform from "./screens/platform.webp";
+import styles from "./workspace-preview.module.css";
+
+const views = [
+  {
+    label: "经营概览",
+    icon: DashboardOutlined,
+    image: admin,
+    start: 0.16,
+    alt: "销售运营工作台的团队待处理事项、预计成交趋势与商机阶段",
+    description:
+      "公司管理员先看团队逾期，再按统计时段查看商机趋势和负责人排行。",
+  },
+  {
+    label: "员工待办",
+    icon: ScheduleOutlined,
+    image: employee,
+    start: 0.16,
+    alt: "员工工作台的今日待办、跟进目标和需要关注的记录",
+    description: "员工从逾期和今日待办开始，打开关联记录，登记沟通结果。",
+  },
+  {
+    label: "数据分析",
+    icon: BarChartOutlined,
+    image: details,
+    start: 1,
+    alt: "近 30 天预计金额与组成金额的第 2 页商机明细",
+    description: "从预计金额逐页查到具体商机。打开记录再返回，保留时段和页码。",
+  },
+  {
+    label: "业务配置",
+    icon: FormOutlined,
+    image: designer,
+    start: 0.32,
+    alt: "跟单商机表的字段、表单顺序和员工端预览入口",
+    description:
+      "公司管理员调整字段和表单顺序，预览员工看到的内容，确认后发布。",
+  },
+  {
+    label: "平台运营",
+    icon: ApartmentOutlined,
+    image: platform,
+    start: 0.16,
+    alt: "平台总览中的公司启用状态、首管邀请和服务配置",
+    description:
+      "平台管理员开通公司、维护模板。平台身份不会自动获得公司的客户数据。",
+  },
+];
+
+export function WorkspacePreview() {
+  const [active, setActive] = useState(0);
+  const [zoom, setZoom] = useState(false);
+  const viewport = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const tabs = useRef<(HTMLButtonElement | null)[]>([]);
+  const view = views[active];
+
+  // On phones, open on the relevant columns rather than the desktop sidebar.
+  useLayoutEffect(() => {
+    const pane = viewport.current;
+    if (!pane || !dialog.current?.open) return;
+    pane.scrollTop = 0;
+    pane.scrollLeft = zoom ? pane.scrollWidth * view.start : 0;
+  }, [zoom, view]);
+
+  function navigate(event: KeyboardEvent<HTMLButtonElement>) {
+    const last = views.length - 1;
+    const next = new Map([
+      ["ArrowLeft", active === 0 ? last : active - 1],
+      ["ArrowRight", active === last ? 0 : active + 1],
+      ["Home", 0],
+      ["End", last],
+    ]).get(event.key);
+    if (next === undefined) return;
+    event.preventDefault();
+    setActive(next);
+    tabs.current[next]?.focus();
+  }
+
+  const screenshot = (
+    <Image
+      key={view.label}
+      src={view.image}
+      alt={view.alt}
+      width={2880}
+      height={1800}
+      className={styles.screenshot}
+      unoptimized
+      loading="eager"
+    />
+  );
+
+  return (
+    <section className={styles.preview} id="product" aria-label="产品预览">
+      <div className={styles.tabs} role="tablist" aria-label="工作区实景">
+        {views.map(({ label, icon: Icon }, i) => (
+          <button
+            type="button"
+            role="tab"
+            id={`preview-tab-${i}`}
+            key={label}
+            ref={(el) => {
+              tabs.current[i] = el;
+            }}
+            aria-selected={active === i}
+            aria-controls={`preview-view-${i}`}
+            tabIndex={active === i ? 0 : -1}
+            onClick={() => setActive(i)}
+            onKeyDown={navigate}
+          >
+            <Icon aria-hidden />
+            {label}
+          </button>
+        ))}
+      </div>
+      {views.map(({ label }, i) => (
+        <div
+          key={label}
+          role="tabpanel"
+          id={`preview-view-${i}`}
+          aria-labelledby={`preview-tab-${i}`}
+          hidden={i !== active}
+        >
+          {i === active && (
+            <>
+              <button
+                type="button"
+                className={styles.screen}
+                aria-label={`放大查看${label}截图`}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  dialog.current?.showModal();
+                  setZoom(window.matchMedia("(max-width: 1023px)").matches);
+                }}
+              >
+                {screenshot}
+                <span className={styles.expand}>
+                  <FullscreenOutlined aria-hidden /> 放大查看
+                </span>
+              </button>
+              <p className={styles.caption}>
+                <span>实景截图 · 演示数据</span>
+                {view.description}
+              </p>
+            </>
+          )}
+        </div>
+      ))}
+      <dialog
+        ref={dialog}
+        className={styles.dialog}
+        aria-label={`${view.label}截图`}
+        onClose={() => setZoom(false)}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) dialog.current?.close();
+        }}
+      >
+        <div className={styles.tools}>
+          <strong>{view.label}</strong>
+          {zoom && <span className={styles.pan}>滑动查看</span>}
+          <button type="button" onClick={() => setZoom(!zoom)}>
+            {zoom ? (
+              <ZoomOutOutlined aria-hidden />
+            ) : (
+              <ZoomInOutlined aria-hidden />
+            )}
+            {zoom ? "适应窗口" : "放大细节"}
+          </button>
+          <button
+            type="button"
+            aria-label="关闭截图"
+            onClick={() => dialog.current?.close()}
+          >
+            <CloseOutlined aria-hidden />
+          </button>
+        </div>
+        <div
+          ref={viewport}
+          className={styles.viewport}
+          data-zoom={zoom || undefined}
+          tabIndex={zoom ? 0 : undefined}
+          role="group"
+          aria-label={zoom ? "放大截图，可滚动查看" : "完整截图"}
+        >
+          {screenshot}
+        </div>
+      </dialog>
+    </section>
+  );
+}

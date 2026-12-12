@@ -11,6 +11,7 @@ const WIDE = "(min-width: 760px)";
 
 export function LandingNav() {
   const [open, setOpen] = useState(false);
+  const header = useRef<HTMLElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -26,18 +27,34 @@ export function LandingNav() {
     const onWide = () => {
       if (wide.matches) setOpen(false);
     };
+    const closeOutside = (event: Event) => {
+      if (
+        event.target instanceof Node &&
+        !header.current?.contains(event.target)
+      )
+        setOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
     document.addEventListener("keydown", onKeyDown);
     wide.addEventListener("change", onWide);
     return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
       document.removeEventListener("keydown", onKeyDown);
       wide.removeEventListener("change", onWide);
     };
   }, [open]);
 
   return (
-    <header className={styles.nav} data-open={open || undefined}>
+    <header ref={header} className={styles.nav} data-open={open || undefined}>
       <div className={styles.navInner}>
-        <Link href="/" className={styles.brand} aria-label="百杰 CRM 首页">
+        <Link
+          href="/"
+          onClick={() => setOpen(false)}
+          className={styles.brand}
+          aria-label="百杰 CRM 首页"
+        >
           <LogoMark className={styles.brandMark} />
           <span>百杰 CRM</span>
         </Link>
@@ -93,9 +110,6 @@ export function LandingNav() {
           <div className={styles.menuActions}>
             <Link href="/register" className={styles.buttonPrimary}>
               创建账号
-            </Link>
-            <Link href="/login" className={styles.buttonSecondary}>
-              登录工作区
             </Link>
           </div>
         </div>

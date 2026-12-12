@@ -21,6 +21,10 @@
   font-weight: 600;
 }
 
+.authBrand img {
+  border-radius: 7px;
+}
+
 .authBrand:hover {
   color: var(--color-primary);
 }

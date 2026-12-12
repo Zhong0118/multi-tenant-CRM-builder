@@ -1,0 +1,219 @@
+.preview {
+  max-width: 1072px;
+  margin-inline: auto;
+}
+.preview button {
+  font-family: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.tabs {
+  display: flex;
+  justify-content: center;
+  gap: clamp(16px, 3vw, 46px);
+  margin-bottom: 18px;
+}
+.tabs button {
+  position: relative;
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  color: #485e59;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 160ms;
+}
+.tabs button::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--color-primary);
+  transform: scaleX(0);
+  transition: transform 180ms ease;
+}
+.tabs button:hover,
+.tabs button[aria-selected="true"] {
+  color: var(--color-primary-hover);
+}
+.tabs button[aria-selected="true"] {
+  font-weight: 650;
+}
+.tabs button[aria-selected="true"]::after {
+  transform: scaleX(1);
+}
+.tabs svg {
+  font-size: 18px;
+}
+.preview .screen {
+  position: relative;
+  display: block;
+  width: 100%;
+  border: 1px solid #accfc6;
+  background: #f3f5f5;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 7px #ffffff94,
+    0 20px 66px -25px rgb(12 75 63 / 25%);
+  cursor: zoom-in;
+}
+.preview .screen:focus-visible {
+  outline-offset: 6px;
+  border-radius: 14px;
+}
+.screenshot {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.expand {
+  position: absolute;
+  bottom: 18px;
+  right: 18px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 6px;
+  padding: 9px 13px;
+  color: white;
+  font-size: 13px;
+  background: #112f2de8;
+  transition: background-color 160ms;
+}
+.screen:hover .expand {
+  background: var(--color-primary);
+}
+.caption {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 12px;
+  position: relative;
+  margin-top: 26px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.caption span {
+  font-size: 13px;
+  color: var(--color-primary-hover);
+  white-space: nowrap;
+  padding-inline-end: 12px;
+  border-inline-end: 1px solid var(--rule-strong);
+}
+.dialog {
+  margin: auto;
+  border-radius: 12px;
+  border: none;
+  width: min(96vw, 1440px, calc((96dvh - 56px) * 1.6));
+  max-width: 96vw;
+  max-height: 96dvh;
+  color: var(--text);
+  background: var(--paper);
+}
+.dialog::backdrop {
+  background: rgb(9 26 26 / 78%);
+}
+:global(html):has(.dialog[open]) {
+  overflow: hidden;
+}
+.tools {
+  padding: 6px 10px 6px 18px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  border-bottom: 1px solid var(--rule);
+}
+.tools strong {
+  margin-right: auto;
+}
+.pan {
+  display: none;
+}
+@media (min-width: 360px) and (max-width: 1023px) {
+  .pan {
+    display: inline;
+    color: var(--muted);
+    font-size: 12px;
+  }
+}
+.tools button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  min-width: 40px;
+  font-size: 14px;
+  padding-inline: 8px;
+  border-radius: 6px;
+}
+.tools button:hover {
+  background: var(--band);
+}
+.viewport {
+  overflow: auto;
+  max-height: calc(96dvh - 56px);
+  overscroll-behavior: contain;
+}
+.viewport[data-zoom] .screenshot {
+  width: max(1184px, 150%);
+  max-width: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .screen .screenshot {
+    animation: show 220ms ease-out;
+  }
+  @keyframes show {
+    from {
+      opacity: 0.6;
+      transform: translateY(3px);
+    }
+  }
+}
+@media (max-width: 700px) {
+  .tabs {
+    gap: 0;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .tabs button {
+    font-size: clamp(12px, 3.5vw, 14px);
+    flex-direction: column;
+    gap: 5px;
+    padding: 7px 1px 10px;
+  }
+  .tabs svg {
+    font-size: 17px;
+  }
+  .preview .screen {
+    border-radius: 8px;
+    box-shadow:
+      0 0 0 4px #ffffffa8,
+      0 16px 38px -22px rgb(12 75 63 / 30%);
+  }
+  .expand {
+    right: 8px;
+    bottom: 8px;
+    font-size: 12px;
+    padding: 6px 8px;
+  }
+  .caption {
+    display: block;
+    margin-top: 20px;
+    font-size: 14px;
+    text-align: start;
+  }
+  .caption span {
+    display: block;
+    padding: 0;
+    border: 0;
+    margin-bottom: 4px;
+  }
+}
