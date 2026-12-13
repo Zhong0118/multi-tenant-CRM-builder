@@ -14,7 +14,6 @@ import {
   Input,
   Modal,
   Pagination,
-  Popconfirm,
   Segmented,
   Typography,
 } from "antd";
@@ -43,7 +42,7 @@ import {
 
 import styles from "./work.module.css";
 import { WorkGoalsPanel } from "./work-goals";
-import { goalKeys } from "./work-goals-api";
+import { TaskActions } from "./task-actions";
 
 /**
  * 任务与日报: the member's general tasks and their daily report. Tasks here are
@@ -281,38 +280,8 @@ export function TaskItem({
   api: WorkApi;
   showAssignee?: boolean;
 }) {
-  const queryClient = useQueryClient();
-  const toast = useToast();
   const timeZone = useTenantTimezone(tenantCode);
   const now = useNow();
-  const [completing, setCompleting] = useState(false);
-  const [result, setResult] = useState(task.result);
-  const update = useMutation({
-    mutationFn: (body: Parameters<WorkApi["updateTask"]>[2]) =>
-      api.updateTask(tenantCode, task.id, body),
-    onSuccess: async (_saved, body) => {
-      setCompleting(false);
-      toast.success(
-        body.status === "DONE"
-          ? `已完成「${task.title}」`
-          : body.status === "CANCELLED"
-            ? `已取消「${task.title}」`
-            : `已重新打开「${task.title}」`,
-      );
-      // The day's report lists the system's task record beside the text.
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: workKeys.allTasks(tenantCode),
-        }),
-        queryClient.invalidateQueries({
-          queryKey: ["workspace", tenantCode, "daily-report"],
-        }),
-        queryClient.invalidateQueries({
-          queryKey: goalKeys.progress(tenantCode),
-        }),
-      ]);
-    },
-  });
   const assignedBySomeoneElse =
     task.createdByMemberId !== task.assigneeMemberId;
   return (
@@ -346,86 +315,7 @@ export function TaskItem({
           <p className={styles.taskResult}>结果：{task.result}</p>
         ) : null}
       </div>
-      {completing ? (
-        <div className={styles.completeForm}>
-          <Input.TextArea
-            aria-label={`${task.title} 的结果`}
-            placeholder="写下结果，例如完成了什么、数字或链接"
-            rows={2}
-            maxLength={4000}
-            value={result}
-            onChange={(event) => setResult(event.target.value)}
-            autoFocus
-          />
-          <div className={styles.formActions}>
-            <Button size="small" onClick={() => setCompleting(false)}>
-              取消
-            </Button>
-            <Button
-              size="small"
-              type="primary"
-              loading={update.isPending}
-              onClick={() =>
-                update.mutate({
-                  version: task.version,
-                  status: "DONE",
-                  result: result.trim(),
-                })
-              }
-            >
-              标记完成
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className={styles.taskActions}>
-          {task.status === "OPEN" && task.canComplete ? (
-            <Button size="small" onClick={() => setCompleting(true)}>
-              完成
-            </Button>
-          ) : null}
-          {task.status !== "OPEN" && task.canComplete ? (
-            <Button
-              size="small"
-              type="text"
-              loading={update.isPending}
-              onClick={() =>
-                update.mutate({ version: task.version, status: "OPEN" })
-              }
-            >
-              重新打开
-            </Button>
-          ) : null}
-          {task.status === "OPEN" && task.canManage ? (
-            <Popconfirm
-              title={`取消「${task.title}」？`}
-              description="取消后仍可在「已取消」中找到并重新打开。"
-              okText="取消任务"
-              cancelText="保留"
-              okButtonProps={{ danger: true }}
-              onConfirm={() =>
-                update.mutate({ version: task.version, status: "CANCELLED" })
-              }
-            >
-              <Button
-                size="small"
-                type="text"
-                danger
-                loading={update.isPending}
-              >
-                取消任务
-              </Button>
-            </Popconfirm>
-          ) : null}
-        </div>
-      )}
-      {update.isError ? (
-        <Alert
-          type="error"
-          showIcon
-          title={`${toApiError(update.error).message}（请求编号：${toApiError(update.error).requestId}）`}
-        />
-      ) : null}
+      <TaskActions task={task} tenantCode={tenantCode} api={api} />
     </li>
   );
 }

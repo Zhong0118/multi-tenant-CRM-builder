@@ -22,6 +22,7 @@ import {
   type FollowUpWorkbenchItem,
 } from "./follow-up-api";
 import { TodayGoals } from "@/features/work/today-goals";
+import { TaskActions } from "@/features/work/task-actions";
 import { PendingContacts } from "./pending-contacts";
 import { FollowUpCompletionDialog } from "./follow-up-completion";
 import { describeDue } from "@/lib/format/due";
@@ -33,6 +34,8 @@ import {
   type WorkTaskPage,
 } from "@/features/work/work-api";
 import styles from "./follow-ups.module.css";
+
+const OPEN_TASKS = { scope: "mine", status: "OPEN", limit: 5 } as const;
 
 const BUCKETS = [
   { key: "overdue", label: "已逾期" },
@@ -70,9 +73,8 @@ export function PersonalFollowUpWorkbench({
     refetchInterval: 60_000,
   });
   const tasks = useQuery({
-    queryKey: workKeys.tasks(tenantCode, { scope: "mine", status: "OPEN" }),
-    queryFn: () =>
-      work.listTasks(tenantCode, { scope: "mine", status: "OPEN" }),
+    queryKey: workKeys.tasks(tenantCode, OPEN_TASKS),
+    queryFn: () => work.listTasks(tenantCode, OPEN_TASKS),
     refetchInterval: 60_000,
   });
   const now = useNow();
@@ -173,7 +175,7 @@ export function PersonalFollowUpWorkbench({
         />
       )}
       {query.isError && !data && (
-        <MyOpenTasks tenantCode={tenantCode} now={now} query={tasks} />
+        <MyOpenTasks tenantCode={tenantCode} now={now} query={tasks} work={work} />
       )}
       {data && quiet ? (
         <p className={styles.workbenchEmpty}>
@@ -271,6 +273,7 @@ export function PersonalFollowUpWorkbench({
               timeZone={data.timezone}
               now={now}
               query={tasks}
+              work={work}
             />
           </div>
           {data.pendingContacts.count || hasAttention ? (
@@ -314,11 +317,13 @@ function MyOpenTasks({
   timeZone,
   now,
   query,
+  work,
 }: {
   tenantCode: string;
   timeZone?: string;
   now: number;
   query: ReturnType<typeof useQuery<WorkTaskPage>>;
+  work: WorkApi;
 }) {
   const open = (query.data?.items ?? [])
     .filter((task) => task.status === "OPEN")
@@ -346,7 +351,7 @@ function MyOpenTasks({
         <p className={styles.workbenchEmpty}>没有进行中的任务</p>
       ) : (
         <ul className={styles.list}>
-          {open.slice(0, 5).map((task) => {
+          {open.slice(0, OPEN_TASKS.limit).map((task) => {
             const due = timeZone
               ? describeDue(task.dueAt, timeZone, now)
               : undefined;
@@ -377,17 +382,23 @@ function MyOpenTasks({
                       }) + " UTC"}
                   </span>
                 </time>
+                <TaskActions
+                  task={task}
+                  tenantCode={tenantCode}
+                  api={work}
+                  preview
+                />
               </li>
             );
           })}
         </ul>
       )}
-      {total > 5 ? (
+      {total > OPEN_TASKS.limit ? (
         <Link
           className={styles.workbenchAll}
           href={`/workspace/${tenantCode}/work`}
         >
-          还有 {total - 5} 项，去任务与日报
+          还有 {total - OPEN_TASKS.limit} 项，去任务与日报
         </Link>
       ) : null}
     </section>

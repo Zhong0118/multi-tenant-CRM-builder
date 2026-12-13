@@ -15,6 +15,7 @@ export type WorkCounts = components["schemas"]["TeamActivityCountsDto"];
 
 export interface WorkTaskQuery {
   page?: number;
+  limit?: number;
   scope?: "mine" | "team";
   status?: "OPEN" | "DONE" | "CANCELLED";
   assigneeMemberId?: string;
@@ -31,7 +32,7 @@ export const workApi = {
       await browserApiClient.GET("/api/v1/workspaces/{tenantCode}/work-tasks", {
         params: {
           path: { tenantCode },
-          query: { ...query, page: query.page ?? 1, limit: 100 },
+          query: { ...query, page: query.page ?? 1, limit: query.limit ?? 100 },
         },
       }),
     );
