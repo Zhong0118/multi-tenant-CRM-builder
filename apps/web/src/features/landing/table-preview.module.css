@@ -224,7 +224,10 @@
 }
 
 @container (max-width: 399px) {
-  .date,
+  .preview .date {
+    padding-inline: 0;
+  }
+
   .toolbar label {
     width: 100%;
     justify-content: space-between;

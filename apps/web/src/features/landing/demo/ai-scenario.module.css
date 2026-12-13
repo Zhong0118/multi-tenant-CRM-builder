@@ -13,9 +13,7 @@
 .answer {
   display: grid;
   gap: 10px;
-  padding: 14px;
-  border: 1px solid var(--color-ai-border);
-  border-radius: var(--radius-data);
+  padding-block: 4px;
 }
 
 .answer [role="status"]:focus-visible {
