@@ -1,0 +1,46 @@
+.brief {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--color-ai-soft);
+  border-radius: var(--radius-data);
+  padding: 16px;
+}
+.brief b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-ai);
+}
+.brief p {
+  margin-top: 4px;
+}
+.form {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.form label {
+  display: grid;
+  grid-template-columns: 6em minmax(0, 1fr);
+  align-items: baseline;
+}
+.form textarea {
+  resize: vertical;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-control);
+  font: inherit;
+}
+@container (max-width:560px) {
+  .form label {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .form textarea {
+    font-size: 16px;
+  }
+}

@@ -23,6 +23,7 @@ export interface Task {
   when: string;
   bucket: "today" | "overdue" | "week";
   done?: boolean;
+  tomorrow?: boolean;
 }
 
 export type NewTask = Omit<Task, "id" | "done">;

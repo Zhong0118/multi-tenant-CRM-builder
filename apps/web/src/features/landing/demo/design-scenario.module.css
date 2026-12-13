@@ -1,0 +1,98 @@
+.columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 24px;
+}
+
+.editor,
+.preview {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.editor {
+  padding-block: 12px;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6.5rem;
+  gap: 10px;
+}
+
+.columns label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+
+.columns :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--text);
+  font: inherit;
+}
+
+.columns :is(select:disabled, input:read-only) {
+  background: var(--band-2);
+  color: var(--muted);
+}
+
+.error {
+  color: var(--danger);
+  font-size: var(--font-size-sm);
+}
+
+.editor p + div {
+  margin-top: 6px;
+}
+
+.publish {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.preview {
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--radius-data);
+  background: var(--band);
+}
+
+.preview dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding-block: 6px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.preview dt {
+  color: var(--muted);
+}
+
+@container (max-width: 650px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .editor {
+    padding: 0;
+  }
+
+  .columns :is(input, select) {
+    font-size: var(--font-size-lg);
+  }
+}

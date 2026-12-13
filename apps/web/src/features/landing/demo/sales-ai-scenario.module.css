@@ -1,0 +1,38 @@
+.filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  background: var(--color-ai-soft);
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  font-size: 13px;
+}
+
+.draft {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.draft textarea {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--color-ai-border);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--text);
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+@container (max-width: 490px) {
+  .draft textarea {
+    font-size: 16px;
+    min-height: 7em;
+  }
+}
