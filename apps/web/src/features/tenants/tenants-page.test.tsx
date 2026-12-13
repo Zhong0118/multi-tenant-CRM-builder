@@ -86,6 +86,12 @@ describe("platform companies server page", () => {
       data: { items: [company], page: 2, total: 21, limit: 20 },
     });
     render(await TenantsPage({ searchParams: Promise.resolve(query) }));
+    expect(
+      screen
+        .getAllByRole("columnheader")
+        .slice(0, 2)
+        .map((th) => th.textContent),
+    ).toEqual(["公司", "状态"]);
     const detail = `/platform/tenants/a${suffix}`;
     expect(screen.getByRole("link", { name: "North & Co" })).toHaveAttribute(
       "href",

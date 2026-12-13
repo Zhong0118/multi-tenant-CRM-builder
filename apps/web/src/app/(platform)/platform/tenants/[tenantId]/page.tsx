@@ -142,7 +142,7 @@ export default async function TenantDetailPage({
               <dd>{formatDate(tenant.firstAdminInvitation?.expiresAt)}</dd>
             </div>
             <div>
-              <dt>活跃管理员人数</dt>
+              <dt>在职管理员人数</dt>
               <dd>{tenant.activeAdminCount} 位</dd>
             </div>
           </dl>

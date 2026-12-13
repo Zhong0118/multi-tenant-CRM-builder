@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowRightOutlined } from "@ant-design/icons";
 import type { components } from "@crm/contracts";
 import { StatusTag } from "@/components/workbench/status-tag";
 import Link from "next/link";
@@ -13,8 +14,13 @@ import { actionLabel } from "@/features/platform/audit-labels";
 
 import page from "@/components/layout/page.module.css";
 import styles from "./platform-overview.module.css";
+import { tenantsHref } from "./tenant-navigation";
 import { tenantNextStep } from "./tenant-next-step";
-import { TenantStatusTag } from "./tenant-status";
+import {
+  type TenantStatus,
+  TenantStatusTag,
+  tenantStatusText,
+} from "./tenant-status";
 
 type PlatformTenantSummary = components["schemas"]["PlatformTenantSummaryDto"];
 type PlatformTenantPage =
@@ -34,7 +40,6 @@ export function PlatformOverview({
   earlierChanges?: AuditItem[];
   latestChange?: AuditItem | null | "unavailable";
 }) {
-  const stopped = summary.suspended + summary.closed;
   return (
     <>
       <PageHeader
@@ -61,31 +66,32 @@ export function PlatformOverview({
             />
           ) : (
             <>
-              <div className={styles.kpis}>
+              <nav aria-label="按状态查看公司" className={styles.kpis}>
+                <Kpi value={summary.total} hint="全部工作空间" />
                 <Kpi
-                  label="公司总数"
-                  value={summary.total}
-                  hint="平台内全部工作空间"
-                />
-                <Kpi
-                  label="运行中"
-                  value={summary.active}
-                  hint="已激活，成员可进入"
-                  tone={summary.active ? "success" : undefined}
-                />
-                <Kpi
-                  label="草稿"
+                  status="DRAFT"
                   value={summary.draft}
-                  hint="尚未激活"
+                  hint="尚未启用"
                   tone={summary.draft ? "warning" : undefined}
                 />
                 <Kpi
-                  label="已暂停/已关闭"
-                  value={stopped}
-                  hint={`${summary.suspended} 暂停 · ${summary.closed} 关闭`}
+                  status="ACTIVE"
+                  value={summary.active}
+                  hint="成员可进入"
+                  tone={summary.active ? "success" : undefined}
+                />
+                <Kpi
+                  status="SUSPENDED"
+                  value={summary.suspended}
+                  hint="成员暂不可进入"
                   tone={summary.suspended ? "warning" : undefined}
                 />
-              </div>
+                <Kpi
+                  status="CLOSED"
+                  value={summary.closed}
+                  hint="不能重新启用"
+                />
+              </nav>
               <RecentTenants tenants={tenants} />
             </>
           )}
@@ -97,14 +103,14 @@ export function PlatformOverview({
                 <h2>待处理事项</h2>
               </div>
               <ActionItem
-                href="/platform/tenants?status=DRAFT"
+                href={tenantsHref({ status: "DRAFT" })}
                 count={summary.draft}
                 title={`${summary.draft} 家草稿公司`}
                 hint="核对管理员邀请与启用条件"
                 none="没有待开通的草稿公司"
               />
               <ActionItem
-                href="/platform/tenants?status=SUSPENDED"
+                href={tenantsHref({ status: "SUSPENDED" })}
                 count={summary.suspended}
                 title={`${summary.suspended} 家暂停公司`}
                 hint="查看公司日志与暂停原因"
@@ -221,26 +227,36 @@ function formatWhen(value: string) {
 }
 
 function Kpi({
-  label,
+  status,
   value,
   hint,
   tone,
 }: {
-  label: string;
+  status?: TenantStatus;
   value: number;
   hint: string;
-  tone?: "success" | "warning" | "danger";
+  tone?: "success" | "warning";
 }) {
-  return (
-    <article
-      className={`${styles.kpi} ${tone ? styles[`kpi${capitalize(tone)}`] : ""}`}
-    >
-      <div className={styles.kpiLabel}>{label}</div>
+  const content = (
+    <>
+      <div className={styles.kpiLabel}>
+        {status ? tenantStatusText(status) : "公司总数"}
+        {value > 0 && <ArrowRightOutlined aria-hidden />}
+      </div>
       <div className={styles.kpiValue} data-numeric>
-        {value}
+        {value} <span>家</span>
       </div>
       <div className={styles.kpiHint}>{hint}</div>
-    </article>
+    </>
+  );
+  if (!value) return <div className={styles.kpi}>{content}</div>;
+  return (
+    <Link
+      href={tenantsHref({ status })}
+      className={`${styles.kpi} ${tone ? styles[`kpi${capitalize(tone)}`] : ""}`}
+    >
+      {content}
+    </Link>
   );
 }
 
@@ -268,7 +284,7 @@ function RecentTenants({ tenants }: { tenants: PlatformTenantPage }) {
             <tr>
               <th>公司</th>
               <th>状态</th>
-              <th>活跃管理员</th>
+              <th>在职管理员</th>
               <th>下一步</th>
             </tr>
           </thead>

@@ -26,14 +26,6 @@ export type PlatformTenantPage =
 
 const columns: ColumnsType<PlatformTenant> = [
   {
-    title: "状态",
-    dataIndex: "status",
-    width: 96,
-    render: (status: PlatformTenant["status"]) => (
-      <TenantStatusTag status={status} />
-    ),
-  },
-  {
     title: "公司管理员",
     // A company that is already running has no pending invitation to show, and
     // "尚未邀请" beside a non-zero admin count contradicts itself. Say what is
@@ -101,6 +93,7 @@ export function TenantTable({
           {
             title: "公司",
             dataIndex: "name",
+            width: 176,
             render: (name: string, tenant) => (
               <span className={styles.tenantName}>
                 <Link
@@ -112,6 +105,14 @@ export function TenantTable({
                 </Link>
                 <code>{tenant.code}</code>
               </span>
+            ),
+          },
+          {
+            title: "状态",
+            dataIndex: "status",
+            width: 96,
+            render: (status: PlatformTenant["status"]) => (
+              <TenantStatusTag status={status} />
             ),
           },
           {
