@@ -1,3 +1,5 @@
+import { AiOrchestrator } from '../src/modules/ai/ai-orchestrator';
+import { MeteredFakeProvider } from '../src/modules/ai/providers/metered-fake.provider';
 import { randomUUID } from 'node:crypto';
 import { assertIsolatedTestDatabase } from './helpers/isolated-database';
 import type { CommunicationDraftResponseDto } from '../src/modules/ai/dto/communication-draft.dto';
@@ -36,6 +38,65 @@ describe('record communication drafts', () => {
       .set('Origin', origin)
       .set('Cookie', cookie)
       .send(body);
+  it.each(['late result', 'late error', 'hung provider'])(
+    'cancels an in-flight communication action with a %s and allows a retry',
+    async (outcome) => {
+      const abort = new AbortController();
+      const generate = jest
+        .spyOn(MeteredFakeProvider.prototype, 'generateCommunication')
+        .mockImplementationOnce(async () => {
+          abort.abort();
+          if (outcome === 'hung provider') return new Promise(() => {});
+          if (outcome === 'late error') throw new Error('unavailable');
+          return { note: '模型回复', fieldChanges: [] };
+        });
+      const text = '预算还没批，下周再联系';
+      try {
+        const assistant = h.app.get(AiOrchestrator);
+        const stream = await assistant.streamTurn(
+          {
+            tenantId: f.tenantA.id,
+            tenantCode: f.tenantA.code,
+            role: 'EMPLOYEE',
+            memberId: f.employee.memberId,
+            userId: f.employee.userId,
+          },
+          {
+            content: text,
+            context: {
+              objectCode: f.object.code,
+              recordId: f.ownedRecord.id,
+            },
+          },
+          abort.signal,
+        );
+        const events = [];
+        for await (const event of stream) events.push(event);
+        const cancelled = events.find(
+          (event) => event.event === 'turn.cancelled',
+        );
+        expect(cancelled).toBeDefined();
+        expect(events.some((event) => event.event === 'action.ready')).toBe(
+          false,
+        );
+        expect(generate.mock.calls[0][1].aborted).toBe(true);
+        const requestId = cancelled!.data.turnId;
+        const claim = await h.adminDatabase.aiRecordDraft.findFirst({
+          where: { requestId },
+        });
+        expect(claim).toMatchObject({ output: null, text });
+        expect(
+          body(await post(path, { requestId, text }).expect(201)),
+        ).toMatchObject({
+          id: claim!.id,
+          status: 'READY',
+        });
+        expect(generate).toHaveBeenCalledTimes(2);
+      } finally {
+        generate.mockRestore();
+      }
+    },
+  );
   it('records edited notes and task dates once, retains auditable results across retries', async () => {
     const requestId = randomUUID(),
       text = '预算还没批，下周再联系';

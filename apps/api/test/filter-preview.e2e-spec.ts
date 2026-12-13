@@ -1,3 +1,4 @@
+import { AiOrchestrator } from '../src/modules/ai/ai-orchestrator';
 import { parsePublishedObjectSchema } from '../src/modules/objects/published-object.service';
 import request from 'supertest';
 import { MeteredFakeProvider } from '../src/modules/ai/providers/metered-fake.provider';
@@ -41,6 +42,39 @@ describe('one-sentence filter preview with tenant permissions', () => {
       .set('Origin', 'http://localhost:3000')
       .send({ text, currentRule, baseViewId });
   }
+  it('cancels the in-flight filter provider when its assistant turn stops', async () => {
+    const abort = new AbortController();
+    const generate = jest
+      .spyOn(MeteredFakeProvider.prototype, 'generateFilter')
+      .mockImplementationOnce(() => {
+        abort.abort();
+        return Promise.resolve({ rules: [] });
+      });
+    try {
+      const assistant = h.app.get(AiOrchestrator);
+      const stream = await assistant.streamTurn(
+        {
+          tenantId: f.tenantA.id,
+          tenantCode: f.tenantA.code,
+          role: 'EMPLOYEE',
+          memberId: f.employee.memberId,
+          userId: f.employee.userId,
+        },
+        {
+          content: '筛选我负责的记录',
+          context: { objectCode: f.object.code },
+        },
+        abort.signal,
+      );
+      const events = [];
+      for await (const event of stream) events.push(event.event);
+      expect(events).toContain('turn.cancelled');
+      expect(events).not.toContain('action.ready');
+      expect(generate.mock.calls[0][1].aborted).toBe(true);
+    } finally {
+      generate.mockRestore();
+    }
+  });
   it('preserves the request-time owner placeholder for two employees and omits hidden schema and row values', async () => {
     const provider = MeteredFakeProvider.prototype;
     const generate = jest

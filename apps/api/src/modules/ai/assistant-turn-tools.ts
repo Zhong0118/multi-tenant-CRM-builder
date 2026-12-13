@@ -221,6 +221,7 @@ export async function createAssistantTurnTools(
     begun.turnId,
     userText,
     filterDraft,
+    abortSignal,
     options.filterChoice,
   ) ?? []) {
     if (
@@ -233,7 +234,9 @@ export async function createAssistantTurnTools(
       ...tool,
       execute: (input, id) =>
         present(async () => {
-          card.action = (await tool.execute(input, id)) as AssistantAction;
+          const action = await tool.execute(input, id);
+          abortSignal.throwIfAborted();
+          card.action = action;
         }),
     });
   }

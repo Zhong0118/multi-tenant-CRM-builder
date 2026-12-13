@@ -100,7 +100,9 @@ export class CommunicationDraftsService {
     code: string,
     recordId: string,
     input: CreateCommunicationDraftDto,
+    signal?: AbortSignal,
   ) {
+    signal?.throwIfAborted();
     const current = await this.generator.context(actor, code, recordId);
     await this.ledger.assertFeature(actor, 'communication');
     const now = new Date();
@@ -113,6 +115,7 @@ export class CommunicationDraftsService {
     const { id, claimed, lease } = await this.db.withTenant(
       actor,
       async (tx) => {
+        signal?.throwIfAborted();
         const data = {
           ...key,
           id: randomUUID(),
@@ -156,60 +159,81 @@ export class CommunicationDraftsService {
         return { id: existing.id, claimed: false, lease: existing.updatedAt };
       },
     );
-    if (claimed) {
-      let output: SavedOutput;
-      try {
-        const content = await this.generator.generate(current, input.text);
-        output = {
-          visibleFieldKeys: current.visibleFieldKeys,
-          content,
-          previousValues: Object.fromEntries(
-            (content.fieldChanges ?? []).map((change) => [
-              change.fieldKey,
-              current.fields.find((field) => field.fieldKey === change.fieldKey)
-                ?.oldValue ?? null,
-            ]),
-          ),
-        };
-      } catch (error) {
-        if (isAiGovernanceError(error)) {
-          // Keep the original text and let the same request reclaim immediately.
-          await this.db.withTenant(actor, (tx) =>
-            tx.aiRecordDraft.updateMany({
-              where: {
-                ...key,
-                id,
-                updatedAt: lease,
-                output: { equals: Prisma.DbNull },
-              },
-              data: { updatedAt: new Date(+lease - generationLeaseMs - 1) },
-            }),
-          );
-          throw error;
-        }
-        output = {
-          visibleFieldKeys: [],
-          content: { note: input.text, fieldChanges: [] },
-          errorCode:
-            error instanceof ApiException &&
-            error.code === 'AI_PROVIDER_TIMEOUT'
-              ? error.code
-              : 'AI_PROVIDER_UNAVAILABLE',
-        };
-      }
-      await this.db.withTenant(actor, (tx) =>
-        tx.aiRecordDraft.updateMany({
-          where: {
-            ...key,
-            id,
-            updatedAt: lease,
-            output: { equals: Prisma.DbNull },
-          },
-          data: { output: output as unknown as Prisma.InputJsonObject },
-        }),
-      );
+    if (!claimed) {
+      signal?.throwIfAborted();
+      return this.get(actor, code, recordId, id);
     }
-    return this.get(actor, code, recordId, id);
+    const owned = { ...key, id, updatedAt: lease };
+    const pending = { ...owned, output: { equals: Prisma.DbNull } };
+    try {
+      signal?.throwIfAborted();
+      const output = await this.generateOutput(current, input.text, signal);
+      await this.db.withTenant(actor, async (tx) => {
+        signal?.throwIfAborted();
+        await tx.aiRecordDraft.updateMany({
+          where: pending,
+          // Keep this generation's lease identifiable during the access recheck.
+          data: {
+            output: output as unknown as Prisma.InputJsonObject,
+            updatedAt: lease,
+          },
+        });
+        signal?.throwIfAborted();
+      });
+      const draft = await this.get(actor, code, recordId, id);
+      signal?.throwIfAborted();
+      return draft;
+    } catch (error) {
+      if (signal?.aborted || isAiGovernanceError(error)) {
+        // Cancellation can arrive during the access recheck. Only release
+        // this generation's claim, never a confirmed draft or a newer retry.
+        await this.db.withTenant(actor, (tx) =>
+          tx.aiRecordDraft.updateMany({
+            where: signal?.aborted
+              ? { ...owned, operations: { none: {} } }
+              : pending,
+            data: {
+              output: Prisma.DbNull,
+              updatedAt: new Date(+lease - generationLeaseMs - 1),
+            },
+          }),
+        );
+        signal?.throwIfAborted();
+      }
+      throw error;
+    }
+  }
+
+  private async generateOutput(
+    current: Context,
+    text: string,
+    signal?: AbortSignal,
+  ): Promise<SavedOutput> {
+    try {
+      const content = await this.generator.generate(current, text, signal);
+      return {
+        visibleFieldKeys: current.visibleFieldKeys,
+        content,
+        previousValues: Object.fromEntries(
+          (content.fieldChanges ?? []).map((change) => [
+            change.fieldKey,
+            current.fields.find((field) => field.fieldKey === change.fieldKey)
+              ?.oldValue ?? null,
+          ]),
+        ),
+      };
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (isAiGovernanceError(error)) throw error;
+      return {
+        visibleFieldKeys: [],
+        content: { note: text, fieldChanges: [] },
+        errorCode:
+          error instanceof ApiException && error.code === 'AI_PROVIDER_TIMEOUT'
+            ? error.code
+            : 'AI_PROVIDER_UNAVAILABLE',
+      };
+    }
   }
 
   async get(

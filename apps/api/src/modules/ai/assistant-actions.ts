@@ -63,8 +63,9 @@ export class AssistantActionsService {
     turnId: string,
     userText: string,
     filterDraft: FilterRule | undefined,
+    signal: AbortSignal,
     filterChoice?: string,
-  ): (AiProviderTool & {
+  ): (Omit<AiProviderTool, 'execute'> & {
     execute(input: unknown, id: string): Promise<AssistantAction>;
   })[] {
     if (!page) return [];
@@ -88,6 +89,7 @@ export class AssistantActionsService {
               objectCode,
               recordId,
               { requestId: turnId, text: quoted(input) },
+              signal,
             );
             return {
               kind: 'communication',
@@ -110,11 +112,16 @@ export class AssistantActionsService {
           'First tool for finding, filtering or listing matching records in the current table (找、筛选、列出). Pass the user’s request verbatim. The filter service resolves fields and criteria; only the user can apply the preview.',
         inputSchema: textInput,
         execute: async (input) => {
-          const preview = await this.filters.preview(actor, objectCode, {
-            text: quoted(input, filterChoice),
-            currentRule,
-            baseViewId: viewId,
-          });
+          const preview = await this.filters.preview(
+            actor,
+            objectCode,
+            {
+              text: quoted(input, filterChoice),
+              currentRule,
+              baseViewId: viewId,
+            },
+            signal,
+          );
           return {
             kind: 'filter',
             objectCode,

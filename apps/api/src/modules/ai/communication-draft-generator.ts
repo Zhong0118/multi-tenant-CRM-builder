@@ -1,3 +1,4 @@
+import { generateWithDeadline } from './provider-deadline';
 import { isAiGovernanceError } from './ai-governance-error';
 import { Inject, Injectable } from '@nestjs/common';
 import { ApiException } from '../../common/errors/api.exception';
@@ -149,6 +150,7 @@ export class CommunicationDraftGenerator {
   async generate(
     ctx: CommunicationDraftContext,
     text: string,
+    signal?: AbortSignal,
   ): Promise<CommunicationOutput> {
     const content = text.trim();
     if (!content || text.length > 4000)
@@ -173,29 +175,19 @@ export class CommunicationDraftGenerator {
     if (Buffer.byteLength(JSON.stringify(input), 'utf8') > 80 * 1024)
       throw new ApiException('AI_TOOL_PAYLOAD_LIMIT', 400);
     const timeoutMs = Number(process.env.AI_TIMEOUT_MS);
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
     let raw: unknown;
     try {
-      const timeout = new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(
-          () => {
-            controller.abort(
-              new DOMException('AI generation timed out', 'TimeoutError'),
-            );
-            reject(new ApiException('AI_PROVIDER_TIMEOUT', 504));
-          },
-          Number.isSafeInteger(timeoutMs) && timeoutMs > 0 ? timeoutMs : 45000,
-        );
-      });
-      raw = await Promise.race([
-        provider.generateCommunication(input, controller.signal, ctx.actor),
-        timeout,
-      ]);
+      raw = await generateWithDeadline(
+        Number.isSafeInteger(timeoutMs) && timeoutMs > 0 ? timeoutMs : 45000,
+        signal,
+        (abort) => provider.generateCommunication!(input, abort, ctx.actor),
+      );
     } catch (error) {
+      signal?.throwIfAborted();
       if (isAiGovernanceError(error)) throw error;
       if (
-        controller.signal.aborted ||
+        (error instanceof ApiException &&
+          error.code === 'AI_PROVIDER_TIMEOUT') ||
         (error instanceof Error &&
           /timeout|timed out/i.test(error.name + ' ' + error.message))
       )
@@ -206,8 +198,6 @@ export class CommunicationDraftGenerator {
       )
         throw new ApiException('AI_TURN_FAILED', 502);
       throw new ApiException('AI_PROVIDER_UNAVAILABLE', 503);
-    } finally {
-      clearTimeout(timer);
     }
     const parsed = communicationOutputSchema.safeParse(raw);
     if (!parsed.success) throw new ApiException('AI_TURN_FAILED', 502);
