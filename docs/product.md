@@ -41,7 +41,7 @@
 
 | 页面 | 身份与操作 | 数据范围、限制 | 证据 |
 | --- | --- | --- | --- |
-| `/` | 访客可切换[八张实景截图](screenshots/landing.webp)，预览[字段权限与关联合同](screenshots/landing-tables.webp)、[行业建表方案](screenshots/landing-builder.webp)，练习导入、公海、跟进和[团队商机核对](screenshots/landing-team.webp) | 只用合成数据。AI 问答与跟进场景共用本页待办，确认后模拟新增，拒绝不新增。重置清空五个试用场景的操作，刷新还原整页。所有公开示例均不调用模型或公司接口 | landing-page、table-preview、builder-preview、ai-follow-up、product-demo |
+| `/` | [公开首页](screenshots/landing.webp)可试 12 个场景，包括平台模板、[AI 建表](screenshots/landing-builder.webp)、字段发布、[跨表权限](screenshots/landing-tables.webp)、导入、公海、跟进、审批、AI 问答、筛选写作、建议日报和[团队进展](screenshots/landing-team.webp)。另有 8 张工作区实景 | 仅用合成数据。导入的备注可随客户进入公海，回访和审批可产生跟进。AI 提议确认后才新增待办，日报保存后才对团队可见。重置清空试用操作。示例不调用真实模型或公司接口 | landing-page、product-demo、ai-follow-up、workflow-scenario |
 | `/register`、`/login`、`/forgot-password` | 手机验证码注册，手机号和密码登录，按手机或邮箱验证码重设密码 | 注册只创建个人账号。可用的找回方式受短信、邮件和账号验证状态制约。重置后原登录会话失效 | auth、email-identity |
 | `/waiting`、`/invitations/{invitationId}` | 已登录用户查看、接受、拒绝邀请 | 仅匹配当前账号的有效邀请。接受建立成员关系。拒绝不加入公司，审计归邀请方公司。草稿公司的首位管理员需等待平台启用。已撤销、已过期或已处理的邀请不可重复使用 | onboarding、platform-tenants、critical-api |
 | `/workspaces` | 已登录用户选择公司，账号菜单可切换工作空间或退出登录 | 一家可用时默认进入。无成员关系的普通账号转等待页，平台管理员可进管理中心。公司未启用或成员已停用时可返回选择页 | Web WorkspacesPage、critical-api |

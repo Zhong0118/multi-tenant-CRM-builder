@@ -8,9 +8,9 @@
 
 ![公司管理员从团队积压查看商机金额、阶段分布和负责人排行](docs/screenshots/admin.png)
 
-启动后打开[本机首页](http://localhost:3000/)，切换八张工作区实景。免登录试用[业务表](http://localhost:3000/#tables)时，可以隐藏预计金额，查看关联合同的预览怎样变化。切到 [AI 建表](http://localhost:3000/#ai)对照三个行业的方案，或在 [AI 助手](http://localhost:3000/#try-ai)里确认一条跟进，再到待办里找到它。公开示例只在浏览器中运行，不调用模型。
+打开[百杰 CRM 首页](http://localhost:3000/)，可免登录试用 12 个场景。用[公司模板](http://localhost:3000/#try-template)为新公司准备业务表，或[给商机加一列](http://localhost:3000/#try-design)，看发布后员工能填什么。试着[审批一笔报价](http://localhost:3000/#try-workflow)，再从员工待办找到自动安排的跟进。还有 [9 个 AI 使用示例](http://localhost:3000/#intelligence)与 [8 张工作区实景](http://localhost:3000/#product)。公开试用使用本地合成数据和预设回答，不调用真实模型。
 
-[桌面首页](docs/screenshots/landing.webp) · [手机首页](docs/screenshots/landing-mobile.webp) · [字段权限与关联合同](docs/screenshots/landing-tables.webp) · [AI 建表示例](docs/screenshots/landing-builder.webp) · [团队商机明细](docs/screenshots/landing-team.webp)
+[桌面首页](docs/screenshots/landing.webp) · [手机首页](docs/screenshots/landing-mobile.webp) · [字段发布](docs/screenshots/landing-design.webp) · [字段权限与关联合同](docs/screenshots/landing-tables.webp) · [AI 建表示例](docs/screenshots/landing-builder.webp) · [AI 跟进](docs/screenshots/landing-ai.webp) · [团队商机明细](docs/screenshots/landing-team.webp)
 
 ## 一条业务线如何运转
 
