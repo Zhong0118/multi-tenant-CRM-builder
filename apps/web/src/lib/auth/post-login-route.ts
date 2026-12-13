@@ -12,6 +12,12 @@ export interface PostLoginRouteInput {
   canAccessReturnTo?: (pathname: string) => boolean;
 }
 
+/** Only carry direct invitation links between the public sign-in forms. */
+export function invitationPath(value?: string | string[] | null) {
+  const path = Array.isArray(value) ? value[0] : value;
+  return path && /^\/invitations\/[\w-]+$/u.test(path) ? path : undefined;
+}
+
 export function resolvePostLoginRoute({
   workspaces,
   returnTo,
@@ -57,7 +63,7 @@ function isAuthorizedPath(
   // Every signed-in person has the account pages.
   if (pathname === "/account/security" || pathname === "/account/profile")
     return true;
-  if (/^\/invitations\/[^/]+$/u.test(pathname)) {
+  if (invitationPath(pathname)) {
     return canAccessReturnTo?.(pathname) ?? false;
   }
   if (pathname === "/platform" || pathname.startsWith("/platform/")) {

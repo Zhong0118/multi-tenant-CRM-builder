@@ -7,9 +7,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 
-import { resolvePostLoginRoute } from "@/lib/auth/post-login-route";
-
-import { authApi, type AuthApi } from "./auth-api";
+import { accountDestination, authApi, type AuthApi } from "./auth-api";
 import { authField } from "./auth-field";
 import {
   errorText,
@@ -31,9 +29,11 @@ import styles from "./auth.module.css";
 export function RegisterForm({
   api = authApi,
   navigate,
+  returnTo,
   device,
 }: {
   api?: AuthApi;
+  returnTo?: string;
   navigate?: (path: string) => void;
   device?: DeviceIdentity;
 }) {
@@ -104,17 +104,11 @@ export function RegisterForm({
       }),
     onSuccess: async (result) => {
       sentCode.clear();
-      let path = result.user.isPlatformAdmin ? "/platform" : "/workspaces";
-      try {
-        const workspaces = await api.listWorkspaces();
-        path = resolvePostLoginRoute({
-          workspaces,
-          returnTo: null,
-          isPlatformAdmin: result.user.isPlatformAdmin,
-        });
-      } catch {
-        // Registration is already committed; the workspace page can retry discovery.
-      }
+      const path = await accountDestination(
+        api,
+        result.user.isPlatformAdmin,
+        returnTo,
+      );
       (navigate ?? router.push)(path);
     },
     onError: (error) => {

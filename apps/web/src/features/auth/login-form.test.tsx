@@ -6,6 +6,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { AuthApi } from "./auth-api";
 import { LoginForm } from "./login-form";
 
+const personalInvitations = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api/browser-client", () => ({
+  browserApiClient: { GET: personalInvitations },
+}));
+
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 function renderForm(ui: ReactNode) {
@@ -197,6 +202,41 @@ describe("LoginForm", () => {
     await waitFor(() =>
       expect(navigate).toHaveBeenCalledWith("/account/security"),
     );
+  });
+
+  it.each([
+    ["invite-a", "/invitations/invite-a"],
+    ["other-invite", "/waiting"],
+  ])("checks ownership before returning to %s", async (id, expected) => {
+    const api = baseApi();
+    vi.mocked(api.login).mockResolvedValue({
+      accepted: true,
+      user: {
+        id: "user-1",
+        displayName: "张三",
+        phone: "+8613800138000",
+        isPlatformAdmin: false,
+      },
+    });
+    personalInvitations.mockResolvedValueOnce({ data: [{ id: "invite-a" }] });
+    const navigate = vi.fn();
+    renderForm(
+      <LoginForm
+        api={api}
+        navigate={navigate}
+        returnTo={`/invitations/${id}`}
+        device={{ key: "device-test", summary: "Vitest browser" }}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("手机号"), {
+      target: { value: "13800138000" },
+    });
+    fireEvent.change(screen.getByLabelText("密码"), {
+      target: { value: "account-password1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /登\s*录/ }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(expected));
+    expect(personalInvitations).toHaveBeenCalledWith("/api/v1/me/invitations");
   });
 
   it("keeps an authenticated login committed when workspace discovery fails", async () => {

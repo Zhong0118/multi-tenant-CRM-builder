@@ -9,9 +9,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 
-import { resolvePostLoginRoute } from "@/lib/auth/post-login-route";
-
-import { authApi, type AuthApi } from "./auth-api";
+import { accountDestination, authApi, type AuthApi } from "./auth-api";
 import { authField } from "./auth-field";
 import {
   errorText,
@@ -79,17 +77,11 @@ export function LoginForm({
         deviceSummary: identity.summary,
       }),
     onSuccess: async (result) => {
-      let path = result.user.isPlatformAdmin ? "/platform" : "/workspaces";
-      try {
-        const workspaces = await api.listWorkspaces();
-        path = resolvePostLoginRoute({
-          workspaces,
-          returnTo,
-          isPlatformAdmin: result.user.isPlatformAdmin,
-        });
-      } catch {
-        // Authentication is already committed; the workspace page can retry discovery.
-      }
+      const path = await accountDestination(
+        api,
+        result.user.isPlatformAdmin,
+        returnTo,
+      );
       (navigate ?? router.push)(path);
     },
     onError: (error) => {

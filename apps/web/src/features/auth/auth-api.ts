@@ -3,6 +3,10 @@
 import type { components } from "@crm/contracts";
 
 import { browserApiClient } from "@/lib/api/browser-client";
+import {
+  invitationPath,
+  resolvePostLoginRoute,
+} from "@/lib/auth/post-login-route";
 import { toApiError } from "@/lib/api/api-error";
 
 type Schemas = components["schemas"];
@@ -68,3 +72,36 @@ export const authApi: AuthApi = {
     return dataOrThrow(await browserApiClient.GET("/api/v1/me/workspaces"));
   },
 };
+
+/** The session already exists. Resource lookup failures must not retry sign-in. */
+export async function accountDestination(
+  api: AuthApi,
+  isPlatformAdmin: boolean,
+  returnTo?: string | null,
+) {
+  const invite = invitationPath(returnTo);
+  if (invite) {
+    // The personal list is scoped by the authenticated account, including
+    // people who have not joined any workspace yet.
+    const owned = await browserApiClient
+      .GET("/api/v1/me/invitations")
+      .then(({ data }) =>
+        data?.some(({ id }) => `/invitations/${id}` === invite),
+      )
+      .catch(() => false);
+    if (owned) {
+      return resolvePostLoginRoute({
+        workspaces: [],
+        returnTo: invite,
+        canAccessReturnTo: (path) => path === invite,
+      });
+    }
+    return "/waiting";
+  }
+  try {
+    const workspaces = await api.listWorkspaces();
+    return resolvePostLoginRoute({ workspaces, returnTo, isPlatformAdmin });
+  } catch {
+    return isPlatformAdmin ? "/platform" : "/workspaces";
+  }
+}
