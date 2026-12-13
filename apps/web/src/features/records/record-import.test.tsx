@@ -728,6 +728,71 @@ describe("RecordImportDrawer", () => {
       screen.queryByRole("button", { name: /确认导入/ }),
     ).not.toBeInTheDocument();
   });
+  it("requires explicit adoption before writing or appending an AI-selected free-text column", async () => {
+    const call = vi
+      .spyOn(assistApi, "requestImportAssist")
+      .mockResolvedValueOnce({
+        version: 1,
+        generatedAt: "2026-11-25T00:00:00Z",
+        matchFields: [],
+        columns: [
+          {
+            col: "C1",
+            target: { mode: "field", field: "name" },
+            confidence: "high",
+            reason: "名称写法相近",
+          },
+          {
+            col: "C2",
+            target: { mode: "field", field: "memo" },
+            confidence: "high",
+            reason: "表头含义相近",
+          },
+          {
+            col: "C3",
+            target: { mode: "append", field: "memo" },
+            confidence: "high",
+            reason: "表头含义相近",
+          },
+        ],
+      });
+    const { api } = setup(
+      recordApi(),
+      {
+        ...schema,
+        fields: [
+          ...schema.fields,
+          {
+            ...schema.fields[0],
+            id: "memo",
+            fieldKey: "memo",
+            label: "备注",
+            type: "TEXTAREA",
+            required: false,
+          },
+        ],
+      },
+      false,
+      undefined,
+      true,
+    );
+    chooseFile("客户名称,编辑批注,服务说明\n客户甲,排版待修改,周一上门");
+    fireEvent.click(await screen.findByRole("button", { name: "AI 帮我对列" }));
+    await screen.findByText("恢复到 AI 之前的对照");
+    for (const header of ["编辑批注", "服务说明"]) {
+      expect(
+        screen.getByLabelText("映射 " + header).closest(".ant-select"),
+      ).toHaveTextContent("跳过此列");
+    }
+    const append = screen.getByText("建议追加到「备注」");
+    fireEvent.click(within(append).getByRole("button", { name: /采\s*用/ }));
+    await checkAndImport();
+    await waitFor(() => expect(api.importRows).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.importRows).mock.calls[1][2].rows).toEqual([
+      { rowNumber: 2, values: { name: "客户甲", memo: "服务说明：周一上门" } },
+    ]);
+    call.mockRestore();
+  });
   it("still marks AI-mapped columns as AI after the rows are imported", async () => {
     const call = vi.spyOn(assistApi, "requestImportAssist").mockResolvedValue({
       version: 1,

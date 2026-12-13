@@ -1110,7 +1110,9 @@ export function RecordImportDrawer({
                           {advice && needsReview && (
                             <small>
                               {targetField
-                                ? `可能是「${targetField.label}」`
+                                ? target?.mode === "append"
+                                  ? `建议追加到「${targetField.label}」`
+                                  : `可能是「${targetField.label}」`
                                 : "建议跳过"}
                               <Button
                                 type="link"
