@@ -80,4 +80,4 @@ pnpm build
 
 上线前可用[只读核对工具](docs/guides/offline-tenant-review.md)检查企业副本中的字段映射、历史归属与公海期限。已有[导入与筛选实测](docs/audits/product-renewal/business.md)和[数据库、附件与头像恢复演练](docs/deployment/internal-trial-runbook.md#backup-and-restore-drill)。业务口径、目标容量与恢复时间仍需在企业批准的环境签收。平台操作记录目前聚焦模板应用。AI、邮件、短信与电话保留已有接入，真实供应商送达、计费与可用性需在目标环境单独验证。
 
-[本轮整改与后续路线](docs/audits/product-renewal/README.md) · [试运行与恢复](docs/deployment/internal-trial-runbook.md) · [正式域名操作记录](docs/deployment/official-domain-runbook.md)
+[助手、资料与电话开发计划](docs/ai-roadmap.md) · [CRM 整改与后续路线](docs/audits/product-renewal/README.md) · [试运行与恢复](docs/deployment/internal-trial-runbook.md) · [正式域名操作记录](docs/deployment/official-domain-runbook.md)
