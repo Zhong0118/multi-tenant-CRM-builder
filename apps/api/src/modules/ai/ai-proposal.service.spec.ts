@@ -184,6 +184,7 @@ function publicDisplay(display: AiProposalDisplay): AiProposalDisplay {
 
 function setup() {
   const tx = {
+    record: { findUniqueOrThrow: jest.fn().mockResolvedValue({ version: 3 }) },
     $queryRaw: jest
       .fn()
       .mockResolvedValue([
@@ -248,6 +249,7 @@ function setup() {
     }),
     getOwned: jest.fn(),
     countOwnedBatchItems: jest.fn(),
+    siblingWroteVersion: jest.fn().mockResolvedValue(false),
   };
   jest
     .mocked(publication.resolvePublishedObjectInTransaction)

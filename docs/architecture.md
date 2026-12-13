@@ -50,6 +50,8 @@
 
 列表助手在提问和重试时使用 `context.viewId` 标识保存视图，手动改变条件后用 `context.appliedList` 表达已生效的完整条件。`filterDraft` 仅供预览。服务端在租户事务内重新核对视图、字段和成员权限。[搜索与聚合工具](../apps/api/src/modules/ai/tools/list-scope.ts)将同表的模型条件与列表条件交给[记录查询](../apps/api/src/modules/records/record-list-query.ts)分别编译，取交集。模型不能替换关联的视图。客户端传入的页面信息不授予权限。
 
+AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.service.ts)在持有记录锁的事务内回读命令执行后的版本，连同审计 ID 写入操作结果。版本与预览不同时，[操作仓储](../apps/api/src/modules/ai/ai-operation.repository.ts)只接受同租户、同成员、同一轮提议或同一份草稿、同表同记录、相同发布和初始版本的已成功项所记录的确切版本。每条记录的字段修改在预览时合并，第二次字段修改不能继承前一次的版本。旧操作缺少版本证据时仍判冲突。内部版本不返回客户端。
+
 表内的测试短名对应 [API E2E](../apps/api/test/)。RLS、触发器、并发和不可变性另见[数据库集成](../packages/database/test/integration/)。
 
 ## 维护入口

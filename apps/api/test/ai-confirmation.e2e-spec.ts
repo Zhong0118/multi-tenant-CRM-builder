@@ -1128,8 +1128,16 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
   });
   it('binds retries to a draft item, denies its chat confirmation and preserves an external edit', async () => {
     const database = harness.adminDatabase;
-    const object = await database.objectDefinition.findUniqueOrThrow({
+    const object = await database.objectDefinition.update({
       where: { id: fixture.object.id },
+      data: { poolEnabled: true, poolLifecycleEnabled: true },
+    });
+    await database.record.update({
+      where: { id: fixture.ownedRecord.id },
+      data: {
+        poolStage: 'FOLLOWING',
+        ownershipExpiresAt: new Date(Date.now() + 86400000),
+      },
     });
     const draft = await database.aiRecordDraft.create({
       data: {
@@ -1145,11 +1153,15 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
         expiresAt: new Date(Date.now() + 60000),
       },
     });
-    const attempt = (key: 'note' | 'fields', edited: unknown) =>
+    const attempt = (
+      key: 'note' | 'fields' | 'followUp',
+      edited: unknown,
+      draftId = draft.id,
+    ) =>
       proposals.executeDraftItem(
         context,
         {
-          draftId: draft.id,
+          draftId,
           itemKey: key,
           requestText: draft.text,
           candidate: edited,
@@ -1192,6 +1204,31 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
         where: { recordId: draft.recordId },
       }),
     ).toBe(before + 1);
+    const renewed = await database.record.findUniqueOrThrow({
+      where: { id: draft.recordId },
+    });
+    expect(renewed.version).toBeGreaterThan(draft.expectedVersion);
+    const other = await database.aiRecordDraft.create({
+      data: {
+        ...draft,
+        id: randomUUID(),
+        requestId: randomUUID(),
+        output: { content: { note: '另一份草稿' } },
+      },
+    });
+    const followUp = candidate('CREATE_FOLLOW_UP', draft.recordId);
+    expect(await attempt('followUp', followUp, other.id)).toMatchObject({
+      status: 'CONFLICTED',
+      failureCode: 'RECORD_VERSION_CONFLICT',
+    });
+    expect(await attempt('followUp', followUp)).toMatchObject({
+      status: 'EXECUTED',
+    });
+    expect(
+      await database.recordFollowUp.count({
+        where: { recordId: draft.recordId },
+      }),
+    ).toBe(1);
     await database.record.update({
       where: { id: draft.recordId },
       data: { version: { increment: 1 }, title: '外部修改' },
