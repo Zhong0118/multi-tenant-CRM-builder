@@ -6,7 +6,7 @@ import {
 } from "./dashboard-value-format";
 
 import { displayValue } from "@/features/records/record-display-value";
-import { MetricDetails } from "./dashboard-metric-details";
+import { MetricDetails, type DetailScope } from "./dashboard-metric-details";
 import analysis from "./dashboard-analysis.module.css";
 import { Table } from "antd";
 import type { ColumnsType } from "antd/es/table";
@@ -45,6 +45,15 @@ export function DashboardRenderer({
   }
 
   const widgets = orderedWidgets(runtime.widgets);
+  const details =
+    runtime.publication && runtime.dashboardCode
+      ? {
+          tenantCode,
+          dashboardCode: runtime.dashboardCode,
+          publicationId: runtime.publication.id,
+          period: runtime.period,
+        }
+      : undefined;
 
   return (
     <div
@@ -62,23 +71,19 @@ export function DashboardRenderer({
               widget.type === "METRIC" &&
               widget.state === "READY" &&
               widget.source &&
-              runtime.publication &&
-              runtime.dashboardCode ? (
-                <MetricDetails
-                  key={`${tenantCode}:${runtime.publication.id}:${runtime.period.from}:${runtime.period.to}`}
-                  tenantCode={tenantCode}
-                  dashboardCode={runtime.dashboardCode}
-                  publicationId={runtime.publication.id}
-                  period={runtime.period}
-                  widget={widget}
-                />
+              details ? (
+                <MetricDetails {...details} widget={widget} />
               ) : null
             }
           >
             {widget.state === "UNAVAILABLE" ? (
               <UnavailableWidget widget={widget} />
             ) : (
-              <ReadyWidget tenantCode={tenantCode} widget={widget} />
+              <ReadyWidget
+                tenantCode={tenantCode}
+                widget={widget}
+                details={details}
+              />
             )}
           </WidgetSurface>
         ))}
@@ -194,9 +199,11 @@ function SourceCaption({
 function ReadyWidget({
   tenantCode,
   widget,
+  details,
 }: {
   tenantCode: string;
   widget: Exclude<DashboardRuntimeWidget, { state: "UNAVAILABLE" }>;
+  details?: DetailScope;
 }) {
   const format = widget.source?.money ? "MONEY" : "NUMBER";
   const formatPoint = (value: number) => formatValue(value, format);
@@ -220,15 +227,24 @@ function ReadyWidget({
         </>
       );
     }
-    case "STATUS_DISTRIBUTION":
-      return (
+    case "STATUS_DISTRIBUTION": {
+      const chart = (renderValue: RenderGroupValue) => (
         <DistributionWidget
           id={widget.id}
           title={widget.title}
           data={widget.data}
           formatPoint={formatPoint}
+          renderValue={renderValue}
         />
       );
+      return details && widget.source ? (
+        <MetricDetails {...details} widget={widget}>
+          {chart}
+        </MetricDetails>
+      ) : (
+        chart((item) => formatPoint(item.value))
+      );
+    }
     case "TREND":
       return widget.data.items.length ? (
         <TrendChart
@@ -270,26 +286,37 @@ function formatChange(
 }
 
 type FormatPoint = (value: number) => string;
+type DistributionData = Extract<
+  DashboardRuntimeWidget,
+  { type: "STATUS_DISTRIBUTION"; state: "READY" }
+>["data"];
+type RenderGroupValue = (
+  item: DistributionData["items"][number],
+) => React.ReactNode;
 
 function DistributionWidget({
   id,
   title,
   data,
   formatPoint,
+  renderValue,
 }: {
   formatPoint: FormatPoint;
+  renderValue: RenderGroupValue;
   id: string;
   title: string;
-  data: Extract<
-    DashboardRuntimeWidget,
-    { type: "STATUS_DISTRIBUTION"; state: "READY" }
-  >["data"];
+  data: DistributionData;
 }) {
   if (!data.items.length) return <NoDataEmpty />;
 
   if (data.display === "FUNNEL")
     return (
-      <FunnelDistribution title={title} data={data} formatPoint={formatPoint} />
+      <FunnelDistribution
+        title={title}
+        data={data}
+        formatPoint={formatPoint}
+        renderValue={renderValue}
+      />
     );
   if (data.display === "DONUT")
     return (
@@ -297,7 +324,7 @@ function DistributionWidget({
         id={id}
         title={title}
         data={data}
-        formatPoint={formatPoint}
+        renderValue={renderValue}
       />
     );
 
@@ -348,7 +375,7 @@ function DistributionWidget({
                 ) : null}
               </span>
             </span>
-            <strong data-numeric>{formatPoint(item.value)}</strong>
+            <strong data-numeric>{renderValue(item)}</strong>
           </div>
         );
       })}
@@ -360,13 +387,12 @@ function FunnelDistribution({
   title,
   data,
   formatPoint,
+  renderValue,
 }: {
   formatPoint: FormatPoint;
+  renderValue: RenderGroupValue;
   title: string;
-  data: Extract<
-    DashboardRuntimeWidget,
-    { type: "STATUS_DISTRIBUTION"; state: "READY" }
-  >["data"];
+  data: DistributionData;
 }) {
   const largest = Math.max(
     1,
@@ -398,7 +424,7 @@ function FunnelDistribution({
               />
             </div>
             <span>{item.label}</span>
-            <strong data-numeric>{formatPoint(item.value)}</strong>
+            <strong data-numeric>{renderValue(item)}</strong>
           </li>
         );
       })}
@@ -410,15 +436,12 @@ function DonutDistribution({
   id,
   title,
   data,
-  formatPoint,
+  renderValue,
 }: {
-  formatPoint: FormatPoint;
+  renderValue: RenderGroupValue;
   id: string;
   title: string;
-  data: Extract<
-    DashboardRuntimeWidget,
-    { type: "STATUS_DISTRIBUTION"; state: "READY" }
-  >["data"];
+  data: DistributionData;
 }) {
   const hasNegative = data.items.some((item) => item.value < 0);
   const total = data.items.reduce((sum, item) => sum + item.value, 0);
@@ -490,7 +513,7 @@ function DonutDistribution({
       <DonutLegend
         title={title}
         items={data.items}
-        formatPoint={formatPoint}
+        renderValue={renderValue}
         total={hasNegative ? 0 : total}
       />
     </div>
@@ -501,15 +524,12 @@ function DonutLegend({
   total,
   title,
   items,
-  formatPoint,
+  renderValue,
 }: {
   total: number;
-  formatPoint: FormatPoint;
+  renderValue: RenderGroupValue;
   title: string;
-  items: Extract<
-    DashboardRuntimeWidget,
-    { type: "STATUS_DISTRIBUTION"; state: "READY" }
-  >["data"]["items"];
+  items: DistributionData["items"];
 }) {
   return (
     <ul
@@ -521,7 +541,7 @@ function DonutLegend({
         <li key={item.optionKey}>
           <i style={{ backgroundColor: optionColor(item.color) }} aria-hidden />
           <span>{item.label}</span>
-          <strong data-numeric>{formatPoint(item.value)}</strong>
+          <strong data-numeric>{renderValue(item)}</strong>
           {total > 0 ? (
             <small data-numeric>
               {formatValue((item.value / total) * 100, "PERCENT")}

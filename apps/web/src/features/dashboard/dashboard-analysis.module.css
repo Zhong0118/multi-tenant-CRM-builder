@@ -92,6 +92,41 @@ details.caption {
   text-decoration: underline;
 }
 
+.groupButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--color-primary);
+  cursor: pointer;
+}
+
+.groupButton :global(.anticon) {
+  font-size: 10px;
+}
+
+/* Keep a single keyboard target while making the full row clickable. */
+.groupButton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-control);
+}
+
+.groupButton:focus-visible::after {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.groupButton:hover {
+  text-decoration: underline;
+}
+
 .metricSummary {
   margin-bottom: 12px;
   padding: 12px;

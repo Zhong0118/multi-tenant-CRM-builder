@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { RightOutlined } from "@ant-design/icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Drawer, Skeleton } from "antd";
 import Link from "next/link";
@@ -21,15 +22,41 @@ import {
 import { workbenchPeriodHref } from "./workbench-period";
 import styles from "./dashboard-analysis.module.css";
 
-type MetricDetailsProps = {
+type Card = Extract<DashboardRuntimeWidget, { type: "METRIC"; state: "READY" }>;
+type Distribution = Extract<
+  DashboardRuntimeWidget,
+  { type: "STATUS_DISTRIBUTION"; state: "READY" }
+>;
+type Option = Distribution["data"]["items"][number];
+type Position = { optionKey?: string; cursors: string[] };
+
+export type DetailScope = {
   tenantCode: string;
   dashboardCode: string;
   publicationId: string;
   period: DashboardRuntime["period"];
-  widget: Extract<DashboardRuntimeWidget, { type: "METRIC"; state: "READY" }>;
 };
 
+type MetricDetailsProps = DetailScope &
+  (
+    | { widget: Card; children?: never }
+    | {
+        widget: Distribution;
+        children: (renderValue: (item: Option) => ReactNode) => ReactNode;
+      }
+  );
+
 export function MetricDetails(props: MetricDetailsProps) {
+  const { tenantCode, publicationId, period } = props;
+  return (
+    <DetailDrawer
+      key={`${tenantCode}:${publicationId}:${period.from}:${period.to}`}
+      {...props}
+    />
+  );
+}
+
+function DetailDrawer(props: MetricDetailsProps) {
   const trigger = useRef<HTMLButtonElement>(null);
   const client = useQueryClient();
   const pathname = usePathname();
@@ -48,13 +75,22 @@ export function MetricDetails(props: MetricDetailsProps) {
     [props.tenantCode, source, props.publicationId, props.widget.id],
   );
   // A short-lived, single-use return marker. Never cache rows for navigation.
-  const [cursors, setCursors] = useState<string[] | null>(
-    () => client.getQueryData<string[]>(returnKey) ?? null,
+  const [position, setPosition] = useState<Position | null>(
+    () => client.getQueryData<Position>(returnKey) ?? null,
   );
   useEffect(() => {
     client.removeQueries({ queryKey: returnKey, exact: true });
   }, [client, returnKey]);
-  const open = cursors !== null;
+  const { widget } = props;
+  const option =
+    widget.type === "STATUS_DISTRIBUTION"
+      ? widget.data.items.find((item) => item.optionKey === position?.optionKey)
+      : undefined;
+  const total = widget.type === "METRIC" ? widget.data.value : option?.value;
+  const open = position !== null && total !== undefined;
+  const format =
+    (widget.type === "METRIC" && widget.data.format) ||
+    (widget.source?.money ? "MONEY" : "NUMBER");
   // Returning from a record can open this drawer before its trigger has
   // ever had focus. A quick dismissal can also skip the closing animation.
   const wasOpen = useRef(open);
@@ -62,33 +98,63 @@ export function MetricDetails(props: MetricDetailsProps) {
     if (wasOpen.current && !open) trigger.current?.focus();
     wasOpen.current = open;
   }, [open]);
+  function renderTrigger(item?: Option) {
+    const value = item ? formatDashboardValue(item.value, format) : undefined;
+    return (
+      <button
+        ref={(node) => {
+          if (node && position && item?.optionKey === position.optionKey)
+            trigger.current = node;
+        }}
+        className={item ? styles.groupButton : styles.detailsButton}
+        type="button"
+        aria-label={
+          item
+            ? `查看${widget.title}中${item.label}的明细，${value}`
+            : `查看${widget.title}明细`
+        }
+        aria-haspopup="dialog"
+        onClick={(event) => {
+          trigger.current = event.currentTarget;
+          setPosition({ optionKey: item?.optionKey, cursors: [] });
+        }}
+      >
+        {item ? (
+          <>
+            {value}
+            <RightOutlined aria-hidden />
+          </>
+        ) : (
+          "查看明细"
+        )}
+      </button>
+    );
+  }
   return (
     <>
-      <button
-        ref={trigger}
-        className={styles.detailsButton}
-        type="button"
-        aria-label={`查看${props.widget.title}明细`}
-        aria-haspopup="dialog"
-        onClick={() => setCursors([])}
-      >
-        查看明细
-      </button>
+      {props.children ? props.children(renderTrigger) : renderTrigger()}
       <Drawer
-        title={`${props.widget.title} · 记录明细`}
+        title={`${widget.title} · ${option?.label ?? "记录明细"}`}
         open={open}
-        onClose={() => setCursors(null)}
+        onClose={() => setPosition(null)}
         focusable={{ focusTriggerAfterClose: false }}
         destroyOnHidden
         size={OVERLAY_SIZE.narrow}
       >
         {open ? (
           <MetricRecords
-            {...props}
+            tenantCode={props.tenantCode}
+            dashboardCode={props.dashboardCode}
+            publicationId={props.publicationId}
+            period={props.period}
+            widget={widget}
+            value={total}
+            format={format}
+            optionKey={position.optionKey}
             source={source}
-            cursors={cursors}
-            setPage={setCursors}
-            rememberPage={() => client.setQueryData(returnKey, cursors)}
+            cursors={position.cursors}
+            setPage={(cursors) => setPosition({ ...position, cursors })}
+            rememberPage={() => client.setQueryData(returnKey, position)}
           />
         ) : null}
       </Drawer>
@@ -102,11 +168,18 @@ function MetricRecords({
   publicationId,
   period: { from, to, timezone },
   widget,
+  format,
+  value,
+  optionKey,
   source,
   cursors,
   setPage,
   rememberPage,
-}: MetricDetailsProps & {
+}: DetailScope & {
+  widget: Card | Distribution;
+  format: NonNullable<Card["data"]["format"]>;
+  value: number | null;
+  optionKey?: string;
   source: string;
   cursors: string[];
   setPage: (cursors: string[]) => void;
@@ -119,6 +192,7 @@ function MetricRecords({
     to,
     widgetId: widget.id,
     publicationId,
+    ...(optionKey !== undefined ? { optionKey } : {}),
     ...(cursor ? { cursor } : {}),
   };
   const records = useQuery({
@@ -179,8 +253,6 @@ function MetricRecords({
   }
   const { items, nextCursor } = records.data;
   const paged = !!cursor || !!nextCursor;
-  const format =
-    widget.data.format ?? (widget.source?.money ? "MONEY" : "NUMBER");
   const measure = widget.source
     ? dashboardMeasureLabel(widget.source)
     : undefined;
@@ -203,9 +275,7 @@ function MetricRecords({
             {followsPeriod ? "本期" : ""}
             {measure ?? "指标值"}
           </span>
-          <strong data-numeric>
-            {formatDashboardValue(widget.data.value, format)}
-          </strong>
+          <strong data-numeric>{formatDashboardValue(value, format)}</strong>
         </div>
         <span>{range}</span>
         {followsPeriod && (

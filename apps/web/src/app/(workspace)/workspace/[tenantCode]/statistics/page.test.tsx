@@ -179,6 +179,57 @@ it("preserves period and dashboard switches, opens a scoped metric and returns t
   );
 });
 
+it("opens only the selected distribution group and restores it after visiting a record", async () => {
+  const group = {
+    ...metric,
+    id: "stage",
+    title: "订单阶段",
+    type: "STATUS_DISTRIBUTION",
+    data: {
+      display: "FUNNEL",
+      items: [
+        { optionKey: "won", label: "已成交", color: "GREEN", value: 10 },
+        { optionKey: "other", label: "其他", color: "GRAY", value: 0 },
+      ],
+    },
+  };
+  get.mockResolvedValue({ data: { ...data, widgets: [group] } });
+  clientGet.mockResolvedValue({
+    data: {
+      items: [{ id: "r1", title: "订单甲", value: "10" }],
+      hasMore: false,
+      nextCursor: null,
+    },
+  });
+  const client = new QueryClient();
+  const view = await showPage({}, client);
+  expect(clientGet).not.toHaveBeenCalled();
+  fireEvent.click(
+    screen.getByRole("button", { name: /查看订单阶段中已成交的明细/ }),
+  );
+  const link = await screen.findByRole("link", { name: /订单甲/ });
+  expect(clientGet).toHaveBeenCalledWith(
+    expect.stringContaining("metric-records"),
+    expect.objectContaining({
+      params: expect.objectContaining({
+        query: {
+          widgetId: "stage",
+          optionKey: "won",
+          from: period.from,
+          to: period.to,
+          publicationId: "v1",
+        },
+      }),
+    }),
+  );
+  fireEvent.click(link);
+  view.unmount();
+  await showPage({}, client);
+  expect(await screen.findByText("订单阶段 · 已成交")).toBeVisible();
+  expect(await screen.findByRole("link", { name: /订单甲/ })).toBeVisible();
+  expect(clientGet).toHaveBeenCalledTimes(2);
+});
+
 it("offers administrators configuration but no period comparison for fixed-scope metrics", async () => {
   requireWorkspace.mockResolvedValue({ role: "TENANT_ADMIN" });
   get.mockResolvedValue({
