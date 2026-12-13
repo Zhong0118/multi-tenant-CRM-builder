@@ -399,6 +399,44 @@ describe('Critical API E2E', () => {
     ]);
   });
 
+  it('audits a declined invitation in the inviting tenant without creating a membership', async () => {
+    const client = request(harness.app.getHttpServer());
+    const origin = 'http://localhost:3000';
+    const tenantId = fixture.tenantA.id;
+    const invitee = fixture.tenantBAdmin;
+    const invite = await client
+      .post(`/api/v1/workspaces/${fixture.tenantA.code}/invitations`)
+      .set('Cookie', fixture.admin.cookie)
+      .set('Origin', origin)
+      .send({ phone: '13911113004', role: 'EMPLOYEE' })
+      .expect(201);
+    const { id } = invite.body as { id: string };
+    const endpoint = `/api/v1/me/invitations/${id}/decline`;
+    await client
+      .post(endpoint)
+      .set('Cookie', fixture.employee.cookie)
+      .set('Origin', origin)
+      .expect(404);
+    await client
+      .post(endpoint)
+      .set('Cookie', invitee.cookie)
+      .set('Origin', origin)
+      .expect(201, { accepted: true });
+    const db = harness.adminDatabase;
+    await expect(
+      db.tenantInvitation.findUniqueOrThrow({ where: { id } }),
+    ).resolves.toMatchObject({ status: 'DECLINED' });
+    await expect(
+      db.tenantMember.count({ where: { tenantId, userId: invitee.userId } }),
+    ).resolves.toBe(0);
+    await expect(
+      db.auditLog.findMany({
+        where: { resourceId: id, action: 'invitation.declined' },
+        select: { tenantId: true, actorId: true },
+      }),
+    ).resolves.toEqual([{ tenantId, actorId: invitee.userId }]);
+  });
+
   it('serializes accepting invitations with company roster changes under runtime RLS', async () => {
     const invitation = await request(harness.app.getHttpServer())
       .post(`/api/v1/workspaces/${fixture.tenantA.code}/invitations`)
