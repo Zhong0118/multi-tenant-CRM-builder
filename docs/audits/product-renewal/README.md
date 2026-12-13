@@ -1,8 +1,8 @@
 # CRM 产品整改与复验
 
-2026-12-13 · 分支 `codex/crm-product-renewal` · 基线 `5b3a3e67`
+2026-12-14 · 分支 `codex/crm-product-renewal` · 基线 `5b3a3e67`
 
-**三角色验收**　[用户功能表与验收记录（Excel）](CRM-角色功能与验收.xlsx) · [追加实操与未验证项](role-walkthrough.md#追加实操) · [9 项 AI 实测](role-walkthrough.md#九项-ai-在正式工作区的表现) · [AI 语料评测和历史真模型结果](ai-evals.md)。首批访问 52 个页面路径模式，HTTP E2E 为 54 套 569 项。工作簿第八页另记 20 组浏览器操作、35 组接口操作、1 组组件复验及 6 项限制。
+**三角色验收**　[用户功能表与验收记录（Excel）](CRM-角色功能与验收.xlsx) · [追加实操与未验证项](role-walkthrough.md) · [9 项 AI 实测](role-walkthrough.md#九项-ai-在正式工作区的表现) · [AI 语料评测和历史真模型结果](ai-evals.md)。首批访问 52 个页面路径模式，HTTP E2E 为 54 套 569 项。工作簿第八页按批次列出 12 月 13 日的 56 组操作、6 项限制，以及 [12 月 14 日的 8 组复验](role-walkthrough.md#12-月-14-日实操)，覆盖公司查找、首页完成任务、阶段明细与 AI 导入。
 
 [取舍与优先级](plan.md) · [11 月审查逐项复核](baseline.md) · [产品地图与角色矩阵](../../product.md) · [架构与数据流](../../architecture.md) · [销售流程、权限和公海](business.md) · [工作台与统计](analytics.md) · [演示与复测](../../guides/local-development.md)
 
