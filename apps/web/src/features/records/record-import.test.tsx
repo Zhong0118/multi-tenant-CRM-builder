@@ -939,7 +939,7 @@ describe("RecordImportDrawer", () => {
     expect(api.importRows).not.toHaveBeenCalled();
   });
   it("blocks extra columns, duplicate mappings and missing required fields", async () => {
-    setup();
+    setup(recordApi(), schema, false, undefined, true);
     chooseFile("姓名\n张三,不能丢");
     await screen.findByText(/数据列数超过表头/);
     chooseFile("姓名,name\n张三,李四");
@@ -948,6 +948,11 @@ describe("RecordImportDrawer", () => {
     chooseFile("名字,备注\n张三,未知");
     await screen.findByText(/还没对上必填字段：姓名/);
     expect(screen.getByRole("button", { name: "检查数据" })).toBeDisabled();
+    // All file columns can match even when the destination needs another one.
+    chooseFile("线索状态\n待联系");
+    await screen.findByText("列对照待补全");
+    expect(screen.getByText(/还没对上必填字段：姓名/)).toBeVisible();
+    expect(screen.queryByText("已完成对照")).not.toBeInTheDocument();
   });
   it("rejects fake Excel and explains read failures", async () => {
     setup();
