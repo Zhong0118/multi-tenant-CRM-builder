@@ -12,7 +12,7 @@
 
 [桌面首页](docs/screenshots/landing.webp) · [手机首页](docs/screenshots/landing-mobile.webp) · [字段发布](docs/screenshots/landing-design.webp) · [字段权限与关联合同](docs/screenshots/landing-tables.webp) · [AI 建表示例](docs/screenshots/landing-builder.webp) · [AI 跟进](docs/screenshots/landing-ai.webp) · [团队商机明细](docs/screenshots/landing-team.webp)
 
-从[登录](docs/screenshots/login.webp)或[手机注册](docs/screenshots/register-mobile.webp)进入个人账号。已有[公司邀请](docs/screenshots/invitations.webp)时，可核对公司、身份和有效期后[确认加入](docs/screenshots/invitation-mobile.webp)。还没收到邀请时，[等待页](docs/screenshots/waiting-mobile.webp)会自动更新。
+从[登录](docs/screenshots/login.webp)或[手机注册](docs/screenshots/register-mobile.webp)进入个人账号。已有[公司邀请](docs/screenshots/invitations.webp)时，可核对公司、身份和有效期后[确认加入](docs/screenshots/invitation-mobile.webp)。还没收到邀请时，[等待页](docs/screenshots/waiting-mobile.webp)会自动更新。加入多家公司后，可在[我的工作区](docs/screenshots/workspaces.webp)切换公司，在[个人资料](docs/screenshots/profile.webp)分别设置职位。
 
 ## 一条业务线如何运转
 
@@ -33,7 +33,7 @@
 - **跟进和交接**　从[待办](docs/screenshots/follow-ups.png)进入[记录动态](docs/screenshots/record-detail.png)，跟进结果与原记录关联。公海预览限制沟通历史，领取后重新核验。停用成员前可交接负责记录和未完工作。
 - **一张表，多种用法**　[业务表设计器](docs/screenshots/designer.png)管理表单顺序、列表、权限和流程。员工可从[业务列表](docs/screenshots/records.png)搜索、筛选、保存个人视图，在[显示设置](docs/screenshots/record-columns.webp)查找可用列，按授权进行批量操作和导入导出。
 - **业务中的 AI**　公司开通并授权后，可在[商机表旁](apps/web/src/features/landing/screens/assistant.webp)描述筛选条件、整理沟通或查询自己的跟进。创建跟进需本人确认。管理员可以从业务描述预览表结构，检查草稿与权限后再发布。
-- **可追查的指标**　[工作台配置](docs/screenshots/builder.png)支持指标、趋势、状态分布、排行和记录列表。[数据分析](docs/screenshots/statistics.png)复用已发布定义和当前权限。只有联动时段的指标支持上期对比。可逐页核对匹配记录，每页重新检查权限。在同一标签页打开记录后，返回时保留时段和页码。
+- **可追查的指标**　[工作台配置](docs/screenshots/builder.png)支持指标、趋势、状态分布、排行和记录列表。[数据分析](docs/screenshots/statistics.png)复用已发布定义和当前权限。只有联动时段的指标支持上期对比。从[数据分析返回工作台](docs/screenshots/analysis-period.webp)会保留所选时段。可逐页核对匹配记录，每页重新检查权限。在同一标签页打开记录后，返回时保留时段和页码。
 
 ![近 30 天预计金额、上期对比、时区与第 2 页商机明细](docs/screenshots/details.png)
 

@@ -44,15 +44,15 @@
 | `/` | [公开首页](screenshots/landing.webp)可试 12 个场景，包括平台模板、[AI 建表](screenshots/landing-builder.webp)、字段发布、[跨表权限](screenshots/landing-tables.webp)、导入、公海、跟进、审批、AI 问答、筛选写作、建议日报和[团队进展](screenshots/landing-team.webp)。另有 8 张工作区实景 | 仅用合成数据。导入的备注可随客户进入公海，回访和审批可产生跟进。AI 提议确认后才新增待办，日报保存后才对团队可见。重置清空试用操作。示例不调用真实模型或公司接口 | landing-page、product-demo、ai-follow-up、workflow-scenario |
 | `/register`、`/login`、`/forgot-password` | 手机验证码注册，手机号和密码登录，按手机或邮箱验证码重设密码。登录、注册和找回密码之间保留邀请入口 | 注册只创建个人账号。归属核验通过后打开对应邀请，否则回到本人邀请列表。找回方式受渠道和账号验证状态制约。重置后原会话失效 | auth、email-identity、login-form |
 | `/waiting`、`/invitations/{invitationId}` | 本人查看[待处理与历史邀请](screenshots/invitations.webp)，可显示或复制注册手机号。核对公司、身份与到期时间后[接受或拒绝](screenshots/invitation-mobile.webp) | 仅本人有效邀请可处理，按服务端时间判定到期。接受后创建成员，工作区加载失败无需再次接受。拒绝不加入公司，审计归邀请方公司。草稿公司需等待平台启用 | invitation-list、invitation-detail、invitations.service、critical-api |
-| `/workspaces` | 已登录用户选择公司，账号菜单可切换工作空间或退出登录 | 一家可用时默认进入。无成员关系的普通账号转等待页，平台管理员可进管理中心。公司未启用或成员已停用时可返回选择页 | Web WorkspacesPage、critical-api |
-| `/account/profile` | 本人修改账号姓名，上传、裁剪、更换或删除头像，分别编辑各公司职位 | 公司内显示名由对应公司的管理员维护，与账号姓名分开 | Web AccountProfile、account-profile |
-| `/account/security` | 本人修改密码，绑定、换绑、重新验证或解绑邮箱，开关新设备登录邮件提醒，查登录历史、撤销其他设备会话 | 解绑后停止邮件找回和通知。主动改密保留当前会话并撤销其他会话 | email-identity、auth、auth-persistence |
+| `/workspaces` | 已登录用户在[我的工作区](screenshots/workspaces.webp)按公司和角色选择，账号菜单可切换工作区或退出 | 正常进入时仅一家可用就直达。无成员的普通账号转邀请页，平台管理员可进管理中心。访问受限后留在选择页，停用或未开通的公司标明原因 | Web WorkspacesPage、workspace-access、workspace-list、critical-api |
+| `/account/profile` | 本人在[个人资料](screenshots/profile.webp)修改姓名和头像，按公司保存职位。可裁剪或移除头像，按 Esc 放弃当前字段修改 | 公司显示名和工号由管理员维护。登录失效时暂存在本标签页的姓名按账号恢复，职位还需匹配原成员身份 | Web AccountProfile、account-profile |
+| `/account/security` | 本人修改密码，绑定、换绑、重新验证或解绑邮箱，开关新设备登录邮件提醒，按最近使用时间核对设备，撤销其他会话或查历史 | 解绑后停止邮件找回和通知。主动改密保留当前会话并撤销其他会话。撤销和改密后重新读取历史，提醒设置读取失败可重试 | session-list、account-email、email-identity、auth、auth-persistence |
 
 ### 平台管理员
 
 | 页面 | 可执行的操作 | 范围与限制 | 证据 |
 | --- | --- | --- | --- |
-| P | 查看租户状态、开通事项和近期运营变更，进入公司或服务管理 | 按平台运营数据汇总。运行状态中的数据库、Redis 有实际探测，短信和邮件就绪只代表配置检查 | platform-tenants、platform-mail、RuntimeHealthService |
+| P | 按草稿、运行中、已暂停、已关闭进入对应公司列表，核对在职管理员和开通事项，查看服务与近期变更 | 仅有数据的状态提供列表入口。在职管理员按在职身份计数。运行状态中的数据库、Redis 有实际探测，短信和邮件就绪只代表配置检查 | platform-tenants、platform-mail、RuntimeHealthService |
 | P`/tenants`、`/tenants/new` | 按名称、代码或状态查公司，可按当月 AI 用量排序。搜索时显示符合条件的公司数。新建时填公司、唯一代码和首管手机号，选空白或已发布模板 | 创建公司草稿并邀请首管。按模板创建时一并生成独立配置草稿 | platform-tenants、business-templates |
 | P`/tenants/{id}` | 查开通进度、首管邀请与有效管理员数、配置来源和业务表状态，重邀或更正首管，应用模板，分配服务，跳转公司对应的平台日志。可返回总览或保留筛选、排序和页码的公司列表 | 更正和重邀要求公司仍为草稿、没有在职管理员且原邀请尚未接受。DRAFT → ACTIVE，ACTIVE ↔ SUSPENDED，未关闭状态可转 CLOSED，关闭无恢复入口。激活要求在职管理员 | platform-tenants、business-templates |
 | P`/templates`、`/templates/new`、`/templates/{id}` | 查发布状态与应用数，建模板、编排业务表、设字段和标题、列表与搜索、员工默认权限，预览成员展示。可从已启用公司复制流程，保存草稿、分析、发布、查版本 | 复制预览先替换本地方案，需另行保存和发布。应用入口在新建公司或公司详情，仅当前发布版本可用于符合空白条件的草稿或已启用公司。应用记录与草稿在同一事务落库 | business-templates、workflow-template-inheritance |
@@ -67,8 +67,8 @@
 
 | W 下的页面或入口 | 租户管理员 | 员工 | 数据范围与证据 |
 | --- | --- | --- | --- |
-| 首页、`/dashboards/{dashboardCode}` | 管理工作台查团队逾期、未交日报、经营结果，进入配置或处理本人事项 | 我的工作台查待联系、逾期、今日及近期跟进、任务和目标。优先显示本人前 5 条待办任务，可直接填结果并完成，更多任务进入「任务与日报」 | 可切换工作台和时段。按角色默认值和已发布受众选择，组件仍查对象、记录、字段权限。未配置时保留业务入口，员工仍可处理个人事项。dashboard-sales-metrics、dashboards-leaderboard |
-| `/statistics` 数据分析 | 核对经营指标、时段和口径，查看各阶段的业务记录 | 在获准范围内查看指标、各阶段和对应记录 | 与工作台共用定义。条形图、漏斗可点阶段行，环形图可点图例行。跟随时段的指标可与紧邻的等长上期比较。可下钻的指标按最近更新时间及记录编号稳定排序，每页至多 20 条，逐页重验当前权限。打开记录后可在同一标签页短时返回原分组和页码。数据变化时以重新查询为准。[统计口径](guides/workbench-sales-metrics.md) |
+| 首页、`/dashboards/{dashboardCode}` | 管理工作台查团队逾期、未交日报、经营结果，进入配置或处理本人事项 | 我的工作台查待联系、逾期、今日及近期跟进、任务和目标。跟进数量单列，前 5 项进行中任务可就地填结果并完成。点击标题在「任务与日报」定位该项 | 切换工作台保留统计时段。按角色默认值和已发布受众选择，组件仍查对象、记录、字段权限。未配置时保留业务入口，员工仍可处理个人事项。dashboard-sales-metrics、dashboards-leaderboard |
+| `/statistics` 数据分析 | 核对经营指标、时段和口径，查看各阶段的业务记录 | 在获准范围内查看指标、各阶段和对应记录 | 与工作台共用定义。[返回工作台](screenshots/analysis-period.webp)保留当前工作台和起止时间，上期对比只在分析页显示。条形图、漏斗可点阶段行，环形图可点图例行。跟随时段的指标可与紧邻的等长上期比较。可下钻的指标按最近更新时间及记录编号稳定排序，每页至多 20 条，逐页重验当前权限。打开记录后可在同一标签页短时返回原分组和页码。数据变化时以重新查询为准。[统计口径](guides/workbench-sales-metrics.md) |
 | `/objects/{objectCode}` 列表 | 查全表、本人、负责人、未分配、公海及旧记录 | 按范围查本人、可见记录或公海。有本组权限的组长可按组员筛选 | 可搜索、组合筛选、排序、分页，按可用列查日期、下次跟进或资源质量。列表、总数和导出沿用当前权限。record-filter、record-dates、record-pagination、member-group-access |
 | 视图与显示设置 | 保存、另存、重命名或归档团队共享视图和本人视图 | 使用可用的团队视图，管理本人视图，可将本机筛选方案导入为个人视图 | 管理员也不能读取他人个人视图。桌面[显示设置](screenshots/record-columns.webp)可检索已显示和可添加的列，限可见业务字段及可用系统列，清空搜索后可调整顺序。record-views、record-list |
 | `/objects/{objectCode}/new`、列表批量操作 | 新建、指定负责人、批量改字段、批量分配或删除 | 需相应授权，新建归本人。可批改获准列，不可分配或删除记录 | 普通表和公海的新负责人均须在职且能读写归给自己的记录。仅改字段时不追溯重判旧指派。批改最多 100 条，分配和删除页面各限 1,000 条、逐条处理，部分失败可核对结果。dynamic-records、member-group-access、Web RecordBatchAssignDrawer、RecordBatchDeleteDrawer |
