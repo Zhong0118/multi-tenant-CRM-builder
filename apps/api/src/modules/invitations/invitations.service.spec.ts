@@ -1,20 +1,20 @@
 import {
   InvitationsService,
   type InvitationStore,
+  type PersonalInvitation,
 } from './invitations.service';
 
 const user = { id: 'user-1', phone: '+8613800138000', isPlatformAdmin: false };
 const now = new Date('2026-08-20T00:00:00Z');
 
 class MemoryInvitationStore implements InvitationStore {
-  invitation = {
-    displayName: undefined as string | undefined,
+  invitation: PersonalInvitation = {
     id: 'invite-1',
     tenantId: 'tenant-1',
     targetPhone: user.phone,
     targetUserId: user.id,
-    role: 'EMPLOYEE' as const,
-    status: 'PENDING' as const,
+    role: 'EMPLOYEE',
+    status: 'PENDING',
     expiresAt: new Date('2026-08-21T00:00:00Z'),
   };
   membership: {
@@ -50,12 +50,12 @@ class MemoryInvitationStore implements InvitationStore {
   }
   markAccepted() {
     this.accepted += 1;
-    this.invitation.status = 'ACCEPTED' as never;
+    this.invitation.status = 'ACCEPTED';
     return Promise.resolve();
   }
   markDeclined() {
     this.declined += 1;
-    this.invitation.status = 'DECLINED' as never;
+    this.invitation.status = 'DECLINED';
     return Promise.resolve();
   }
   appendAudit() {
@@ -79,6 +79,29 @@ function fixture() {
 }
 
 describe('InvitationsService', () => {
+  it.each([
+    ['PENDING', 1, 'PENDING'],
+    ['PENDING', 0, 'EXPIRED'],
+    ['PENDING', -1, 'EXPIRED'],
+    ['ACCEPTED', -1, 'ACCEPTED'],
+    ['DECLINED', -1, 'DECLINED'],
+    ['REVOKED', -1, 'REVOKED'],
+    ['EXPIRED', -1, 'EXPIRED'],
+  ] as const)(
+    'reads %s expiring in %i ms as %s in list and detail without changing storage',
+    async (status, offset, expectedStatus) => {
+      const { service, store } = fixture();
+      store.invitation.status = status;
+      store.invitation.expiresAt = new Date(now.getTime() + offset);
+      const expected = { ...store.invitation, status: expectedStatus };
+
+      const list = await service.list(user);
+      const detail = await service.detail(user, store.invitation.id);
+      expect({ list, detail }).toEqual({ list: [expected], detail: expected });
+      expect(store.invitation.status).toBe(status);
+    },
+  );
+
   it('preserves the company name on acceptance without changing the account', async () => {
     const { service, store } = fixture();
     store.invitation.displayName = '研发张三';
