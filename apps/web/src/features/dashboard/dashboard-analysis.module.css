@@ -118,6 +118,10 @@ details.caption {
   border-radius: var(--radius-control);
 }
 
+.groupButton:focus-visible {
+  outline: none;
+}
+
 .groupButton:focus-visible::after {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
