@@ -10,6 +10,8 @@ import {
 } from "@ant-design/icons";
 import type { ReactNode } from "react";
 
+import { LogoMark } from "@/components/brand/logo-mark";
+
 import { AppShell, type ShellNavGroup, type ShellUser } from "./app-shell";
 import { Page } from "./page";
 
@@ -71,6 +73,7 @@ export function AccountShell({
   return (
     <AppShell
       brand="百杰 CRM"
+      brandIcon={<LogoMark />}
       brandHref="/workspaces"
       navGroups={navGroups}
       footerItems={

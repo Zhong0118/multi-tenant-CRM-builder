@@ -1,195 +1,314 @@
-/* One row per pending invitation, inside the waiting panel's group. */
-.invitationRow {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
-  gap: 14px;
-  align-items: center;
-  padding: 14px 4px;
-  text-align: start;
-}
-.invitationInitial {
-  display: inline-grid;
-  width: 36px;
-  height: 36px;
-  place-items: center;
-  border-radius: var(--radius-control);
-  background: var(--color-warning-soft);
-  color: var(--color-warning);
-  font-weight: 600;
-}
-.invitationText {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
+.panel {
+  --inset: clamp(20px, 4vw, 40px);
+  max-width: 640px;
+  margin: clamp(20px, 10vh, 112px) auto 0;
+  overflow: clip;
+  border: 1px solid var(--border-default);
+  border-radius: 16px;
+  background: var(--bg-surface);
+  box-shadow: 0 12px 42px #154c4109;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 1.6;
 }
-.cardTitle {
-  margin: 0 !important;
-  color: var(--text-primary) !important;
-  font-size: 15px !important;
-  line-height: 22px !important;
+.header {
+  position: relative;
+  isolation: isolate;
+  padding: 32px var(--inset) 28px;
+  background: linear-gradient(110deg, #f4fbf7 12%, #def5ec);
 }
+.header::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background-image:
+    linear-gradient(#32796016 1px, transparent 1px),
+    linear-gradient(90deg, #32796016 1px, transparent 1px);
+  background-size: 36px 36px;
+  mask-image: linear-gradient(90deg, transparent 25%, black);
+  content: "";
+}
+.header h1 {
+  margin: 0 0 8px;
+  color: #122c28;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  letter-spacing: -0.025em;
+}
+.header p {
+  margin: 0;
+}
+.progress,
+.progress li,
+.links,
+.inbox,
 .cardLink {
-  height: auto;
-  padding: 0;
-  color: var(--color-primary);
-  font-weight: 500;
-  white-space: nowrap;
-}
-.stateResult {
-  margin-top: 22px;
-}
-
-/* Waiting for an invitation: one centred panel — the steps, a title, one
-   line, and a small group with the number and the invitations. */
-.waiting {
-  max-width: 520px;
-  margin: clamp(16px, 9vh, 96px) auto 0;
+  display: flex;
+  align-items: center;
 }
 .progress {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  justify-content: center;
-  margin: 0 0 20px;
+  margin: 0 0 24px;
   padding: 0;
   list-style: none;
-  color: var(--text-tertiary);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
 }
 .progress li {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
+  gap: 7px;
 }
 .progress li + li::before {
-  width: 24px;
+  width: clamp(18px, 4vw, 42px);
   height: 1px;
-  margin-inline-end: 2px;
-  background: var(--border-strong);
+  margin-left: 8px;
+  background: var(--color-primary-border);
   content: "";
 }
 .progress li > span {
-  display: inline-grid;
-  width: 18px;
-  height: 18px;
+  display: grid;
   place-items: center;
+  width: 22px;
+  height: 22px;
   border: 1px solid var(--border-strong);
   border-radius: 50%;
-  font-size: 11px;
-  font-weight: 600;
+  background: var(--bg-surface);
+  font-size: 12px;
 }
-.progress li[data-state="done"] > span {
+.progress li[data-done="true"] > span {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+.progress [aria-current] {
+  font-weight: 600;
+  color: var(--color-primary-active);
+}
+.progress [aria-current] > span {
   border-color: var(--color-primary);
   background: var(--color-primary);
-  color: #fff;
-}
-.progress li[data-state="current"] {
-  color: var(--text-primary);
-  font-weight: 500;
-}
-.progress li[data-state="current"] > span {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
-}
-.waitingTitle {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 30px;
-  text-align: center;
-}
-.waitingLead {
-  margin: 6px 0 20px;
-  color: var(--text-secondary);
-  font-size: 14px;
-  line-height: 22px;
-  text-align: center;
-}
-.waitingAlert {
-  margin-bottom: 12px;
-}
-.waitingGroup {
-  padding: 0 16px;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-reading);
-  background: var(--bg-surface);
-}
-.waitingGroup > * + * {
-  border-top: 1px solid var(--border-hairline);
-}
-.waitingGroup .invitationRow {
-  padding: 12px 0;
-  border-bottom: 0;
-}
-.waitingRow {
-  display: grid;
-  grid-template-columns: 72px minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: center;
-  min-height: 52px;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-.waitingRow strong {
-  color: var(--text-primary);
-  font-size: 15px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
-}
-@media (max-width: 480px) {
-  .waitingRow {
-    grid-template-columns: 56px minmax(0, 1fr) auto;
-    gap: 8px;
-  }
-  .waitingRow strong {
-    font-size: 14px;
-  }
-}
-.waitingMuted {
-  color: var(--text-tertiary);
-  font-size: 14px;
+  color: white;
 }
 
-/* Deciding on an invitation: the same centred panel as the waiting page. */
-.decision {
-  max-width: 520px;
-  margin: clamp(16px, 9vh, 96px) auto 0;
-  text-align: center;
+.body {
+  padding: 24px var(--inset) 30px;
 }
-.decisionInitial {
-  display: inline-grid;
-  width: 52px;
-  height: 52px;
-  margin-bottom: 14px;
+.body > :global(.ant-alert) {
+  margin-bottom: 16px;
+}
+.phone {
+  display: grid;
+  grid-template-columns: auto minmax(0, auto) auto 1fr;
+  gap: 8px;
+  align-items: center;
+  padding-block: 4px 20px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+.phone strong {
+  margin-left: 12px;
+  color: var(--text-primary);
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+}
+.phone button:last-child {
+  justify-self: end;
+}
+.inbox {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.inbox:not(:first-child),
+.history {
+  margin-top: 16px;
+}
+.inbox button {
+  padding-inline: 0;
+}
+.invitationRow {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 0 14px;
+  align-items: center;
+  padding-block: 16px;
+  border-top: 1px solid var(--border-hairline);
+}
+.inbox + .invitationRow {
+  margin-top: 10px;
+}
+.invitationRow:last-child {
+  padding-bottom: 0;
+}
+.initial {
+  display: grid;
   place-items: center;
-  border-radius: 14px;
+  height: 44px;
+  border-radius: 10px;
   background: var(--color-primary-soft);
-  color: var(--color-primary);
-  font-size: 22px;
+  color: var(--color-primary-hover);
+  font-size: 20px;
   font-weight: 600;
 }
-.decisionMeta {
-  color: var(--text-tertiary);
+.invitationText {
+  display: grid;
+  gap: 3px;
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
-.decision .stateResult {
-  margin: 0 0 16px;
-  text-align: start;
+.invitationText time,
+.meta time {
+  text-wrap: balance;
 }
-.decisionActions :global(.ant-space) {
-  justify-content: center;
+
+.invitationText h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.cardLink,
+.back,
+.decisionActions a {
+  color: var(--color-primary);
+  font-weight: 500;
+}
+.cardLink {
+  gap: 6px;
+  justify-self: end;
+  white-space: nowrap;
+  min-height: 40px;
+}
+.history summary {
+  cursor: pointer;
+  line-height: 40px;
+}
+.history .invitationRow {
+  grid-template-columns: 44px minmax(0, 1fr) auto auto;
+}
+.history + a {
+  display: inline-block;
+  margin-top: 20px;
+}
+.meta {
+  display: grid;
+  gap: 14px;
+  margin: 0 0 24px;
+}
+.meta div {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+}
+.meta dd {
+  margin: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.decisionActions > div,
+.links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
 }
 .decisionActions :global(.ant-alert) {
-  margin-bottom: 12px;
-  text-align: start;
+  width: 100%;
 }
-.decisionBack {
-  margin: 0;
-  font-size: 14px;
+.decisionActions :global(.ant-space) + a {
+  margin-left: auto;
+}
+.decisionActions :global(.ant-btn) {
+  min-height: 40px;
+  padding-inline: 22px;
+}
+.panel :is(a, summary):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.panel a:hover {
+  color: var(--color-primary-hover);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .invitationRow {
+    animation: appear 180ms ease-out;
+  }
+  @keyframes appear {
+    from {
+      opacity: 0.85;
+      transform: translateY(4px);
+    }
+  }
+}
+@media (max-width: 600px) {
+  .panel {
+    --inset: 18px;
+    margin-top: 10px;
+    border-radius: 12px;
+  }
+  .header {
+    padding-block: 22px;
+  }
+  .header h1 {
+    font-size: 22px;
+  }
+  .progress {
+    font-size: 12px;
+    justify-content: space-between;
+    margin-bottom: 20px;
+  }
+  .progress li {
+    gap: 4px;
+  }
+  .progress li + li::before {
+    display: none;
+  }
+  .body {
+    padding-block: 18px 22px;
+  }
+  .invitationRow,
+  .history .invitationRow {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+    gap: 4px 10px;
+  }
+  .initial {
+    height: 36px;
+    font-size: 17px;
+    align-self: start;
+  }
+  .invitationText {
+    grid-column: 2 / -1;
+  }
+  .history .invitationText {
+    grid-column: 2;
+  }
+  .cardLink {
+    grid-column: 2 / -1;
+    justify-self: start;
+  }
+  .phone {
+    grid-template-columns: minmax(0, auto) auto 1fr;
+    gap: 6px 2px;
+  }
+  .phone > span {
+    grid-column: 1 / -1;
+  }
+  .phone strong {
+    margin: 0;
+    font-size: 16px;
+  }
+  .meta div {
+    grid-template-columns: 62px minmax(0, 1fr);
+  }
+  .decisionActions :global(.ant-space) + a {
+    margin-left: 0;
+  }
+  .decisionActions :global(.ant-btn) {
+    padding-inline: 16px;
+  }
 }

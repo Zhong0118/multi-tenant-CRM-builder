@@ -189,10 +189,10 @@ describe("InvitationDetail", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "接受邀请" }));
 
-    expect(await screen.findByText(/暂时无法加载工作空间/)).toHaveTextContent(
+    expect(await screen.findByText(/暂时无法加载工作区/)).toHaveTextContent(
       "邀请已接受",
     );
-    expect(screen.getByRole("link", { name: "查看工作空间" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "查看工作区" })).toHaveAttribute(
       "href",
       "/workspaces",
     );

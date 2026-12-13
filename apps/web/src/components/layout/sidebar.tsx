@@ -18,6 +18,7 @@ import {
 
 export function isNavItemCurrent(pathname: string, href: string): boolean {
   if (pathname === href) return true;
+  if (href === "/waiting") return pathname.startsWith("/invitations/");
   if (href === "/platform") return false;
   const segments = href.split("/").filter(Boolean);
   if (

@@ -16,10 +16,10 @@ export interface InvitationActionsProps {
 }
 
 const resultText = {
-  accepted: "邀请已接受，正在进入你的工作空间。",
-  draft: "邀请已接受。公司仍在等待平台启用，启用后即可进入工作空间。",
-  unavailable: "邀请已接受。暂时无法加载工作空间，请稍后再查看。",
-  declined: "已拒绝该邀请。你仍可返回等待页查看其他邀请。",
+  accepted: "邀请已接受，正在打开工作区。",
+  draft: "邀请已接受。公司仍在等待平台启用，启用后即可进入工作区。",
+  unavailable: "邀请已接受。暂时无法加载工作区，请稍后再查看。",
+  declined: "已拒绝该邀请。如需加入，请联系公司管理员重新邀请。",
 };
 
 export function InvitationActions({
@@ -91,7 +91,7 @@ export function InvitationActions({
           <Link href="/waiting">返回我的邀请</Link>
         ) : null}
         {result === "unavailable" ? (
-          <Link href="/workspaces">查看工作空间</Link>
+          <Link href="/workspaces">查看工作区</Link>
         ) : null}
       </div>
     );
@@ -118,11 +118,16 @@ export function InvitationActions({
           disabled={disabled}
           onConfirm={() => void decline()}
         >
-          <Button danger disabled={disabled} loading={pendingAction === "decline"}>
+          <Button
+            danger
+            disabled={disabled}
+            loading={pendingAction === "decline"}
+          >
             拒绝邀请
           </Button>
         </Popconfirm>
       </Space>
+      <Link href="/waiting">返回公司邀请</Link>
     </div>
   );
 }
