@@ -151,6 +151,53 @@ describe("InvitationDetail", () => {
     await waitFor(() => {
       expect(onNavigate).toHaveBeenCalledWith("/workspace/northwind");
     });
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("allows retry when accepting the invitation itself fails", async () => {
+    const api = createApi();
+    vi.mocked(api.accept).mockRejectedValueOnce(new Error("接受邀请失败"));
+    render(
+      <InvitationDetail
+        invitation={pendingInvitation}
+        api={api}
+        onNavigate={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "接受邀请" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("接受邀请失败");
+    expect(api.listWorkspaces).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "拒绝邀请" })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: /接受邀请/ }));
+    expect(await screen.findByText(/邀请已接受/)).toBeInTheDocument();
+  });
+
+  it("keeps acceptance final if the workspace lookup fails", async () => {
+    const api = createApi();
+    vi.mocked(api.listWorkspaces).mockRejectedValue(new Error("查询失败"));
+    const onNavigate = vi.fn();
+    render(
+      <InvitationDetail
+        invitation={pendingInvitation}
+        api={api}
+        onNavigate={onNavigate}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "接受邀请" }));
+
+    expect(await screen.findByText(/暂时无法加载工作空间/)).toHaveTextContent(
+      "邀请已接受",
+    );
+    expect(screen.getByRole("link", { name: "查看工作空间" })).toHaveAttribute(
+      "href",
+      "/workspaces",
+    );
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(onNavigate).not.toHaveBeenCalled();
   });
 
   it("tells the invitee to wait for platform enablement when the company is still a draft", async () => {
@@ -193,6 +240,9 @@ describe("InvitationDetail", () => {
 
     await waitFor(() => expect(api.decline).toHaveBeenCalledWith(pendingInvitation.id));
     expect(await screen.findByText(/已拒绝该邀请/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /接受邀请|拒绝邀请/ }),
+    ).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "返回我的邀请" })).toHaveAttribute("href", "/waiting");
   });
 });
