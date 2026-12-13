@@ -251,6 +251,7 @@ function capitalize(value: string) {
 function RecentTenants({ tenants }: { tenants: PlatformTenantPage }) {
   const router = useRouter();
   const rows = tenants.items.slice(0, 8);
+  const detailHref = (id: string) => `/platform/tenants/${id}?from=overview`;
 
   return (
     <DataPanel ariaLabel="最近创建的公司" className={styles.section}>
@@ -275,11 +276,11 @@ function RecentTenants({ tenants }: { tenants: PlatformTenantPage }) {
             {rows.map((tenant) => (
               <tr
                 key={tenant.id}
-                onClick={() => router.push(`/platform/tenants/${tenant.id}`)}
+                onClick={() => router.push(detailHref(tenant.id))}
               >
                 <td>
                   <Link
-                    href={`/platform/tenants/${tenant.id}`}
+                    href={detailHref(tenant.id)}
                     className={styles.nameLink}
                     onClick={(event) => event.stopPropagation()}
                   >

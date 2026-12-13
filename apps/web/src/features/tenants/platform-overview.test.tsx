@@ -54,6 +54,14 @@ describe("PlatformOverview", () => {
       "/platform/tenants",
     );
     expect(screen.getAllByRole("row")).toHaveLength(9); // header + 8
+    expect(screen.getByRole("link", { name: "公司 1" })).toHaveAttribute(
+      "href",
+      "/platform/tenants/tenant-1?from=overview",
+    );
+    expect(screen.getByRole("link", { name: /2 家草稿公司/ })).toHaveAttribute(
+      "href",
+      "/platform/tenants?status=DRAFT",
+    );
     expect(screen.queryByText("今日新增记录")).not.toBeInTheDocument();
     expect(
       screen.getByRole("region", { name: "最近创建的公司" }),
