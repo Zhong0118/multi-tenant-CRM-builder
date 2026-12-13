@@ -9,6 +9,7 @@ import {
   resolveListOwner,
   resolveRecordReadPredicate,
   resolveStoredViewInput,
+  type RecordListScope,
   type RecordViewQueryInput,
 } from './record-list-query';
 import { Inject, Injectable } from '@nestjs/common';
@@ -105,6 +106,7 @@ export interface RecordPageResponse {
 
 export interface RecordAggregateInput {
   viewId?: string;
+  within?: RecordListScope;
   filters?: Record<string, unknown>;
   aggregation: 'COUNT' | 'SUM' | 'AVG';
   valueFieldKey?: string;
@@ -191,7 +193,11 @@ export class RecordsService {
   async list(
     context: TenantContext,
     objectCode: string,
-    request: RecordViewQueryInput & { page: number; limit: number },
+    request: RecordViewQueryInput & {
+      page: number;
+      limit: number;
+      within?: RecordListScope;
+    },
   ): Promise<RecordPageResponse> {
     let resolved = await this.publishedObjects.resolveRuntimeSchema(
       context,
@@ -213,6 +219,7 @@ export class RecordsService {
           input,
           this.clock(),
           timeZone,
+          request.within,
         )),
         page,
         limit,
@@ -227,7 +234,8 @@ export class RecordsService {
       const latest = await store.latestActivities(activityRecordIds);
       const activityVisible = new Set(activityRecordIds);
       let poolCounts: PoolStageCounts | undefined;
-      if (resolved.poolEnabled) {
+      // Pool badges deliberately span other stages. A scoped read must only return its matches.
+      if (resolved.poolEnabled && !request.within) {
         // A pool page has no owner restriction. Reconstruct the caller's private
         // scope before including badges for owned and legacy records.
         const privateOwner = query.inPublicPool
@@ -310,6 +318,8 @@ export class RecordsService {
           filters: input.filters ? JSON.stringify(input.filters) : undefined,
         },
         this.clock(),
+        undefined,
+        input.within,
       );
       const result = await store.aggregateRecords({
         ...predicate,

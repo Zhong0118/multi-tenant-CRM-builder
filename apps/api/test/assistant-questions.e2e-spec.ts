@@ -115,12 +115,21 @@ describe('assistant question lifecycle under current CRM permissions', () => {
     ).toMatchObject({ state: 'SUPERSEDED', answer: null });
   });
   it('revalidates the anchored list draft and the saved answer when retrying a failed continuation', async () => {
-    const page = await q.resolvePage(actor, { objectCode: 'leads' });
     const draft = {
       version: 1 as const,
       match: 'all' as const,
       conditions: [],
     };
+    const hint = {
+      objectCode: 'leads',
+      appliedList: {
+        search: '线索',
+        scope: 'mine' as const,
+        filterRule: draft,
+      },
+    };
+    const page = await q.resolvePage(actor, hint);
+    expect(page).toMatchObject(hint);
     const t = await c.beginTurn(actor, { content: '帮我筛选' });
     const card = await q.open(
       actor,
@@ -133,7 +142,19 @@ describe('assistant question lifecycle under current CRM permissions', () => {
       kind: 'choose_option' as const,
       otherText: '找我负责的客户',
     };
-    const run = await q.resume(actor, t.conversationId, card!.questionId, pick);
+    await expect(
+      q.resume(actor, t.conversationId, card!.questionId, pick, {
+        ...hint,
+        appliedList: { ...hint.appliedList, search: '另一批' },
+      }),
+    ).rejects.toMatchObject({ code: 'AI_TURN_NOT_RETRYABLE' });
+    const run = await q.resume(
+      actor,
+      t.conversationId,
+      card!.questionId,
+      pick,
+      hint,
+    );
     expect(run).toMatchObject({
       page,
       filterDraft: draft,
@@ -145,7 +166,10 @@ describe('assistant question lifecycle under current CRM permissions', () => {
       content: '',
       providerAttempt: 2,
     });
-    const retry = await q.retryAnswer(actor, t.turnId);
+    await expect(
+      q.retryAnswer(actor, t.turnId, { objectCode: 'leads' }),
+    ).rejects.toMatchObject({ code: 'AI_TURN_NOT_RETRYABLE' });
+    const retry = await q.retryAnswer(actor, t.turnId, hint);
     expect(retry).toMatchObject({
       page,
       filterDraft: draft,

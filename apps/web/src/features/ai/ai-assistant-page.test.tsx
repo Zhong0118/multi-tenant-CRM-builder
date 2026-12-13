@@ -1672,6 +1672,49 @@ it("previews clarification choices without applying a list filter", async () => 
   expect(screen.getByRole("button", { name: "在表格中应用" })).toBeEnabled();
 });
 
+it("shows the list count locally and keeps an unsaved filter separate from the applied query", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const hint = {
+    objectCode: "customers",
+    appliedList: {
+      search: "续约",
+      scope: "mine" as const,
+      filterRule: { version: 1 as const, match: "all" as const, conditions: [] },
+    },
+  };
+  const filterDraft = {
+    version: 1 as const,
+    match: "any" as const,
+    conditions: [{ fieldKey: "name", operator: "contains" as const, value: "待确认" }],
+  };
+  const select = vi.fn();
+  render(
+    <QueryClientProvider client={client}>
+      <AiAssistantPage
+        tenantCode="northwind"
+        memberId="sales"
+        businessObjects={[]}
+        panel={{
+          page: { hint, label: "客户 · 我的记录", filterDraft },
+          listTotal: 0,
+          select,
+          close: vi.fn(),
+        }}
+      />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByText("客户 · 我的记录 · 0 条")).toBeVisible();
+  expect(mocks.streamTurn).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "统计金额" } });
+  fireEvent.click(screen.getByRole("button", { name: "发送" }));
+  expect(mocks.streamTurn).toHaveBeenCalledWith(
+    "northwind",
+    { conversationId: undefined, content: "统计金额", context: hint, filterDraft },
+    expect.any(AbortSignal),
+  );
+  await waitFor(() => expect(select).toHaveBeenCalledWith("c1"));
+});
+
 it("removes both the current record and its prompt shortcuts before the next send", async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },

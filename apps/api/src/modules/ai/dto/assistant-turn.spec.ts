@@ -1,8 +1,51 @@
-import { parseAssistantTurn as parse } from './ai-turn.dto';
+import {
+  parseAssistantRetry,
+  parseAssistantTurn as parse,
+} from './ai-turn.dto';
 
 const id = '4ae1001a-3a78-4b45-9013-1b20143688ea';
 
 describe('assistant turn protocol', () => {
+  it('separates applied list constraints from the draft and rejects unsupported scope overrides', () => {
+    const appliedList = {
+      scope: 'mine',
+      search: '设备',
+      filterRule: { version: 1, match: 'all', conditions: [] },
+    };
+    const start = {
+      content: '统计当前列表',
+      context: { objectCode: 'leads', viewId: id, appliedList },
+      filterDraft: {
+        version: 1,
+        match: 'any',
+        conditions: [{ fieldKey: 'name', operator: 'contains', value: '制造' }],
+      },
+    };
+    expect(parse(start)).toEqual(start);
+    const retry = { context: start.context, filterDraft: start.filterDraft };
+    expect(parseAssistantRetry(retry)).toEqual(retry);
+    expect(parseAssistantRetry(undefined)).toEqual({});
+    expect(() => parseAssistantRetry(start)).toThrow();
+    for (const extra of [
+      { memberId: id },
+      { scope: 'any' },
+      { filterRule: {} },
+      { search: 'x'.repeat(301) },
+    ]) {
+      expect(() =>
+        parse({
+          ...start,
+          context: {
+            ...start.context,
+            appliedList: { ...appliedList, ...extra },
+          },
+        }),
+      ).toThrow();
+    }
+    expect(() =>
+      parse({ ...start, context: { ...start.context, recordId: id } }),
+    ).toThrow();
+  });
   it('preserves a start hint and accepts explicit answers', () => {
     const start = {
       content: '你好',

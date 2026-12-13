@@ -66,13 +66,16 @@ export interface AiMessagePage {
   nextBefore?: string;
 }
 
+export interface AiTurnPage {
+  context?: AssistantPageHint;
+  filterDraft?: FilterRule;
+}
+
 export type AiStreamTurnInput =
-  | {
+  | (AiTurnPage & {
       conversationId?: string;
       content: string;
-      context?: AssistantPageHint;
-      filterDraft?: FilterRule;
-    }
+    })
   | {
       conversationId: string;
       answer: { questionId: string; value: AssistantAnswerValue };

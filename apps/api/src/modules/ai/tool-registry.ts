@@ -5,6 +5,7 @@ import { FollowUpsService } from '../follow-ups/follow-ups.service';
 import { PublishedObjectService } from '../objects/published-object.service';
 import { RecordsService } from '../records/records.service';
 import type { AiProviderTool } from './ai-provider';
+import type { ResolvedAssistantPage } from './assistant-question-data';
 import {
   defaultAiToolCallbacks,
   wrapAiReadTool,
@@ -47,6 +48,7 @@ export class AiToolRegistry {
   forActor(
     context: TenantContext,
     callbacks: Partial<AiToolCallbacks> = {},
+    page?: ResolvedAssistantPage,
   ): AiProviderTool[] {
     const resolved: AiToolCallbacks = {
       ...defaultAiToolCallbacks(),
@@ -55,9 +57,9 @@ export class AiToolRegistry {
     return [
       createListObjectsTool(this.publishedObjects, context),
       createDescribeObjectTool(this.publishedObjects, context),
-      createSearchRecordsTool(this.records, context),
+      createSearchRecordsTool(this.records, context, page),
       createGetRecordTool(this.records, context),
-      createAggregateRecordsTool(this.records, context),
+      createAggregateRecordsTool(this.records, context, page),
       createListActivitiesTool(this.records, context),
       createListFollowupsTool(this.followUps, context),
     ].map((tool) => wrapAiReadTool(tool, resolved));

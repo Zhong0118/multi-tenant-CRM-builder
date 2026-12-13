@@ -10809,6 +10809,25 @@ export interface operations {
           | {
               content: string;
               context?: {
+                appliedList?: {
+                  filterRule: {
+                    [key: string]: unknown;
+                  };
+                  ownerMemberId?: string | "unassigned";
+                  /** @enum {string} */
+                  poolQuality?: "INVALID" | "DUPLICATE" | "LOST";
+                  /** @enum {string} */
+                  poolStage?:
+                    | "LEAD_POOL"
+                    | "CUSTOMER_POOL"
+                    | "PENDING_CONTACT"
+                    | "FOLLOWING"
+                    | "PROTECTED"
+                    | "LEGACY";
+                  /** @enum {string} */
+                  scope?: "mine" | "pool" | "group" | "all";
+                  search?: string;
+                };
                 objectCode: string;
                 /** Format: uuid */
                 recordId?: string;
@@ -10854,6 +10873,25 @@ export interface operations {
                     };
               };
               context?: {
+                appliedList?: {
+                  filterRule: {
+                    [key: string]: unknown;
+                  };
+                  ownerMemberId?: string | "unassigned";
+                  /** @enum {string} */
+                  poolQuality?: "INVALID" | "DUPLICATE" | "LOST";
+                  /** @enum {string} */
+                  poolStage?:
+                    | "LEAD_POOL"
+                    | "CUSTOMER_POOL"
+                    | "PENDING_CONTACT"
+                    | "FOLLOWING"
+                    | "PROTECTED"
+                    | "LEGACY";
+                  /** @enum {string} */
+                  scope?: "mine" | "pool" | "group" | "all";
+                  search?: string;
+                };
                 objectCode: string;
                 /** Format: uuid */
                 recordId?: string;
@@ -10911,7 +10949,39 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": {
+          context?: {
+            appliedList?: {
+              filterRule: {
+                [key: string]: unknown;
+              };
+              ownerMemberId?: string | "unassigned";
+              /** @enum {string} */
+              poolQuality?: "INVALID" | "DUPLICATE" | "LOST";
+              /** @enum {string} */
+              poolStage?:
+                | "LEAD_POOL"
+                | "CUSTOMER_POOL"
+                | "PENDING_CONTACT"
+                | "FOLLOWING"
+                | "PROTECTED"
+                | "LEGACY";
+              /** @enum {string} */
+              scope?: "mine" | "pool" | "group" | "all";
+              search?: string;
+            };
+            objectCode: string;
+            /** Format: uuid */
+            recordId?: string;
+            /** Format: uuid */
+            viewId?: string;
+          };
+          filterDraft?: unknown;
+        };
+      };
+    };
     responses: {
       /** @description AI turn retry SSE stream */
       200: {

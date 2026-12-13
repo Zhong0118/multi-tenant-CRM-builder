@@ -6,7 +6,7 @@ import { ArrowLeftOutlined, EditOutlined } from "@ant-design/icons";
 import { AiSparkIcon } from "@/components/icons/ai-spark-icon";
 import { Button, Drawer, Space } from "antd";
 import { useEffect, useRef, useState } from "react";
-import type { FilterRule } from "@crm/contracts";
+import type { AssistantPageHint, FilterRule } from "@crm/contracts";
 import type { AssistantPageContext } from "./assistant-commands";
 import { useEditorDraft } from "./assistant-filter-draft";
 import {
@@ -30,6 +30,8 @@ interface PanelProps {
   recordTitle?: string;
   viewId?: string;
   viewName?: string;
+  appliedList?: AssistantPageHint["appliedList"];
+  listTotal?: number;
   rule?: FilterRule;
   onApply?: (rule: FilterRule) => void;
   describeRule?: (rule: FilterRule) => string;
@@ -119,14 +121,23 @@ function AvailableAssistantPanel(
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setOpen(true);
   }, [conversationId]);
+  const scope = props.appliedList?.scope;
+  const listLabel = scope
+    ? { mine: "我的记录", group: "本组记录", pool: "公共池", all: "当前列表" }[
+        scope
+      ]
+    : props.appliedList
+      ? "当前列表"
+      : viewName;
   const page: AssistantPageContext = {
     hint: {
       objectCode,
       ...(recordId ? { recordId } : {}),
       ...(viewId ? { viewId } : {}),
+      ...(props.appliedList && { appliedList: props.appliedList }),
     },
     objectName,
-    label: [objectName, recordTitle ?? viewName].filter(Boolean).join(" · "),
+    label: [objectName, recordTitle ?? listLabel].filter(Boolean).join(" · "),
     filterDraft: snapshot ?? rule,
     applyFilter: onApply,
     describeRule,
@@ -195,6 +206,7 @@ function AvailableAssistantPanel(
             businessObjects={[]}
             panel={{
               page,
+              listTotal: props.listTotal,
               conversationId,
               select: (id) => writeAssistantSession(activeKey, id),
               close: () => setOpen(false),
@@ -220,18 +232,27 @@ export function ListAssistantButton({
   ready,
   filter,
   ...props
-}: Pick<PanelProps, "tenantCode" | "memberId" | "objectCode" | "objectName"> & {
+}: Pick<
+  PanelProps,
+  | "tenantCode"
+  | "memberId"
+  | "objectCode"
+  | "objectName"
+  | "appliedList"
+  | "listTotal"
+> & {
   view?: { id: string; name: string };
   ready: boolean;
   filter: RecordFilterPanelProps;
 }) {
+  if (!ready) return null;
   return (
     <AssistantPanelButton
       {...props}
       viewId={view?.id}
       viewName={view?.name}
       rule={filter.rule}
-      onApply={ready ? filter.onApply : undefined}
+      onApply={filter.onApply}
       describeRule={(rule) => describeRecordFilter(rule, filter)}
     />
   );

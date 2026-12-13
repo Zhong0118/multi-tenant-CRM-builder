@@ -25,6 +25,7 @@ import type {
   AiPublicStreamEvent,
   AiSourceSummary,
   AiStreamTurnInput,
+  AiTurnPage,
   AiToolSummary,
 } from "./ai-types";
 
@@ -183,10 +184,11 @@ export const aiApi = {
     tenantCode: string,
     turnId: string,
     signal: AbortSignal,
+    page?: AiTurnPage,
   ): AsyncIterable<AiPublicStreamEvent> {
     return readSse(
       `${browserApiOrigin()}/api/v1/workspaces/${encodeURIComponent(tenantCode)}/ai/turns/${encodeURIComponent(turnId)}/retry`,
-      { method: "POST", signal },
+      { method: "POST", signal, ...(page && { body: JSON.stringify(page) }) },
     );
   },
 };

@@ -143,7 +143,7 @@ export async function createAssistantTurnTools(
     },
   };
   const collector = new ProposalCollector();
-  const tools = registry.forActor(context, readCallbacks);
+  const tools = registry.forActor(context, readCallbacks, page);
   let historicalTargets: Promise<Set<string>> | undefined;
   if (canPropose && options.features.includes('write_proposal'))
     tools.push({

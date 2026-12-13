@@ -48,6 +48,8 @@
 | files → attachments | 公司资料按版本和生效范围选择，个人文件仅本人，表和记录附件另查实时授权。元数据与磁盘原件都要恢复。历史数据库原件与磁盘文件可同时存在 |
 | AI、电话与通知 | AI 在功能开关、用量和用户权限下生成候选，确认前重验并复用领域命令。电话接口校验绑定、套餐和号码字段，回调单独认证并按已有呼叫核对。通知按收件人查询，跳转时重验目标。测试使用假供应商或受控回调，不能代替外部送达、计费和可用性验收 |
 
+列表助手在提问和重试时使用 `context.viewId` 标识保存视图，手动改变条件后用 `context.appliedList` 表达已生效的完整条件。`filterDraft` 仅供预览。服务端在租户事务内重新核对视图、字段和成员权限。[搜索与聚合工具](../apps/api/src/modules/ai/tools/list-scope.ts)将同表的模型条件与列表条件交给[记录查询](../apps/api/src/modules/records/record-list-query.ts)分别编译，取交集。模型不能替换关联的视图。客户端传入的页面信息不授予权限。
+
 表内的测试短名对应 [API E2E](../apps/api/test/)。RLS、触发器、并发和不可变性另见[数据库集成](../packages/database/test/integration/)。
 
 ## 维护入口

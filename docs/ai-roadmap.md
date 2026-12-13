@@ -26,7 +26,10 @@
 
 ## 第一阶段的开发批次
 
-**当前进度**　1A 已在本地隔离库复验，尚未上线。[筛选测试](../apps/api/test/filter-preview.e2e-spec.ts)确认停止后不会发出预览卡。[沟通测试](../apps/api/test/communication-drafts.e2e-spec.ts)覆盖迟到结果、迟到异常和无响应，原请求均可立即重试。测试使用模拟供应商，实际扣费待 1D 核对。下一批为 1B。
+**当前进度**　1A、1B 已在本地隔离库复验，尚未上线。下一批为 1C。测试使用合成数据和模拟供应商，真实模型选用工具的准确性、措辞和实际扣费待 1D 核对。
+
+- 1A 的[筛选测试](../apps/api/test/filter-preview.e2e-spec.ts)确认停止后不会发出预览卡。[沟通测试](../apps/api/test/communication-drafts.e2e-spec.ts)覆盖迟到结果、迟到异常和无响应，原请求均可立即重试。
+- 1B 用[保存视图](../apps/api/test/record-views.e2e-spec.ts)核对本人空列表、追加条件与视图归档。通过[列表与工具查询](../apps/api/test/record-filter.e2e-spec.ts)核对超时重试、金额精度、明细与隐藏字段。[小组成员调整](../apps/api/test/member-group-access.e2e-spec.ts)后原查询从 3 条变为 2 条，撤销组长权限后拒绝查询。[澄清问题](../apps/api/test/assistant-questions.e2e-spec.ts)切换条件后需要重问。
 
 | 顺序 | 需要核对的风险 | 完成条件 |
 | --- | --- | --- |

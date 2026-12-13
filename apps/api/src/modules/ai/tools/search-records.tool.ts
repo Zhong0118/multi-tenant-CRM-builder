@@ -1,4 +1,5 @@
 import {
+  type AssistantPageHint,
   FILTER_FIELD_OPERATORS,
   FILTER_OPERATORS,
   RELATIVE_DATE_PRESETS,
@@ -8,6 +9,7 @@ import { z } from 'zod';
 import type { TenantContext } from '../../../common/tenancy/tenant-context';
 import type { RecordsService } from '../../records/records.service';
 import type { AiProviderTool } from '../ai-provider';
+import { listScope } from './list-scope';
 
 const words = new Intl.Segmenter('zh', { granularity: 'word' });
 
@@ -44,6 +46,7 @@ export const searchRecordsInput = z
 export function createSearchRecordsTool(
   records: RecordsService,
   context: TenantContext,
+  page?: AssistantPageHint,
 ): AiProviderTool {
   return {
     name: 'search_records',
@@ -53,11 +56,12 @@ export function createSearchRecordsTool(
     inputSchema: searchRecordsInput,
     async execute(input) {
       const parsed = searchRecordsInput.parse(input);
+      const within = listScope(page, parsed);
       const result = await records.list(context, parsed.objectCode, {
         page: parsed.page,
         limit: parsed.limit,
         search: parsed.query,
-        ...(parsed.viewId ? { viewId: parsed.viewId } : {}),
+        ...(within && { within }),
         filters: parsed.filters ? JSON.stringify(parsed.filters) : undefined,
         sort: parsed.sort,
         direction: parsed.direction,

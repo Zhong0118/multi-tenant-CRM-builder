@@ -65,6 +65,7 @@ export function AiAssistantPage({
   memberId?: string;
   panel?: {
     page: AssistantPageContext;
+    listTotal?: number;
     conversationId?: string;
     select: (id?: string) => void;
     close: () => void;
@@ -282,6 +283,12 @@ export function AiAssistantPage({
     return result;
   }
 
+  const turnPage = bound && {
+    context: bound.hint,
+    ...(bound.filterDraft &&
+      !bound.hint.recordId && { filterDraft: bound.filterDraft }),
+  };
+
   function send(content = state.draft) {
     const text = content.trim();
     if (!canSend || !text || requestBusy()) return;
@@ -293,11 +300,7 @@ export function AiAssistantPage({
         {
           conversationId,
           content: text,
-          ...(bound && {
-            context: bound.hint,
-            ...(bound.filterDraft &&
-              !bound.hint.recordId && { filterDraft: bound.filterDraft }),
-          }),
+          ...turnPage,
         },
         signal,
       ),
@@ -355,7 +358,11 @@ export function AiAssistantPage({
       previous ? { turnId, fingerprint: rowFingerprint(previous) } : null,
     );
     dispatch({ type: "beginRetryTurn", turnId });
-    startTurn((signal) => aiApi.retryTurn(tenantCode, turnId, signal));
+    startTurn((signal) =>
+      turnPage
+        ? aiApi.retryTurn(tenantCode, turnId, signal, turnPage)
+        : aiApi.retryTurn(tenantCode, turnId, signal),
+    );
   }
 
   const rename = useMutation({
@@ -632,6 +639,7 @@ export function AiAssistantPage({
                 <span className={panelStyles.contextTag}>
                   <LinkOutlined aria-hidden />
                   {page.label}
+                  {panel?.listTotal !== undefined && ` · ${panel.listTotal.toLocaleString("zh-CN")} 条`}
                   <Button
                     type="text"
                     size="small"

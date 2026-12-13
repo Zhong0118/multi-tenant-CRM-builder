@@ -254,6 +254,7 @@ export class AssistantQuestionsService {
             objectCode: page.objectCode,
             ...(page.recordId ? { recordId: page.recordId } : {}),
             ...(page.viewId ? { viewId: page.viewId } : {}),
+            ...(page.appliedList ? { appliedList: page.appliedList } : {}),
           };
           await readPage(db, actor, def.anchor);
           if (!page.recordId && filterDraft) def.filterDraft = filterDraft;
@@ -298,6 +299,7 @@ export class AssistantQuestionsService {
     conversationId: string,
     id: string,
     raw: AssistantAnswerValue,
+    currentPage?: AssistantPageHint,
   ): Promise<ResumeResult> {
     const parsed = answerSchema.safeParse(raw);
     if (!parsed.success) return invalid();
@@ -365,6 +367,12 @@ export class AssistantQuestionsService {
           ?.revision;
         let page: ResolvedAssistantPage | undefined;
         if (def.anchor) {
+          if (
+            (currentPage || def.anchor.appliedList || def.anchor.viewId) &&
+            !def.anchor.recordId &&
+            !isDeepStrictEqual(def.anchor, currentPage)
+          )
+            return conflict();
           page = await visible(() => readPage(db, actor, def.anchor!));
           if (!page) return conflict();
         }
@@ -452,6 +460,7 @@ export class AssistantQuestionsService {
   async retryAnswer(
     actor: TenantContext,
     turnId: string,
+    currentPage?: AssistantPageHint,
   ): Promise<ResumeResult | undefined> {
     const latest = await this.records.withTenantTransaction(actor, ({ tx }) =>
       tx.aiQuestion.findFirst({
@@ -466,6 +475,7 @@ export class AssistantQuestionsService {
       latest.conversationId,
       latest.id,
       latest.answer as AssistantAnswerValue,
+      currentPage,
     );
   }
   cancel(actor: TenantContext, conversationId: string, id: string) {

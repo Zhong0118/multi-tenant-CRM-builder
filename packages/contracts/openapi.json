@@ -19481,6 +19481,53 @@
                       "context": {
                         "additionalProperties": false,
                         "properties": {
+                          "appliedList": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "filterRule": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              },
+                              "ownerMemberId": {
+                                "anyOf": [
+                                  {
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "enum": ["unassigned"],
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "poolQuality": {
+                                "enum": ["INVALID", "DUPLICATE", "LOST"],
+                                "type": "string"
+                              },
+                              "poolStage": {
+                                "enum": [
+                                  "LEAD_POOL",
+                                  "CUSTOMER_POOL",
+                                  "PENDING_CONTACT",
+                                  "FOLLOWING",
+                                  "PROTECTED",
+                                  "LEGACY"
+                                ],
+                                "type": "string"
+                              },
+                              "scope": {
+                                "enum": ["mine", "pool", "group", "all"],
+                                "type": "string"
+                              },
+                              "search": {
+                                "maxLength": 300,
+                                "type": "string"
+                              }
+                            },
+                            "required": ["filterRule"],
+                            "type": "object"
+                          },
                           "objectCode": {
                             "maxLength": 64,
                             "pattern": "\\S",
@@ -19612,6 +19659,53 @@
                       "context": {
                         "additionalProperties": false,
                         "properties": {
+                          "appliedList": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "filterRule": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              },
+                              "ownerMemberId": {
+                                "anyOf": [
+                                  {
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "enum": ["unassigned"],
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "poolQuality": {
+                                "enum": ["INVALID", "DUPLICATE", "LOST"],
+                                "type": "string"
+                              },
+                              "poolStage": {
+                                "enum": [
+                                  "LEAD_POOL",
+                                  "CUSTOMER_POOL",
+                                  "PENDING_CONTACT",
+                                  "FOLLOWING",
+                                  "PROTECTED",
+                                  "LEGACY"
+                                ],
+                                "type": "string"
+                              },
+                              "scope": {
+                                "enum": ["mine", "pool", "group", "all"],
+                                "type": "string"
+                              },
+                              "search": {
+                                "maxLength": 300,
+                                "type": "string"
+                              }
+                            },
+                            "required": ["filterRule"],
+                            "type": "object"
+                          },
                           "objectCode": {
                             "maxLength": 64,
                             "pattern": "\\S",
@@ -19733,6 +19827,89 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "context": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "appliedList": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "filterRule": {
+                            "additionalProperties": {},
+                            "type": "object"
+                          },
+                          "ownerMemberId": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
+                              {
+                                "enum": ["unassigned"],
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "poolQuality": {
+                            "enum": ["INVALID", "DUPLICATE", "LOST"],
+                            "type": "string"
+                          },
+                          "poolStage": {
+                            "enum": [
+                              "LEAD_POOL",
+                              "CUSTOMER_POOL",
+                              "PENDING_CONTACT",
+                              "FOLLOWING",
+                              "PROTECTED",
+                              "LEGACY"
+                            ],
+                            "type": "string"
+                          },
+                          "scope": {
+                            "enum": ["mine", "pool", "group", "all"],
+                            "type": "string"
+                          },
+                          "search": {
+                            "maxLength": 300,
+                            "type": "string"
+                          }
+                        },
+                        "required": ["filterRule"],
+                        "type": "object"
+                      },
+                      "objectCode": {
+                        "maxLength": 64,
+                        "pattern": "\\S",
+                        "type": "string"
+                      },
+                      "recordId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "viewId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      }
+                    },
+                    "required": ["objectCode"],
+                    "type": "object"
+                  },
+                  "filterDraft": {}
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
             "description": "AI turn retry SSE stream"
