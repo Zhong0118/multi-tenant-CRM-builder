@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { IMPORTED_LEADS, POOL_LEADS, type Lead } from "./demo-data";
+import { POOL_LEADS, type Lead, type NewTask } from "./demo-data";
 import styles from "./demo.module.css";
 
 /* The staged pool as the product runs it: claiming starts a 24-hour contact
@@ -41,24 +41,27 @@ interface Entry {
   stage: Stage;
   claimedAt?: number;
   misses: number;
+  scheduled?: boolean;
 }
 
 export function PoolScenario({
   onTouch,
   importedToPool,
+  onOpenFollowUps,
+  onSchedule,
   tab,
   onStageChange,
 }: {
   onTouch: () => void;
-  importedToPool: boolean;
+  importedToPool: Lead[];
+  onOpenFollowUps: () => void;
+  onSchedule: (task: NewTask) => void;
   tab: Stage;
   onStageChange: (stage: Stage) => void;
 }) {
   const leads: (Lead & { fresh?: boolean })[] = [
+    ...importedToPool.map((lead) => ({ ...lead, fresh: true })),
     ...POOL_LEADS,
-    ...(importedToPool
-      ? IMPORTED_LEADS.map((lead) => ({ ...lead, fresh: true }))
-      : []),
   ];
   const [entries, setEntries] = useState<Record<string, Entry>>({});
   const stageButtons = useRef<Partial<Record<Stage, HTMLButtonElement | null>>>(
@@ -174,6 +177,7 @@ export function PoolScenario({
                     </span>
                   ) : null}
                 </small>
+                {lead.note && <small>客户备注 · {lead.note}</small>}
               </span>
               {tab === "pool" ? (
                 <button
@@ -241,8 +245,34 @@ export function PoolScenario({
                   </span>
                 </span>
               ) : (
-                <span className={styles.chip} data-tone="ok">
-                  跟进期限 30 天
+                <span className={styles.rowActions}>
+                  <span className={styles.chip} data-tone="ok">
+                    跟进期限 30 天
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.small}
+                    aria-label={
+                      (current.scheduled ? "查看跟进：" : "明天回访：") +
+                      lead.name
+                    }
+                    onClick={() => {
+                      if (!current.scheduled) {
+                        onSchedule({
+                          record: lead.name,
+                          what: "回访采购需求",
+                          when: "明天 14:00",
+                          bucket: "week",
+                          tomorrow: true,
+                        });
+                        update(lead.name, { scheduled: true });
+                        onTouch();
+                      }
+                      onOpenFollowUps();
+                    }}
+                  >
+                    {current.scheduled ? "查看跟进" : "安排明天回访"}
+                  </button>
                 </span>
               )}
             </li>

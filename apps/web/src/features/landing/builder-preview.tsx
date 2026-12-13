@@ -30,7 +30,7 @@ const PLANS = {
   ],
 } satisfies Record<Example["label"], [string, string, string, string][]>;
 
-export function BuilderPreview() {
+export function BuilderPreview({ onTouch }: { onTouch?: () => void } = {}) {
   const [selected, setSelected] = useState<Example>(TABLE_BUILDER_EXAMPLES[0]);
 
   return (
@@ -46,7 +46,10 @@ export function BuilderPreview() {
             key={example.label}
             type="button"
             aria-pressed={selected === example}
-            onClick={() => setSelected(example)}
+            onClick={() => {
+              setSelected(example);
+              onTouch?.();
+            }}
           >
             {example.label}
           </button>

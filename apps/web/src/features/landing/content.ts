@@ -3,11 +3,11 @@ export const PUBLIC_ORIGIN = "https://crm.baijiehub.com";
 export const COMPANY = "山东百杰网络科技有限公司";
 
 export const NAV_LINKS = [
-  { href: "#product", label: "产品" },
+  { href: "#scenarios", label: "产品演示" },
   { href: "#tables", label: "业务表" },
-  { href: "#ai", label: "AI 助手" },
+  { href: "#intelligence", label: "AI 助手" },
   { href: "#journey", label: "业务流程" },
-  { href: "#scenarios", label: "使用场景" },
+  { href: "#product", label: "工作区实景" },
   { href: "#start", label: "如何开通" },
   { href: "#faq", label: "常见问题" },
 ] as const;
@@ -41,7 +41,7 @@ export const FAQ = [
   },
   {
     q: "能从销售金额查到具体商机吗？",
-    a: "在数据分析里打开支持查看明细的指标，就能按相同时段和筛选条件逐页核对记录。每页都会重新校验当前权限。只有跟随所选时段的指标可以对比上期。",
+    a: "在数据分析里点击商机阶段，或打开支持查看明细的指标，就能按相同时段和筛选条件逐页核对记录。每页都会重新校验当前权限。只有跟随所选时段的指标可以对比上期。",
   },
   {
     q: "换一套销售流程，需要重新开发吗？",

@@ -63,6 +63,7 @@ export interface Lead {
   name: string;
   contact: string;
   source: string;
+  note?: string;
 }
 
 /* Already in the 客户 table's lead pool before the import. */
@@ -71,19 +72,25 @@ export const POOL_LEADS: Lead[] = [
   { name: "城东社区医院", contact: "刘主任", source: "转介绍" },
 ];
 
-/* The spreadsheet the admin imports in the first scenario. Row 3 is missing
+/* The spreadsheet the admin imports in the first scenario. Row 4 is missing
    its required name until the visitor fills it in. */
-export const IMPORT_ROWS: Lead[] = [
-  { name: "启明设计事务所", contact: "陈总", source: "展会" },
-  { name: "青禾幼儿园", contact: "孙园长", source: "电话咨询" },
-  { name: "", contact: "赵经理", source: "展会" },
+export const IMPORT_ROWS = [
+  {
+    name: "启明设计事务所",
+    contact: "陈总",
+    source: "展会",
+    note: "会议桌先看样品",
+  },
+  {
+    name: "青禾幼儿园",
+    contact: "孙园长",
+    source: "电话咨询",
+    note: "储物柜要圆角",
+  },
+  { name: "", contact: "赵经理", source: "展会", note: "办公区需要量尺" },
 ];
 
 export const IMPORT_FIX = "北岸物业服务中心";
-
-export const IMPORTED_LEADS: Lead[] = IMPORT_ROWS.map((row) =>
-  row.name ? row : { ...row, name: IMPORT_FIX },
-);
 
 /* The demo closes on Friday, 26 June 2026. All six visible opportunities
    have an expected close date in June. Never use the visitor's clock. */

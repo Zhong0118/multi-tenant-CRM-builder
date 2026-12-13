@@ -7,6 +7,23 @@
   max-width: var(--container);
   margin-inline: auto;
 }
+.journey a {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  color: white;
+  min-height: 40px;
+  font-size: 14px;
+  margin-top: 12px;
+}
+.journey a:hover {
+  color: #aff5da;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.journey a:focus-visible {
+  outline-color: white;
+}
 .journey h2 {
   color: inherit;
 }

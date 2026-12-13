@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 
 import type { NewTask, Task } from "./demo-data";
 import styles from "./demo.module.css";
@@ -12,7 +18,7 @@ const QUESTIONS = [
   { key: "proposal", text: "南湖实验学校报价确认后，帮我约下周一上门送样" },
 ] as const;
 
-type Question = (typeof QUESTIONS)[number]["key"];
+export type Question = (typeof QUESTIONS)[number]["key"];
 type Proposal = "pending" | "confirmed" | "rejected";
 
 const DELIVERY: NewTask = {
@@ -91,12 +97,18 @@ function CommunicationDraft() {
   );
 }
 
+export type AiExample = { choose: (question: Question) => void };
+
 export function AiScenario({
+  ref,
+  onQuestion,
   tasks,
   onSchedule,
   onOpenFollowUps,
   onTouch,
 }: {
+  ref?: Ref<AiExample>;
+  onQuestion?: (question: Question) => void;
   tasks: Task[];
   onSchedule: (task: NewTask) => void;
   onOpenFollowUps: () => void;
@@ -104,6 +116,7 @@ export function AiScenario({
 }) {
   const [asked, setAsked] = useState<Question>("today");
   const [proposal, setProposal] = useState<Proposal>("pending");
+  useImperativeHandle(ref, () => ({ choose: setAsked }), []);
   const result = useRef<HTMLParagraphElement>(null);
 
   // Focus only on a new decision, never when revisiting a completed example.
@@ -137,6 +150,7 @@ export function AiScenario({
             onClick={() => {
               if (asked === question.key) return;
               setAsked(question.key);
+              onQuestion?.(question.key);
               onTouch();
             }}
           >

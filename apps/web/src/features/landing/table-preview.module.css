@@ -3,9 +3,6 @@
   min-width: 0;
   width: 100%;
   background: var(--bg-surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-overlay);
-  box-shadow: var(--shadow-panel);
   color: var(--text-primary);
   font-size: var(--font-size-md);
   line-height: 1.5;
@@ -228,10 +225,6 @@
 
 @container (max-width: 399px) {
   .date,
-  .company {
-    display: none;
-  }
-
   .toolbar label {
     width: 100%;
     justify-content: space-between;

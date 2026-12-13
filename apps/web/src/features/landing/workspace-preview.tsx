@@ -140,12 +140,13 @@ export function WorkspacePreview() {
       height={1800}
       className={styles.screenshot}
       unoptimized
-      loading="eager"
+      loading="lazy"
     />
   );
 
   return (
     <section className={styles.preview} id="product" aria-label="产品预览">
+      <h2 className={styles.title}>看看团队每天用的工作区</h2>
       <div className={styles.tabs} role="tablist" aria-label="工作区实景">
         {views.map(({ label, icon: Icon }, i) => (
           <button

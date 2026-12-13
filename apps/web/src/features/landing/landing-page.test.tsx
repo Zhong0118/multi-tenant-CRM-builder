@@ -34,10 +34,10 @@ describe("LandingPage", () => {
       }
     }
     for (const label of [
-      "产品",
+      "工作区实景",
       "业务表",
       "AI 助手",
-      "使用场景",
+      "产品演示",
       "如何开通",
       "常见问题",
     ]) {
@@ -233,7 +233,7 @@ describe("ProductDemo", () => {
         .filter((node) => !node.hidden)
         .map((node) => node.id);
 
-    expect(tabs).toHaveLength(5);
+    expect(tabs).toHaveLength(12);
     expect(visible()).toEqual(["scenario-panel-import"]);
 
     tabs[0].focus();
@@ -243,10 +243,13 @@ describe("ProductDemo", () => {
     expect(visible()).toEqual(["scenario-panel-pool"]);
 
     fireEvent.keyDown(tabs[1], { key: "End" });
-    expect(tabs[4]).toHaveFocus();
-    fireEvent.keyDown(tabs[4], { key: "ArrowRight" });
+    expect(tabs.at(-1)).toHaveFocus();
+    fireEvent.keyDown(tabs.at(-1)!, { key: "ArrowRight" });
     expect(tabs[0]).toHaveFocus();
-    expect(tabs.map((node) => node.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+    expect(tabs.map((node) => node.tabIndex)).toEqual([
+      0,
+      ...Array(11).fill(-1),
+    ]);
   });
 
   it("imports a checked sheet into the lead pool the next scenario shows", () => {

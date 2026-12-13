@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useImperativeHandle, useRef, useState, type Ref } from "react";
 
 import { formatDashboardValue } from "@/features/dashboard/dashboard-value-format";
 import { COLLEAGUES, OPPORTUNITIES } from "./demo-data";
 
+import type { Report } from "./daily-scenario";
 import styles from "./demo.module.css";
 
 // The activity counts model separate logs. The forecast and detail rows
@@ -44,7 +45,15 @@ interface WorkTask {
   member: string;
 }
 
-export function TeamScenario({ onTouch }: { onTouch: () => void }) {
+export function TeamScenario({
+  onTouch,
+  reportText = REPORT_TEXT,
+  ref,
+}: {
+  onTouch: () => void;
+  reportText?: Report;
+  ref?: Ref<{ openReport: () => void }>;
+}) {
   const [range, setRange] = useState(PERIODS[0]);
   const [details, setDetails] = useState(false);
   const metric = useRef<HTMLButtonElement>(null);
@@ -61,6 +70,18 @@ export function TeamScenario({ onTouch }: { onTouch: () => void }) {
   const period = range.key;
   const records = OPPORTUNITIES.filter((record) => record.day >= range.from);
   const total = records.reduce((sum, record) => sum + record.amount, 0);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      openReport() {
+        setRange(PERIODS[0]);
+        setDetails(false);
+        setReport(true);
+      },
+    }),
+    [],
+  );
 
   function assign() {
     const text = title.trim();
@@ -212,15 +233,15 @@ export function TeamScenario({ onTouch }: { onTouch: () => void }) {
             <dl className={styles.report}>
               <div>
                 <dt>今日完成</dt>
-                <dd>{REPORT_TEXT.done}</dd>
+                <dd>{reportText.done || "—"}</dd>
               </div>
               <div>
                 <dt>明日安排</dt>
-                <dd>{REPORT_TEXT.plan}</dd>
+                <dd>{reportText.plan || "—"}</dd>
               </div>
               <div>
                 <dt>遇到的问题</dt>
-                <dd>{REPORT_TEXT.issue}</dd>
+                <dd>{reportText.issue || "—"}</dd>
               </div>
             </dl>
           </div>

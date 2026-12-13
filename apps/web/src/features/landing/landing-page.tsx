@@ -1,22 +1,46 @@
+import Image from "next/image";
 import Link from "next/link";
 
 import { FilingLinks } from "@/components/legal/filing-links";
 
-import { BuilderPreview } from "./builder-preview";
+import ledger from "./ledger.webp";
 import { COMPANY, FAQ, NAV_LINKS, START_STEPS } from "./content";
 import { ProductDemo } from "./demo/product-demo";
 import {
   AiSparkIcon,
   ArrowRightOutlined,
-  PlayCircleOutlined,
   TableOutlined,
 } from "./landing-icons";
 import { LandingNav } from "./landing-nav";
 import { LogoMark } from "./logo-mark";
 import { RecordJourney } from "./record-journey";
-import { TablePreview } from "./table-preview";
+import { OPPORTUNITIES } from "./demo/demo-data";
+import { formatDashboardValue } from "@/features/dashboard/dashboard-value-format";
 import { WorkspacePreview } from "./workspace-preview";
 import styles from "./landing.module.css";
+
+const customer = OPPORTUNITIES[0];
+
+const aiJobs = [
+  [
+    "配置业务",
+    ["描述需求，生成表和字段", "builder"],
+    ["对照 Excel 表头", "import"],
+    ["一句话筛选商机", "writing"],
+  ],
+  [
+    "跟进客户",
+    ["查询今天的待办", "ai"],
+    ["整理客户沟通", "ai-draft"],
+    ["确认下次跟进", "ai-proposal"],
+  ],
+  [
+    "安排工作",
+    ["查看今日建议", "daily"],
+    ["起草微信话术", "writing"],
+    ["按跟进记录写日报", "daily"],
+  ],
+] as const;
 
 export function LandingPage() {
   return (
@@ -27,126 +51,135 @@ export function LandingPage() {
       <LandingNav />
       <main id="main">
         <div className={styles.hero}>
-          <div className={styles.container}>
+          <div className={`${styles.container} ${styles.spread}`}>
             <header className={styles.intro}>
+              <span className={styles.kicker}>
+                <span />
+                可配置的客户管理平台
+              </span>
               <h1>
-                让 CRM 适应<span>你的业务</span>
+                从一张表开始
+                <br />
+                <span>搭建你的 CRM</span>
               </h1>
               <p>
-                自定义业务表、权限和销售流程，
-                <span>用 AI 筛选商机、整理沟通、安排跟进</span>
+                从 Excel 导入客户，按团队需要设置字段和权限。
+                <span>用 AI 整理沟通，跟进、审批、签约都有记录。</span>
               </p>
               <div className={styles.actions}>
                 <a href="#scenarios" className={styles.buttonPrimary}>
-                  <PlayCircleOutlined aria-hidden /> 体验产品
+                  体验产品 <ArrowRightOutlined aria-hidden />
                 </a>
                 <a href="#try-ai" className={styles.buttonSecondary}>
                   <AiSparkIcon aria-hidden /> 试试 AI 助手
                 </a>
               </div>
             </header>
-            <WorkspacePreview />
+            <div className={styles.illustration}>
+              <Image
+                src={ledger}
+                width={1254}
+                height={1254}
+                alt=""
+                className={styles.ledger}
+                unoptimized
+                fetchPriority="high"
+                loading="eager"
+              />
+              <a className={styles.quote} href="#try-workflow">
+                <span>
+                  <TableOutlined aria-hidden /> {customer.customer} ·{" "}
+                  {customer.item} <ArrowRightOutlined aria-hidden />
+                </span>
+                <strong>
+                  {formatDashboardValue(customer.amount, "MONEY")}
+                </strong>
+                <small>待审批</small>
+              </a>
+              <a
+                aria-label="查看 AI 跟进建议，下周一 10:00 上门送样"
+                className={styles.suggestion}
+                href="#try-ai-proposal"
+              >
+                <span>
+                  <AiSparkIcon aria-hidden /> AI 跟进建议{" "}
+                  <ArrowRightOutlined aria-hidden />
+                </span>
+                <strong>下周一 10:00 上门送样</strong>
+              </a>
+            </div>
           </div>
         </div>
         <section
-          id="tables"
-          className={styles.feature}
-          aria-labelledby="tables-title"
-        >
-          <div className={`${styles.container} ${styles.featureLayout}`}>
-            <header className={styles.featureHeading}>
-              <span className={styles.label}>
-                <TableOutlined aria-hidden /> 业务表
-              </span>
-              <h2 id="tables-title">从一条商机，到一份合同</h2>
-            </header>
-            <div className={styles.example}>
-              <TablePreview />
-            </div>
-            <div className={styles.copy}>
-              <dl>
-                <div>
-                  <dt>自定义字段和视图</dt>
-                  <dd>
-                    给商机加上预计金额、成交日期和阶段。按负责人筛选，保存个人视图或由管理员共享给团队。
-                  </dd>
-                </div>
-                <div>
-                  <dt>按成员设置记录和字段权限</dt>
-                  <dd>
-                    让组长查看组员负责的商机，把预计金额等业务字段设为可编辑、只读或隐藏。
-                  </dd>
-                </div>
-                <div>
-                  <dt>跨表带入客户和金额</dt>
-                  <dd>
-                    选一条商机，查看合同预览。试着隐藏预计金额，看看这条自动化规则还能不能用。
-                  </dd>
-                </div>
-              </dl>
-              <a href="#try-import">
-                试试导入客户名单 <ArrowRightOutlined aria-hidden />
-              </a>
-            </div>
-          </div>
-        </section>
-        <section
-          id="ai"
-          className={`${styles.feature} ${styles.ai}`}
-          aria-labelledby="ai-title"
-        >
-          <div className={`${styles.container} ${styles.featureLayout}`}>
-            <header className={styles.featureHeading}>
-              <span className={styles.label}>
-                <AiSparkIcon aria-hidden /> AI 助手
-              </span>
-              <h2 id="ai-title">说出需求，AI 帮你建表</h2>
-            </header>
-            <div className={styles.example}>
-              <BuilderPreview />
-            </div>
-            <div className={styles.copy}>
-              <dl>
-                <div>
-                  <dt>建表和导入</dt>
-                  <dd>
-                    描述要管理的业务，预览表和字段。已有 Excel 名单时，可以让 AI
-                    建议表头与字段的对应关系。
-                  </dd>
-                </div>
-                <div>
-                  <dt>筛选商机，查找待办</dt>
-                  <dd>
-                    在商机表旁说出金额和阶段条件，或直接问助手「我今天要跟进什么？」
-                  </dd>
-                </div>
-                <div>
-                  <dt>把沟通整理成下一步</dt>
-                  <dd>
-                    从沟通内容提取备注和跟进建议。助手只在授权范围内查询，创建跟进前会请你确认。
-                  </dd>
-                </div>
-              </dl>
-              <a href="#try-ai">
-                体验 AI 跟进示例 <ArrowRightOutlined aria-hidden />
-              </a>
-            </div>
-          </div>
-        </section>
-        <RecordJourney />
-        <section
           id="scenarios"
-          className={styles.section}
+          className={styles.scenarios}
           aria-labelledby="scenarios-title"
         >
           <div className={styles.container}>
             <header className={styles.heading}>
-              <h2 id="scenarios-title">用客户名单试试日常工作</h2>
-              <p>无需登录。选择一个场景，直接操作示例数据。</p>
+              <div>
+                <h2 id="scenarios-title">亲手试试百杰 CRM</h2>
+                <p>
+                  12
+                  个场景，无需登录。使用虚构公司的示例数据，操作只在本页生效。
+                </p>
+              </div>
+              <div className={styles.shortcuts}>
+                <a href="#try-design">
+                  给商机加一列 <ArrowRightOutlined aria-hidden />
+                </a>
+                <a href="#try-team">
+                  看团队进展 <ArrowRightOutlined aria-hidden />
+                </a>
+              </div>
             </header>
             <ProductDemo />
           </div>
         </section>
+        <RecordJourney />
+        <section
+          id="intelligence"
+          className={styles.section}
+          aria-labelledby="ai-title"
+        >
+          <div className={`${styles.container} ${styles.split}`}>
+            <header className={styles.aiTitle}>
+              <span>
+                <AiSparkIcon aria-hidden /> AI 助手
+              </span>
+              <h2 id="ai-title">
+                从建表到日报
+                <br />
+                AI 能帮什么忙？
+              </h2>
+              <p>
+                正式使用需公司按功能开通。AI
+                按你的权限读取数据，跟进提议由你确认。这里用预设示例演示，不调用模型。
+              </p>
+              <a href="#try-ai">
+                体验 AI 跟进示例 <ArrowRightOutlined aria-hidden />
+              </a>
+            </header>
+            <div className={styles.jobList}>
+              {aiJobs.map(([name, ...jobs]) => (
+                <div key={name}>
+                  <h3>{name}</h3>
+                  {jobs.map(([action, id]) => (
+                    <a key={action} href={"#try-" + id}>
+                      {action}
+                      <ArrowRightOutlined aria-hidden />
+                    </a>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+        <div className={styles.gallery}>
+          <div className={styles.container}>
+            <WorkspacePreview />
+          </div>
+        </div>
         <section
           id="start"
           className={styles.start}

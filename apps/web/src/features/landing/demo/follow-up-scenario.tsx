@@ -16,8 +16,8 @@ const BUCKETS: { key: Task["bucket"]; label: string }[] = [
 ];
 
 const NEXT = [
-  { label: "明天", when: "明天 10:00" },
-  { label: "下周一", when: "下周一 09:30" },
+  { label: "明天", when: "明天 10:00", tomorrow: true },
+  { label: "下周一", when: "下周一 09:30", tomorrow: false },
 ];
 
 const NOTICES = [
@@ -84,6 +84,7 @@ export function FollowUpScenario({
         what: "再次跟进",
         record: task.record,
         when: next.when,
+        tomorrow: next.tomorrow,
         bucket: "week",
       });
       setStatus(`已安排：${task.record}，${next.when}。`);

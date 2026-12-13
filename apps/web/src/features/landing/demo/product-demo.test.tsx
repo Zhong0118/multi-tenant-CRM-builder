@@ -119,4 +119,33 @@ it("keeps keyboard focus in the claim and contact flow", () => {
   fireEvent.click(contact);
   fireEvent.click(action("电话 · 已接通"));
   expect(action(/跟进中/)).toHaveFocus();
+  fireEvent.click(action(/跟进中/));
+  fireEvent.click(action("明天回访：南湖实验学校"));
+  expect(action("完成：南湖实验学校 回访采购需求")).toBeVisible();
+});
+
+it("carries tomorrow's follow-up into the report without including next week", () => {
+  render(<ProductDemo />);
+  open(/跟进与提醒/);
+  clickTask("完成：南湖实验学校 确认报价单", "明天");
+  clickTask("完成：城东社区医院 回访样品意见", "下周一");
+  open(/今日建议与日报/);
+  fireEvent.click(action("AI 起草日报"));
+  expect(screen.getByLabelText("明日安排")).toHaveValue(
+    "南湖实验学校 · 再次跟进",
+  );
+  fireEvent.click(action("保存日报"));
+  fireEvent.click(action("到团队查看日报"));
+  expect(screen.getByRole("tab", { selected: true })).toHaveAccessibleName(
+    "团队进展",
+  );
+  expect(action("收起日报")).toHaveAttribute("aria-expanded", "true");
+  expect(
+    within(screen.getByRole("tabpanel")).getByText("南湖实验学校 · 再次跟进"),
+  ).toBeVisible();
+
+  function clickTask(label: string, when: string) {
+    fireEvent.click(action(label));
+    fireEvent.click(action(when));
+  }
 });

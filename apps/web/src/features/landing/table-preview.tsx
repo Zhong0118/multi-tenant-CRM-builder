@@ -4,12 +4,12 @@ import { LinkOutlined, TableOutlined } from "@ant-design/icons";
 import { useId, useState } from "react";
 
 import { formatDashboardValue } from "@/features/dashboard/dashboard-value-format";
-import { DEMO_COMPANY, OPPORTUNITIES, STAFF } from "./demo/demo-data";
+import { OPPORTUNITIES, STAFF } from "./demo/demo-data";
 import styles from "./table-preview.module.css";
 
 const opportunities = OPPORTUNITIES.filter(({ owner }) => owner === STAFF.name);
 
-export function TablePreview() {
+export function TablePreview({ onTouch }: { onTouch?: () => void } = {}) {
   const group = useId();
   const [selected, setSelected] = useState(opportunities[0]);
   const [showAmount, setShowAmount] = useState(true);
@@ -18,7 +18,7 @@ export function TablePreview() {
     <div className={styles.preview}>
       <div className={styles.title}>
         <TableOutlined aria-hidden />
-        <span className={styles.company}>{DEMO_COMPANY} /</span>
+
         <strong>跟单商机</strong>
         <small>本地示例</small>
       </div>
@@ -32,7 +32,10 @@ export function TablePreview() {
             type="checkbox"
             role="switch"
             checked={showAmount}
-            onChange={(event) => setShowAmount(event.target.checked)}
+            onChange={(event) => {
+              setShowAmount(event.target.checked);
+              onTouch?.();
+            }}
           />
         </label>
       </div>
@@ -63,7 +66,10 @@ export function TablePreview() {
                     type="radio"
                     name={group}
                     checked={selected === record}
-                    onChange={() => setSelected(record)}
+                    onChange={() => {
+                      setSelected(record);
+                      onTouch?.();
+                    }}
                   />
                   {record.customer}
                 </label>
