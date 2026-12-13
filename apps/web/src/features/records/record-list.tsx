@@ -341,6 +341,7 @@ export function RecordList({
     );
   }
   function navigateQuery(next: RecordQuery, fromSearch = false) {
+    setError(undefined);
     if (!fromSearch) setNavigation((count) => count + 1);
     const search = recordQuerySearch(
       restrictRecordQuery(next, schema),
@@ -605,7 +606,10 @@ export function RecordList({
             key: "import",
             label: "导入 Excel / CSV",
             icon: <UploadOutlined aria-hidden />,
-            onClick: () => setImportOpen(true),
+            onClick: () => {
+              setError(undefined);
+              setImportOpen(true);
+            },
           },
         ]
       : []),
@@ -679,7 +683,14 @@ export function RecordList({
           />
         ) : null}
         {error ? (
-          <Alert type="error" showIcon title={error} className={rl.alert} />
+          <Alert
+            type="error"
+            showIcon
+            title={error}
+            className={rl.alert}
+            closable
+            onClose={() => setError(undefined)}
+          />
         ) : null}
         <PageHeader
           title={

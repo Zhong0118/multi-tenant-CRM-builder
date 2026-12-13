@@ -1068,13 +1068,20 @@ describe("RecordList table sorting", () => {
     },
   );
 
-  it("opens mapped CSV import from the toolbar", async () => {
+  it("opens mapped CSV import without leaving a previous export error visible", async () => {
     const navigate = vi.fn();
     const api = {
       list: vi.fn().mockResolvedValue(page),
+      export: vi.fn().mockRejectedValue(new Error()),
       importRows: vi.fn(),
     } as unknown as RecordApi;
     renderList(navigate, DEFAULT_RECORD_QUERY, { api });
+
+    fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "导出当前结果" }),
+    );
+    expect(await screen.findByText(/请求编号/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
     fireEvent.click(
@@ -1083,6 +1090,7 @@ describe("RecordList table sorting", () => {
     expect(
       await screen.findByLabelText("选择 Excel 或 CSV 文件"),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/请求编号/)).not.toBeInTheDocument();
   });
 
   it.each(["选择卡片", "选择"])(

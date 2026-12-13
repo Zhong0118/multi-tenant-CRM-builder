@@ -204,6 +204,7 @@ export function FileDrawer({
                       {publication && v.status === "PUBLISHED" && (
                         <Popconfirm
                           title="撤回此版本？"
+                          description="如果撤回的是当前生效版本，员工将无法查阅该版本，旧版也不会自动恢复。"
                           onConfirm={() =>
                             mutation.mutate({
                               suffix: "/versions/" + v.id + "/withdraw",

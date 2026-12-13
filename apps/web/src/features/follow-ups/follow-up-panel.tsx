@@ -255,7 +255,7 @@ export function FollowUpPanel({
       ) : (
         <PageHeader
           title="跟进待办"
-          count={query.data?.openCount}
+          count={query.data?.total}
           description="分配给你、且你有权查看的记录事项；到期未完成即为逾期。"
         />
       )}
