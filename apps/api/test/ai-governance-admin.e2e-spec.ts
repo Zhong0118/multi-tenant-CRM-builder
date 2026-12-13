@@ -1,3 +1,4 @@
+import type { components } from '@crm/contracts';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import {
@@ -58,8 +59,8 @@ describe('AI governance administration over HTTP with restricted PostgreSQL role
       'get',
       '/workspaces/' + f.tenantA.code + '/ai/settings',
     ).expect(200);
-    expect(platform.body.catalog).toEqual(expected);
-    expect(workspace.body.catalog).toEqual(expected);
+    expect(platform.body).toHaveProperty('catalog', expected);
+    expect(workspace.body).toHaveProperty('catalog', expected);
     const plan = await http(f.tenantBAdmin, 'post', '/platform/ai-plans', {
       name: 'Daily writing ' + randomUUID(),
       description: '',
@@ -197,11 +198,13 @@ describe('AI governance administration over HTTP with restricted PostgreSQL role
       ).items[0]?.tenantId,
     ).toBe(f.tenantA.id);
     for (const sort of ['', '&aiOrder=desc', '&aiOrder=asc']) {
-      const { body } = await http(
+      const response = await http(
         platform,
         'get',
         '/platform/tenants?search=critical-a' + sort,
       ).expect(200);
+      const body =
+        response.body as components['schemas']['PlatformTenantPageResponseDto'];
       expect(body.items[0]).toMatchObject({
         id: f.tenantA.id,
         aiPlanName: aggregate.planName,

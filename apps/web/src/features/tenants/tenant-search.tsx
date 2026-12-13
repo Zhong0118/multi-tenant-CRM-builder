@@ -5,16 +5,16 @@ import { Alert, Button, Input } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
+import type { TenantFilters } from "./tenant-navigation";
 import styles from "./tenants.module.css";
 
 /** A GET form, so search works before hydration and keeps the status filter. */
 export function TenantSearch({
   search,
   status,
+  aiOrder,
   clearHref,
-}: {
-  search?: string;
-  status?: string;
+}: TenantFilters & {
   clearHref: string;
 }) {
   return (
@@ -25,6 +25,7 @@ export function TenantSearch({
       className={styles.search}
     >
       {status ? <input type="hidden" name="status" value={status} /> : null}
+      {aiOrder ? <input type="hidden" name="aiOrder" value={aiOrder} /> : null}
       <Input
         name="search"
         defaultValue={search}

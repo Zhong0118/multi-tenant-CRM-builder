@@ -504,7 +504,7 @@ describe('appendFollowUpAudit and presentFollowUp', () => {
   });
 
   it('falls back to the employee number when no display name exists', () => {
-    const presented = presentFollowUp({
+    const presented = presentFollowUp(context, {
       id: 'task-1',
       assigneeMemberId: 'member-actor',
       assignee: { employeeNo: 'E-001', user: { displayName: null } },

@@ -241,14 +241,14 @@ class MemoryStore implements RecordsStore {
   lockImportMatching(): Promise<void> {
     return Promise.resolve();
   }
-  findImportDuplicate(): Promise<string | null> {
-    return Promise.resolve(null);
+  findImportDuplicates(): Promise<Map<number, string>> {
+    return Promise.resolve(new Map<number, string>());
   }
   lockImportBatch(): Promise<void> {
     return Promise.resolve();
   }
-  findImportedRecordId(): Promise<string | null> {
-    return Promise.resolve(null);
+  findImportedRows(): Promise<Set<number>> {
+    return Promise.resolve(new Set<number>());
   }
   saveImportedRecordId(): Promise<void> {
     return Promise.resolve();
@@ -268,6 +268,9 @@ class MemoryStore implements RecordsStore {
   createRecord(record: DynamicRecord): Promise<DynamicRecord> {
     this.records.push(structuredClone(record));
     return Promise.resolve(structuredClone(record));
+  }
+  countPoolStages(): Promise<never> {
+    return Promise.reject(new Error('not used'));
   }
   listRecords() {
     return Promise.resolve({ items: [], total: 0 });
@@ -298,9 +301,6 @@ class MemoryStore implements RecordsStore {
       return null;
     }
     return record;
-  }
-  updateRecord(): Promise<never> {
-    return Promise.reject(new Error('updateRecord is superseded'));
   }
   softDeleteRecord(): Promise<boolean> {
     return Promise.resolve(false);

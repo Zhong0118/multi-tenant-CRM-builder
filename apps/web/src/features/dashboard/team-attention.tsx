@@ -69,7 +69,7 @@ export function TeamAttention({
       <header className={styles.head}>
         <h2>团队待处理</h2>
         <span className={styles.meta}>
-          今天 {data.today} · {active.length} 位在职成员
+          {data.today} · {active.length} 位在职成员
         </span>
         <Link className={styles.more} href={teamHref}>
           团队动态
@@ -91,36 +91,39 @@ export function TeamAttention({
         <li data-tone={noReport.length ? "warning" : undefined}>
           <Link href={teamHref}>
             <strong>{noReport.length}</strong>
-            <span>人今天还没写日报</span>
+            <span>人未交今日日报</span>
           </Link>
         </li>
         <li>
           <Link href={teamHref}>
             <strong>{data.totals.followUpsDone + data.totals.tasksDone}</strong>
-            <span>今天已完成的跟进和任务</span>
+            <span>今日完成的跟进和任务</span>
           </Link>
         </li>
       </ul>
       {behind.length ? (
-        <ol className={styles.behind} aria-label="逾期较多的成员">
-          {behind.map(({ member, late }) => (
-            <li key={member.memberId}>
-              <MemberIdentity
-                size="sm"
-                member={{
-                  id: member.memberId,
-                  displayName: member.name,
-                  status: member.status,
-                }}
-              />
-              <span>
-                跟进逾期 {member.followUpsOverdue} · 任务逾期{" "}
-                {member.tasksOverdue}
-              </span>
-              <strong aria-label={`共 ${late} 项逾期`}>{late}</strong>
-            </li>
-          ))}
-        </ol>
+        <details className={styles.details}>
+          <summary>查看逾期成员（按逾期数显示前 {behind.length} 位）</summary>
+          <ol className={styles.behind} aria-label="逾期较多的成员">
+            {behind.map(({ member, late }) => (
+              <li key={member.memberId}>
+                <MemberIdentity
+                  size="sm"
+                  member={{
+                    id: member.memberId,
+                    displayName: member.name,
+                    status: member.status,
+                  }}
+                />
+                <span>
+                  跟进逾期 {member.followUpsOverdue} · 任务逾期{" "}
+                  {member.tasksOverdue}
+                </span>
+                <strong aria-label={`共 ${late} 项逾期`}>{late}</strong>
+              </li>
+            ))}
+          </ol>
+        </details>
       ) : (
         <p className={styles.calm}>目前没有成员有逾期的跟进或任务。</p>
       )}

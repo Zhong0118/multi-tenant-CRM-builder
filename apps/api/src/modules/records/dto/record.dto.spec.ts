@@ -1,3 +1,4 @@
+import { parse } from 'node:querystring';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 
@@ -85,6 +86,41 @@ describe('record DTOs', () => {
     });
     const errors = await validate(dto);
     expect(errors.map((error) => error.property)).toContain('filters');
+  });
+
+  it.each([
+    { columns: ['name', 'stage', 'amount', 'closeDate', 'note'] },
+    { columns: ['closeDate'] },
+  ])(
+    'preserves published export columns with a filter: $columns',
+    async ({ columns }) => {
+      const filters = JSON.stringify({
+        version: 1,
+        match: 'all',
+        conditions: [{ fieldKey: 'amount', operator: 'gt', value: '100000' }],
+      });
+      const query = new URLSearchParams({ filters });
+      for (const key of columns) query.append('columns', key);
+      const dto = plainToInstance(RecordListQueryDto, parse(query.toString()));
+      expect(await validate(dto)).toEqual([]);
+      expect(dto).toMatchObject({ columns, filters });
+    },
+  );
+
+  it.each([
+    'closeDate',
+    'CloseDate',
+    'close__date',
+    'close-date',
+    'close_',
+    'x'.repeat(65),
+  ])('rejects duplicate or malformed export columns: %s', async (key) => {
+    const dto = plainToInstance(RecordListQueryDto, {
+      columns: ['closeDate', key],
+    });
+    expect((await validate(dto)).map((error) => error.property)).toContain(
+      'columns',
+    );
   });
 });
 

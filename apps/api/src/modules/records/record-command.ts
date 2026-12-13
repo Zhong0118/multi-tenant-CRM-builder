@@ -152,19 +152,18 @@ export async function updateRecordCommand({
   record: RecordResponse;
   auditId: string;
 }> {
+  // A peer edit first needs the owner to select the matching field policy.
+  // All other edits can check UPDATE directly against the original snapshot.
+  const checkPeerFields =
+    input.ownerMemberId === undefined && !!resolved.access.groupFieldAccess;
   const current = await requireVisibleRecord(
     store,
     resolved,
     context,
     recordId,
-    input.ownerMemberId === undefined && resolved.access.groupFieldAccess
-      ? 'READ'
-      : 'UPDATE',
+    checkPeerFields ? 'READ' : 'UPDATE',
   );
-  if (
-    input.ownerMemberId === undefined &&
-    isGroupPeer(resolved.access, current)
-  ) {
+  if (checkPeerFields && isGroupPeer(resolved.access, current)) {
     if (
       !resolved.access.canUpdate ||
       current.inPublicPool ||
@@ -172,7 +171,7 @@ export async function updateRecordCommand({
       Object.keys(input.values).length === 0
     )
       throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
-  } else {
+  } else if (checkPeerFields) {
     await requireVisibleRecord(store, resolved, context, recordId, 'UPDATE');
   }
   if (current.version !== input.version)
@@ -504,19 +503,18 @@ export async function prepareSourceRecordPatch(
     input.current.ownerMemberId,
     input.ownerMemberId,
   );
-  if (
-    input.current.poolStage &&
-    ownerMemberId !== input.current.ownerMemberId
-  ) {
-    if (!ownerMemberId)
+  if (ownerMemberId !== input.current.ownerMemberId) {
+    if (ownerMemberId !== null) {
+      await input.store.lockActiveOwners(
+        ownerMemberId,
+        input.resolved.schema.object.code,
+      );
+    } else if (input.current.poolStage) {
       throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403, {
         message:
           '已进入流转的记录需使用释放操作并填写原因；成交保护记录需先由管理员解除保护。',
       });
-    await input.store.lockActiveOwners(
-      ownerMemberId,
-      input.resolved.schema.object.code,
-    );
+    }
   }
   const normalized = await assertRecordMutation({
     mode: 'UPDATE',

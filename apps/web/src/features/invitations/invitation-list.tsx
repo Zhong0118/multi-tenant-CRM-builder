@@ -1,14 +1,23 @@
 "use client";
 
-import { CheckOutlined, CopyOutlined, ReloadOutlined } from "@ant-design/icons";
-import { Alert, Button, Tooltip } from "antd";
+import {
+  CheckOutlined,
+  CopyOutlined,
+  EyeInvisibleOutlined,
+  EyeOutlined,
+  ReloadOutlined,
+} from "@ant-design/icons";
+import { Alert, Button } from "antd";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { maskPhone } from "@/features/tenants/mask-phone";
 import { browserApiClient } from "@/lib/api/browser-client";
 import { toApiError } from "@/lib/api/api-error";
 
 import type { PersonalInvitation } from "./invitation-api";
 import { InvitationCard } from "./invitation-card";
+import { InvitationHeader, inviteGuide } from "./invitation-header";
 import styles from "./invitations.module.css";
 
 /** How often an open, visible page asks again while nothing has arrived. */
@@ -40,11 +49,15 @@ export function InvitationList({
   const [invitations, setInvitations] = useState(initialInvitations);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
-  const [copied, setCopied] = useState(false);
+  const [reveal, setReveal] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">(
+    "idle",
+  );
   const pending = invitations.filter(
     (invitation) => invitation.status === "PENDING",
   );
   const invited = pending.length > 0;
+  const history = invitations.filter(({ status }) => status !== "PENDING");
 
   const refresh = useCallback(async (quiet = false) => {
     if (!quiet) setRefreshing(true);
@@ -53,11 +66,11 @@ export function InvitationList({
       if (result.data) {
         setInvitations(result.data as PersonalInvitation[]);
         setError(null);
-      } else if (!quiet) {
+      } else {
         setError(toApiError(result.error, result.response.status).message);
       }
     } catch {
-      if (!quiet) setError("刷新失败，请检查网络后重试。");
+      setError("刷新失败，请检查网络后重试。");
     } finally {
       if (!quiet) setRefreshing(false);
     }
@@ -83,84 +96,97 @@ export function InvitationList({
   async function copy() {
     try {
       await navigator.clipboard.writeText(phone.replace(/^\+86/, ""));
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      setCopyState("copied");
+      window.setTimeout(() => setCopyState("idle"), 1600);
     } catch {
-      setCopied(false);
+      setCopyState("failed");
     }
   }
 
   return (
-    <div className={styles.waiting}>
-      <ol className={styles.progress} aria-label="进入工作区的步骤">
-        <li data-state="done">
-          <span aria-hidden>
-            <CheckOutlined />
-          </span>
-          注册账号
-        </li>
-        <li data-state={invited ? "done" : "current"}>
-          <span aria-hidden>{invited ? <CheckOutlined /> : 2}</span>
-          收到邀请
-        </li>
-        <li data-state={invited ? "current" : "pending"}>
-          <span aria-hidden>3</span>
-          进入公司
-        </li>
-      </ol>
-      <h1 className={styles.waitingTitle}>
-        {invited ? "你收到了公司邀请" : "等待公司邀请"}
-      </h1>
-      <p className={styles.waitingLead}>
+    <section className={styles.panel} aria-label="公司邀请">
+      <InvitationHeader
+        title={
+          invited
+            ? "你收到了公司邀请"
+            : error
+              ? "暂时无法查看邀请"
+              : history.length
+                ? "暂无待处理邀请"
+                : "等待公司邀请"
+        }
+        step={invited ? 3 : history.length || error ? undefined : 2}
+      >
         {invited
-          ? "接受后即可进入工作区。"
-          : "把手机号发给公司管理员，邀请会出现在这里。"}
-      </p>
-      {error ? (
-        <Alert
-          className={styles.waitingAlert}
-          type="error"
-          showIcon
-          title={error}
-        />
-      ) : null}
-      <section className={styles.waitingGroup} aria-label="公司邀请">
-        {invited ? (
-          pending.map((invitation) => (
-            <InvitationCard key={invitation.id} invitation={invitation} />
-          ))
-        ) : (
-          <>
-            <div className={styles.waitingRow}>
-              <span>手机号</span>
-              <strong>{spacedPhone(phone)}</strong>
-              <Button
-                size="small"
-                icon={copied ? <CheckOutlined /> : <CopyOutlined />}
-                onClick={() => void copy()}
-              >
-                {copied ? "已复制" : "复制"}
-              </Button>
-            </div>
-            <div className={styles.waitingRow}>
-              <span>公司邀请</span>
-              <span className={styles.waitingMuted} role="status">
-                {refreshing ? "正在查看…" : "还没有收到"}
-              </span>
-              <Tooltip title="现在查看">
-                <Button
-                  size="small"
-                  type="text"
-                  aria-label="刷新邀请"
-                  icon={<ReloadOutlined />}
-                  loading={refreshing}
-                  onClick={() => void refresh()}
-                />
-              </Tooltip>
-            </div>
-          </>
+          ? inviteGuide
+          : error
+            ? "请检查网络连接后刷新。"
+            : "把注册手机号发给公司管理员。收到新邀请后，这里会自动更新。"}
+      </InvitationHeader>
+      <div className={styles.body}>
+        {error ? <Alert type="error" showIcon title={error} /> : null}
+        {!invited && (
+          <div className={styles.phone}>
+            <span>注册手机号</span>
+            <strong>{reveal ? spacedPhone(phone) : maskPhone(phone)}</strong>
+            <Button
+              type="text"
+              aria-label={reveal ? "隐藏手机号" : "显示手机号"}
+              onClick={() => setReveal(!reveal)}
+              icon={reveal ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+            />
+            <Button
+              icon={
+                copyState === "copied" ? <CheckOutlined /> : <CopyOutlined />
+              }
+              onClick={() => void copy()}
+            >
+              {copyState === "copied" ? "已复制" : "复制"}
+            </Button>
+          </div>
         )}
-      </section>
-    </div>
+        {copyState === "failed" && !invited && (
+          <p role="alert">未能复制，请显示手机号后手动复制。</p>
+        )}
+        <div className={styles.inbox}>
+          <span role="status">
+            {refreshing
+              ? "正在查看…"
+              : invited
+                ? `${pending.length} 条待处理邀请`
+                : error
+                  ? "加载失败"
+                  : history.length
+                    ? "暂无新邀请"
+                    : "还没有收到"}
+          </span>
+          <Button
+            type="link"
+            aria-label="刷新邀请"
+            icon={<ReloadOutlined />}
+            loading={refreshing}
+            onClick={() => void refresh()}
+          >
+            刷新邀请
+          </Button>
+        </div>
+        {pending.map((invitation) => (
+          <InvitationCard key={invitation.id} invitation={invitation} />
+        ))}
+        {history.length > 0 && (
+          <details className={styles.history} open={!invited}>
+            <summary>历史邀请（{history.length}）</summary>
+            {history.map((invitation) => (
+              <InvitationCard key={invitation.id} invitation={invitation} />
+            ))}
+          </details>
+        )}
+        {!invited && history.some(({ status }) => status === "ACCEPTED") ? (
+          <Link className={styles.back} href="/workspaces">
+            查看我的工作区
+          </Link>
+        ) : null}
+      </div>
+    </section>
   );
 }

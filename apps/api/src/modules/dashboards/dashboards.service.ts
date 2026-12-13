@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { isUUID } from 'class-validator';
 import { Inject, Injectable } from '@nestjs/common';
 
 import { ApiException } from '../../common/errors/api.exception';
@@ -28,6 +30,7 @@ import type {
   DashboardConfigurationIssue,
   DashboardDefinitionV2,
   DashboardPeriod,
+  DashboardMetricRecords,
   DashboardRuntimeResult,
   PublishedDashboardDefinitionV2,
 } from './dashboard.types';
@@ -409,7 +412,12 @@ export class DashboardsService {
 
   async getOverview(
     context: TenantContext,
-    input: { from: Date; to: Date; dashboardCode?: string },
+    input: {
+      from: Date;
+      to: Date;
+      dashboardCode?: string;
+      compare?: 'previous';
+    },
   ): Promise<DashboardOverview> {
     const [timezone, dashboards, defaults] = await Promise.all([
       this.loadTenantTimezone(context),
@@ -458,13 +466,19 @@ export class DashboardsService {
         widgets: [],
       };
     }
-    const catalog = await this.repository.listPublishedObjects(context);
+    // Only legacy definitions need a catalog to compile. Runtime access for
+    // bound objects is still resolved from current permissions by the engine.
+    const catalog =
+      publication.configuration.kind === 'LEGACY'
+        ? await this.repository.listPublishedObjects(context)
+        : [];
     const result = await this.engine.evaluate({
       publication: publication.configuration,
       catalog,
       context,
       period,
       preview: false,
+      compare: input.compare,
     });
     return {
       state: 'READY',
@@ -473,6 +487,82 @@ export class DashboardsService {
       dashboards: visible,
       publication: publicationSummary(publication),
       ...result,
+    };
+  }
+
+  async getMetricRecords(
+    context: TenantContext,
+    input: {
+      dashboardCode: string;
+      widgetId: string;
+      optionKey?: string;
+      cursor?: string;
+      publicationId: string;
+      from: Date;
+      to: Date;
+    },
+  ): Promise<DashboardMetricRecords> {
+    // Never substitute a fallback dashboard on drill-down.
+    const visible = await this.list(context);
+    if (
+      !visible.some(
+        (item) =>
+          item.code === input.dashboardCode &&
+          item.status === 'ACTIVE' &&
+          item.hasPublishedVersion,
+      )
+    ) {
+      throw new ApiException('DASHBOARD_NOT_FOUND', 404);
+    }
+    const publication = await this.repository.getActivePublication(
+      context,
+      input.dashboardCode,
+    );
+    if (!publication || publication.id !== input.publicationId) {
+      throw new ApiException('DASHBOARD_NOT_FOUND', 404);
+    }
+    const timezone = await this.loadTenantTimezone(context);
+    const period = dashboardPeriod({
+      from: input.from,
+      to: input.to,
+      timezone,
+    });
+    // Prevent accidentally reusing a position across queries. This is not a
+    // permission grant: the engine resolves current access on every page.
+    const scope = createHash('sha256')
+      .update(
+        JSON.stringify([
+          context.tenantId,
+          context.memberId,
+          publication.id,
+          input.widgetId,
+          period,
+          ...(input.optionKey === undefined ? [] : [input.optionKey]),
+        ]),
+      )
+      .digest('base64url');
+    const { items, next } = await this.engine.metricRecords(
+      {
+        context,
+        optionKey: input.optionKey,
+        publication: publication.configuration,
+        catalog:
+          publication.configuration.kind === 'LEGACY'
+            ? await this.repository.listPublishedObjects(context)
+            : [],
+        period,
+      },
+      input.widgetId,
+      input.cursor ? decodeMetricCursor(input.cursor, scope) : undefined,
+    );
+    return {
+      items,
+      hasMore: !!next,
+      nextCursor: next
+        ? Buffer.from(
+            [scope, next.updatedAt.toISOString(), next.id].join('|'),
+          ).toString('base64url')
+        : null,
     };
   }
 
@@ -503,7 +593,7 @@ export class DashboardsService {
     }
     return this.engine.evaluate({
       publication: publication.configuration,
-      catalog: await this.repository.listPublishedObjects(context),
+      catalog: [],
       context,
       period,
       workReport: { memberId },
@@ -610,6 +700,23 @@ function versionConflict(currentVersion?: number): ApiException {
         ? {}
         : { currentVersion: [String(currentVersion)] },
   });
+}
+
+function decodeMetricCursor(cursor: string, scope: string) {
+  const bytes = Buffer.from(cursor, 'base64url');
+  const [key, at, id, extra] = bytes.toString().split('|');
+  const updatedAt = new Date(at);
+  if (
+    bytes.toString('base64url') !== cursor ||
+    key !== scope ||
+    extra !== undefined ||
+    !isUUID(id) ||
+    !Number.isFinite(updatedAt.getTime()) ||
+    updatedAt.toISOString() !== at
+  ) {
+    throw new ApiException('VALIDATION_FAILED', 400);
+  }
+  return { updatedAt, id };
 }
 
 function dashboardPeriod(input: {

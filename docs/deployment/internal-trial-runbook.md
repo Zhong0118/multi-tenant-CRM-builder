@@ -49,7 +49,9 @@ PYTHON
 
 Compose explicitly passes only the API settings needed at runtime; the API and Web do not receive database-owner credentials. The database owner is privileged and used only for provisioning, migrations, and deliberate administrative jobs. Docker administrators can inspect container environment values; restrict Docker/socket access. The [Docker ignore file](../../.dockerignore) excludes local env files, keys, dependency directories, build outputs, and dumps from build context. Never store secrets under ordinary source names.
 
-`NEXT_PUBLIC_API_ORIGIN` is a Docker build argument embedded into the browser bundle. Changing it requires rebuilding the image; runtime environment changes cannot update the bundle. [Dockerfile](../../Dockerfile) builds all packages and retains tooling for the explicit migration/admin jobs. This minimal image runs as root; container hardening and image-size optimization remain follow-up work.
+`NEXT_PUBLIC_API_ORIGIN` is a Docker build argument embedded into the browser bundle. Changing it requires rebuilding the image; runtime environment changes cannot update the bundle. [Dockerfile](../../Dockerfile) builds all packages and retains tooling for the explicit migration/admin jobs. It installs Bookworm’s libssl3 for Prisma, builds packages serially, and leaves the Next.js build cache out of the runtime image. The image still runs as root. Restrict access to the host and Docker daemon.
+
+Prefer building on a separate runner when memory is tight. With 3.83 GiB shared between compilation and the trial stack, an earlier parallel build exhausted the local Docker VM’s memory and Redis was killed. Check container restarts and `State.OOMKilled` alongside both health routes after a build on a shared host. A successful build alone does not confirm that the existing services survived.
 
 Attachments use private API-mediated disk storage at `/var/lib/crm/attachments`, persisted in `attachments_data`; metadata remains in PostgreSQL. Back up both database and this volume together. This is single-host private storage, not verified private object storage, and requires a single API instance or shared storage before scaling.
 
@@ -120,19 +122,47 @@ Invitation delivery and verification are not externally tested. Keep the bootstr
 
 ## Backup and restore drill
 
-The [backup script](../../scripts/deployment/backup.sh) requires `DATABASE_BACKUP_URL`, a host-reachable owner/backup connection covering all RLS-protected data. `crm_app` cannot take a complete tenant backup. Use PostgreSQL 18-compatible client tools for the local PostgreSQL 18 topology. Restrict and encrypt backups; preserve the attachment volume and cluster globals/roles separately.
+### Database and file recovery point
+
+Use [recovery-point.mjs](../../scripts/deployment/recovery-point.mjs) on a trusted maintenance host with Node 24, Bash, and PostgreSQL 18 clients. Supply host-reachable libpq URIs without Prisma's `schema` parameter. For password-free command lines use a private `PGPASSFILE` and URIs without embedded passwords. Keep dumps, logs, and the private volume mounts outside the checkout and build context. The tool creates plaintext recovery points. Encrypt them and keep the printed manifest digest in a separate trusted backup index.
+
+1. Stop writes and background maintenance on **all** API instances for the copy window. Mount both source volumes read-only. Set `DATABASE_BACKUP_URL` to a backup connection that can read all tenants, including tables with forced RLS. Set `ATTACHMENTS_STORAGE_DIR` and `AVATARS_STORAGE_DIR` to the actual mounted paths, and `BACKUP_DIR` to a private backup location.
+2. Run the following command from the checkout root. Record the returned `point`, `digest`, and `originals` count with the release ID. Never treat a `.pending-*` directory as a recovery point. Resume writers once the recovery point has been published and verified.
+
+```sh
+node scripts/deployment/recovery-point.mjs create
+# Set RECOVERY_POINT to the returned directory, RECOVERY_SHA256 to the trusted digest.
+node scripts/deployment/recovery-point.mjs verify
+```
+
+The read-only transaction exports a PostgreSQL snapshot to `pg_dump` and lists disk references in that same snapshot. The private copy includes live record attachments, all nondeleted workspace versions (including superseded ones) and current WebP avatars. Inline bytea stays in the database. Orphans and temporary files are excluded. UUID paths, sizes and SHA-256 are checked. Missing files or noncanonical keys block publication. The application writes new immutable paths, but deletion or external in-place changes during a copy can invalidate this assumption. The manifest protects the saved bytes from later corruption. Its digest alone cannot establish whether an original was already damaged.
+
+3. Prepare a separate instance with the correct owner and limited roles, as below. Use a new empty drill database. Export `DATABASE_URL` and `DATABASE_ADMIN_URL` for source identity checks, `DRILL_DATABASE_URL` for the target owner, and `DRILL_STORAGE_DIR` for a **nonexistent** directory under a private parent. Keep the recovery point mounted read-only. Set the two verification variables from the independent backup index.
+4. Run the drill. It verifies the manifest and dump, copies and verifies each named original, then runs the guarded database restore in one transaction. Failure cleans up the new directory. If interrupted, inspect both targets before retrying. Never point a live process at an unverified drill.
+
+```sh
+node scripts/deployment/recovery-point.mjs drill
+```
+
+5. Start the isolated API with a fresh restricted connection to the drill database and the restored `attachments` and `avatars` subdirectories. Keep provider traffic disabled. Load the corresponding keyring separately from the secret store. Check that a test envelope decrypts only with the expected key, without logging plaintext. Check RLS, object ownership, a record download, a versioned workspace download and a current avatar using an authorized user and an unrelated company. Compare bytes and record elapsed times. Test the disk and role recovery separately from any release rollback.
+
+### Database-only backup and shared restore prerequisites
+
+The [backup script](../../scripts/deployment/backup.sh) requires `DATABASE_BACKUP_URL`, a host-reachable owner/backup connection covering all RLS-protected data. `crm_app` cannot take a complete tenant backup. Use PostgreSQL 18-compatible client tools for the local PostgreSQL 18 topology. Use a local filesystem with hard-link support. The script publishes a unique .dump file only after pg_dump succeeds. Use the exact path printed on success. Restrict and encrypt backups and preserve the attachment and avatar volumes and cluster globals/roles separately.
 
 ```sh
 DATABASE_BACKUP_URL='<approved host-reachable backup connection>' \
 BACKUP_DIR=/secure/path scripts/deployment/backup.sh
-BACKUP_FILE=/secure/path/crm-<timestamp>.dump \
+BACKUP_FILE='/secure/path/crm-<timestamp>.<id>.dump' \
 DRILL_DATABASE_URL='<approved empty drill connection>' \
 DATABASE_URL='<host-reachable runtime connection>' \
 DATABASE_ADMIN_URL='<host-reachable owner connection>' \
 scripts/deployment/restore-empty-drill-db.sh
 ```
 
-The [restore drill](../../scripts/deployment/restore-empty-drill-db.sh) requires an isolated empty `drill_*`/`*_drill` database, resolves actual server/database identities, refuses runtime/admin targets, and checks local `pg_restore` and server major compatibility. It omits destructive `--clean` and preserves ownership, ACLs, grants, and RLS policies. Provision required cluster roles first using a reviewed compatible `pg_dumpall --globals-only` process, including `crm_app`, the migration owner, and `crm_registration_probe`. Migration 0022 uses `crm_registration_probe` as a `NOLOGIN NOBYPASSRLS` registration-probe function owner with narrowly scoped SELECT policy; preserve its ownership/grants/policy, and do not grant application users membership in that role. Restore attachment files into a separate drill volume and verify content through the API. Record backup timestamp, restore duration, and read-only smoke results.
+The [restore drill](../../scripts/deployment/restore-empty-drill-db.sh) accepts an empty `drill_*` / `*_drill` database. It compares actual server/database identities, rejects runtime and admin targets, checks for residual relations, functions and types, and checks the local `pg_restore` major against the server. It keeps ownership, ACLs and policies, uses a single transaction and never runs `--clean`.
+
+Cluster roles are separate from a database dump. Review and provision only the required roles on the drill instance before restoring. For the current schema these include the migration owner, `crm_app` (restricted login), and five `NOLOGIN NOINHERIT NOBYPASSRLS` function owners — `crm_registration_probe`, `crm_pool_reclaimer`, `crm_notification_writer`, `crm_ai_writer` and `crm_telephony_writer`. They must not be superusers. The restore script checks the application login, elevated flags, membership in function-owner or elevated roles, and existing function-owner flags before importing. It does not reconstruct cluster roles or check every grant. The application login must not have membership in privileged roles or bypass RLS. Use independent drill credentials and verify the resulting grants. Do not replay unreviewed cluster globals into a shared installation.
 
 ## Rollback and acceptance
 

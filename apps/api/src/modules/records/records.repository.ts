@@ -19,7 +19,13 @@ import {
   type ResolvedObjectSchema,
 } from '../objects/published-object.service';
 import { resolvePublishedObjectInTransaction } from '../objects/published-object-transaction';
-import type { PoolStage, PoolOrigin, PoolQuality } from './record-ownership';
+import {
+  PUBLIC_POOL_STAGES,
+  type PoolStageCounts,
+  type PoolStage,
+  type PoolOrigin,
+  type PoolQuality,
+} from './record-ownership';
 import { ApiException } from '../../common/errors/api.exception';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@crm/database';
@@ -222,7 +228,11 @@ export interface ApplySourceRecordPatchStoreInput {
 export interface ImportDuplicateQuery {
   objectId: string;
   ownerMemberId?: RecordOwnerFilter | null;
-  values: Record<string, string | number | boolean>;
+  fields: string[];
+  rows: Array<{
+    rowNumber: number;
+    values: Record<string, string | number | boolean>;
+  }>;
 }
 
 export interface RecordsStore {
@@ -242,13 +252,15 @@ export interface RecordsStore {
     previous: ResolvedObjectSchema,
   ): Promise<ResolvedObjectSchema>;
   lockImportMatching(objectId: string): Promise<void>;
-  findImportDuplicate(query: ImportDuplicateQuery): Promise<string | null>;
+  findImportDuplicates(
+    query: ImportDuplicateQuery,
+  ): Promise<Map<number, string>>;
   lockImportBatch(objectId: string, batchId: string): Promise<void>;
-  findImportedRecordId(
+  findImportedRows(
     objectId: string,
     batchId: string,
-    rowNumber: number,
-  ): Promise<string | null>;
+    rowNumbers: number[],
+  ): Promise<Set<number>>;
   saveImportedRecordId(
     objectId: string,
     batchId: string,
@@ -268,6 +280,10 @@ export interface RecordsStore {
     items: DynamicRecord[];
     total: number;
   }>;
+  countPoolStages(
+    query: RecordReadPredicate,
+    includePublic: boolean,
+  ): Promise<Partial<PoolStageCounts>>;
   aggregateRecords(query: RecordAggregateQuery): Promise<RecordAggregateResult>;
   findRecord(objectId: string, recordId: string): Promise<DynamicRecord | null>;
   /**
@@ -287,19 +303,6 @@ export interface RecordsStore {
     recordId: string;
     ownerMemberId: RecordOwnerFilter | null;
   }): Promise<DynamicRecord | null>;
-  /**
-   * Superseded by `applyRecordPatch` and no longer called by any production
-   * path; kept because removing it is tracked as a separate cleanup.
-   */
-  updateRecord(
-    recordId: string,
-    expectedVersion: number,
-    input: {
-      values: Record<string, unknown>;
-      title: string;
-      ownerMemberId: string | null;
-    },
-  ): Promise<DynamicRecord | null>;
   softDeleteRecord(
     recordId: string,
     expectedVersion: number,
@@ -564,22 +567,31 @@ class PrismaRecordsStore implements RecordsStore {
       .$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text`;
   }
 
-  async findImportDuplicate(
+  async findImportDuplicates(
     query: ImportDuplicateQuery,
-  ): Promise<string | null> {
-    const record = await this.transaction.record.findFirst({
-      where: {
-        tenantId: this.context.tenantId,
-        objectId: query.objectId,
-        deletedAt: null,
-        ownerMemberId: query.ownerMemberId,
-        AND: Object.entries(query.values).map(([key, value]) => ({
-          data: { path: [key], equals: value },
-        })),
-      },
-      select: { id: true },
-    });
-    return record?.id ?? null;
+  ): Promise<Map<number, string>> {
+    if (!query.fields.length || !query.rows.length) return new Map();
+    // Join on typed JSONB scalars. Text casts would conflate false with "false".
+    // Multiple records can match. Only one stable ID per source row is needed for replay.
+    const matches = Prisma.join(
+      query.fields.map(
+        (key) =>
+          Prisma.sql`(r.data -> ${key}::text) = (candidate.values -> ${key}::text)`,
+      ),
+      ' AND ',
+    );
+    const rows = await this.transaction.$queryRaw<
+      Array<{ rowNumber: number; recordId: string }>
+    >(Prisma.sql`
+      SELECT candidate."rowNumber", min(r.id::text) AS "recordId"
+      FROM jsonb_to_recordset(${JSON.stringify(query.rows)}::jsonb)
+        AS candidate("rowNumber" integer, values jsonb)
+      JOIN records r ON ${matches}
+      WHERE r.tenant_id = ${this.context.tenantId}::uuid AND r.object_id = ${query.objectId}::uuid
+        AND r.deleted_at IS NULL AND ${recordOwnerSql(query.ownerMemberId, Prisma.sql`r.owner_member_id`)}
+      GROUP BY candidate."rowNumber"
+    `);
+    return new Map(rows.map((row) => [row.rowNumber, row.recordId]));
   }
 
   async lockImportBatch(objectId: string, batchId: string): Promise<void> {
@@ -588,17 +600,18 @@ class PrismaRecordsStore implements RecordsStore {
       .$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text`;
   }
 
-  async findImportedRecordId(
+  async findImportedRows(
     objectId: string,
     batchId: string,
-    rowNumber: number,
-  ): Promise<string | null> {
-    const rows = await this.transaction.$queryRaw<Array<{ recordId: string }>>`
-      SELECT record_id AS "recordId" FROM record_import_rows
+    rowNumbers: number[],
+  ): Promise<Set<number>> {
+    const rows = await this.transaction.$queryRaw<Array<{ rowNumber: number }>>`
+      SELECT row_number AS "rowNumber" FROM record_import_rows
       WHERE tenant_id = ${this.context.tenantId}::uuid AND object_id = ${objectId}::uuid
-        AND member_id = ${this.context.memberId}::uuid AND batch_id = ${batchId}::uuid AND row_number = ${rowNumber}
+        AND member_id = ${this.context.memberId}::uuid AND batch_id = ${batchId}::uuid
+        AND row_number = ANY(${rowNumbers}::int[])
     `;
-    return rows[0]?.recordId ?? null;
+    return new Set(rows.map((row) => row.rowNumber));
   }
 
   async saveImportedRecordId(
@@ -805,6 +818,27 @@ class PrismaRecordsStore implements RecordsStore {
     };
   }
 
+  async countPoolStages(
+    { ownerMemberId, ...query }: RecordReadPredicate,
+    includePublic: boolean,
+  ): Promise<Partial<PoolStageCounts>> {
+    const rows = await this.transaction.$queryRaw<
+      Array<{ stage: PoolStage | null; count: number }>
+    >(Prisma.sql`
+      SELECT r.pool_stage AS stage, COUNT(*)::int AS count
+      FROM records r
+      WHERE ${listWhereSql(this.context.tenantId, query)}
+        AND CASE WHEN r.pool_stage IN (${Prisma.join(PUBLIC_POOL_STAGES)})
+          THEN ${includePublic} AND r.in_public_pool
+          ELSE ${recordOwnerSql(ownerMemberId, Prisma.sql`r.owner_member_id`)}
+        END
+      GROUP BY r.pool_stage
+    `);
+    return Object.fromEntries(
+      rows.map(({ stage, count }) => [stage ?? 'LEGACY', count]),
+    );
+  }
+
   async aggregateRecords(
     query: RecordAggregateQuery,
   ): Promise<RecordAggregateResult> {
@@ -903,57 +937,8 @@ class PrismaRecordsStore implements RecordsStore {
   }
 
   /**
-   * Dead: superseded by `applyRecordPatch`, which carries the same
-   * unconditional ACTIVE-owner lock plus the optional workflow-state and
-   * history support. Kept only until the separate cleanup removes it.
-   */
-  async updateRecord(
-    recordId: string,
-    expectedVersion: number,
-    input: {
-      values: Record<string, unknown>;
-      title: string;
-      ownerMemberId: string | null;
-    },
-  ): Promise<DynamicRecord | null> {
-    await this.lockActiveOwners(input.ownerMemberId);
-    const result = await this.transaction.record.updateMany({
-      where: {
-        id: recordId,
-        tenantId: this.context.tenantId,
-        version: expectedVersion,
-        deletedAt: null,
-      },
-      data: {
-        data: toPrismaJson(input.values),
-        title: input.title,
-        ownerMemberId: input.ownerMemberId,
-        version: { increment: 1 },
-      },
-    });
-    if (result.count !== 1) return null;
-    const record = await this.transaction.record.findUnique({
-      where: { id: recordId },
-    });
-    return record
-      ? (await this.preserveStoredMoney([fromPrismaRecord(record)]))[0]
-      : null;
-  }
-
-  /**
-   * ORDINARY-UPDATE intent. The ACTIVE-owner lock is UNCONDITIONAL and
-   * deliberate: it preserves the exact semantics of the pre-refactor
-   * `updateRecord`, which locked `input.ownerMemberId` before every write. An
-   * ordinary update therefore fails with OWNER_INVALID when the record's
-   * CURRENT owner is not an ACTIVE member/user, or with WORKSPACE_FORBIDDEN
-   * when the ACTOR's member/user is no longer ACTIVE or its role moved. Do not
-   * make it conditional on an owner change: `resolveUpdateOwner` keeps the
-   * existing owner on an ordinary update, so a deactivated owner would
-   * silently start being accepted here.
-   *
-   * Consequence for later tasks: reassigning a record away from a deactivated
-   * owner cannot go through an ordinary update; it needs the explicit
-   * ASSIGN_OWNER path, which takes the lock for the new owner itself.
+   * Ordinary edits always lock the actor and the resulting owner, including
+   * an unchanged owner who may have been disabled since the page loaded.
    */
   async applyRecordPatch(
     input: ApplySourceRecordPatchStoreInput,
@@ -963,22 +948,8 @@ class PrismaRecordsStore implements RecordsStore {
   }
 
   /**
-   * WORKFLOW-TRANSITION intent. This deliberately takes NO ACTIVE-owner lock:
-   * the pre-refactor `applyWorkflowTransition` never called `lockActiveOwners`
-   * and relied on `expectedVersion` alone, so a transition may advance a record
-   * whose current owner has since been offboarded. That matters in this
-   * product because the 离职交接 (offboarding handover) flow does not rewrite
-   * every record, so records owned by deactivated members legitimately exist
-   * and an admin must still be able to move them.
-   *
-   * The actor half of the lock would also be redundant on the HTTP path:
-   * `workflow-runtime.controller.ts` applies `WorkspaceGuard`, which
-   * re-resolves member and tenant status before the transition runs.
-   *
-   * This asymmetry is INHERITED from the pre-refactor code, NOT a new policy
-   * decision. If the product later wants transitions to require an ACTIVE
-   * owner too, that is a separate, deliberate change — do not consolidate
-   * these two intents back into one method.
+   * A transition may advance a record whose owner was disabled. Explicit
+   * owner changes are validated when preparing the source patch.
    */
   applyTransition(
     input: ApplySourceRecordPatchStoreInput,

@@ -15,6 +15,13 @@ export interface InvitationActionsProps {
   onNavigate: (path: string) => void;
 }
 
+const resultText = {
+  accepted: "邀请已接受，正在打开工作区。",
+  draft: "邀请已接受。公司仍在等待平台启用，启用后即可进入工作区。",
+  unavailable: "邀请已接受。暂时无法加载工作区，请稍后再查看。",
+  declined: "已拒绝该邀请。如需加入，请联系公司管理员重新邀请。",
+};
+
 export function InvitationActions({
   invitation,
   api,
@@ -23,38 +30,40 @@ export function InvitationActions({
   const [pendingAction, setPendingAction] = useState<
     "accept" | "decline" | null
   >(null);
-  const [result, setResult] = useState<string | null>(null);
+  const [result, setResult] = useState<keyof typeof resultText | null>(null);
   const [error, setError] = useState<string | null>(null);
   const actionable = invitation.status === "PENDING";
-  const disabled = !actionable || pendingAction !== null || result !== null;
+  const disabled = !actionable || pendingAction !== null;
 
   async function accept() {
     setPendingAction("accept");
     setError(null);
     try {
       await api.accept(invitation.id);
-      const workspaces = await api.listWorkspaces();
-      const matching = workspaces.find(
-        (workspace) => workspace.tenantId === invitation.tenantId,
-      );
-      const activeWorkspaces = workspaces.filter(
-        (workspace) =>
-          workspace.tenantStatus === "ACTIVE" &&
-          workspace.memberStatus === "ACTIVE",
-      );
-      if (matching && matching.tenantStatus !== "ACTIVE") {
-        setResult(
-          "邀请已接受。公司仍在等待平台启用，这不是权限错误。启用后即可进入工作空间。",
-        );
-        onNavigate("/workspaces");
-        return;
-      }
-      setResult("邀请已接受，正在进入你的工作空间。");
-      onNavigate(resolvePostLoginRoute({ workspaces: activeWorkspaces, returnTo: null }));
+      setResult("accepted");
     } catch (reason) {
       setError(errorMessage(reason));
+      return;
+    } finally {
       setPendingAction(null);
     }
+
+    let workspaces;
+    try {
+      workspaces = await api.listWorkspaces();
+    } catch {
+      setResult("unavailable");
+      return;
+    }
+    const matching = workspaces.find(
+      (workspace) => workspace.tenantId === invitation.tenantId,
+    );
+    if (matching && matching.tenantStatus !== "ACTIVE") {
+      setResult("draft");
+      onNavigate("/workspaces");
+      return;
+    }
+    onNavigate(resolvePostLoginRoute({ workspaces, returnTo: null }));
   }
 
   async function decline() {
@@ -62,16 +71,34 @@ export function InvitationActions({
     setError(null);
     try {
       await api.decline(invitation.id);
-      setResult("已拒绝该邀请。你仍可返回等待页查看其他邀请。");
+      setResult("declined");
     } catch (reason) {
       setError(errorMessage(reason));
+    } finally {
       setPendingAction(null);
     }
   }
 
+  if (result) {
+    return (
+      <div>
+        <Alert
+          type={result === "unavailable" ? "warning" : "success"}
+          showIcon
+          title={resultText[result]}
+        />
+        {result === "declined" ? (
+          <Link href="/waiting">返回我的邀请</Link>
+        ) : null}
+        {result === "unavailable" ? (
+          <Link href="/workspaces">查看工作区</Link>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <div>
-      {result ? <Alert type="success" showIcon title={result} /> : null}
       {error ? <Alert type="error" showIcon title={error} /> : null}
       <Space wrap>
         <Button
@@ -91,14 +118,16 @@ export function InvitationActions({
           disabled={disabled}
           onConfirm={() => void decline()}
         >
-          <Button danger disabled={disabled} loading={pendingAction === "decline"}>
+          <Button
+            danger
+            disabled={disabled}
+            loading={pendingAction === "decline"}
+          >
             拒绝邀请
           </Button>
         </Popconfirm>
-        {pendingAction === "decline" && result ? (
-          <Link href="/waiting">返回我的邀请</Link>
-        ) : null}
       </Space>
+      <Link href="/waiting">返回公司邀请</Link>
     </div>
   );
 }

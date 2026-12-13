@@ -12,6 +12,7 @@ const code = '123456';
 
 describe('Auth API (e2e)', () => {
   let app: INestApplication<App>;
+  let startup: ReturnType<typeof createHttpTestApp> | undefined;
   let database: DatabaseService;
 
   beforeAll(async () => {
@@ -19,7 +20,8 @@ describe('Auth API (e2e)', () => {
     process.env.DEV_VERIFICATION_CODE = code;
     process.env.WEB_ORIGIN = origin;
     process.env.DATABASE_URL = requiredEnvironment('TEST_DATABASE_URL');
-    app = await createHttpTestApp();
+    startup = createHttpTestApp();
+    app = await startup;
     database = app.get(DatabaseService);
   });
 
@@ -200,7 +202,9 @@ describe('Auth API (e2e)', () => {
   });
 
   afterAll(async () => {
-    await app.close();
+    // A timed-out beforeAll can still finish opening its listener.
+    const instance = await startup;
+    await instance?.close();
   });
 });
 

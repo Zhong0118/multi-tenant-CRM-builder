@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { ConfigProvider } from "antd";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -22,6 +23,9 @@ import {
   type DashboardConfigurationView,
   type DashboardWidgetDraft,
 } from "./dashboard-types";
+
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 
 vi.mock("./dashboard-api", () => ({
   saveDashboardDraft: vi.fn(),
@@ -128,6 +132,7 @@ const initial = {
 } satisfies DashboardConfigurationView;
 
 beforeEach(() => {
+  push.mockClear();
   sessionStorage.clear();
   vi.mocked(saveDashboardDraft).mockReset();
   vi.mocked(previewDashboardDraft).mockReset();
@@ -158,6 +163,53 @@ beforeEach(() => {
 });
 
 describe("DashboardBuilder", () => {
+  it("retires the stale preview after a different draft is saved", async () => {
+    render(
+      <DashboardBuilder
+        tenantCode="northwind"
+        dashboardCode="home"
+        initial={initial}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "预览草稿" }));
+    expect(
+      await screen.findByRole("region", { name: "草稿预览" }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "添加指标卡" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+    await screen.findByText("草稿版本 5");
+    expect(screen.queryByRole("region", { name: "草稿预览" })).toBeNull();
+  });
+
+  it("binds a metric to the period while preserving business filters", async () => {
+    const metric = {
+      ...metricWidget("current", "当前商机", 1),
+      filters: [{ fieldKey: "stage", operator: "IN" as const, value: ["won"] }],
+    };
+    render(
+      <DashboardBuilder
+        tenantCode="northwind"
+        dashboardCode="home"
+        initial={withWidgets([metric], [])}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("联动时段字段"), {
+      target: { value: "closedAt" },
+    });
+    expect(screen.getByLabelText("筛选操作符 2")).toHaveValue(
+      "DASHBOARD_PERIOD",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+    await screen.findByText("草稿版本 5");
+    expect(
+      vi.mocked(saveDashboardDraft).mock.calls[0][2].configuration.widgets[0]
+        .filters,
+    ).toEqual([
+      ...metric.filters,
+      { fieldKey: "closedAt", operator: "DASHBOARD_PERIOD" },
+    ]);
+  });
+
   it("keeps immediate settings secondary and explains the separate draft actions", () => {
     render(
       <DashboardBuilder
@@ -293,7 +345,11 @@ describe("DashboardBuilder", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "编辑组件 第二个指标" }),
     );
-    expect(screen.getByLabelText("当前组件")).toHaveValue("第二个指标");
+    expect(screen.getByLabelText("组件标题")).toHaveValue("第二个指标");
+    expect(screen.getByLabelText("组件宽度 第二个指标")).toHaveFocus();
+    expect(screen.getAllByRole("button", { name: /^删除组件/ })).toHaveLength(
+      1,
+    );
   });
 
   it("saves metadata immediately without saving or publishing a dirty component draft", async () => {
@@ -349,22 +405,40 @@ describe("DashboardBuilder", () => {
     expect(screen.getByText("有未保存修改")).toBeInTheDocument();
   });
 
-  it("selects, copies, and deletes a component without discarding the draft", () => {
+  it("only exposes actions for the selected component and confirms deletion", async () => {
+    // jsdom does not finish the modal's CSS entrance animation.
     render(
-      <DashboardBuilder
-        tenantCode="northwind"
-        dashboardCode="home"
-        initial={initial}
-      />,
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <DashboardBuilder
+          tenantCode="northwind"
+          dashboardCode="home"
+          initial={initial}
+        />
+      </ConfigProvider>,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "添加指标卡" }));
     fireEvent.click(screen.getByRole("button", { name: "复制组件 指标卡 1" }));
     expect(screen.getAllByRole("article", { name: /组件/ })).toHaveLength(2);
 
-    fireEvent.click(screen.getByRole("button", { name: "删除组件 指标卡 2" }));
+    expect(screen.getAllByRole("button", { name: /^复制组件/ })).toHaveLength(
+      1,
+    );
+    expect(
+      screen.queryByRole("button", { name: "删除组件 指标卡 1" }),
+    ).toBeNull();
+    const remove = screen.getByRole("button", { name: "删除组件 指标卡 2" });
+    fireEvent.click(remove);
+    const confirm = await screen.findByRole("dialog");
+    await waitFor(() => expect(confirm).toBeVisible());
+    expect(confirm).toHaveTextContent("从草稿移除「指标卡 2」？");
+    fireEvent.click(screen.getByRole("button", { name: /取\s*消/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getAllByRole("article", { name: /组件/ })).toHaveLength(2);
+    fireEvent.click(remove);
+    fireEvent.click(await screen.findByRole("button", { name: "确认删除" }));
     expect(screen.getAllByRole("article", { name: /组件/ })).toHaveLength(1);
-    expect(screen.getByLabelText("当前组件")).toHaveValue("指标卡 1");
+    expect(screen.getByLabelText("组件标题")).toHaveValue("指标卡 1");
   });
 
   it("publishes an existing saved draft after reload and disables publishing only while dirty", async () => {
@@ -394,57 +468,49 @@ describe("DashboardBuilder", () => {
   });
 
   it("asks before archiving, because nothing in the UI can un-archive a workbench", async () => {
-    const assign = vi.fn();
-    const original = window.location;
-    Object.defineProperty(window, "location", {
-      configurable: true,
-      value: { ...original, assign },
-    });
     vi.mocked(updateDashboard).mockResolvedValue(initial.draft);
-    try {
-      render(
-        <DashboardBuilder
-          tenantCode="northwind"
-          dashboardCode="home"
-          initial={{
-            ...initial,
-            dashboards: [
-              initial.dashboards[0],
-              {
-                ...initial.dashboards[0],
-                id: "dashboard-ops",
-                code: "ops",
-                name: "运营工作台",
-                sortOrder: 1,
-                isDefaultAdmin: false,
-                isDefaultEmployee: false,
-              },
-            ],
-          }}
-        />,
-      );
+    render(
+      <DashboardBuilder
+        tenantCode="northwind"
+        dashboardCode="home"
+        initial={{
+          ...initial,
+          dashboards: [
+            initial.dashboards[0],
+            {
+              ...initial.dashboards[0],
+              id: "dashboard-ops",
+              code: "ops",
+              name: "运营工作台",
+              sortOrder: 1,
+              isDefaultAdmin: false,
+              isDefaultEmployee: false,
+            },
+          ],
+        }}
+      />,
+    );
 
-      fireEvent.click(screen.getByText("工作台设置与目录"));
-      fireEvent.click(screen.getByRole("button", { name: "归档工作台" }));
-      expect(updateDashboard).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("工作台设置与目录"));
+    fireEvent.click(screen.getByRole("button", { name: "归档工作台" }));
+    expect(updateDashboard).not.toHaveBeenCalled();
 
-      // antd inserts a space inside a two-character CJK button label.
-      fireEvent.click(await screen.findByRole("button", { name: /取\s*消/ }));
-      expect(updateDashboard).not.toHaveBeenCalled();
+    // antd inserts a space inside a two-character CJK button label.
+    fireEvent.click(await screen.findByRole("button", { name: /取\s*消/ }));
+    expect(updateDashboard).not.toHaveBeenCalled();
 
-      fireEvent.click(screen.getByRole("button", { name: "归档工作台" }));
-      fireEvent.click(await screen.findByRole("button", { name: "确认归档" }));
-      await waitFor(() =>
-        expect(updateDashboard).toHaveBeenCalledWith("northwind", "home", {
-          status: "ARCHIVED",
-        }),
-      );
-    } finally {
-      Object.defineProperty(window, "location", {
-        configurable: true,
-        value: original,
-      });
-    }
+    fireEvent.click(screen.getByRole("button", { name: "归档工作台" }));
+    fireEvent.click(await screen.findByRole("button", { name: "确认归档" }));
+    await waitFor(() =>
+      expect(updateDashboard).toHaveBeenCalledWith("northwind", "home", {
+        status: "ARCHIVED",
+      }),
+    );
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith(
+        "/workspace/northwind/settings/dashboards/ops",
+      ),
+    );
   });
 
   it("never duplicates component IDs after delete-then-add", async () => {
@@ -458,7 +524,9 @@ describe("DashboardBuilder", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "添加指标卡" }));
     fireEvent.click(screen.getByRole("button", { name: "添加指标卡" }));
+    fireEvent.click(screen.getByRole("button", { name: "编辑组件 指标卡 1" }));
     fireEvent.click(screen.getByRole("button", { name: "删除组件 指标卡 1" }));
+    fireEvent.click(await screen.findByRole("button", { name: "确认删除" }));
     fireEvent.click(screen.getByRole("button", { name: "添加指标卡" }));
     fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
 
@@ -588,7 +656,7 @@ describe("DashboardBuilder", () => {
       screen.getByRole("button", { name: "查看问题 请选择业务表。" }),
     );
 
-    expect(screen.getByLabelText("当前组件")).toHaveValue("本月商机");
+    expect(screen.getByLabelText("组件标题")).toHaveValue("本月商机");
     expect(screen.getByLabelText("业务表")).toHaveFocus();
 
     fireEvent.change(screen.getByLabelText("业务表"), {
@@ -673,11 +741,11 @@ describe("DashboardBuilder", () => {
         name: "查看问题 第一个组件需重新选择业务表。",
       }),
     );
-    expect(screen.getByLabelText("当前组件")).toHaveValue("第一个指标");
+    expect(screen.getByLabelText("组件标题")).toHaveValue("第一个指标");
     expect(screen.getByLabelText("业务表")).toHaveFocus();
   });
 
-  it("deletes only the removed component's issues", () => {
+  it("deletes only the removed component's issues", async () => {
     const first = metricWidget("metric-first", "第一个指标", 1);
     const second = metricWidget("metric-second", "第二个指标", 2);
     render(
@@ -705,6 +773,7 @@ describe("DashboardBuilder", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "删除组件 第一个指标" }),
     );
+    fireEvent.click(await screen.findByRole("button", { name: "确认删除" }));
 
     expect(
       screen.queryByRole("button", { name: "查看问题 删除时一起移除的问题。" }),
@@ -795,7 +864,7 @@ describe("DashboardBuilder", () => {
         name: "查看问题 请选择可用的业务表。",
       }),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText("当前组件")).toHaveValue("本月商机");
+    expect(screen.getByLabelText("组件标题")).toHaveValue("本月商机");
     expect(screen.getByLabelText("业务表")).toHaveFocus();
 
     const publishButton = screen.getByText("发布工作台").closest("button");
@@ -1399,6 +1468,11 @@ describe("DashboardBuilder named workbenches", () => {
         name: "运营副本",
         copyFrom: "home",
       }),
+    );
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith(
+        "/workspace/northwind/settings/dashboards/yunying",
+      ),
     );
   });
 

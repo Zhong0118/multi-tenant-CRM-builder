@@ -26,15 +26,18 @@ export function validatedReturnTo(tenantCode: string, value: unknown): string | 
   if (typeof value !== "string" || /[\\#\s\x00-\x1f]/.test(value)) return undefined;
   const [path, search = ""] = value.split("?");
   const base = `/workspace/${encodeURIComponent(tenantCode)}`;
+  const statistics = path === `${base}/statistics`;
   const followUps = path === `${base}/follow-ups`;
   const dashboard = path.startsWith(`${base}/dashboards/`) &&
     /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(path.slice(`${base}/dashboards/`.length));
-  if (path !== base && !followUps && !dashboard) return undefined;
+  if (path !== base && !followUps && !dashboard && !statistics) return undefined;
   if (value.split("?").length > 2) return undefined;
   const params = new URLSearchParams(search);
-  const allowed = followUps ? ["status", "page"] : ["from", "to"];
+  const allowed = followUps ? ["status", "page"] : statistics ? ["dashboardCode", "from", "to", "compare"] : ["from", "to"];
   for (const [key, entry] of params) {
     if (!allowed.includes(key) || params.getAll(key).length !== 1) return undefined;
+    if (key === "dashboardCode" && !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(entry)) return undefined;
+    if (key === "compare" && entry !== "1") return undefined;
     if (key === "status" && !["OPEN", "OVERDUE", "DONE", "CANCELLED"].includes(entry)) return undefined;
     if (key === "page" && (!/^[1-9]\d*$/.test(entry) || !Number.isSafeInteger(Number(entry)))) return undefined;
     if ((key === "from" || key === "to") && !Number.isFinite(Date.parse(entry))) return undefined;

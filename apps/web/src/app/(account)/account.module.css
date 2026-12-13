@@ -1,5 +1,21 @@
-/* Pages in the account shell (components/layout/account-shell). */
-
+.chooser {
+  composes: panel from "../../components/layout/account-header.module.css";
+}
 .notice {
-  margin-bottom: 16px;
+  margin: 18px var(--inset) 0;
+}
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 16px var(--inset);
+  border-top: 1px solid var(--border-default);
+}
+.footer a {
+  color: var(--color-primary);
+  font-weight: 500;
+}
+.footer a:hover {
+  text-decoration: underline;
 }

@@ -129,6 +129,18 @@ function setup(
 }
 
 describe("MyWork", () => {
+  it("focuses the task linked from the workbench after the list loads", async () => {
+    const original = window.location.href;
+    try {
+      window.history.replaceState(null, "", "#task-t-1");
+      setup();
+      const row = (await screen.findByText(assigned.title)).closest("li");
+      expect(row).toHaveFocus();
+    } finally {
+      window.history.replaceState(null, "", original);
+    }
+  });
+
   it("completes an assigned task with a written result, without offering to change its plan", async () => {
     const api = setup();
     const item = (await screen.findByText("整理本周报价单")).closest("li")!;

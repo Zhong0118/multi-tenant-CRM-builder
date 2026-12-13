@@ -1,70 +1,56 @@
 "use client";
 
+import { ArrowRightOutlined } from "@ant-design/icons";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { LogoMark } from "@/components/brand/logo-mark";
 import { FilingLinks } from "@/components/legal/filing-links";
 
 import { AuthPreview } from "./auth-preview";
 import styles from "./auth.module.css";
 
-/**
- * Sign-in, registration and password recovery: a picture of the workspace on
- * the left, one column of form on a white sheet on the right. Below 1100px the
- * picture steps aside and the form stands alone under the brand.
- */
 export function AuthShell({
   title,
   children,
   footer,
 }: {
-  /** No longer rendered: the page title already names the step. */
-  eyebrow?: string;
-  /** The title alone: what the step means is said where it happens. */
   title: string;
   children: ReactNode;
   footer: ReactNode;
 }) {
   return (
     <main className={styles.authPage}>
-      <section className={styles.showcase} aria-label="产品介绍">
-        <Brand />
-        <div className={styles.showcaseBody}>
-          <div className={styles.showcaseCopy}>
-            <p className={styles.showcaseTitle}>
-              客户、商机和 AI 建议，在同一个工作台里
-            </p>
-            <p className={styles.showcaseText}>
-              导入现有表格就能开始；AI 提出的每一处改动，都等你确认后才写入。
-            </p>
-          </div>
+      <header className={styles.top}>
+        <div className={styles.topInner}>
+          <Link
+            href="/"
+            className={styles.authBrand}
+            aria-label="百杰 CRM 首页"
+          >
+            <LogoMark />
+            百杰 CRM
+          </Link>
+          <Link href="/#scenarios" className={styles.demoLink}>
+            产品演示 <ArrowRightOutlined aria-hidden />
+          </Link>
+        </div>
+      </header>
+      <div className={styles.content}>
+        <section className={styles.showcase} aria-label="产品介绍">
           <AuthPreview />
-        </div>
-      </section>
-      <section className={styles.formPanel}>
-        <div className={styles.formBrand}>
-          <Brand />
-        </div>
-        <div className={styles.formCard}>
-          <h1 className={styles.formTitle}>{title}</h1>
+        </section>
+        <section className={styles.formPanel} aria-labelledby="auth-title">
+          <h1 id="auth-title" className={styles.formTitle}>
+            {title}
+          </h1>
           {children}
           <div className={styles.formFooter}>{footer}</div>
-        </div>
-        <footer className={styles.filing}>
-          <FilingLinks />
-        </footer>
-      </section>
+        </section>
+      </div>
+      <footer className={styles.filing}>
+        <FilingLinks />
+      </footer>
     </main>
-  );
-}
-
-function Brand() {
-  return (
-    <Link href="/" className={styles.authBrand}>
-      <span className={styles.authMark} aria-hidden>
-        百
-      </span>
-      百杰 CRM
-    </Link>
   );
 }

@@ -250,10 +250,7 @@
     padding 140ms ease;
 }
 
-.table
-  :global(.ant-table-row:is(:hover, :focus-within))
-  .titleCell
-  .directAction:global(.ant-btn) {
+.titleCell:is(:hover, :focus-within) .directAction:global(.ant-btn) {
   max-width: 72px;
   padding-inline: 5px;
   opacity: 1;
@@ -952,12 +949,25 @@ th[data-resizing="true"] .columnResizer::after {
   margin: -2px 0 8px;
 }
 
+.displaySearch {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding: 4px 0;
+  background: var(--bg-surface);
+}
+
+.displaySearch .displayHint:empty {
+  margin: 0;
+}
+
 .displayColumns {
   display: flex;
   flex-direction: column;
   gap: 0;
   margin: 0 0 8px;
   padding: 0;
+  overflow-wrap: anywhere;
   list-style: none;
 }
 

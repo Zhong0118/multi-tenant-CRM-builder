@@ -2,13 +2,14 @@
 
 import {
   AppstoreOutlined,
-  ArrowLeftOutlined,
   HomeOutlined,
   MailOutlined,
   SafetyOutlined,
   UserOutlined,
 } from "@ant-design/icons";
 import type { ReactNode } from "react";
+
+import { LogoMark } from "@/components/brand/logo-mark";
 
 import { AppShell, type ShellNavGroup, type ShellUser } from "./app-shell";
 import { Page } from "./page";
@@ -21,41 +22,25 @@ import { Page } from "./page";
  * feels like leaving the product.
  */
 export function AccountShell({
-  current,
   user,
   children,
 }: {
-  current?: "workspaces" | "profile" | "security";
   user: ShellUser;
   children: ReactNode;
 }) {
-  const inAccount = current === "profile" || current === "security";
   const navGroups: ShellNavGroup[] = [
-    inAccount
-      ? {
-          ariaLabel: "返回",
-          hideLabel: true,
-          items: [
-            {
-              href: "/workspaces",
-              label: "返回工作区",
-              icon: <ArrowLeftOutlined />,
-              subtle: true,
-            },
-          ],
-        }
-      : {
-          ariaLabel: "开始",
-          hideLabel: true,
-          items: [
-            {
-              href: "/workspaces",
-              label: "我的工作区",
-              icon: <HomeOutlined />,
-            },
-            { href: "/waiting", label: "公司邀请", icon: <MailOutlined /> },
-          ],
+    {
+      ariaLabel: "开始",
+      hideLabel: true,
+      items: [
+        {
+          href: "/workspaces",
+          label: "我的工作区",
+          icon: <HomeOutlined />,
         },
+        { href: "/waiting", label: "公司邀请", icon: <MailOutlined /> },
+      ],
+    },
     {
       ariaLabel: "账号",
       items: [
@@ -71,6 +56,7 @@ export function AccountShell({
   return (
     <AppShell
       brand="百杰 CRM"
+      brandIcon={<LogoMark />}
       brandHref="/workspaces"
       navGroups={navGroups}
       footerItems={

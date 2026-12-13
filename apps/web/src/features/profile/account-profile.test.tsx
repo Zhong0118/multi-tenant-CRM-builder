@@ -29,6 +29,7 @@ it("saves jobs independently and preserves input on failed account edits", async
   }));
   render(
     <AccountProfile
+      accountId="current"
       name="李明"
       avatarUrl={null}
       memberships={memberships}
@@ -41,6 +42,12 @@ it("saves jobs independently and preserves input on failed account edits", async
   fireEvent.click(screen.getByRole("button", { name: "保存甲公司职位" }));
   await waitFor(() => expect(api.title).toHaveBeenCalledWith("0", "销售"));
   expect(screen.getByLabelText("乙公司职位")).toHaveValue("");
+  const name = screen.getByLabelText("账号姓名");
+  fireEvent.change(name, { target: { value: "  " } });
+  expect(name).toHaveAccessibleDescription("请输入账号姓名");
+  fireEvent.keyDown(name, { key: "Escape" });
+  expect(name).toHaveValue("李明");
+  expect(api.name).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText("账号姓名"), {
     target: { value: "李华" },
   });
@@ -81,6 +88,7 @@ it("keeps a value that could not be saved after a sign-out and fills it back aft
   ];
   const view = render(
     <AccountProfile
+      accountId="current"
       name="李明"
       avatarUrl={null}
       memberships={memberships}
@@ -99,9 +107,28 @@ it("keeps a value that could not be saved after a sign-out and fills it back aft
     expect.stringContaining("reason=signed-out"),
   );
   view.unmount();
+  // A different person or a different membership with the same display
+  // label cannot recover the original user's unsaved job title.
+  for (const [accountId, memberId] of [
+    ["someone-else", "0"],
+    ["current", "other"],
+  ]) {
+    const other = render(
+      <AccountProfile
+        accountId={accountId}
+        name="李明"
+        avatarUrl={null}
+        memberships={[{ ...memberships[0], memberId }]}
+        api={api}
+      />,
+    );
+    expect(screen.getByLabelText("甲公司职位")).toHaveValue("");
+    other.unmount();
+  }
   // Back after signing in: the value is filled in, ready to save.
   render(
     <AccountProfile
+      accountId="current"
       name="李明"
       avatarUrl={null}
       memberships={memberships}
@@ -129,6 +156,7 @@ it("reads the company number and display name in one line under the company", ()
   };
   render(
     <AccountProfile
+      accountId="current"
       name="刘洋"
       avatarUrl={null}
       memberships={[
@@ -144,7 +172,7 @@ it("reads the company number and display name in one line under the company", ()
       api={api}
     />,
   );
-  expect(screen.getByText("ADM002 · 显示为 刘洋")).toBeInTheDocument();
+  expect(screen.getByText("工号 ADM002 · 显示为 刘洋")).toBeInTheDocument();
   expect(screen.getByText("显示为 小刘")).toBeInTheDocument();
   expect(
     screen.getByRole("button", { name: /职位只在对应公司内显示/ }),

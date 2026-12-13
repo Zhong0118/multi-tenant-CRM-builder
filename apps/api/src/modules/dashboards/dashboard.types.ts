@@ -144,7 +144,23 @@ export type DashboardWidgetUnavailableReason =
   | 'FIELD_HIDDEN'
   | 'QUERY_FAILED';
 
+export interface DashboardWidgetSource {
+  objectName: string;
+  aggregation?: DashboardAggregation;
+  valueLabel?: string;
+  money?: boolean;
+  periodFields: string[];
+  filterCount: number;
+}
+
+export interface DashboardMetricRecords {
+  items: Array<{ id: string; title: string; value: string | null }>;
+  hasMore: boolean;
+  nextCursor: string | null;
+}
+
 interface DashboardWidgetResultBase {
+  source?: DashboardWidgetSource;
   id: string;
   type: DashboardWidgetType;
   title: string;
@@ -159,6 +175,7 @@ export interface DashboardMetricWidgetResult extends DashboardWidgetResultBase {
   state: 'READY';
   data: {
     value: number | null;
+    previous?: number | null;
     format?: DashboardDisplayFormat;
     members?: Array<{ memberId: string; value: number }>;
   };

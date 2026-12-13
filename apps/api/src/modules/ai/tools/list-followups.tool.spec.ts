@@ -28,7 +28,9 @@ describe('list_followups', () => {
     const tool = createListFollowupsTool({} as FollowUpsService, employee);
     expect(tool.inputSchema.safeParse({}).success).toBe(true);
     expect(tool.inputSchema.parse({})).toMatchObject({ limit: 20 });
-    expect(tool.inputSchema.safeParse({ page: 2, limit: 21 }).success).toBe(true);
+    expect(tool.inputSchema.safeParse({ page: 2, limit: 21 }).success).toBe(
+      true,
+    );
     expect(tool.inputSchema.safeParse({ limit: 0 }).success).toBe(false);
     expect(
       tool.inputSchema.safeParse({ assigneeMemberId: 'member-other' }).success,
@@ -60,7 +62,9 @@ describe('list_followups', () => {
         overdue: true,
       },
     ];
-    const listForAi = jest.fn().mockResolvedValue(items);
+    const listForAi = jest
+      .fn<Promise<typeof items>, [unknown, unknown]>()
+      .mockResolvedValue(items);
     const tool = createListFollowupsTool(
       { listForAi } as unknown as FollowUpsService,
       employee,

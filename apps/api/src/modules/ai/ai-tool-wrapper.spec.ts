@@ -84,15 +84,13 @@ describe('wrapAiReadTool', () => {
     ] as const) {
       const { callbacks: cb, toolSummaries } = callbacks();
       const result = await wrapAiReadTool(
-        searchTool(async () => {
-          throw error;
-        }),
+        searchTool(() => Promise.reject(error)),
         cb,
       ).execute({ objectCode: 'leads' }, code);
       expect(result).toMatchObject({ code });
       expect(toolSummaries[0]).toMatchObject({
         errorCode: code,
-        durationMs: expect.any(Number),
+        durationMs: expect.any(Number) as jest.AsymmetricMatcher,
       });
       expect(JSON.stringify([result, toolSummaries])).not.toMatch(
         /hidden-field|password/,
@@ -103,23 +101,25 @@ describe('wrapAiReadTool', () => {
   it('returns recoverable safe filter guidance and timings instead of a service outage', async () => {
     const { callbacks: cb, toolSummaries } = callbacks();
     const wrapped = wrapAiReadTool(
-      searchTool(async () => {
-        throw new ApiException('RECORD_FILTER_INVALID', 400, {
-          message: 'secret-field stack trace',
-          fieldErrors: { secret: ['hidden option'] },
-        });
-      }),
+      searchTool(() =>
+        Promise.reject(
+          new ApiException('RECORD_FILTER_INVALID', 400, {
+            message: 'secret-field stack trace',
+            fieldErrors: { secret: ['hidden option'] },
+          }),
+        ),
+      ),
       cb,
     );
     const result = await wrapped.execute({ objectCode: 'leads' }, 'bad-filter');
     expect(result).toMatchObject({
       code: 'INVALID_TOOL_ARGUMENT',
-      detail: expect.stringContaining('数组'),
+      detail: expect.stringContaining('数组') as jest.AsymmetricMatcher,
     });
     expect(toolSummaries[0]).toMatchObject({
       errorCode: 'INVALID_TOOL_ARGUMENT',
-      startedAt: expect.any(String),
-      durationMs: expect.any(Number),
+      startedAt: expect.any(String) as jest.AsymmetricMatcher,
+      durationMs: expect.any(Number) as jest.AsymmetricMatcher,
     });
     expect(JSON.stringify([result, toolSummaries])).not.toMatch(
       /secret-field|hidden option|stack trace/,
@@ -132,16 +132,18 @@ describe('wrapAiReadTool', () => {
   it('emits business-Chinese tool.started, sources.updated, and tool.completed without raw values', async () => {
     const { events, callbacks: cb, toolSummaries, sources } = callbacks();
     const wrapped = wrapAiReadTool(
-      searchTool(async () => ({
-        items: [
-          {
-            id: 'rec-1',
-            title: '自己的线索',
-            values: { name: '自己的线索', secret: '内部备注' },
-          },
-        ],
-        total: 1,
-      })),
+      searchTool(() =>
+        Promise.resolve({
+          items: [
+            {
+              id: 'rec-1',
+              title: '自己的线索',
+              values: { name: '自己的线索', secret: '内部备注' },
+            },
+          ],
+          total: 1,
+        }),
+      ),
       cb,
     );
 
@@ -196,9 +198,9 @@ describe('wrapAiReadTool', () => {
   it('returns DATA_UNAVAILABLE to the provider on non-fatal read failure and still emits tool.failed', async () => {
     const { events, callbacks: cb } = callbacks();
     const wrapped = wrapAiReadTool(
-      searchTool(async () => {
-        throw new ApiException('RECORD_NOT_FOUND', 404);
-      }),
+      searchTool(() =>
+        Promise.reject(new ApiException('RECORD_NOT_FOUND', 404)),
+      ),
       cb,
     );
 
@@ -237,11 +239,13 @@ describe('wrapAiReadTool', () => {
   it('strips secret keys before the provider sees the tool result', async () => {
     const { callbacks: cb } = callbacks();
     const wrapped = wrapAiReadTool(
-      searchTool(async () => ({
-        title: '可见',
-        apiKey: 'sk-live',
-        values: { name: '客户', passwordHash: 'x' },
-      })),
+      searchTool(() =>
+        Promise.resolve({
+          title: '可见',
+          apiKey: 'sk-live',
+          values: { name: '客户', passwordHash: 'x' },
+        }),
+      ),
       cb,
     );
     await expect(
@@ -255,12 +259,14 @@ describe('wrapAiReadTool', () => {
   it('returns large authorized pages to the model without streaming raw values to the UI', async () => {
     const { events, callbacks: cb } = callbacks();
     const wrapped = wrapAiReadTool(
-      searchTool(async () => ({
-        items: Array.from({ length: 50 }, (_, index) => ({
-          id: `rec-${index}`,
-          title: 'x'.repeat(2000),
-        })),
-      })),
+      searchTool(() =>
+        Promise.resolve({
+          items: Array.from({ length: 50 }, (_, index) => ({
+            id: `rec-${index}`,
+            title: 'x'.repeat(2000),
+          })),
+        }),
+      ),
       cb,
     );
     await expect(
@@ -277,7 +283,7 @@ describe('wrapAiReadTool', () => {
   it('does not let prompt-injection text in record values change the tool schema', async () => {
     const { callbacks: cb } = callbacks();
     const wrapped = wrapAiReadTool(
-      searchTool(async (input) => ({ echoed: input })),
+      searchTool((input) => Promise.resolve({ echoed: input })),
       cb,
     );
     expect(
@@ -406,11 +412,13 @@ describe('wrapAiReadTool', () => {
   it('uses published objectName from the sanitized result when present', async () => {
     const { events, callbacks: cb } = callbacks();
     const wrapped = wrapAiReadTool(
-      searchTool(async () => ({
-        objectName: '线索',
-        items: [{ id: 'rec-1', title: '自己的线索' }],
-        total: 1,
-      })),
+      searchTool(() =>
+        Promise.resolve({
+          objectName: '线索',
+          items: [{ id: 'rec-1', title: '自己的线索' }],
+          total: 1,
+        }),
+      ),
       cb,
     );
 
@@ -447,9 +455,12 @@ describe('wrapAiReadTool', () => {
       abortSignal: abort.signal,
     });
     const wrapped = wrapAiReadTool(
-      searchTool(async () => {
+      searchTool(() => {
         abort.abort();
-        return { items: [{ id: 'rec-1', title: '自己的线索' }], total: 1 };
+        return Promise.resolve({
+          items: [{ id: 'rec-1', title: '自己的线索' }],
+          total: 1,
+        });
       }),
       cb,
     );

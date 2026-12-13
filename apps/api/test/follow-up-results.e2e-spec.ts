@@ -215,6 +215,87 @@ describe('follow-up completion results HTTP', () => {
     );
   });
 
+  it('redacts completion activity and disables employee task management during a pool preview', async () => {
+    await stage('FOLLOWING');
+    await h.adminDatabase.objectPermission.create({
+      data: {
+        tenantId: f.tenantA.id,
+        objectId: f.object.id,
+        subjectType: 'MEMBER',
+        subjectMemberId: f.employee.memberId,
+        canRead: true,
+        canUpdate: true,
+        readScope: 'ALL',
+        updateScope: 'ALL',
+      },
+    });
+    const done = await task();
+    const open = await task();
+    const { completionResult } = body<Task>(
+      await patch(
+        done,
+        { status: 'DONE', completionResult: result },
+        f.admin,
+      ).expect(200),
+    );
+    expect(completionResult).toMatchObject({ content: result.content.trim() });
+    const recordId = f.ownedRecord.id;
+    const record = `${objectPath()}/records/${recordId}`;
+    const read = (url: string, actor = f.employee) =>
+      request(h.app.getHttpServer()).get(url).set('Cookie', actor.cookie);
+    const list = async (status: 'DONE' | 'OPEN', actor = f.employee) =>
+      (
+        await read(
+          `${base()}/follow-ups?status=${status}&recordId=${recordId}`,
+          actor,
+        ).expect(200)
+      ).body as unknown;
+    const change = async (action: 'RELEASE' | 'CLAIM') =>
+      request(h.app.getHttpServer())
+        .post(`${record}/ownership`)
+        .set('Cookie', f.employee.cookie)
+        .set('Origin', 'http://localhost:3000')
+        .send({
+          action,
+          version: (await state()).version,
+          ...(action === 'RELEASE'
+            ? { reason: '重复资源', quality: 'DUPLICATE' }
+            : {}),
+        })
+        .expect(201);
+
+    const visible = { items: [{ id: done.id, completionResult }] };
+    const manageable = { items: [{ id: open.id, canManage: true }] };
+    expect(await list('DONE')).toMatchObject(visible);
+    expect(await list('OPEN')).toMatchObject(manageable);
+
+    await change('RELEASE');
+    await read(`${record}/activities`).expect(403);
+    await patch(open, { status: 'CANCELLED' }).expect(403);
+    expect(await list('DONE', f.admin)).toMatchObject(visible);
+    expect(await list('OPEN', f.admin)).toMatchObject(manageable);
+    const { preview } = body<{ preview: Record<string, unknown[]> }>(
+      await read(`${base()}/follow-ups/workbench`).expect(200),
+    );
+    const locked = { id: open.id, canManage: false };
+    expect({
+      history: await list('DONE'),
+      tasks: await list('OPEN'),
+      workbench: Object.values(preview).flat(),
+    }).toMatchObject({
+      history: {
+        items: [{ id: done.id, completionResult: null, canManage: false }],
+      },
+      tasks: { items: [locked] },
+      workbench: [locked],
+    });
+
+    await change('CLAIM');
+    expect(await list('DONE')).toMatchObject(visible);
+    expect(await list('OPEN')).toMatchObject(manageable);
+    await patch(open, { status: 'CANCELLED' }).expect(200);
+  });
+
   it('keeps legacy completion valid without activity or lease renewal', async () => {
     const before = await stage('FOLLOWING');
     const completed = body<Task>(

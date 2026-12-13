@@ -28,7 +28,7 @@ describe('aggregate_records', () => {
       .configuration as PublishedObjectSchema;
     schema.fields.push(
       {
-        ...schema.fields[0]!,
+        ...schema.fields[0],
         id: 'stage',
         fieldKey: 'stage',
         label: '阶段',
@@ -36,7 +36,7 @@ describe('aggregate_records', () => {
         config: { options: [{ key: 'lost', label: '已流失' }] },
       },
       {
-        ...schema.fields[0]!,
+        ...schema.fields[0],
         id: 'amount',
         fieldKey: 'amount',
         label: '预计金额',
@@ -45,14 +45,19 @@ describe('aggregate_records', () => {
     );
     schema.employeeAccess.fields.stage = 'READ_ONLY';
     schema.employeeAccess.fields.amount = 'READ_ONLY';
-    store.records[0]!.values = { name: 'A', stage: 'lost', amount: 150000 };
-    store.records[1]!.values = { name: 'B', stage: 'lost', amount: 105000 };
-    const aggregateRecords = jest.fn(async () => ({
-      value: String(
-        store.records.reduce((sum, row) => sum + Number(row.values.amount), 0),
-      ),
-      groups: [],
-    }));
+    store.records[0].values = { name: 'A', stage: 'lost', amount: 150000 };
+    store.records[1].values = { name: 'B', stage: 'lost', amount: 105000 };
+    const aggregateRecords = jest.fn(() =>
+      Promise.resolve({
+        value: String(
+          store.records.reduce(
+            (sum, row) => sum + Number(row.values.amount),
+            0,
+          ),
+        ),
+        groups: [],
+      }),
+    );
     Object.assign(store, { aggregateRecords });
     const cb = defaultAiToolCallbacks();
     const tool = wrapAiReadTool(createAggregateRecordsTool(records, admin), cb);

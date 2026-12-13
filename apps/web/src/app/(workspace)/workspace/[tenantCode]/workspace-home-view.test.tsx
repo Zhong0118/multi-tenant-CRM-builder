@@ -207,6 +207,10 @@ describe("WorkspaceHomeView", () => {
       "/workspace/northwind/objects/orders/record-1?returnTo=%2Fworkspace%2Fnorthwind",
     );
 
+    const analysis = new URL((screen.getByRole("link", {name:"数据分析"}) as HTMLAnchorElement).href);
+    expect(analysis.pathname).toBe("/workspace/northwind/statistics");
+    expect(analysis.searchParams.get("from")).toBe(readyOverview.period.from);
+    expect(analysis.searchParams.get("to")).toBe(readyOverview.period.to);
     // Published widgets keep the configurator's order and widths.
     const widgets = container.querySelectorAll("[data-dashboard-widget]");
     expect(
@@ -370,8 +374,7 @@ describe("WorkspaceHomeView", () => {
       "href",
       "/workspace/northwind/settings/dashboards/home",
     );
-    // The tenant-admin home is deliberately untouched by this task: no personal
-    // workbench is added there.
+    expect(screen.getByTestId("team-attention")).toBeInTheDocument();
     expect(
       screen.queryByTestId("personal-follow-up-workbench"),
     ).not.toBeInTheDocument();
@@ -409,9 +412,12 @@ describe("WorkspaceHomeView", () => {
       />,
     );
 
-    expect(screen.getByText("还没有业务表")).toBeInTheDocument();
+    expect(screen.getByText("还没有已发布的业务表")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "查看业务表草稿" })).toHaveAttribute(
+      "href", "/workspace/northwind/settings/objects",
+    );
     expect(
-      screen.getAllByRole("link", { name: "创建第一张业务表" })[0],
+      screen.getByRole("link", { name: "创建第一张业务表" }),
     ).toHaveAttribute("href", "/workspace/northwind/settings/objects/new");
     expect(screen.getByRole("link", { name: "用 AI 描述生成" })).toHaveAttribute(
       "href", "/workspace/northwind/settings/objects/ai-builder",
@@ -439,16 +445,27 @@ describe("WorkspaceHomeView", () => {
     );
   });
 
-  it("lets administrators and employees switch among the workbenches they can open", () => {
+  it.each([
+    ["TENANT_ADMIN", "READY"],
+    ["EMPLOYEE", "READY"],
+    ["TENANT_ADMIN", "UNCONFIGURED"],
+  ] as const)("preserves the period when %s switches from a %s dashboard", (role, state) => {
+    const period = {
+      from: "2026-08-24T05:12:34.567Z",
+      to: "2026-08-31T05:12:34.567Z",
+      timezone: "Asia/Shanghai",
+    };
     render(
       <WorkspaceHomeView
         tenantCode="northwind"
         tenantName="百杰"
         userName="张三"
-        role="TENANT_ADMIN"
+        role={role}
         businessObjects={objects}
         overview={{
-          ...readyOverview,
+          ...(state === "READY" ? readyOverview : emptyOverview(role)),
+          role,
+          period,
           dashboardCode: "sales",
           dashboards: [
             {
@@ -459,7 +476,7 @@ describe("WorkspaceHomeView", () => {
               audience: "ALL",
               sortOrder: 0,
               hasPublishedVersion: true,
-              isDefaultAdmin: true,
+              isDefaultAdmin: false,
               isDefaultEmployee: true,
             },
             {
@@ -469,8 +486,8 @@ describe("WorkspaceHomeView", () => {
               status: "ACTIVE",
               audience: "ALL",
               sortOrder: 10,
-              hasPublishedVersion: true,
-              isDefaultAdmin: false,
+              hasPublishedVersion: state === "READY",
+              isDefaultAdmin: true,
               isDefaultEmployee: false,
             },
           ],
@@ -479,15 +496,21 @@ describe("WorkspaceHomeView", () => {
     );
 
     const switcher = screen.getByRole("navigation", { name: "工作台" });
+    const range = new URLSearchParams({ from: period.from, to: period.to });
     expect(
       within(switcher).getByRole("link", { name: "管理工作台" }),
-    ).toHaveAttribute("href", "/workspace/northwind");
+    ).toHaveAttribute("href", `/workspace/northwind/dashboards/home?${range}`);
     expect(
       within(switcher).getByRole("link", { name: "销售工作台" }),
-    ).toHaveAttribute("href", "/workspace/northwind/dashboards/sales");
+    ).toHaveAttribute("href", `/workspace/northwind/dashboards/sales?${range}`);
     expect(
       within(switcher).getByRole("link", { name: "销售工作台" }),
     ).toHaveAttribute("aria-current", "page");
+    if (state === "READY") {
+      expect(screen.getByRole("link", { name: "数据分析" })).toHaveAttribute(
+        "href", `/workspace/northwind/statistics?dashboardCode=sales&${range}`,
+      );
+    }
   });
 
   it("lets employees create and open published objects they can use", () => {

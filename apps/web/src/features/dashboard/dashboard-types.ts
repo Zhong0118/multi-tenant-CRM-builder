@@ -1,8 +1,5 @@
 import type { components } from "@crm/contracts";
-import type {
-  FieldConfigView,
-  FieldValidationView,
-} from "@/features/objects/object-types";
+import { PUBLISHED_FIELD_TYPES } from "@/features/objects/object-types";
 import {
   decodeDashboardFilter,
   type DashboardFilter,
@@ -10,23 +7,14 @@ import {
 
 export type { DashboardFilter } from "@crm/contracts/dashboard-filter";
 
-export type DashboardWidgetType =
-  "METRIC" | "STATUS_DISTRIBUTION" | "TREND" | "LEADERBOARD" | "RECORD_LIST";
-export type DashboardAudience = "ALL" | "TENANT_ADMIN" | "EMPLOYEE";
-export type DashboardWidgetWidth = "QUARTER" | "HALF" | "FULL";
-export type DashboardFieldType =
-  | "TEXT"
-  | "TEXTAREA"
-  | "PHONE"
-  | "EMAIL"
-  | "NUMBER"
-  | "MONEY"
-  | "DATE"
-  | "DATETIME"
-  | "SINGLE_SELECT"
-  | "MULTI_SELECT"
-  | "MEMBER"
-  | "BOOLEAN";
+type Schemas = components["schemas"];
+export type DashboardRuntimeWidget =
+  Schemas["DashboardRuntimeDto"]["widgets"][number];
+export type DashboardWidgetSource = Schemas["DashboardWidgetSourceDto"];
+export type DashboardWidgetType = DashboardRuntimeWidget["type"];
+export type DashboardAudience = Schemas["DashboardListItemDto"]["audience"];
+export type DashboardWidgetWidth = DashboardRuntimeWidget["width"];
+export type DashboardFieldType = Schemas["DashboardPublishedFieldDto"]["type"];
 interface Base {
   id: string;
   type: DashboardWidgetType;
@@ -103,17 +91,7 @@ export interface DashboardCandidate {
   object: { code: string; name: string };
   fields: DashboardCandidateField[];
 }
-export interface DashboardListItem {
-  id: string;
-  code: string;
-  name: string;
-  status: "ACTIVE" | "ARCHIVED";
-  audience: "ALL" | "TENANT_ADMIN" | "EMPLOYEE";
-  sortOrder: number;
-  hasPublishedVersion: boolean;
-  isDefaultAdmin: boolean;
-  isDefaultEmployee: boolean;
-}
+export type DashboardListItem = Schemas["DashboardListItemDto"];
 export interface DashboardDraft {
   id: string;
   code: string;
@@ -127,17 +105,10 @@ export interface DashboardDraft {
   sourceTemplateVersionId: string | null;
   updatedAt: string;
 }
-export interface DashboardPublicationSummary {
-  id: string;
-  number: number;
-  sourceDraftVersion: number;
-  publishedAt: string;
-}
-export interface DashboardConfigurationIssue {
-  code: string;
-  path: string;
-  message: string;
-}
+export type DashboardPublicationSummary =
+  Schemas["DashboardPublicationSummaryDto"];
+export type DashboardConfigurationIssue =
+  Schemas["DashboardConfigurationIssueDto"];
 export interface DashboardConfigurationView {
   timezone: string;
   dashboards: DashboardListItem[];
@@ -147,112 +118,7 @@ export interface DashboardConfigurationView {
   candidates: DashboardCandidate[];
   issues: DashboardConfigurationIssue[];
 }
-export type DashboardRuntimeWidget =
-  | {
-      id: string;
-      type: "METRIC";
-      title: string;
-      description?: string;
-      objectCode: string;
-      width: DashboardWidgetWidth;
-      sortOrder: number;
-      state: "READY";
-      data: { value: number | null; format?: "NUMBER" | "MONEY" | "PERCENT" };
-    }
-  | {
-      id: string;
-      type: "STATUS_DISTRIBUTION";
-      title: string;
-      description?: string;
-      objectCode: string;
-      width: DashboardWidgetWidth;
-      sortOrder: number;
-      state: "READY";
-      data: {
-        display: "FUNNEL" | "BAR" | "DONUT";
-        items: Array<{
-          optionKey: string;
-          label: string;
-          color: string;
-          value: number;
-        }>;
-      };
-    }
-  | {
-      id: string;
-      type: "TREND";
-      title: string;
-      description?: string;
-      objectCode: string;
-      width: DashboardWidgetWidth;
-      sortOrder: number;
-      state: "READY";
-      data: { items: Array<{ date: string; value: number }> };
-    }
-  | {
-      id: string;
-      type: "LEADERBOARD";
-      title: string;
-      description?: string;
-      objectCode: string;
-      width: DashboardWidgetWidth;
-      sortOrder: number;
-      state: "READY";
-      data: {
-        items: Array<{ memberId: string; displayName: string; value: number }>;
-      };
-    }
-  | {
-      id: string;
-      type: "RECORD_LIST";
-      title: string;
-      description?: string;
-      objectCode: string;
-      width: DashboardWidgetWidth;
-      sortOrder: number;
-      state: "READY";
-      data: {
-        fields: Array<{
-          fieldKey: string;
-          label: string;
-          type: string;
-          config?: FieldConfigView;
-          validation?: FieldValidationView;
-        }>;
-        items: Array<{
-          id: string;
-          recordNo: string;
-          title: string;
-          ownerMemberId: string | null;
-          ownerName: string | null;
-          updatedAt: string;
-          values: Record<string, unknown>;
-        }>;
-      };
-    }
-  | {
-      id: string;
-      type: DashboardWidgetType;
-      title: string;
-      description?: string;
-      objectCode: string;
-      width: DashboardWidgetWidth;
-      sortOrder: number;
-      state: "UNAVAILABLE";
-      reason?:
-        | "AUDIENCE_EXCLUDED"
-        | "OBJECT_UNAVAILABLE"
-        | "OBJECT_ARCHIVED"
-        | "OBJECT_ACCESS_DENIED"
-        | "FIELD_HIDDEN"
-        | "QUERY_FAILED";
-    };
-
-export interface DashboardRuntime {
-  title: string;
-  period: { from: string; to: string; timezone: string };
-  widgets: DashboardRuntimeWidget[];
-}
+export type DashboardRuntime = Schemas["DashboardRuntimeDto"];
 
 export interface DashboardRuntimeResult extends DashboardRuntime {
   state: "READY" | "UNCONFIGURED";
@@ -469,6 +335,32 @@ function widget(value: unknown): DashboardWidgetDraft {
 export function parseDashboardFilter(value: unknown): DashboardFilter {
   return decodeDashboardFilter(object(value), "stored") ?? invalid();
 }
+function parseSource(value: unknown): DashboardWidgetSource {
+  const source = object(value);
+  return {
+    objectName: text(source.objectName),
+    periodFields: strings(source.periodFields),
+    filterCount: num(source.filterCount),
+    ...(source.aggregation === undefined
+      ? {}
+      : {
+          aggregation: one(source.aggregation, [
+            "COUNT",
+            "SUM",
+            "AVG",
+          ] as const),
+        }),
+    ...(source.valueLabel === undefined
+      ? {}
+      : { valueLabel: text(source.valueLabel) }),
+    ...(source.money === undefined
+      ? {}
+      : {
+          money: typeof source.money === "boolean" ? source.money : invalid(),
+        }),
+  };
+}
+
 function parseRuntimeWidget(value: unknown): DashboardRuntimeWidget {
   const root = object(value);
   const base = {
@@ -510,14 +402,23 @@ function parseRuntimeWidget(value: unknown): DashboardRuntimeWidget {
     }
     return unavailable;
   }
+  const ready = {
+    ...base,
+    ...(root.source === undefined ? {} : { source: parseSource(root.source) }),
+  };
   const data = object(root.data);
   if (type === "METRIC") {
     return {
-      ...base,
+      ...ready,
       type,
       state,
       data: {
         value: data.value === null ? null : num(data.value),
+        ...(data.previous === undefined
+          ? {}
+          : {
+              previous: data.previous === null ? null : num(data.previous),
+            }),
         ...(data.format === undefined
           ? {}
           : {
@@ -528,7 +429,7 @@ function parseRuntimeWidget(value: unknown): DashboardRuntimeWidget {
   }
   if (type === "STATUS_DISTRIBUTION") {
     return {
-      ...base,
+      ...ready,
       type,
       state,
       data: {
@@ -547,7 +448,7 @@ function parseRuntimeWidget(value: unknown): DashboardRuntimeWidget {
   }
   if (type === "TREND") {
     return {
-      ...base,
+      ...ready,
       type,
       state,
       data: {
@@ -560,7 +461,7 @@ function parseRuntimeWidget(value: unknown): DashboardRuntimeWidget {
   }
   if (type === "LEADERBOARD") {
     return {
-      ...base,
+      ...ready,
       type,
       state,
       data: {
@@ -576,7 +477,7 @@ function parseRuntimeWidget(value: unknown): DashboardRuntimeWidget {
     };
   }
   return {
-    ...base,
+    ...ready,
     type,
     state,
     data: {
@@ -585,11 +486,9 @@ function parseRuntimeWidget(value: unknown): DashboardRuntimeWidget {
         return {
           fieldKey: text(field.fieldKey),
           label: text(field.label),
-          type: text(field.type),
-          config: (field.config ? object(field.config) : {}) as FieldConfigView,
-          validation: (field.validation
-            ? object(field.validation)
-            : {}) as FieldValidationView,
+          type: one(field.type, PUBLISHED_FIELD_TYPES),
+          config: field.config ? object(field.config) : {},
+          validation: field.validation ? object(field.validation) : {},
         };
       }),
       items: array(data.items).map((item) => {
@@ -622,20 +521,7 @@ function parseCandidate(value: unknown): DashboardCandidate {
       return {
         fieldKey: text(field.fieldKey),
         label: text(field.label),
-        type: one(field.type, [
-          "TEXT",
-          "TEXTAREA",
-          "PHONE",
-          "EMAIL",
-          "NUMBER",
-          "MONEY",
-          "DATE",
-          "DATETIME",
-          "SINGLE_SELECT",
-          "MULTI_SELECT",
-          "MEMBER",
-          "BOOLEAN",
-        ] as const),
+        type: one(field.type, PUBLISHED_FIELD_TYPES),
         config: {
           ...(Array.isArray(config.options)
             ? { options: config.options.map(option) }

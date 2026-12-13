@@ -48,7 +48,8 @@ interface MessageRow {
 }
 
 function asDate(value: unknown): Date | undefined {
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? undefined : value;
+  if (value instanceof Date)
+    return Number.isNaN(value.getTime()) ? undefined : value;
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value)) {
     const parsed = new Date(value);
     return Number.isNaN(parsed.getTime()) ? undefined : parsed;
@@ -59,14 +60,19 @@ function asDate(value: unknown): Date | undefined {
 function compareValues(actual: unknown, expected: unknown): number {
   const actualDate = asDate(actual);
   const expectedDate = asDate(expected);
-  if (actualDate && expectedDate) return actualDate.getTime() - expectedDate.getTime();
+  if (actualDate && expectedDate)
+    return actualDate.getTime() - expectedDate.getTime();
   if (typeof actual === 'string' && typeof expected === 'string') {
     return actual < expected ? -1 : actual > expected ? 1 : 0;
   }
   if (typeof actual === 'number' && typeof expected === 'number') {
     return actual - expected;
   }
-  return String(actual) < String(expected) ? -1 : String(actual) > String(expected) ? 1 : 0;
+  return String(actual) < String(expected)
+    ? -1
+    : String(actual) > String(expected)
+      ? 1
+      : 0;
 }
 
 function matchScalar(actual: unknown, expected: unknown): boolean {
@@ -77,7 +83,11 @@ function matchScalar(actual: unknown, expected: unknown): boolean {
   if (actualDate && expectedDate) {
     return actualDate.getTime() === expectedDate.getTime();
   }
-  if (typeof expected === 'object' && expected !== null && !(expected instanceof Date)) {
+  if (
+    typeof expected === 'object' &&
+    expected !== null &&
+    !(expected instanceof Date)
+  ) {
     const filter = expected as Record<string, unknown>;
     if ('equals' in filter)
       return JSON.stringify(actual) === JSON.stringify(filter.equals);
@@ -160,14 +170,16 @@ function sortRows<T extends Record<string, unknown>>(
   if (!orderBy?.length) return rows;
   return [...rows].sort((left, right) => {
     for (const order of orderBy) {
-      const [field, direction] = Object.entries(order)[0]!;
+      const [field, direction] = Object.entries(order)[0];
       const a = left[field];
       const b = right[field];
       if (a === b) continue;
       const aTime = a instanceof Date ? a.getTime() : a;
       const bTime = b instanceof Date ? b.getTime() : b;
-      if ((aTime as number) < (bTime as number)) return direction === 'asc' ? -1 : 1;
-      if ((aTime as number) > (bTime as number)) return direction === 'asc' ? 1 : -1;
+      if ((aTime as number) < (bTime as number))
+        return direction === 'asc' ? -1 : 1;
+      if ((aTime as number) > (bTime as number))
+        return direction === 'asc' ? 1 : -1;
     }
     return 0;
   });
@@ -183,7 +195,8 @@ function createService() {
   const conversations: ConversationRow[] = [];
   const messages: MessageRow[] = [];
   let ids = 0;
-  const nextId = () => `00000000-0000-7000-8000-${String(++ids).padStart(12, '0')}`;
+  const nextId = () =>
+    `00000000-0000-7000-8000-${String(++ids).padStart(12, '0')}`;
   const tx = {
     $queryRaw: jest.fn((strings: TemplateStringsArray) =>
       Promise.resolve(
@@ -261,7 +274,11 @@ function createService() {
         let count = 0;
         for (const row of conversations) {
           if (
-            matchRow(row as unknown as Record<string, unknown>, where, conversations)
+            matchRow(
+              row as unknown as Record<string, unknown>,
+              where,
+              conversations,
+            )
           ) {
             Object.assign(row, data, { updatedAt: new Date() });
             count += 1;
@@ -300,7 +317,11 @@ function createService() {
       findFirst: ({ where }: { where: Record<string, unknown> }) =>
         Promise.resolve(
           messages.find((item) =>
-            matchRow(item as unknown as Record<string, unknown>, where, conversations),
+            matchRow(
+              item as unknown as Record<string, unknown>,
+              where,
+              conversations,
+            ),
           ) ?? null,
         ),
       findMany: ({
@@ -345,7 +366,11 @@ function createService() {
         let count = 0;
         for (const row of messages) {
           if (
-            matchRow(row as unknown as Record<string, unknown>, where, conversations)
+            matchRow(
+              row as unknown as Record<string, unknown>,
+              where,
+              conversations,
+            )
           ) {
             Object.assign(row, data, { updatedAt: new Date() });
             count += 1;
@@ -356,7 +381,11 @@ function createService() {
       count: ({ where }: { where: Record<string, unknown> }) =>
         Promise.resolve(
           messages.filter((item) =>
-            matchRow(item as unknown as Record<string, unknown>, where, conversations),
+            matchRow(
+              item as unknown as Record<string, unknown>,
+              where,
+              conversations,
+            ),
           ).length,
         ),
     },
@@ -386,9 +415,7 @@ function createService() {
 describe('ConversationService lifecycle', () => {
   it('has no create() that inserts an empty conversation on page/new-click', async () => {
     const { service } = createService();
-    expect(
-      (service as unknown as { create?: unknown }).create,
-    ).toBeUndefined();
+    expect((service as unknown as { create?: unknown }).create).toBeUndefined();
     const listed = await service.list(context, {});
     expect(listed.items).toEqual([]);
     expect(listed.nextCursor).toBeUndefined();
@@ -396,9 +423,11 @@ describe('ConversationService lifecycle', () => {
 
   it('creates conversation + USER COMPLETED + ASSISTANT GENERATING on first beginTurn', async () => {
     const { service, conversations, messages } = createService();
-    const begun = await service.beginTurn(context, { content: '帮我看看本月商机' });
+    const begun = await service.beginTurn(context, {
+      content: '帮我看看本月商机',
+    });
     expect(conversations).toHaveLength(1);
-    expect(begun.conversationId).toBe(conversations[0]!.id);
+    expect(begun.conversationId).toBe(conversations[0].id);
     expect(begun.turnId).toEqual(expect.any(String));
     expect(messages).toHaveLength(2);
     const user = messages.find((row) => row.role === 'USER');
@@ -407,7 +436,7 @@ describe('ConversationService lifecycle', () => {
       status: 'COMPLETED',
       content: '帮我看看本月商机',
       turnId: begun.turnId,
-      completedAt: expect.any(Date),
+      completedAt: expect.any(Date) as unknown,
     });
     expect(assistant).toMatchObject({
       status: 'GENERATING',
@@ -420,9 +449,12 @@ describe('ConversationService lifecycle', () => {
 
   it('derives title from the first 30 Unicode code points of the first user message', async () => {
     const { service } = createService();
-    const content = '一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十超出';
+    const content =
+      '一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十超出';
     const begun = await service.beginTurn(context, { content });
-    expect(begun.title).toBe('一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十');
+    expect(begun.title).toBe(
+      '一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十',
+    );
     expect([...begun.title]).toHaveLength(30);
     await service.finalizeAssistant(context, begun.turnId, {
       status: 'COMPLETED',
@@ -441,15 +473,15 @@ describe('ConversationService lifecycle', () => {
       status: 'COMPLETED',
       content: '好',
     });
-    const before = conversations[0]!.lastMessageAt;
+    const before = conversations[0].lastMessageAt;
     await new Promise((resolve) => setTimeout(resolve, 5));
     const continued = await service.beginTurn(context, {
       conversationId: first.conversationId,
       content: '继续追问，不要改标题',
     });
     expect(continued.title).toBe(first.title);
-    expect(conversations[0]!.title).toBe(first.title);
-    expect(conversations[0]!.lastMessageAt.getTime()).toBeGreaterThan(
+    expect(conversations[0].title).toBe(first.title);
+    expect(conversations[0].lastMessageAt.getTime()).toBeGreaterThan(
       before.getTime(),
     );
   });
@@ -461,14 +493,15 @@ describe('ConversationService lifecycle', () => {
       status: 'COMPLETED',
       content: 'a',
     });
-    conversations[0]!.lastMessageAt = new Date('2026-09-18T10:00:00.000Z');
+    conversations[0].lastMessageAt = new Date('2026-09-18T10:00:00.000Z');
     const newer = await service.beginTurn(context, { content: '新' });
     await service.finalizeAssistant(context, newer.turnId, {
       status: 'COMPLETED',
       content: 'b',
     });
-    conversations.find((row) => row.id === newer.conversationId)!.lastMessageAt =
-      new Date('2026-09-18T11:00:00.000Z');
+    conversations.find(
+      (row) => row.id === newer.conversationId,
+    )!.lastMessageAt = new Date('2026-09-18T11:00:00.000Z');
     const sameTimeA = await service.beginTurn(context, { content: '同刻A' });
     await service.finalizeAssistant(context, sameTimeA.turnId, {
       status: 'COMPLETED',
@@ -485,9 +518,10 @@ describe('ConversationService lifecycle', () => {
     }
     const listed = await service.list(context, {});
     const ids = listed.items.map((item) => item.id);
-    const sameTimeIds = [sameTimeA.conversationId, sameTimeB.conversationId].sort(
-      (left, right) => (left < right ? 1 : -1),
-    );
+    const sameTimeIds = [
+      sameTimeA.conversationId,
+      sameTimeB.conversationId,
+    ].sort((left, right) => (left < right ? 1 : -1));
     expect(ids.slice(0, 2)).toEqual(sameTimeIds);
     expect(ids[2]).toBe(newer.conversationId);
     expect(ids[3]).toBe(older.conversationId);
@@ -534,7 +568,7 @@ describe('ConversationService lifecycle', () => {
       return left.id < right.id ? -1 : 1;
     });
     expect(latestIds).toEqual(chronological.slice(-30).map((row) => row.id));
-    const oldestOfPage = latest.items[0]!;
+    const oldestOfPage = latest.items[0];
     const older = await service.messages(context, first.conversationId, {
       before: oldestOfPage.id,
     });
@@ -547,10 +581,14 @@ describe('ConversationService lifecycle', () => {
   it('does not bump lastMessageAt on rename', async () => {
     const { service, conversations } = createService();
     const begun = await service.beginTurn(context, { content: '改名前' });
-    const before = conversations[0]!.lastMessageAt;
-    const renamed = await service.rename(context, begun.conversationId, '新名字');
+    const before = conversations[0].lastMessageAt;
+    const renamed = await service.rename(
+      context,
+      begun.conversationId,
+      '新名字',
+    );
     expect(renamed.title).toBe('新名字');
-    expect(conversations[0]!.lastMessageAt).toEqual(before);
+    expect(conversations[0].lastMessageAt).toEqual(before);
   });
 
   it('soft-deletes on remove and hides the conversation from list and messages', async () => {
@@ -567,7 +605,7 @@ describe('ConversationService lifecycle', () => {
       content: '停',
     });
     await service.remove(context, begun.conversationId);
-    expect(conversations[0]!.deletedAt).toEqual(expect.any(Date));
+    expect(conversations[0].deletedAt).toEqual(expect.any(Date));
     expect((await service.list(context, {})).items).toEqual([]);
     await expect(
       service.messages(context, begun.conversationId, {}),
@@ -631,7 +669,7 @@ describe('ConversationService lifecycle', () => {
   });
 
   it('contextMessages returns the last 20 USER/ASSISTANT rows and skips empty failed or cancelled assistants', async () => {
-    const { service, messages } = createService();
+    const { service } = createService();
     const first = await service.beginTurn(context, { content: 'seed' });
     await service.finalizeAssistant(context, first.turnId, {
       status: 'COMPLETED',
@@ -678,27 +716,33 @@ describe('ConversationService lifecycle', () => {
     expect(contextPage).toHaveLength(20);
     expect(
       contextPage.some(
-        (message) => message.turnId === failedEmpty.turnId && message.role === 'USER',
+        (message) =>
+          message.turnId === failedEmpty.turnId && message.role === 'USER',
       ),
     ).toBe(true);
     expect(
       contextPage.some(
-        (message) => message.turnId === failedEmpty.turnId && message.role === 'ASSISTANT',
+        (message) =>
+          message.turnId === failedEmpty.turnId && message.role === 'ASSISTANT',
       ),
     ).toBe(false);
     expect(
       contextPage.some(
         (message) =>
-          message.turnId === cancelledEmpty.turnId && message.role === 'ASSISTANT',
+          message.turnId === cancelledEmpty.turnId &&
+          message.role === 'ASSISTANT',
       ),
     ).toBe(false);
     expect(
       contextPage.some(
         (message) =>
-          message.turnId === cancelledPartial.turnId && message.content === '半段',
+          message.turnId === cancelledPartial.turnId &&
+          message.content === '半段',
       ),
     ).toBe(true);
-    const latestUser = contextPage.filter((message) => message.role === 'USER').at(-1);
+    const latestUser = contextPage
+      .filter((message) => message.role === 'USER')
+      .at(-1);
     expect(latestUser?.content).toBe('追问6');
     await expect(
       service.contextMessages(otherMember, first.conversationId),
@@ -707,7 +751,9 @@ describe('ConversationService lifecycle', () => {
 
   it('retries only FAILED or CANCELLED assistant turns', async () => {
     const { service, messages } = createService();
-    const generating = await service.beginTurn(context, { content: '进行中不能重试' });
+    const generating = await service.beginTurn(context, {
+      content: '进行中不能重试',
+    });
     await expect(
       service.retryTurn(context, generating.turnId),
     ).rejects.toMatchObject({ code: 'AI_TURN_NOT_RETRYABLE', status: 409 });
@@ -737,17 +783,22 @@ describe('ConversationService lifecycle', () => {
       content: '答一',
     });
     const second = await service.beginTurn(context, { content: '二' });
-    conversations.find((row) => row.id === first.conversationId)!.lastMessageAt =
-      new Date('2026-09-18T10:00:00.000Z');
-    conversations.find((row) => row.id === second.conversationId)!.lastMessageAt =
-      new Date('2026-09-18T11:00:00.000Z');
+    conversations.find(
+      (row) => row.id === first.conversationId,
+    )!.lastMessageAt = new Date('2026-09-18T10:00:00.000Z');
+    conversations.find(
+      (row) => row.id === second.conversationId,
+    )!.lastMessageAt = new Date('2026-09-18T11:00:00.000Z');
     const page = await service.list(context, { limit: 1 });
     expect(page.items).toHaveLength(1);
-    expect(page.items[0]!.id).toBe(second.conversationId);
+    expect(page.items[0].id).toBe(second.conversationId);
     expect(page.nextCursor).toBe(
-      encodeCursor(page.items[0]!.lastMessageAt, page.items[0]!.id),
+      encodeCursor(page.items[0].lastMessageAt, page.items[0].id),
     );
-    const next = await service.list(context, { cursor: page.nextCursor, limit: 1 });
-    expect(next.items[0]!.id).toBe(first.conversationId);
+    const next = await service.list(context, {
+      cursor: page.nextCursor,
+      limit: 1,
+    });
+    expect(next.items[0].id).toBe(first.conversationId);
   });
 });

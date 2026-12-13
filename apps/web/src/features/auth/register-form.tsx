@@ -7,9 +7,8 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 
-import { resolvePostLoginRoute } from "@/lib/auth/post-login-route";
-
-import { authApi, type AuthApi } from "./auth-api";
+import { accountDestination, authApi, type AuthApi } from "./auth-api";
+import { authField } from "./auth-field";
 import {
   errorText,
   normalizeFormError,
@@ -30,9 +29,11 @@ import styles from "./auth.module.css";
 export function RegisterForm({
   api = authApi,
   navigate,
+  returnTo,
   device,
 }: {
   api?: AuthApi;
+  returnTo?: string;
   navigate?: (path: string) => void;
   device?: DeviceIdentity;
 }) {
@@ -47,7 +48,6 @@ export function RegisterForm({
     handleSubmit,
     getValues,
     setError,
-    setFocus,
     setValue,
     clearErrors,
     formState: { errors },
@@ -104,17 +104,11 @@ export function RegisterForm({
       }),
     onSuccess: async (result) => {
       sentCode.clear();
-      let path = result.user.isPlatformAdmin ? "/platform" : "/workspaces";
-      try {
-        const workspaces = await api.listWorkspaces();
-        path = resolvePostLoginRoute({
-          workspaces,
-          returnTo: null,
-          isPlatformAdmin: result.user.isPlatformAdmin,
-        });
-      } catch {
-        // Registration is already committed; the workspace page can retry discovery.
-      }
+      const path = await accountDestination(
+        api,
+        result.user.isPlatformAdmin,
+        returnTo,
+      );
       (navigate ?? router.push)(path);
     },
     onError: (error) => {
@@ -142,20 +136,31 @@ export function RegisterForm({
     },
   });
 
-  function requestCode() {
+  function checkedPhone() {
     const parsed = phoneSchema.safeParse(getValues("phone"));
-    if (!parsed.success) {
-      setError("phone", { message: parsed.error.issues[0]?.message });
-      setSummary({ type: "error", text: "请先填写有效的手机号。" });
-      setFocus("phone");
-      return;
-    }
+    if (parsed.success) return parsed.data;
     setSummary(undefined);
-    codeMutation.mutate({ phone: parsed.data, deviceKey: identity.key });
+    setError(
+      "phone",
+      { message: parsed.error.issues[0]?.message },
+      { shouldFocus: true },
+    );
+  }
+
+  function requestCode() {
+    const phone = checkedPhone();
+    if (!phone) return;
+    setSummary(undefined);
+    codeMutation.mutate({ phone, deviceKey: identity.key });
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
-    if (requestedPhone !== getValues("phone")) {
+    const phone = checkedPhone();
+    if (!phone) {
+      event.preventDefault();
+      return;
+    }
+    if (requestedPhone !== phone) {
       event.preventDefault();
       setError(
         "code",
@@ -176,27 +181,37 @@ export function RegisterForm({
     })(event);
   }
 
+  const phoneField = authField("register-phone", errors.phone?.message);
+  const codeField = authField("register-code", errors.code?.message);
+  const displayNameField = authField(
+    "register-name",
+    errors.displayName?.message,
+  );
+  const passwordField = authField(
+    "register-password",
+    errors.password?.message,
+    password ? PASSWORD_RULE : undefined,
+  );
+
   return (
     <form className={styles.authForm} onSubmit={submit} noValidate>
+      <p className={styles.formIntro}>
+        注册后需接受邀请才能加入公司。若已受邀，请使用对应的手机号。
+      </p>
       {summary && <Alert type={summary.type} showIcon title={summary.text} />}
-      <Form.Item
-        label="手机号"
-        htmlFor="register-phone"
-        validateStatus={errors.phone ? "error" : undefined}
-        help={errors.phone?.message}
-      >
+      <Form.Item label="手机号" {...phoneField.item}>
         <Controller
           name="phone"
           control={control}
           render={({ field }) => (
             <Input
-              id="register-phone"
+              {...phoneField.input}
               inputMode="tel"
               autoComplete="tel"
               {...field}
               onChange={(event) => {
                 field.onChange(event);
-                clearErrors("phone");
+                clearErrors(["phone", "code"]);
                 setSummary(undefined);
                 if (requestedPhone && event.target.value !== requestedPhone) {
                   sentCode.clear();
@@ -207,19 +222,14 @@ export function RegisterForm({
           )}
         />
       </Form.Item>
-      <Form.Item
-        label="验证码"
-        htmlFor="register-code"
-        validateStatus={errors.code ? "error" : undefined}
-        help={errors.code?.message}
-      >
+      <Form.Item label="验证码" {...codeField.item}>
         <Space.Compact block>
           <Controller
             name="code"
             control={control}
             render={({ field }) => (
               <Input
-                id="register-code"
+                {...codeField.input}
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 {...field}
@@ -239,33 +249,22 @@ export function RegisterForm({
           </Button>
         </Space.Compact>
       </Form.Item>
-      <Form.Item
-        label="姓名"
-        htmlFor="register-name"
-        validateStatus={errors.displayName ? "error" : undefined}
-      >
+      <Form.Item label="姓名" {...displayNameField.item}>
         <Controller
           name="displayName"
           control={control}
           render={({ field }) => (
-            <Input id="register-name" autoComplete="name" {...field} />
+            <Input {...displayNameField.input} autoComplete="name" {...field} />
           )}
         />
       </Form.Item>
-      <Form.Item
-        label="设置密码"
-        htmlFor="register-password"
-        validateStatus={errors.password ? "error" : undefined}
-        help={errors.password?.message}
-        // The rule shows up once typing starts; an error replaces it.
-        extra={password && !errors.password ? PASSWORD_RULE : undefined}
-      >
+      <Form.Item label="设置密码" {...passwordField.item}>
         <Controller
           name="password"
           control={control}
           render={({ field }) => (
             <PasswordField
-              id="register-password"
+              {...passwordField.input}
               autoComplete="new-password"
               {...field}
               onChange={(event) => {

@@ -3,11 +3,16 @@
 import { EllipsisOutlined } from "@ant-design/icons";
 import { Alert, Button, Dropdown, Form, Input, Space, Switch } from "antd";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { StatusTag } from "@/components/workbench/status-tag";
 import { SettingRow } from "@/components/layout/page";
 import { emailApi, type EmailPurpose, type EmailStatus } from "./email-api";
-import { normalizeFormError, useCountdown, waitText } from "./form-support";
+import {
+  errorText,
+  normalizeFormError,
+  useCountdown,
+  waitText,
+} from "./form-support";
 import { PasswordField } from "./password-field";
 import styles from "./auth.module.css";
 
@@ -93,13 +98,29 @@ export function AccountEmail({
     text: string;
   }>();
   const [device, setDevice] = useState(newDevice);
+  const [savingDevice, setSavingDevice] = useState(false);
+  const [deviceError, setDeviceError] = useState<string>();
+  const [refreshing, startRefresh] = useTransition();
   // A refresh after a change brings the new server setting; follow it.
   const [serverDevice, setServerDevice] = useState(newDevice);
   if (serverDevice !== newDevice) {
     setServerDevice(newDevice);
     setDevice(newDevice);
+    setDeviceError(undefined);
   }
   const cooldown = useCountdown();
+  async function updateDevice(value: boolean) {
+    setSavingDevice(true);
+    setDeviceError(undefined);
+    try {
+      const result = await emailApi.device(value);
+      setDevice(result.newDeviceMailEnabled);
+    } catch (error) {
+      setDeviceError(errorText(normalizeFormError(error)));
+    } finally {
+      setSavingDevice(false);
+    }
+  }
   function open(next?: Operation) {
     const pending = next && next !== "REMOVE" ? readPending(next) : undefined;
     setMode(next);
@@ -392,21 +413,35 @@ export function AccountEmail({
         label="新设备登录提醒"
         help={status === "VERIFIED" ? undefined : "验证邮箱后可开启"}
       >
-        {/* The switch sits in the same right-hand action column as the
-            buttons in the rows above. */}
-        <div className={styles.rowSwitch}>
-          <Switch
-            aria-label="新设备登录提醒"
-            checked={device ?? false}
-            disabled={busy || device === null || status !== "VERIFIED"}
-            onChange={(value) =>
-              void execute(async () => {
-                await emailApi.device(value);
-                setDevice(value);
-              })
-            }
+        {status === "VERIFIED" && device === null ? (
+          <div className={styles.rowValue}>
+            <span role="alert">提醒设置读取失败</span>
+            <Button
+              loading={refreshing}
+              onClick={() => startRefresh(() => router.refresh())}
+            >
+              重试
+            </Button>
+          </div>
+        ) : (
+          <div className={styles.rowSwitch}>
+            <Switch
+              aria-label="新设备登录提醒"
+              checked={status === "VERIFIED" && !!device}
+              disabled={busy || status !== "VERIFIED"}
+              loading={savingDevice}
+              onChange={(value) => void updateDevice(value)}
+            />
+          </div>
+        )}
+        {deviceError && (
+          <Alert
+            className={styles.rowNotice}
+            type="error"
+            showIcon
+            title={`提醒设置未更新：${deviceError}`}
           />
-        </div>
+        )}
       </SettingRow>
     </>
   );

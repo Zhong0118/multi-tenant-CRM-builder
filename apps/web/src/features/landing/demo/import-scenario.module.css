@@ -1,0 +1,35 @@
+.assist {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  background: var(--color-ai-soft);
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+}
+
+.spark {
+  margin-right: 6px;
+  color: var(--color-ai);
+}
+
+.inlineNote {
+  display: none;
+}
+
+@container (max-width: 500px) {
+  .note {
+    display: none;
+  }
+  .preview table :is(th, td) {
+    padding-inline: 6px;
+  }
+  .inlineNote {
+    display: block;
+    margin-top: 4px;
+    color: var(--muted);
+    font-size: 12px;
+    white-space: normal;
+  }
+}

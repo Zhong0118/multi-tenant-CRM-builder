@@ -16,10 +16,12 @@ import importStyles from "./record-import.module.css";
 
 export function ImportAssistPanel({
   assist,
+  columnsReady,
   headers,
   busy,
 }: {
   assist: ReturnType<typeof useRecordImportAssist>;
+  columnsReady: boolean;
   headers?: string[];
   busy: boolean;
 }) {
@@ -39,7 +41,9 @@ export function ImportAssistPanel({
                   ? `还有 ${preview.unresolvedValues} 个取值没对上`
                   : preview.needed
                     ? "表头或日期格式待确认"
-                    : "已完成对照"}
+                    : columnsReady
+                      ? "已完成对照"
+                      : "列对照待补全"}
           </Typography.Paragraph>
           {assist.pending ? (
             <>

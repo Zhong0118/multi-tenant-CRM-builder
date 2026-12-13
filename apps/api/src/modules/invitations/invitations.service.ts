@@ -80,7 +80,11 @@ export class InvitationsService {
   ) {}
 
   list(user: AuthenticatedUser): Promise<PersonalInvitation[]> {
-    return this.repository.withUser(user.id, (store) => store.listOwned(user));
+    return this.repository.withUser(user.id, async (store) => {
+      const invitations = await store.listOwned(user);
+      const now = this.clock();
+      return invitations.map((invitation) => withExpiry(invitation, now));
+    });
   }
 
   detail(
@@ -90,7 +94,7 @@ export class InvitationsService {
     return this.repository.withUser(user.id, async (store) => {
       const invitation = await store.findOwned(invitationId, user);
       if (!invitation) throw new ApiException('INVITATION_NOT_FOUND', 404);
-      return invitation;
+      return withExpiry(invitation, this.clock());
     });
   }
 
@@ -161,6 +165,19 @@ export class InvitationsService {
       return { accepted: true };
     });
   }
+}
+
+function withExpiry(
+  invitation: PersonalInvitation,
+  now: Date,
+): PersonalInvitation {
+  if (
+    invitation.status === 'PENDING' &&
+    invitation.expiresAt.getTime() <= now.getTime()
+  ) {
+    return { ...invitation, status: 'EXPIRED' };
+  }
+  return invitation;
 }
 
 function mapPolicyError(error: unknown): ApiException {

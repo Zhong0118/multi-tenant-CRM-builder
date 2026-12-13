@@ -650,7 +650,9 @@ describe('portable workflow templates (HTTP + PostgreSQL)', () => {
       });
     }
   });
-  it.each([false, true])('inherits and publishes cyclic targets with publisher audit (admin-only confirmation: %s)', async (adminOnly) => {
+  const publicationScenario =
+    'inherits and publishes cyclic targets with publisher audit (admin-only confirmation: %s)';
+  it.each([false, true])(publicationScenario, async (adminOnly) => {
     const f = await fixture((published) => {
       if (adminOnly && published.object.code === 'legacy_orders') {
         published.workflow!.states[0].label = '待确认';
@@ -675,7 +677,9 @@ describe('portable workflow templates (HTTP + PostgreSQL)', () => {
     });
     expect(workflows).toHaveLength(2);
     expect(
-      await h.adminDatabase.record.count({ where: { tenantId: f.target.id } }),
+      await h.adminDatabase.record.count({
+        where: { tenantId: f.target.id },
+      }),
     ).toBe(0);
     expect(workflows[0]).toMatchObject({
       createdByMemberId: null,
@@ -878,7 +882,9 @@ describe('portable workflow templates (HTTP + PostgreSQL)', () => {
       { expectedVersion: orderRecord.version },
     ).expect(201);
     expect(
-      await h.adminDatabase.record.findUniqueOrThrow({ where: { id: targetId } }),
+      await h.adminDatabase.record.findUniqueOrThrow({
+        where: { id: targetId },
+      }),
     ).toMatchObject({ statusKey: 'confirmed' });
     const protectedCustomer = await h.adminDatabase.record.findUniqueOrThrow({
       where: { id: customerId },

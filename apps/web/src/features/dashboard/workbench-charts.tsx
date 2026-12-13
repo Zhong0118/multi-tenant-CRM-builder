@@ -32,6 +32,11 @@ export function TrendChart({
         <p>当前范围仅有一个时间点，积累更多数据后显示趋势。</p>
       </div>
     );
+  const firstYear = data[0]?.date.slice(0, 4);
+  const sameYear = data.every(
+    ({ date }) =>
+      /^\d{4}-\d{2}-\d{2}$/.test(date) && date.slice(0, 4) === firstYear,
+  );
   return (
     <>
       <div role="img" aria-label={`${title}趋势图`}>
@@ -49,9 +54,13 @@ export function TrendChart({
               line: true,
               lineStroke: WORKSPACE_TOKENS.border,
               lineStrokeOpacity: 1,
-              labelFill: WORKSPACE_TOKENS.textTertiary,
-              labelFillOpacity: 1,
-              labelFontSize: 11,
+              labelFormatter: (date: string) =>
+                sameYear ? date.slice(5) : date,
+              labelFill: WORKSPACE_TOKENS.textSecondary,
+              labelOpacity: 1,
+              labelFontSize: 12,
+              labelAutoRotate: false,
+              labelAutoHide: true,
             },
             y: {
               title: false,
@@ -60,9 +69,11 @@ export function TrendChart({
               gridLineDash: [0, 0],
               gridStroke: WORKSPACE_TOKENS.hairline,
               gridStrokeOpacity: 1,
-              labelFill: WORKSPACE_TOKENS.textTertiary,
-              labelFillOpacity: 1,
-              labelFontSize: 11,
+              labelFill: WORKSPACE_TOKENS.textSecondary,
+              labelOpacity: 1,
+              labelFontSize: 12,
+              labelAutoRotate: false,
+              labelAutoHide: true,
               ...(formatAxis && {
                 labelFormatter: (v: number | string) => formatAxis(Number(v)),
               }),

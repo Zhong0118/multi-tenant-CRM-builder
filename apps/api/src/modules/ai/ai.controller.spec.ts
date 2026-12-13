@@ -25,12 +25,12 @@ function mockResponse() {
     statusCode: 0,
     writableEnded: false,
     status(code: number) {
-      this.statusCode = code;
-      return this;
+      response.statusCode = code;
+      return response;
     },
     setHeader(name: string, value: string) {
       headers.set(name, value);
-      return this;
+      return response;
     },
     flushHeaders: jest.fn(),
     write(chunk: string) {
@@ -38,7 +38,7 @@ function mockResponse() {
       return true;
     },
     end() {
-      this.writableEnded = true;
+      response.writableEnded = true;
       emitter.emit('end');
     },
     on: emitter.on.bind(emitter),
@@ -55,7 +55,7 @@ describe('AiController', () => {
     messages: jest.fn(),
     rename: jest.fn(),
     remove: jest.fn(),
-  } as unknown as jest.Mocked<ConversationService>;
+  };
 
   const orchestrator = {
     streamTurn: jest.fn(),
@@ -66,8 +66,12 @@ describe('AiController', () => {
     get: jest.fn(),
     reject: jest.fn(),
     confirm: jest.fn(),
-  } as unknown as jest.Mocked<AiProposalService>;
-  const controller = new AiController(conversations, orchestrator, proposals);
+  };
+  const controller = new AiController(
+    conversations as unknown as ConversationService,
+    orchestrator,
+    proposals as unknown as AiProposalService,
+  );
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -75,9 +79,9 @@ describe('AiController', () => {
 
   it('routes proposal ID from path and only idempotency key from confirm body', async () => {
     const proposalId = '0198ad18-a74d-7b69-b81a-49a74f9a3e14';
-    controller.getProposal(context, proposalId);
-    controller.rejectProposal(context, proposalId);
-    controller.confirmProposal(
+    await controller.getProposal(context, proposalId);
+    await controller.rejectProposal(context, proposalId);
+    await controller.confirmProposal(
       context,
       proposalId,
       { idempotencyKey: proposalId },
@@ -101,11 +105,11 @@ describe('AiController', () => {
       },
       { event: 'turn.started', data: { turnId: 'turn-1' } },
     ];
-    orchestrator.streamTurn.mockImplementation(async () => {
-      return (async function* () {
-        yield* events;
-      })();
-    });
+    orchestrator.streamTurn.mockResolvedValue(
+      (async function* () {
+        for (const event of events) yield Promise.resolve(event);
+      })(),
+    );
     const response = mockResponse();
     const request = { on: jest.fn() };
     await controller.startTurn(
@@ -168,18 +172,20 @@ describe('AiController', () => {
     let observed: AbortSignal | undefined;
     let release: (() => void) | undefined;
     orchestrator.streamTurn.mockImplementation(
-      async (_context, _dto, signal: AbortSignal) => {
+      (_context, _dto, signal: AbortSignal) => {
         observed = signal;
-        return (async function* () {
-          yield {
-            event: 'conversation.ready',
-            data: { conversationId: 'c1', title: 't', turnId: 'turn-1' },
-          };
-          await new Promise<void>((resolve) => {
-            release = resolve;
-            signal.addEventListener('abort', () => resolve(), { once: true });
-          });
-        })();
+        return Promise.resolve(
+          (async function* (): AsyncGenerator<AiPublicStreamEvent> {
+            yield {
+              event: 'conversation.ready',
+              data: { conversationId: 'c1', title: 't', turnId: 'turn-1' },
+            };
+            await new Promise<void>((resolve) => {
+              release = resolve;
+              signal.addEventListener('abort', () => resolve(), { once: true });
+            });
+          })(),
+        );
       },
     );
     const response = mockResponse();
@@ -202,11 +208,16 @@ describe('AiController', () => {
   it('does not treat a clean response.end as client cancel', async () => {
     let observed: AbortSignal | undefined;
     orchestrator.streamTurn.mockImplementation(
-      async (_context, _dto, signal: AbortSignal) => {
+      (_context, _dto, signal: AbortSignal) => {
         observed = signal;
-        return (async function* () {
-          yield { event: 'turn.started', data: { turnId: 'turn-1' } };
-        })();
+        return Promise.resolve(
+          (async function* (): AsyncGenerator<AiPublicStreamEvent> {
+            yield Promise.resolve({
+              event: 'turn.started' as const,
+              data: { turnId: 'turn-1' },
+            });
+          })(),
+        );
       },
     );
     const response = mockResponse();

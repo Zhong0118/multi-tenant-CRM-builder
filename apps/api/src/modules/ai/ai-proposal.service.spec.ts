@@ -13,12 +13,14 @@ import { AiProposalService } from './ai-proposal.service';
 import * as recordCommands from '../records/record-command';
 import * as followUpCommands from '../follow-ups/follow-up-command';
 jest.mock('../records/record-command', () => ({
-  ...jest.requireActual('../records/record-command'),
+  ...jest.requireActual<typeof recordCommands>('../records/record-command'),
   updateRecordCommand: jest.fn(),
   createRecordActivityCommand: jest.fn(),
 }));
 jest.mock('../follow-ups/follow-up-command', () => ({
-  ...jest.requireActual('../follow-ups/follow-up-command'),
+  ...jest.requireActual<typeof followUpCommands>(
+    '../follow-ups/follow-up-command',
+  ),
   createFollowUpCommand: jest.fn(),
 }));
 import * as publication from '../objects/published-object-transaction';
@@ -218,8 +220,14 @@ function setup() {
     appendAudit: jest.fn(),
   };
   const records = {
-    withTenantTransaction: jest.fn(async (_context, work) =>
-      work({ tx, store }),
+    withTenantTransaction: jest.fn(
+      (
+        _context: TenantContext,
+        work: (value: {
+          tx: typeof tx;
+          store: typeof store;
+        }) => Promise<unknown>,
+      ) => work({ tx, store }),
     ),
   };
   const operations = {
@@ -352,11 +360,13 @@ describe('safe preview at the transaction seam', () => {
         validationWarnings: [],
       };
       const persist = operations.createValidatedInTransaction;
-      persist.mockImplementation(async (...args: unknown[]) => ({
-        ...publicDisplay(args[args.length - 1] as AiProposalDisplay),
-        proposalId: id,
-        status: 'PROPOSED',
-      }));
+      persist.mockImplementation((...args: unknown[]) =>
+        Promise.resolve({
+          ...publicDisplay(args[args.length - 1] as AiProposalDisplay),
+          proposalId: id,
+          status: 'PROPOSED',
+        }),
+      );
       const view =
         method === 'preview'
           ? await service.preview(context, id, candidate, 'update')
@@ -384,11 +394,12 @@ describe('safe preview at the transaction seam', () => {
     const { service, operations, store } = setup();
     const content = 'n'.repeat(3990) + 'NOTE TAIL!';
     operations.createValidatedInTransaction.mockImplementation(
-      async (_tx, _context, _turnId, _input, display) => ({
-        ...publicDisplay(display),
-        proposalId: id,
-        status: 'PROPOSED',
-      }),
+      (_tx, _context, _turnId, _input, display: AiProposalDisplay) =>
+        Promise.resolve({
+          ...publicDisplay(display),
+          proposalId: id,
+          status: 'PROPOSED',
+        }),
     );
     const view = await service.preview(
       context,
@@ -439,11 +450,12 @@ describe('safe preview at the transaction seam', () => {
       values: { ...record.values, tags: selected },
     });
     operations.createValidatedInTransaction.mockImplementation(
-      async (_tx, _context, _turnId, _input, display) => ({
-        ...publicDisplay(display),
-        proposalId: id,
-        status: 'PROPOSED',
-      }),
+      (_tx, _context, _turnId, _input, display: AiProposalDisplay) =>
+        Promise.resolve({
+          ...publicDisplay(display),
+          proposalId: id,
+          status: 'PROPOSED',
+        }),
     );
     const view = await service.preview(
       context,
@@ -665,12 +677,10 @@ describe('single target atomic confirmation', () => {
     jest
       .mocked(followUpCommands.createFollowUpCommand)
       .mockReset()
-      .mockImplementation(
-        async (_tx, _context, _input, _meta, _scope, deps) => {
-          deps.onAuditId?.(id);
-          return { id } as never;
-        },
-      );
+      .mockImplementation((_tx, _context, _input, _meta, _scope, deps) => {
+        deps.onAuditId?.(id);
+        return Promise.resolve({ id } as never);
+      });
   });
   it.each([update, followUp, note])(
     'dispatches exactly one command and links audit inside one transaction',
@@ -970,7 +980,7 @@ describe('chat proposal batches', () => {
     expect(records.withTenantTransaction).toHaveBeenCalledTimes(1);
     expect(
       operations.createValidatedInTransaction.mock.calls.map(
-        (call) => call[3].itemKey,
+        (call: unknown[]) => (call[3] as { itemKey: number }).itemKey,
       ),
     ).toEqual([1, 2]);
   });

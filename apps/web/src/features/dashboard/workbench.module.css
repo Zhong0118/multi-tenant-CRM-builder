@@ -6,13 +6,17 @@
   gap: 12px;
 }
 
+.workbench > header:first-child {
+  margin-bottom: 0;
+}
+
 .workbenchChrome {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
   align-items: center;
   justify-content: space-between;
-  margin-top: -8px;
+  margin-top: 4px;
 }
 
 .workbenchSwitcher {
@@ -37,11 +41,31 @@
   border-color: var(--color-primary);
 }
 
-.periodNav {
+.workbenchSwitcher .backLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline-start: 0;
+  color: var(--color-primary);
+  border: 0;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.workbenchSwitcher .backLink:hover {
+  text-decoration: underline;
+}
+
+.periodNav,
+.presets {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
+}
+
+.presets {
+  min-width: 0;
 }
 
 .periodNav a {
@@ -555,23 +579,23 @@
 }
 
 .metricWidget .widgetHeading {
-  margin-bottom: 10px;
+  align-items: center;
+  min-height: 28px;
+  padding-left: 0;
+  margin-bottom: 5px;
 }
 
 .metricWidget .widgetHeading h2 {
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 18px;
 }
 
-.metricWidget .widgetHeading p {
-  display: none;
-}
-
 .metricWidget .metricValue {
   padding: 0;
-  font-size: clamp(22px, 2vw, 32px);
+  overflow-wrap: anywhere;
+  font-size: clamp(22px, 12cqw, 30px);
 }
 
 .metricWidget .unavailable,
@@ -603,6 +627,7 @@
 
 .widgetHeading h2 {
   margin: 0;
+  overflow-wrap: anywhere;
   color: #17232d;
   font-size: 15px;
   font-weight: 650;
@@ -627,15 +652,52 @@
 }
 
 .distributionList {
+  --chart-columns: minmax(88px, 0.8fr) minmax(80px, 1.5fr) auto;
   display: grid;
-  gap: 12px;
+  gap: 12px 10px;
+}
+
+.distributionItem,
+.funnelItem,
+.donutLegend li {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--chart-columns);
+  align-items: center;
+}
+
+/* Give every row the same plotting width, even when a value has more digits. */
+@supports (grid-template-columns: subgrid) {
+  .distributionList,
+  .funnelList,
+  .donutLegend {
+    grid-template-columns: var(--chart-columns);
+  }
+
+  .distributionItem,
+  .funnelItem,
+  .donutLegend li {
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+}
+
+.distributionItem strong,
+.funnelItem strong,
+.donutLegend strong {
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.distributionItem:has(button:hover),
+.funnelItem:has(button:hover),
+.donutLegend li:has(button:hover) {
+  background: var(--bg-hover);
 }
 
 .distributionItem {
-  display: grid;
-  grid-template-columns: minmax(88px, 0.8fr) minmax(80px, 1.5fr) auto;
   gap: 10px;
-  align-items: center;
 }
 
 .distributionLabel {
@@ -643,11 +705,9 @@
   min-width: 0;
   gap: 7px;
   align-items: center;
-  overflow: hidden;
+  overflow-wrap: anywhere;
   color: #17232d;
   font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .distributionLabel i {
@@ -662,6 +722,18 @@
   grid-template-columns: 1fr 1px 1fr;
   height: 12px;
   align-items: center;
+}
+
+.distributionList[data-signed="false"] .distributionBar {
+  grid-template-columns: 0 0 1fr;
+}
+
+.distributionList[data-signed="false"] .distributionBaseline {
+  display: none;
+}
+
+.distributionList[data-signed="false"] .distributionPositive {
+  grid-column: 3;
 }
 
 .distributionNegative,
@@ -714,8 +786,9 @@
 }
 
 .funnelList {
+  --chart-columns: minmax(64px, 1fr) minmax(0, 2fr) auto;
   display: grid;
-  gap: 8px;
+  gap: 8px 12px;
   align-items: center;
   margin: 0;
   padding: 0;
@@ -723,39 +796,31 @@
 }
 
 .funnelItem {
-  display: flex;
-  box-sizing: border-box;
   min-width: 0;
-  min-height: 34px;
+  min-height: 30px;
   gap: 12px;
-  align-items: center;
-  justify-content: space-between;
-  align-self: center;
-  padding: 7px 18px;
-  color: #fff;
-  clip-path: polygon(4% 0, 96% 0, 100% 100%, 0 100%);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
   font-size: 13px;
 }
 
-.funnelItem strong {
-  color: inherit;
+.funnelTrack {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 100%;
 }
 
-.funnelItem[data-direction="negative"] {
-  border: 1px dashed #17232d;
-  opacity: 0.82;
+.funnelTrack i {
+  height: 100%;
+  clip-path: polygon(0 0, 100% 0, 96% 100%, 4% 100%);
 }
 
-.funnelItem[data-direction="zero"] {
-  min-height: 0;
-  padding: 0;
-  color: #17232d;
-  background: transparent !important;
-  clip-path: none;
-}
-
-.negativeMark {
-  font-weight: 700;
+.funnelItem[data-direction="negative"] i {
+  border: 1px dashed var(--text-primary);
+  opacity: 0.65;
 }
 
 .donutLayout {
@@ -785,32 +850,38 @@
 }
 
 .donutLegend {
+  --chart-columns: 8px minmax(0, 1fr) auto;
   display: grid;
-  gap: 9px;
+  gap: 9px 8px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .donutLegend li {
-  display: grid;
-  grid-template-columns: 8px minmax(0, 1fr) auto;
   gap: 8px;
-  align-items: center;
   color: #17232d;
   font-size: 13px;
+}
+
+.donutLegend[data-shares="true"] {
+  --chart-columns: 8px minmax(0, 1fr) auto 48px;
+}
+
+.donutLegend small {
+  text-align: right;
+  color: var(--text-secondary);
+}
+
+.donutLegend span,
+.donutLegend strong {
+  overflow-wrap: anywhere;
 }
 
 .donutLegend i {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-}
-
-.donutLegend span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .screenReaderOnly {
@@ -989,8 +1060,8 @@
     padding: 14px;
   }
 
-  .distributionItem {
-    grid-template-columns: minmax(74px, 1fr) minmax(64px, 1.2fr) auto;
+  .distributionList {
+    --chart-columns: minmax(74px, 1fr) minmax(64px, 1.2fr) auto;
   }
 
   .donutLayout {
@@ -1153,7 +1224,43 @@
 }
 
 .dashboardGrid > .trendWidget {
-  min-height: 360px;
+  min-height: 0;
+  align-self: stretch;
+}
+
+.dashboardGrid > .widget {
+  container: widget / inline-size;
+}
+
+@container widget (max-width: 400px) {
+  .donutLayout {
+    grid-template-columns: 1fr;
+  }
+
+  .distributionList {
+    --chart-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+}
+
+@container widget (max-width: 300px) {
+  .distributionList {
+    --chart-columns: minmax(0, 1fr) auto;
+  }
+
+  .distributionItem {
+    row-gap: 4px;
+  }
+
+  .distributionBar {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .distributionItem strong,
+  .donutLegend strong {
+    max-width: 48cqw;
+    overflow-wrap: anywhere;
+  }
 }
 
 @container dashboard (max-width: 880px) {
@@ -1180,3 +1287,5 @@
     min-height: 300px;
   }
 }
+
+.sectionTitle {font-size:16px;font-weight:600;margin:0;}

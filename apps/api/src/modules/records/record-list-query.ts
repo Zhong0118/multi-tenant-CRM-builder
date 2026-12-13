@@ -10,6 +10,7 @@ import {
 import { parseListFilters, queryFields } from './record-filter';
 import {
   POOL_STAGES,
+  PUBLIC_POOL_STAGES,
   type PoolStage,
   type PoolQuality,
 } from './record-ownership';
@@ -162,5 +163,5 @@ export function poolQueryScope(
 ) {
   if (stage !== undefined && stage !== 'LEGACY' && !POOL_STAGES.includes(stage))
     throw new ApiException('VALIDATION_FAILED', 400);
-  return stage === 'LEAD_POOL' || stage === 'CUSTOMER_POOL' ? 'pool' : scope;
+  return PUBLIC_POOL_STAGES.some((value) => stage === value) ? 'pool' : scope;
 }

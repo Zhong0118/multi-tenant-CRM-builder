@@ -183,6 +183,7 @@
 .tenantName {
   display: grid;
   gap: 2px;
+  overflow-wrap: anywhere;
 }
 .tenantName code {
   color: var(--text-tertiary);

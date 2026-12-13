@@ -66,9 +66,18 @@ it('passes a disconnected preview request through to the running model', async (
       (_input, signal) =>
         new Promise((_resolve, reject) => {
           started();
-          signal.addEventListener('abort', () => reject(signal.reason), {
-            once: true,
-          });
+          signal.addEventListener(
+            'abort',
+            () =>
+              reject(
+                signal.reason instanceof Error
+                  ? signal.reason
+                  : new Error('aborted'),
+              ),
+            {
+              once: true,
+            },
+          );
         }),
     );
   const metadata = jest.fn().mockResolvedValue([]);

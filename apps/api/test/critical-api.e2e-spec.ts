@@ -1,3 +1,4 @@
+import type { components } from '@crm/contracts';
 import request from 'supertest';
 import { MeteredFakeProvider } from '../src/modules/ai/providers/metered-fake.provider';
 import { ConfigService } from '@nestjs/config';
@@ -13,6 +14,8 @@ import {
   type CriticalFixture,
   type CriticalHarness,
 } from './helpers/critical-fixture';
+
+type Schemas = components['schemas'];
 
 interface SseEvent {
   event: string;
@@ -88,6 +91,80 @@ describe('Critical API E2E', () => {
     ).toBe(before);
   });
 
+  it('limits platform operators to operational events, including when they also administer the company', async () => {
+    const server = harness.app.getHttpServer();
+    const workspace = `/api/v1/workspaces/${fixture.tenantA.code}`;
+    const platform = '/api/v1/platform';
+    const tenantId = fixture.tenantA.id;
+    await request(server)
+      .post(`${workspace}/objects/${fixture.object.code}/records`)
+      .set('Cookie', fixture.admin.cookie)
+      .set('Origin', 'http://localhost:3000')
+      .send({ values: { name: 'Private lead', secret: 'Private details' } })
+      .expect(201);
+
+    await request(server)
+      .get(`${platform}/audit`)
+      .set('Cookie', fixture.admin.cookie)
+      .expect(403);
+    await harness.adminDatabase.user.updateMany({
+      where: {
+        id: { in: [fixture.admin.userId, fixture.tenantBAdmin.userId] },
+      },
+      data: { isPlatformAdmin: true },
+    });
+    await request(server)
+      .get(`${workspace}/audit`)
+      .set('Cookie', fixture.tenantBAdmin.cookie)
+      .expect(403);
+    const company = await request(server)
+      .get(`${workspace}/audit?action=record.created`)
+      .set('Cookie', fixture.admin.cookie)
+      .expect(200);
+    expect(company.text).toContain('Private details');
+
+    await request(server)
+      .patch(`${platform}/tenants/${tenantId}/status`)
+      .set('Cookie', fixture.tenantBAdmin.cookie)
+      .set('Origin', 'http://localhost:3000')
+      .send({ status: 'SUSPENDED', reason: 'Requested pause' })
+      .expect(200);
+    for (const actor of [fixture.tenantBAdmin, fixture.admin]) {
+      const list = await request(server)
+        .get(`${platform}/audit`)
+        .query({ tenantId })
+        .set('Cookie', actor.cookie)
+        .expect(200);
+      expect(list.text).not.toContain('Private');
+      expect(list.body).toMatchObject({
+        total: 1,
+        items: [
+          {
+            action: 'platform.tenant.status_changed',
+            before: { status: 'ACTIVE' },
+            after: { status: 'SUSPENDED' },
+            reason: 'Requested pause',
+          },
+        ],
+      });
+      const facets = await request(server)
+        .get(`${platform}/audit/facets`)
+        .query({ tenantId })
+        .set('Cookie', actor.cookie)
+        .expect(200);
+      expect(facets.body).toEqual({
+        actions: [{ value: 'platform.tenant.status_changed', count: 1 }],
+        resourceTypes: [{ value: 'tenant', count: 1 }],
+      });
+      const filtered = await request(server)
+        .get(`${platform}/audit`)
+        .query({ tenantId, action: 'record.created' })
+        .set('Cookie', actor.cookie)
+        .expect(200);
+      expect(filtered.body).toMatchObject({ total: 0, items: [] });
+    }
+  });
+
   it('enforces OWN scope, hidden fields, and optimistic locking on records', async () => {
     const base = `/api/v1/workspaces/${fixture.tenantA.code}/objects/${fixture.object.code}/records`;
 
@@ -98,22 +175,27 @@ describe('Critical API E2E', () => {
       .send({ values: { name: 'Critical lead' } })
       .expect(201);
 
-    expect(created.body.values).toMatchObject({ name: 'Critical lead' });
-    expect(created.body.values).not.toHaveProperty('secret');
+    const record = created.body as Schemas['RecordResponseDto'];
+    expect(record.values).toMatchObject({ name: 'Critical lead' });
+    expect(record.values).not.toHaveProperty('secret');
 
     const mine = await request(harness.app.getHttpServer())
       .get(`${base}/${fixture.ownedRecord.id}`)
       .set('Cookie', fixture.employee.cookie)
       .expect(200);
-    expect(mine.body.values).not.toHaveProperty('secret');
+    expect(
+      (mine.body as Schemas['RecordResponseDto']).values,
+    ).not.toHaveProperty('secret');
 
     const page = await request(harness.app.getHttpServer())
       .get(base)
       .set('Cookie', fixture.employee.cookie)
       .expect(200);
-    const visibleIds = page.body.items.map((item: { id: string }) => item.id);
+    const visibleIds = (
+      page.body as Schemas['RecordPageResponseDto']
+    ).items.map((item) => item.id);
     expect(visibleIds).toContain(fixture.ownedRecord.id);
-    expect(visibleIds).toContain(created.body.id);
+    expect(visibleIds).toContain(record.id);
     expect(visibleIds).not.toContain(fixture.otherRecord.id);
 
     await request(harness.app.getHttpServer())
@@ -122,20 +204,22 @@ describe('Critical API E2E', () => {
       .expect(404);
 
     const updated = await request(harness.app.getHttpServer())
-      .patch(`${base}/${created.body.id}`)
+      .patch(`${base}/${record.id}`)
       .set('Cookie', fixture.employee.cookie)
       .set('Origin', 'http://localhost:3000')
-      .send({ version: created.body.version, values: { name: 'Updated lead' } })
+      .send({ version: record.version, values: { name: 'Updated lead' } })
       .expect(200);
 
     await request(harness.app.getHttpServer())
-      .patch(`${base}/${created.body.id}`)
+      .patch(`${base}/${record.id}`)
       .set('Cookie', fixture.employee.cookie)
       .set('Origin', 'http://localhost:3000')
-      .send({ version: created.body.version, values: { name: 'Stale update' } })
+      .send({ version: record.version, values: { name: 'Stale update' } })
       .expect(409);
 
-    expect(updated.body.values).not.toHaveProperty('secret');
+    expect(
+      (updated.body as Schemas['RecordResponseDto']).values,
+    ).not.toHaveProperty('secret');
   });
 
   it('executes an allowed workflow transition and rejects a stale version', async () => {
@@ -146,8 +230,9 @@ describe('Critical API E2E', () => {
       .set('Cookie', fixture.employee.cookie)
       .expect(200);
 
-    expect(runtime.body.currentState).toMatchObject({ key: 'new' });
-    expect(runtime.body.availableTransitions).toEqual(
+    const workflow = runtime.body as Schemas['RuntimeWorkflowResponseDto'];
+    expect(workflow.currentState).toMatchObject({ key: 'new' });
+    expect(workflow.availableTransitions).toEqual(
       expect.arrayContaining([expect.objectContaining({ key: 'qualify' })]),
     );
 
@@ -158,16 +243,16 @@ describe('Critical API E2E', () => {
       .send({ expectedVersion: fixture.workflowRecord.version })
       .expect(201);
 
-    expect(executed.body.currentState).toMatchObject({ key: 'qualified' });
-    expect(executed.body.recordVersion).toBe(
-      fixture.workflowRecord.version + 1,
-    );
+    expect(executed.body).toMatchObject({
+      currentState: { key: 'qualified' },
+      recordVersion: fixture.workflowRecord.version + 1,
+    });
 
     const history = await request(harness.app.getHttpServer())
       .get(`${path}/history`)
       .set('Cookie', fixture.employee.cookie)
       .expect(200);
-    expect(history.body.items).toEqual(
+    expect((history.body as Schemas['WorkflowHistoryPageDto']).items).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ transitionKey: 'qualify' }),
       ]),
@@ -241,6 +326,115 @@ describe('Critical API E2E', () => {
         },
       }),
     ).toBe(auditCountBefore);
+  });
+
+  it('rotates a pending invitation on resend and prevents joining after revocation', async () => {
+    const client = request(harness.app.getHttpServer());
+    const base = `/api/v1/workspaces/${fixture.tenantA.code}/invitations`;
+    const headers = {
+      Cookie: fixture.admin.cookie,
+      Origin: 'http://localhost:3000',
+    };
+    const invite = await client
+      .post(base)
+      .set(headers)
+      .send({ phone: '13911113004', role: 'EMPLOYEE' })
+      .expect(201);
+    const { id } = invite.body as { id: string };
+    const read = () =>
+      harness.adminDatabase.tenantInvitation.findUniqueOrThrow({
+        where: { id },
+      });
+    const original = await read();
+    const endpoint = `${base}/${id}`;
+    await client
+      .post(endpoint + '/revoke')
+      .set({ ...headers, Cookie: fixture.employee.cookie })
+      .expect(403);
+    const resent = await client
+      .post(endpoint + '/resend')
+      .set(headers)
+      .expect(201);
+    const renewed = await read();
+    expect(renewed.status).toBe('PENDING');
+    expect(renewed.invitationCodeHash).not.toBe(original.invitationCodeHash);
+    expect(renewed.expiresAt.getTime()).toBeGreaterThan(
+      original.expiresAt.getTime(),
+    );
+    expect(resent.body).toEqual({
+      accepted: true,
+      expiresAt: renewed.expiresAt.toISOString(),
+    });
+
+    await client
+      .post(endpoint + '/revoke')
+      .set(headers)
+      .expect(201, { accepted: true });
+    await client
+      .post(endpoint + '/resend')
+      .set(headers)
+      .expect(404);
+    await client
+      .post(`/api/v1/me/invitations/${id}/accept`)
+      .set({ ...headers, Cookie: fixture.tenantBAdmin.cookie })
+      .expect(404);
+    expect((await read()).status).toBe('REVOKED');
+    expect(
+      await harness.adminDatabase.tenantMember.count({
+        where: {
+          tenantId: fixture.tenantA.id,
+          userId: fixture.tenantBAdmin.userId,
+        },
+      }),
+    ).toBe(0);
+    const events = await harness.adminDatabase.auditLog.findMany({
+      where: { tenantId: fixture.tenantA.id, resourceId: id },
+      select: { action: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(events.map((event) => event.action)).toEqual([
+      'invitation.created',
+      'invitation.resent',
+      'invitation.revoked',
+    ]);
+  });
+
+  it('audits a declined invitation in the inviting tenant without creating a membership', async () => {
+    const client = request(harness.app.getHttpServer());
+    const origin = 'http://localhost:3000';
+    const tenantId = fixture.tenantA.id;
+    const invitee = fixture.tenantBAdmin;
+    const invite = await client
+      .post(`/api/v1/workspaces/${fixture.tenantA.code}/invitations`)
+      .set('Cookie', fixture.admin.cookie)
+      .set('Origin', origin)
+      .send({ phone: '13911113004', role: 'EMPLOYEE' })
+      .expect(201);
+    const { id } = invite.body as { id: string };
+    const endpoint = `/api/v1/me/invitations/${id}/decline`;
+    await client
+      .post(endpoint)
+      .set('Cookie', fixture.employee.cookie)
+      .set('Origin', origin)
+      .expect(404);
+    await client
+      .post(endpoint)
+      .set('Cookie', invitee.cookie)
+      .set('Origin', origin)
+      .expect(201, { accepted: true });
+    const db = harness.adminDatabase;
+    await expect(
+      db.tenantInvitation.findUniqueOrThrow({ where: { id } }),
+    ).resolves.toMatchObject({ status: 'DECLINED' });
+    await expect(
+      db.tenantMember.count({ where: { tenantId, userId: invitee.userId } }),
+    ).resolves.toBe(0);
+    await expect(
+      db.auditLog.findMany({
+        where: { resourceId: id, action: 'invitation.declined' },
+        select: { tenantId: true, actorId: true },
+      }),
+    ).resolves.toEqual([{ tenantId, actorId: invitee.userId }]);
   });
 
   it('serializes accepting invitations with company roster changes under runtime RLS', async () => {
@@ -470,17 +664,17 @@ describe('Critical API E2E', () => {
       .expect(200);
 
     expect(sessions.body).toMatchObject({ page: 1, limit: 100, total: 2 });
-    expect(sessions.body.items).toHaveLength(2);
-    expect(sessions.body.items[0]).not.toHaveProperty('tokenHash');
+    const { items } = sessions.body as Schemas['SessionPageResponseDto'];
+    expect(items).toHaveLength(2);
+    expect(items[0]).not.toHaveProperty('tokenHash');
 
-    const firstSession = sessions.body.items.find(
-      (item: { deviceSummary?: string }) =>
-        item.deviceSummary === 'Critical Browser One',
+    const firstSession = items.find(
+      (item) => item.deviceSummary === 'Critical Browser One',
     );
     expect(firstSession).toBeDefined();
 
     await second
-      .delete(`/api/v1/me/sessions/${firstSession.id}`)
+      .delete(`/api/v1/me/sessions/${firstSession!.id}`)
       .set('Origin', 'http://localhost:3000')
       .expect(200);
 
@@ -535,7 +729,7 @@ describe('Critical API E2E', () => {
         )
         .set('Cookie', fixture.employee.cookie)
         .expect(200);
-      expect(history.body.items).toEqual(
+      expect((history.body as Schemas['AiMessagePageDto']).items).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ role: 'USER', content: question }),
           expect.objectContaining({ role: 'ASSISTANT', content: answer }),
@@ -697,7 +891,9 @@ describe('Critical API E2E', () => {
       .get(`/api/v1/workspaces/${fixture.tenantB.code}/ai/conversations`)
       .set('Cookie', fixture.tenantBAdmin.cookie)
       .expect(200);
-    expect(tenantBList.body.items).toEqual([]);
+    expect(
+      (tenantBList.body as Schemas['AiConversationPageDto']).items,
+    ).toEqual([]);
     expect(JSON.stringify(tenantBList.body)).not.toContain(conversationId);
     expect(JSON.stringify(tenantBList.body)).not.toContain(
       '员工 A 的私有会话标题内容',
@@ -720,7 +916,9 @@ describe('Critical API E2E', () => {
       .get(`/api/v1/workspaces/${fixture.tenantA.code}/ai/conversations`)
       .set('Cookie', fixture.otherEmployee.cookie)
       .expect(200);
-    expect(otherList.body.items).toEqual([]);
+    expect((otherList.body as Schemas['AiConversationPageDto']).items).toEqual(
+      [],
+    );
     expect(JSON.stringify(otherList.body)).not.toContain(conversationId);
   });
 });

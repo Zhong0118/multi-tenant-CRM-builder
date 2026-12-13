@@ -5,6 +5,11 @@ import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/layout/page-header";
 import { ReadingPanel } from "@/components/workbench/surface";
 import { TenantBusinessConfiguration } from "@/features/templates/template-application";
+import {
+  tenantListState,
+  tenantsHref,
+  type TenantListParams,
+} from "@/features/tenants/tenant-navigation";
 import { TenantSetupProgress } from "@/features/tenants/tenant-setup-progress";
 import { TenantStatusActions } from "@/features/tenants/tenant-status-actions";
 import {
@@ -25,12 +30,15 @@ const invitationStatusText = {
 
 export interface TenantDetailPageProps {
   params: Promise<{ tenantId: string }>;
+  searchParams: Promise<TenantListParams & { from?: string | string[] }>;
 }
 
 export default async function TenantDetailPage({
   params,
+  searchParams,
 }: TenantDetailPageProps) {
-  const { tenantId } = await params;
+  const [{ tenantId }, query] = await Promise.all([params, searchParams]);
+  const { filters, page } = tenantListState(query);
   const client = await createServerApiClient();
   const [tenantResult, configurationResult] = await Promise.all([
     client.GET("/api/v1/platform/tenants/{tenantId}", {
@@ -58,6 +66,13 @@ export default async function TenantDetailPage({
   return (
     <div className={styles.page}>
       <PageHeader
+        breadcrumb={
+          query.from === "overview" ? (
+            <Link href="/platform">返回平台总览</Link>
+          ) : (
+            <Link href={tenantsHref(filters, page)}>返回公司列表</Link>
+          )
+        }
         title={tenant.name}
         status={<TenantStatusTag status={tenant.status} />}
         description={`工作空间代码：${tenant.code}`}
@@ -71,7 +86,7 @@ export default async function TenantDetailPage({
         tenantStatus={tenant.status}
         invitationStatus={tenant.firstAdminInvitation?.status}
         activeAdminCount={tenant.activeAdminCount}
-        objectCount={configurationResult.data.objectCount}
+        objects={configurationResult.data.objects}
       />
       <div className={styles.detailLayout}>
         <ReadingPanel
@@ -127,7 +142,7 @@ export default async function TenantDetailPage({
               <dd>{formatDate(tenant.firstAdminInvitation?.expiresAt)}</dd>
             </div>
             <div>
-              <dt>活跃管理员人数</dt>
+              <dt>在职管理员人数</dt>
               <dd>{tenant.activeAdminCount} 位</dd>
             </div>
           </dl>

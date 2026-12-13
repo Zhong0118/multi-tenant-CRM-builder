@@ -1,9 +1,13 @@
 "use client";
 
-import { formatDashboardValue as formatValue } from "./dashboard-value-format";
+import {
+  dashboardMeasureLabel,
+  formatDashboardValue as formatValue,
+} from "./dashboard-value-format";
 
 import { displayValue } from "@/features/records/record-display-value";
-import type { PublishedFieldView } from "@/features/objects/object-types";
+import { MetricDetails, type DetailScope } from "./dashboard-metric-details";
+import analysis from "./dashboard-analysis.module.css";
 import { Table } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import Link from "next/link";
@@ -12,30 +16,44 @@ import { sourceRecordHref } from "@/features/records/source-navigation";
 
 import type {
   DashboardRuntime,
+  DashboardRuntimeResult,
   DashboardRuntimeWidget,
+  DashboardWidgetSource,
 } from "./dashboard-types";
 import { TrendChart } from "./workbench-charts";
 import { MemberIdentity } from "@/components/identity/member-identity";
 import styles from "./workbench.module.css";
+
+type DisplayRuntime = DashboardRuntime &
+  Pick<DashboardRuntimeResult, "publication" | "dashboardCode">;
 
 export function DashboardRenderer({
   tenantCode,
   runtime,
 }: {
   tenantCode: string;
-  runtime: DashboardRuntime;
+  runtime: DisplayRuntime;
 }) {
   if (!runtime.widgets.length) {
     return (
       <WidgetEmpty
         kind="unconfigured"
         title="当前发布的工作台没有可显示的组件"
-        description="添加组件并发布后，这里会显示真实业务结果。"
+        description="请确认工作台的发布状态、受众和业务表权限。"
       />
     );
   }
 
   const widgets = orderedWidgets(runtime.widgets);
+  const details =
+    runtime.publication && runtime.dashboardCode
+      ? {
+          tenantCode,
+          dashboardCode: runtime.dashboardCode,
+          publicationId: runtime.publication.id,
+          period: runtime.period,
+        }
+      : undefined;
 
   return (
     <div
@@ -49,11 +67,23 @@ export function DashboardRenderer({
             key={widget.id}
             widget={widget}
             className={TYPE_CLASS[widget.type]}
+            action={
+              widget.type === "METRIC" &&
+              widget.state === "READY" &&
+              widget.source &&
+              details ? (
+                <MetricDetails {...details} widget={widget} />
+              ) : null
+            }
           >
             {widget.state === "UNAVAILABLE" ? (
               <UnavailableWidget widget={widget} />
             ) : (
-              <ReadyWidget tenantCode={tenantCode} widget={widget} />
+              <ReadyWidget
+                tenantCode={tenantCode}
+                widget={widget}
+                details={details}
+              />
             )}
           </WidgetSurface>
         ))}
@@ -91,12 +121,16 @@ const TYPE_CLASS: Record<DashboardRuntimeWidget["type"], string> = {
 function WidgetSurface({
   widget,
   children,
+  action,
   className,
 }: {
   widget: DashboardRuntimeWidget;
+  action: React.ReactNode;
   children: React.ReactNode;
   className?: string;
 }) {
+  const source = widget.state === "READY" ? widget.source : undefined;
+  const isMetric = widget.type === "METRIC";
   return (
     <section
       className={`${styles.widget} ${className ?? ""}`.trim()}
@@ -109,42 +143,123 @@ function WidgetSurface({
       <div className={styles.widgetHeading}>
         <div>
           <h2>{widget.title}</h2>
-          {widget.description ? <p>{widget.description}</p> : null}
+          {!isMetric && source ? <SourceCaption source={source} /> : null}
+          {(!isMetric || !source) && widget.description ? (
+            <p>{widget.description}</p>
+          ) : null}
         </div>
+        {action}
       </div>
       {children}
+      {isMetric && source ? (
+        <SourceCaption
+          source={source}
+          metric
+          description={widget.description}
+        />
+      ) : null}
     </section>
+  );
+}
+
+function SourceCaption({
+  source,
+  metric,
+  description,
+}: {
+  source: DashboardWidgetSource;
+  metric?: boolean;
+  description?: string | null;
+}) {
+  const measure = dashboardMeasureLabel(source);
+  const scope = source.periodFields.length
+    ? `按${source.periodFields.join("、")}统计`
+    : "不随时段变化";
+  const filters = source.filterCount ? `${source.filterCount} 个条件` : null;
+  if (metric) {
+    return (
+      <details className={analysis.caption}>
+        <summary title="查看统计口径">
+          {[measure, scope].filter(Boolean).join(" · ")}
+        </summary>
+        <div>
+          来源 · {[source.objectName, filters].filter(Boolean).join(" · ")}
+        </div>
+        {description ? <div>{description}</div> : null}
+      </details>
+    );
+  }
+  return (
+    <div className={analysis.caption}>
+      {[source.objectName, measure, scope, filters].filter(Boolean).join(" · ")}
+    </div>
   );
 }
 
 function ReadyWidget({
   tenantCode,
   widget,
+  details,
 }: {
   tenantCode: string;
   widget: Exclude<DashboardRuntimeWidget, { state: "UNAVAILABLE" }>;
+  details?: DetailScope;
 }) {
+  const format = widget.source?.money ? "MONEY" : "NUMBER";
+  const formatPoint = (value: number) => formatValue(value, format);
   switch (widget.type) {
-    case "METRIC":
+    case "METRIC": {
+      const { value, previous } = widget.data;
+      const display = widget.data.format ?? format;
       return (
-        <MetricWidget value={widget.data.value} format={widget.data.format} />
+        <>
+          <strong className={styles.metricValue} data-numeric>
+            {formatValue(value, display)}
+          </strong>
+          {previous !== undefined ? (
+            <div className={analysis.comparison} data-numeric>
+              <span>上期 {formatValue(previous, display)}</span>
+              {value !== null && previous !== null ? (
+                <strong>{formatChange(value, previous, display)}</strong>
+              ) : null}
+            </div>
+          ) : null}
+        </>
       );
-    case "STATUS_DISTRIBUTION":
-      return (
+    }
+    case "STATUS_DISTRIBUTION": {
+      const chart = (renderValue: RenderGroupValue) => (
         <DistributionWidget
           id={widget.id}
           title={widget.title}
           data={widget.data}
+          formatPoint={formatPoint}
+          renderValue={renderValue}
         />
       );
+      return details && widget.source ? (
+        <MetricDetails {...details} widget={widget}>
+          {chart}
+        </MetricDetails>
+      ) : (
+        chart((item) => formatPoint(item.value))
+      );
+    }
     case "TREND":
       return widget.data.items.length ? (
-        <TrendChart title={widget.title} data={widget.data.items} />
+        <TrendChart
+          title={widget.title}
+          data={widget.data.items}
+          formatValue={formatPoint}
+          zeroBaseline={widget.source?.aggregation === "COUNT"}
+        />
       ) : (
         <NoDataEmpty />
       );
     case "LEADERBOARD":
-      return <LeaderboardWidget rows={widget.data.items} />;
+      return (
+        <LeaderboardWidget rows={widget.data.items} formatPoint={formatPoint} />
+      );
     case "RECORD_LIST":
       return (
         <RecordListWidget
@@ -156,45 +271,73 @@ function ReadyWidget({
   }
 }
 
-function MetricWidget({
-  value,
-  format,
-}: {
-  value: number | null;
-  format?: "NUMBER" | "MONEY" | "PERCENT";
-}) {
-  return (
-    <strong className={styles.metricValue} data-numeric>
-      {formatValue(value, format)}
-    </strong>
-  );
+function formatChange(
+  value: number,
+  previous: number,
+  format: "NUMBER" | "MONEY" | "PERCENT",
+) {
+  if (value === previous) return "持平";
+  const delta = Math.abs(value - previous);
+  const change =
+    format === "PERCENT"
+      ? `${formatValue(delta)} 个百分点`
+      : formatValue(delta, format);
+  return `${value > previous ? "增加" : "减少"} ${change}`;
 }
+
+type FormatPoint = (value: number) => string;
+type DistributionData = Extract<
+  DashboardRuntimeWidget,
+  { type: "STATUS_DISTRIBUTION"; state: "READY" }
+>["data"];
+type RenderGroupValue = (
+  item: DistributionData["items"][number],
+) => React.ReactNode;
 
 function DistributionWidget({
   id,
   title,
   data,
+  formatPoint,
+  renderValue,
 }: {
+  formatPoint: FormatPoint;
+  renderValue: RenderGroupValue;
   id: string;
   title: string;
-  data: Extract<
-    DashboardRuntimeWidget,
-    { type: "STATUS_DISTRIBUTION"; state: "READY" }
-  >["data"];
+  data: DistributionData;
 }) {
   if (!data.items.length) return <NoDataEmpty />;
 
   if (data.display === "FUNNEL")
-    return <FunnelDistribution title={title} data={data} />;
+    return (
+      <FunnelDistribution
+        title={title}
+        data={data}
+        formatPoint={formatPoint}
+        renderValue={renderValue}
+      />
+    );
   if (data.display === "DONUT")
-    return <DonutDistribution id={id} title={title} data={data} />;
+    return (
+      <DonutDistribution
+        id={id}
+        title={title}
+        data={data}
+        renderValue={renderValue}
+      />
+    );
 
   const largest = Math.max(
     1,
     ...data.items.map((item) => Math.abs(item.value)),
   );
   return (
-    <div className={styles.distributionList} data-display={data.display}>
+    <div
+      className={styles.distributionList}
+      data-display={data.display}
+      data-signed={data.items.some((item) => item.value < 0)}
+    >
       {data.items.map((item) => {
         const direction = valueDirection(item.value);
         const width = `${(Math.abs(item.value) / largest) * 100}%`;
@@ -232,7 +375,7 @@ function DistributionWidget({
                 ) : null}
               </span>
             </span>
-            <strong data-numeric>{formatValue(item.value)}</strong>
+            <strong data-numeric>{renderValue(item)}</strong>
           </div>
         );
       })}
@@ -243,12 +386,13 @@ function DistributionWidget({
 function FunnelDistribution({
   title,
   data,
+  formatPoint,
+  renderValue,
 }: {
+  formatPoint: FormatPoint;
+  renderValue: RenderGroupValue;
   title: string;
-  data: Extract<
-    DashboardRuntimeWidget,
-    { type: "STATUS_DISTRIBUTION"; state: "READY" }
-  >["data"];
+  data: DistributionData;
 }) {
   const largest = Math.max(
     1,
@@ -262,25 +406,25 @@ function FunnelDistribution({
           <li
             key={item.optionKey}
             className={styles.funnelItem}
-            data-funnel-stage
             data-direction={direction}
             aria-label={
               direction === "negative"
-                ? `${item.label}：${formatValue(item.value)}，负值`
+                ? `${item.label}：${formatPoint(item.value)}，负值`
                 : undefined
             }
-            style={{
-              width: `${(Math.abs(item.value) / largest) * 100}%`,
-              backgroundColor: optionColor(item.color),
-            }}
           >
-            {direction === "negative" ? (
-              <span className={styles.negativeMark} aria-hidden>
-                −
-              </span>
-            ) : null}
+            <div className={styles.funnelTrack} aria-hidden>
+              <i
+                data-funnel-stage
+                data-direction={direction}
+                style={{
+                  width: `${(Math.abs(item.value) / largest) * 100}%`,
+                  backgroundColor: optionColor(item.color),
+                }}
+              />
+            </div>
             <span>{item.label}</span>
-            <strong data-numeric>{formatValue(item.value)}</strong>
+            <strong data-numeric>{renderValue(item)}</strong>
           </li>
         );
       })}
@@ -292,13 +436,12 @@ function DonutDistribution({
   id,
   title,
   data,
+  renderValue,
 }: {
+  renderValue: RenderGroupValue;
   id: string;
   title: string;
-  data: Extract<
-    DashboardRuntimeWidget,
-    { type: "STATUS_DISTRIBUTION"; state: "READY" }
-  >["data"];
+  data: DistributionData;
 }) {
   const hasNegative = data.items.some((item) => item.value < 0);
   const total = data.items.reduce((sum, item) => sum + item.value, 0);
@@ -367,28 +510,43 @@ function DonutDistribution({
           </svg>
         )}
       </div>
-      <DonutLegend title={title} items={data.items} />
+      <DonutLegend
+        title={title}
+        items={data.items}
+        renderValue={renderValue}
+        total={hasNegative ? 0 : total}
+      />
     </div>
   );
 }
 
 function DonutLegend({
+  total,
   title,
   items,
+  renderValue,
 }: {
+  total: number;
+  renderValue: RenderGroupValue;
   title: string;
-  items: Extract<
-    DashboardRuntimeWidget,
-    { type: "STATUS_DISTRIBUTION"; state: "READY" }
-  >["data"]["items"];
+  items: DistributionData["items"];
 }) {
   return (
-    <ul className={styles.donutLegend} aria-label={`${title}数值`}>
+    <ul
+      className={styles.donutLegend}
+      data-shares={total > 0}
+      aria-label={`${title}数值`}
+    >
       {items.map((item) => (
         <li key={item.optionKey}>
           <i style={{ backgroundColor: optionColor(item.color) }} aria-hidden />
           <span>{item.label}</span>
-          <strong data-numeric>{formatValue(item.value)}</strong>
+          <strong data-numeric>{renderValue(item)}</strong>
+          {total > 0 ? (
+            <small data-numeric>
+              {formatValue((item.value / total) * 100, "PERCENT")}
+            </small>
+          ) : null}
         </li>
       ))}
     </ul>
@@ -397,7 +555,9 @@ function DonutLegend({
 
 function LeaderboardWidget({
   rows,
+  formatPoint,
 }: {
+  formatPoint: FormatPoint;
   rows: Extract<
     DashboardRuntimeWidget,
     { type: "LEADERBOARD"; state: "READY" }
@@ -427,7 +587,7 @@ function LeaderboardWidget({
       dataIndex: "value",
       key: "value",
       align: "right",
-      render: (value: number) => <span data-numeric>{formatValue(value)}</span>,
+      render: (value: number) => <span data-numeric>{formatPoint(value)}</span>,
     },
   ];
   return (
@@ -482,7 +642,7 @@ function RecordListWidget({
       render: (_: unknown, row: (typeof data.items)[number]) =>
         displayValue(
           {
-            type: field.type as PublishedFieldView["type"],
+            type: field.type,
             config: field.config ?? {},
             validation: field.validation ?? {},
           },
@@ -554,7 +714,7 @@ function WidgetEmpty({
 function unavailableKind(
   reason?: Extract<DashboardRuntimeWidget, { state: "UNAVAILABLE" }>["reason"],
 ): "unconfigured" | "no-data" | "no-permission" | "query-failed" {
-  if (reason === "QUERY_FAILED") return "query-failed";
+  if (!reason || reason === "QUERY_FAILED") return "query-failed";
   if (
     reason === "FIELD_HIDDEN" ||
     reason === "OBJECT_ACCESS_DENIED" ||
@@ -603,7 +763,7 @@ function unavailableReason(
     | "FIELD_HIDDEN"
     | "QUERY_FAILED",
 ) {
-  if (!reason) return "当前权限或组件状态暂时不允许显示此结果。";
+  if (!reason) return "查询暂时不可用，请稍后重试。";
   return {
     QUERY_FAILED: "查询暂时不可用，请稍后重试。",
     FIELD_HIDDEN: "当前权限不允许读取此组件所需的数据。",

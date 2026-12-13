@@ -285,6 +285,53 @@ describe('Action Engine V1 atomicity and tenant safety (e2e, real PostgreSQL)', 
     ]);
   });
 
+  it('lets an employee create a workflow receipt without granting read or assignment rights on the target', async () => {
+    const actor = fixture.actorA;
+    const source = fixture.records.caseForOverride;
+    await adminDatabase.objectPermission.create({
+      data: {
+        tenantId: fixture.tenantId,
+        objectId: fixture.objects.receipts,
+        subjectType: 'MEMBER',
+        subjectMemberId: actor.memberId,
+        canCreate: true,
+        canRead: false,
+        canUpdate: false,
+        canDelete: false,
+        readScope: 'NONE',
+        updateScope: 'NONE',
+      },
+    });
+    const response = await execute({
+      objectCode: 'cases',
+      recordId: source.id,
+      transitionKey: 'approve',
+      cookie: actor.cookie,
+      expectedVersion: source.version,
+    });
+    expect(response.status).toBe(OK);
+    const receipt = await adminDatabase.record.findFirstOrThrow({
+      where: { tenantId: fixture.tenantId, objectId: fixture.objects.receipts },
+      select: { id: true, ownerMemberId: true },
+    });
+    expect(receipt.ownerMemberId).toBe(actor.memberId);
+    const path = `/api/v1/workspaces/${tenantCode}/objects/receipts/records/${receipt.id}`;
+    await request(app.getHttpServer())
+      .get(path)
+      .set('Cookie', actor.cookie)
+      .expect(403);
+    await request(app.getHttpServer())
+      .post(`${path}/ownership`)
+      .set('Cookie', actor.cookie)
+      .set('Origin', origin)
+      .send({
+        action: 'ASSIGN',
+        version: 1,
+        ownerMemberId: fixture.actorB.memberId,
+      })
+      .expect(403);
+  });
+
   // ---------------------------------------------------------------------------
   // T10d — RLS / cross-tenant (§37, §46.3)
   // ---------------------------------------------------------------------------

@@ -492,8 +492,15 @@ export function reviewImportPlan(
   const compatible = new Map<ComparableType, string[]>();
   const columns = plan.columns.map((advice) => {
     const target = advice.target;
-    if (advice.confidence !== "high" || target.mode !== "field") return advice;
+    if (advice.confidence !== "high" || target.mode === "skip") return advice;
     const type = fields.find((field) => field.fieldKey === target.field)?.type;
+    // Free-form notes accept any text, so a wrong guess can pass every row check.
+    if (type === "TEXTAREA")
+      return {
+        ...advice,
+        confidence: "review" as const,
+        reason: "长文本会保留原文，请先核对内容",
+      };
     if (
       type !== "DATE" &&
       type !== "DATETIME" &&

@@ -777,6 +777,49 @@ describe("ObjectDesigner employee preview", () => {
 });
 
 describe("employee permissions publication status", () => {
+  it("keeps remembered scopes inactive until the corresponding action is enabled", async () => {
+    const api = objectApi();
+    const access = {
+      ...draft().employeeAccess!,
+      canRead: false,
+      canUpdate: false,
+    };
+    renderDesigner(draft({ employeeAccess: access }), api);
+    fireEvent.click(screen.getByRole("button", { name: "员工权限" }));
+
+    for (const action of ["查看", "修改"]) {
+      const toggle = screen.getByRole("switch", { name: `可以${action}记录` });
+      const scope = screen.getByRole("combobox", { name: `${action}范围` });
+      const row = within(
+        screen.getByRole("row", { name: new RegExp(`^${action}记录`) }),
+      );
+      expect(toggle).not.toBeChecked();
+      expect(row.getAllByText(`禁止${action}`)).toHaveLength(2);
+      expect(row.getByText("无权访问")).toBeVisible();
+      expect(scope).toBeDisabled();
+      fireEvent.click(toggle);
+      expect(scope).toBeEnabled();
+      expect(row.getByText("仅本人负责")).toBeVisible();
+      fireEvent.click(toggle);
+      expect(scope).toBeDisabled();
+      expect(row.queryByText("仅本人负责")).toBeNull();
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "保存员工权限" }));
+    await waitFor(() =>
+      expect(api.updatePermissions).toHaveBeenCalledWith(
+        "northwind",
+        "object-1",
+        expect.objectContaining({
+          canRead: false,
+          readScope: "OWN",
+          canUpdate: false,
+          updateScope: "OWN",
+        }),
+      ),
+    );
+  });
+
   it("compares published defaults with the saved draft and labels unsaved inputs", async () => {
     const api = objectApi();
     renderDesigner(draft(), api);

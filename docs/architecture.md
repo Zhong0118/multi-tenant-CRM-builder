@@ -1,0 +1,68 @@
+# 架构与数据流
+
+当前部署单元是 Web 与 API，共用一套 PostgreSQL 和 Redis。工作台、工作流和后台扫描沿用已有进程与事务。下文中的模块名对应 [API 领域模块](../apps/api/src/modules/)，Web 功能名对应 [features](../apps/web/src/features/)。
+
+[产品与权限](product.md) · [接手和验证](../HANDOFF.md) · [架构决策](adr/) · [审查证据](audits/product-renewal/baseline.md)
+
+## 进程与依赖
+
+```text
+浏览器 → Caddy ┬─ /             → Next.js Web ─┐
+              └─ /api/v1/*     ────────────────┴→ NestJS API
+                                                       ├─ PostgreSQL 18
+                                                       ├─ Redis 限流
+                                                       ├─ 附件、工作区原件、头像
+                                                       └─ 按部署启用的短信、邮件、AI、电话
+构建时  API DTO → OpenAPI → @crm/contracts → Web
+运行时  API、Web → @crm/contracts 中的共享校验与类型
+维护时  migrate / provision → 管理连接与受限角色授权
+```
+
+| 边界 | 入口和职责 | 变更时容易遗漏的约束 |
+| --- | --- | --- |
+| [Web](../apps/web/src/) | App Router 页面、服务端首屏、客户端 Query 缓存和表单。[服务端和浏览器客户端](../apps/web/src/lib/api/)均走 HTTP | 侧栏按已发布对象生成。服务端也须验证工作空间，缓存键包含租户与查询上下文。仅隐藏按钮无法实现授权 |
+| [API](../apps/api/src/bootstrap.ts) | 请求编号、来源校验、会话、DTO 白名单、错误响应、领域服务和仓储 | 活动会话与平台资格、租户资格分开校验。上传、下载、SSE 有独立传输约束。Swagger UI 仅非生产环境开放 |
+| [契约](../packages/contracts/) | API 生成 OpenAPI JSON 与 TypeScript，手写协议覆盖组合筛选、视图列、工作台筛选和部分 AI 协议 | HTTP DTO、持久化快照和浏览器编辑态有不同兼容要求。生成文件由 `pnpm contracts:generate` 维护，`contracts:check` 检查漂移 |
+| [数据库](../packages/database/) | Prisma 客户端、迁移、SQL 策略、触发器和集成测试 | [Prisma 模型](../packages/database/prisma/schema.prisma)省略了部分手写 SQL 表。关系、附件、工作区文件和导入去重还要看[迁移](../packages/database/prisma/migrations/) |
+| [模板](../apps/api/src/modules/business-templates/) | 读取配置、保存草稿、校验并生成模板版本、应用和记录来源 | `packages/tenant-templates` 是预留包。模板内容由 API 和数据库管理。演示脚本及公司名称不参与平台对象识别 |
+| [Worker](../apps/worker/src/main.ts) | 开发时独立启动，连接 Redis，处理退出信号 | 未注册业务队列，生产 Compose 未声明此服务。公海回收、消息和邮件扫描由 API 执行 |
+
+## 身份到数据的权限链
+
+1. [SessionAuthGuard](../apps/api/src/modules/auth/session-auth.guard.ts) 取得会话主体。平台控制器使用 [PlatformAdminGuard](../apps/api/src/common/auth/platform-admin.guard.ts)。工作空间调用由 [WorkspaceGuard](../apps/api/src/common/tenancy/workspace.guard.ts) 用用户和路径代码解析租户、成员、角色，要求两者均为 ACTIVE。
+2. [DatabaseContextRunner](../apps/api/src/infrastructure/database/context-runner.ts) 在事务中用参数化 `set_config(..., true)` 设置 `app.user_id` 和按需设置 `app.tenant_id`。后续 SQL 必须使用同一事务客户端。应用连接用 `crm_app`。管理员连接只用于有授权的迁移、运维和测试准备。
+3. PostgreSQL RLS 与复合外键限制租户交叉读写。对象读写再由[有效权限](../apps/api/src/modules/objects/effective-access.ts)组合当前对象发布、成员覆盖和[组长与负责人范围](../apps/api/src/modules/objects/record-read-scope.ts)。列表、导出、聚合复用[读取条件](../apps/api/src/modules/records/record-list-query.ts)。混合范围的查询字段取可见交集，返回值按每条记录的归属裁剪。
+4. [平台日志仓储](../apps/api/src/modules/platform-operations/platform-operations.repository.ts) 在分页、计数和分面前限制平台事件，平台首页同样受限。[公司审计](../apps/api/src/modules/platform-operations/company-audit.service.ts) 要求租户管理员和具体租户，并处理 AI 私密请求。两条入口不可复用未经裁剪的查询。现有数据库平台审计策略仍比 REST 可见范围宽。
+5. 发布改变默认权限，成员例外和小组关系从新请求起生效。分配、跟进完成、AI 确认等写操作在关键锁后重新核验。多组件报表使用独立事务，不承诺同一时刻的全局快照或能撤销已发送的响应。
+
+## 领域调用与一致性
+
+| 路径 | 状态、持久化与回归依据 |
+| --- | --- |
+| auth → invitations → memberships | User 与 Tenant 通过 TenantMember 建立多对多关系。邀请接受与名册变更串行处理。离职交接把负责记录与未完工作移交在职管理员，保留完成历史，再停用原成员。测试见 onboarding、work-assignment |
+| business-templates → objects → 发布 | 模板版本和对象发布分别记录来源。应用时为目标公司分配对象和字段标识。对象草稿引用字段、默认视图、权限、流程和自动化，发布分析校验依赖，运行时解析不可变快照。停用保留历史，并检查引用和计时器。测试见 workflow-template-inheritance、object-publication、object-lifecycle |
+| records → RecordCommand → RecordsStore | 稳定列保留租户、对象、负责人、编号、工作流、版本和删除状态，动态值落 `records.data`。对象内编号与版本约束独立，冲突不能自动覆盖。管理员在[单条建档](../apps/api/src/modules/records/record-pool-placement.ts)、导入和[改派](../apps/api/src/modules/records/record-command.ts)时都按新负责人本人的读写范围校验。导入按批检查接手人，批改按行用保存点隔离失败。测试见 member-group-access、dynamic-records、record-views |
+| 公海 → 领取或分配 → 活动与跟进 | [归属策略](../apps/api/src/modules/records/record-ownership.ts)校验动作、版本、阶段、负责人和期限。[锁定逻辑](../apps/api/src/modules/records/record-ownership-locks.ts)检查实际接手人的可写范围。完成跟进并登记成功联系可在同一事务新增活动、推进阶段并关闭待办。数据库保护触发器可推进记录版本，需回读最终值 |
+| workflows / automations → actions → 领域命令 | [Action Engine](../apps/api/src/modules/actions/action-engine.ts)处理创建、更新、分配、建立关系、创建跟进。执行时核验来源、目标、状态和角色，动作整体提交或回滚。员工可经流程向仅有创建权限的表提交记录，归属本人不额外授予读取或改派权。见 action-engine、cross-table-automation。[工作流运行时](../apps/api/src/modules/workflows/workflow-runtime.service.ts)仅对写冲突重试整个事务，最多三次。失败事务之外补记审计仍依赖后续写入可用 |
+| 工作台 → dashboards → work | 管理员可保存草稿、预览、发布，选择角色默认值。[引擎](../apps/api/src/modules/dashboards/dashboard-engine.ts)按受众和当前权限构造计划，[执行器](../apps/api/src/modules/dashboards/dashboards.repository.ts)在租户事务执行。对比仅适用于绑定时段的指标。下钻要求仍可见的指定工作台、当前发布 ID 和对应组件，复用汇总筛选。状态分布还须传入已发布选项，分组字段由快照确定，翻页位置绑定该选项。日报与团队动态使用员工默认工作台的适用指标 |
+| files → attachments | 公司资料按版本和生效范围选择，个人文件仅本人，表和记录附件另查实时授权。元数据与磁盘原件都要恢复。历史数据库原件与磁盘文件可同时存在 |
+| AI、电话与通知 | AI 在功能开关、用量和用户权限下生成候选，确认前重验并复用领域命令。电话接口校验绑定、套餐和号码字段，回调单独认证并按已有呼叫核对。通知按收件人查询，跳转时重验目标。测试使用假供应商或受控回调，不能代替外部送达、计费和可用性验收 |
+
+表内的测试短名对应 [API E2E](../apps/api/test/)。RLS、触发器、并发和不可变性另见[数据库集成](../packages/database/test/integration/)。
+
+## 维护入口
+
+| 变更 | 先改哪一层 | 一起核对 |
+| --- | --- | --- |
+| 字段类型 | [object-schema.ts](../apps/api/src/modules/objects/object-schema.ts) 的发布联合、Prisma 枚举、[值引擎](../apps/api/src/modules/records/record-value-engine.ts)穷尽分派 | 标题、默认值、过滤排序、导出与聚合、SQL、模板、编辑器、展示、旧发布读取。数据库枚举含 ATTACHMENT，当前发布类型不含它，附件走独立接口 |
+| 视图与筛选 | records 的查询条件、views 的持久化及 [contracts/records](../packages/contracts/src/records/) | 旧视图兼容、隐藏字段、跨组范围，列表与导出结果。工作台时间窗口另用 [dashboard-filter](../packages/contracts/src/dashboards/filter.cts) |
+| 指标和图表 | [工作台类型](../apps/api/src/modules/dashboards/dashboard.types.ts)、[定义校验](../apps/api/src/modules/dashboards/dashboard-definition.ts)、查询计划与执行器 | Web 的 Builder、Canvas、Inspector、Renderer 及旧发布结果。指标、状态分布、趋势、排行、清单分别验证零值、缺失、归属、时区和拒绝路径 |
+| 流转或自动化 | 动作类型、发布分析、值映射、执行器；自动化编译为动作 | Web 的流程动作编辑器和自动化编辑器保留各自输入方式。补错误回滚、重复执行、版本与审计关联测试 |
+| 已有 AI 操作 | 候选校验、预览投影、确认执行、持久化枚举和 [AI 协议](../packages/contracts/src/ai/) | 重新核验权限、幂等、流事件与展示卡片。新增能力需先明确启用范围和回退方式 |
+
+## 运行与交付
+
+- [生产 Compose](../deploy/compose.production.yaml) 用 Caddy 暴露入口，Web 与 API 共享来源。数据库与 Redis 留在私有网络。按环境选[正式域名](deployment/official-domain-runbook.md)、[公网 IP](deployment/public-ip-runbook.md)或[内部测试](deployment/internal-test-runbook.md)。`provision` 管运行角色，`migrate` 应用迁移，二者在维护配置中独立执行。
+- [回收](../apps/api/src/modules/records/record-pool-scheduler.ts)、[通知](../apps/api/src/modules/notifications/notification-scheduler.ts)和[邮箱](../apps/api/src/modules/mail/mail.module.ts)在 API 进程按分钟触发。进程内防重入不等价于集群只跑一次。多副本部署须验证数据库锁、去重、租约和积压恢复，不能用 Worker 连通日志推断任务已处理。
+- `/api/v1/health` 与 `/api/v1/health/ready` 区分存活与依赖就绪。定位异常先用请求编号关联 HTTP 日志和审计。短信、邮件、模型和电话须分别验收，配置完整不等于调用成功。
+- [完整恢复点](../scripts/deployment/recovery-point.mjs)使用同一 PostgreSQL 快照导出数据库并列出有效原件，按版本路径复制附件、工作区文件和头像，逐项校验。独立的[逻辑备份](../scripts/deployment/backup.sh)仅覆盖数据库。两者复用[空库单事务恢复](../scripts/deployment/restore-empty-drill-db.sh)，角色和密钥按[操作手册](deployment/internal-trial-runbook.md#backup-and-restore-drill)分开保管与验证。版本指针回退不会自动撤销数据库迁移。

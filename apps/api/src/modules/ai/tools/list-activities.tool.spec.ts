@@ -103,7 +103,10 @@ describe('list_activities', () => {
       tool.execute({ objectCode: 'leads', recordId: otherRecordId }, 'call-1'),
     ).rejects.toMatchObject({ code: 'RECORD_NOT_FOUND' });
     await expect(
-      tool.execute({ objectCode: 'leads', recordId: missingRecordId }, 'call-1'),
+      tool.execute(
+        { objectCode: 'leads', recordId: missingRecordId },
+        'call-1',
+      ),
     ).rejects.toMatchObject({ code: 'RECORD_NOT_FOUND' });
   });
 

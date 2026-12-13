@@ -1,111 +1,115 @@
-/* Sign-in pages: a picture of the workspace on a quiet grey ground, and the
-   form on a white sheet. */
 .authPage {
+  --gutter: clamp(20px, 4.5vw, 40px);
+  position: relative;
+  isolation: isolate;
   display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(440px, 0.88fr);
-  width: 100%;
+  grid-template-rows: auto 1fr auto;
   min-height: 100vh;
-  min-height: 100dvh;
+  min-height: 100svh;
+  background: linear-gradient(115deg, #e3f7ed, #f3fbf7 55%, #fafdfb);
+}
+.authPage::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  content: "";
+  background-image:
+    linear-gradient(#32796012 1px, transparent 1px),
+    linear-gradient(90deg, #32796012 1px, transparent 1px);
+  background-size: 54px 54px;
+  mask-image: linear-gradient(115deg, transparent, black 45%, transparent);
+}
+
+.top {
   background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-hairline);
 }
 
-.showcase {
+.topInner,
+.content {
+  width: min(100%, calc(1200px + 2 * var(--gutter)));
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+.topInner {
   display: flex;
-  overflow: hidden;
-  min-width: 0;
-  flex-direction: column;
-  padding: 28px clamp(32px, 4.5vw, 64px) 0;
-  background: var(--bg-sidebar);
-  border-right: 1px solid var(--border-default);
-}
-
-.authBrand {
-  display: inline-flex;
-  gap: 10px;
   align-items: center;
-  align-self: flex-start;
-  color: var(--text-primary);
-  font-size: 15px;
-  font-weight: 600;
+  justify-content: space-between;
+  height: 68px;
 }
 
-.authBrand:hover {
+.authBrand,
+.demoLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
   color: var(--text-primary);
+  font-size: 19px;
+  font-weight: 650;
 }
-
-.authMark {
-  display: inline-grid;
-  width: 28px;
-  height: 28px;
-  color: #fff;
-  font-size: 14px;
-  font-weight: 700;
-  background: var(--color-primary);
+.authBrand img {
   border-radius: 7px;
-  place-items: center;
 }
-
-/* The copy and the picture sit together in the middle of the panel. */
-.showcaseBody {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
+.demoLink {
+  min-height: 40px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-primary-hover);
+}
+.authPage a:hover {
+  color: var(--color-primary);
+}
+.authPage a:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+  border-radius: var(--radius-control);
+}
+.content {
+  display: grid;
+  grid-template-columns: minmax(0, 500px) minmax(410px, 468px);
+  align-items: center;
   justify-content: center;
-  gap: 32px;
-  padding: 48px 0 72px;
-}
-
-.showcaseCopy {
-  max-width: 520px;
-}
-
-.showcaseTitle {
-  margin: 0 0 10px;
-  color: var(--text-primary);
-  font-size: 24px;
-  font-weight: 600;
-  line-height: 32px;
-  letter-spacing: -0.01em;
-  text-wrap: balance;
-}
-
-.showcaseText {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 15px;
-  line-height: 24px;
-  text-wrap: pretty;
+  gap: clamp(44px, 9vw, 136px);
+  padding-block: 40px;
 }
 
 .formPanel {
-  display: flex;
   min-width: 0;
-  flex-direction: column;
-  padding: 28px clamp(24px, 5vw, 72px) 24px;
-}
-
-.formBrand {
-  display: none;
-}
-
-.formCard {
-  width: 100%;
-  max-width: 400px;
-  margin: auto;
-  padding: 32px 0;
+  padding: 36px 40px 30px;
+  background: var(--bg-surface);
+  border-radius: 16px;
+  box-shadow:
+    0 12px 48px #154c4110,
+    0 1px 5px #154c410a;
 }
 
 .formTitle {
   margin: 0;
   color: var(--text-primary);
-  font-size: 24px;
+  font-size: 28px;
   font-weight: 600;
-  line-height: 32px;
+  line-height: 1.35;
+  letter-spacing: -0.03em;
+}
+
+.formTitle + p {
+  margin-top: 10px;
+  color: var(--text-secondary);
+  font-size: 14px;
 }
 
 .authForm {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   margin-top: 24px;
+}
+
+.formIntro {
+  margin: -12px 0 20px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 22px;
 }
 
 .authForm :global(.ant-form-item) {
@@ -126,7 +130,7 @@
 .authForm :global(.ant-form-item .ant-form-item-label > label) {
   height: auto;
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   line-height: 20px;
 }
@@ -138,8 +142,8 @@
 .authForm :global(.ant-input),
 .authForm :global(.ant-input-affix-wrapper),
 .authForm :global(.ant-btn) {
-  min-height: 40px;
-  font-size: 14px;
+  min-height: 44px;
+  font-size: 15px;
 }
 
 .authForm :global(.ant-input-affix-wrapper > input.ant-input) {
@@ -210,8 +214,8 @@
 
 .passwordToggle {
   display: inline-grid;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-control);
@@ -236,92 +240,137 @@
   display: flex;
   justify-content: flex-end;
   margin: -8px 0 16px;
-  font-size: 13px;
+  font-size: 14px;
 }
 
-.formAside a {
+.formAside a,
+.formFooter a {
+  display: inline-block;
+  padding-block: 4px;
   color: var(--color-primary);
 }
 
+.formAside a:hover,
+.formFooter a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .formFooter {
-  margin-top: 24px;
-  padding-top: 20px;
-  border-top: 1px solid var(--border-hairline);
+  margin-top: 18px;
+  text-align: center;
   color: var(--text-secondary);
   font-size: 14px;
 }
 
 .formFooter a {
-  color: var(--color-primary);
   font-weight: 500;
 }
 
 .filing {
-  display: grid;
-  gap: 6px;
-  justify-items: center;
+  padding: 0 var(--gutter) 22px;
+}
+.filing a {
+  color: var(--text-secondary);
 }
 
-@media (max-width: 1099px) {
-  .authPage {
-    grid-template-columns: minmax(0, 1fr);
+@media (max-width: 960px) {
+  .content {
+    grid-template-columns: minmax(0, 468px);
+    padding-block: clamp(28px, 7svh, 80px);
+    align-items: start;
   }
-
   .showcase {
     display: none;
   }
-
-  .formBrand {
-    display: block;
-  }
-
-  .formCard {
-    margin: 0 auto;
-    padding: clamp(32px, 10vh, 96px) 0 40px;
-  }
-
-  .filing {
-    margin-top: auto;
-  }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 560px) {
+  .topInner {
+    height: 60px;
+  }
+  .authBrand {
+    font-size: 17px;
+  }
+  .authBrand img {
+    width: 28px;
+    height: 28px;
+  }
+  .content {
+    padding-inline: 14px;
+    padding-block: clamp(20px, 4svh, 36px);
+  }
   .formPanel {
-    padding: 20px 20px 24px;
+    padding: 26px 20px 22px;
+    border-radius: 12px;
+  }
+  .formTitle {
+    font-size: 24px;
+  }
+  .formFooter {
+    margin-top: 14px;
   }
 
-  .formCard {
-    padding-top: 40px;
+  /* Avoid focus zoom when the phone keyboard opens. */
+  .authForm :global(.ant-input),
+  .authForm :global(.ant-input-affix-wrapper) {
+    font-size: 16px;
+  }
+
+  .authForm :global(.ant-space-compact .ant-input) {
+    min-width: 0;
+  }
+
+  .authForm :global(.ant-space-compact .ant-btn) {
+    padding-inline: 10px;
+    font-size: 14px;
   }
 }
 
 .securityAlert {
-  grid-column: 1 / -1;
+  margin-block: 12px;
 }
 .sessionList {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .sessionPagination {
-  margin-top: 20px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-hairline);
   justify-content: flex-end;
 }
 .sessionRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 16px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
   align-items: center;
-  padding: 11px 0;
+  padding: 14px 0;
+  overflow-wrap: anywhere;
   border-bottom: 1px solid var(--border-hairline);
 }
 .sessionRow:last-child {
   border-bottom: 0;
+}
+.deviceIcon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-control);
+  color: var(--text-secondary);
+  background: var(--bg-hover);
+  font-size: 17px;
+}
+.deviceIcon[data-current="true"] {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
 }
 .sessionTitle {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  color: #162532;
+  color: var(--text-primary);
 }
 .sessionTitle strong {
   font-size: 14px;
@@ -329,25 +378,25 @@
   line-height: 22px;
 }
 .sessionMeta {
-  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 4px 0 0;
   color: var(--text-tertiary);
   font-size: 12px;
   line-height: 18px;
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 560px) {
-  .sessionRow {
-    grid-template-columns: 1fr;
-  }
-  .sessionRow > button {
-    justify-self: start;
-  }
+.revokeDetails {
+  max-width: min(260px, 60vw);
+  overflow-wrap: anywhere;
 }
 
 /* Account security inside the account shell: two groups — how you sign in,
    and where you are signed in — each a card of hairline rows. */
 .securityStack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
   align-items: start;
 }
@@ -381,12 +430,12 @@
 
 /* Setting rows in a group: a short label column, the value and its action
    sharing the rest of the line. */
-.group > div:not(.sessionList) {
-  grid-template-columns: 104px minmax(0, 1fr);
+.settings > div {
+  grid-template-columns: 80px minmax(0, 1fr);
   padding: 10px 0;
 }
 
-.group > div:last-child {
+.settings > div:last-child {
   border-bottom: 0;
 }
 
@@ -439,8 +488,10 @@
 /* A change opens in place, under the row's label. */
 .inlineForm {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   max-width: 360px;
+  overflow-wrap: anywhere;
 }
 
 .inlineForm :global(.ant-form-item) {
@@ -500,60 +551,12 @@
 
 .rowNotice {
   margin-top: 10px;
+  overflow-wrap: anywhere;
 }
 
 .rowField {
   max-width: 360px;
   margin-bottom: 0;
-}
-
-.securityStack .sessionRow {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--border-hairline);
-}
-
-.securityStack .sessionRow:last-child {
-  border-bottom: 0;
-}
-
-.securityStack .sessionTitle strong {
-  font-size: 14px;
-  font-weight: 500;
-}
-
-/* Where, when and until when, on one quiet line. */
-.securityStack .sessionMeta {
-  gap: 4px 16px;
-  margin-top: 4px;
-}
-
-.securityStack .sessionMeta div {
-  display: flex;
-  gap: 6px;
-  align-items: baseline;
-}
-
-.securityStack .sessionMeta dt {
-  font-size: 12px;
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-.securityStack .sessionMeta dd {
-  margin: 0;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.securityStack .sessionPagination {
-  margin: 0;
-  padding: 12px 0;
-  border-top: 1px solid var(--border-hairline);
 }
 
 .group :global(.ant-empty) {
@@ -563,17 +566,27 @@
 /* On a phone the label stays on the left and the value on the right, as in
    iOS Settings; a row drops to one column only while its form is open. */
 @media (max-width: 767px) {
-  .group > div:not(.sessionList) {
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 8px 16px;
+  .settings > div {
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 8px 12px;
     align-items: center;
   }
 
-  .group > div:has(.inlineForm) {
+  .settings > div:has(.inlineForm) {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .inlineForm {
     max-width: none;
+  }
+  .inlineForm :global(.ant-input) {
+    min-width: 0;
+    font-size: 16px;
+  }
+  .sessionRow {
+    gap: 8px;
+  }
+  .sessionRow > button {
+    min-height: 36px;
   }
 }

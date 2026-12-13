@@ -459,7 +459,9 @@ it.each([
       }),
     ).rejects.toBeDefined();
     const [, init] = fetchSpy.mock.calls[0];
-    const body = JSON.parse(String(init?.body)) as {
+    if (typeof init?.body !== 'string')
+      throw new Error('Expected a serialized request');
+    const body = JSON.parse(init.body) as {
       reasoning?: unknown;
       input: { role: string }[];
     };

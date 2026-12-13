@@ -84,8 +84,9 @@ void test('the configured SDK uses the structured Responses API and the evaluato
     globalThis,
     'fetch',
     async (input: RequestInfo | URL, init?: RequestInit) => {
-      path = new URL(String(input)).pathname;
-      requestBody = String(init?.body);
+      const request = new Request(input, init);
+      path = new URL(request.url).pathname;
+      requestBody = await request.text();
       return Response.json({
         id: 'resp_eval',
         object: 'response',

@@ -1,8 +1,6 @@
 import request from 'supertest';
-import { assertIsolatedTestDatabase } from './helpers/isolated-database';
 import {
-  closeCriticalHarness,
-  createCriticalHarness,
+  useCriticalHarness,
   provisionCriticalFixture,
   publishObject,
   type CriticalActor,
@@ -79,12 +77,8 @@ describe('Published workbench metrics in daily reports', () => {
     ],
   });
 
-  beforeAll(async () => {
-    assertIsolatedTestDatabase(
-      process.env.TEST_DATABASE_URL,
-      process.env.TEST_DATABASE_ADMIN_URL,
-    );
-    h = await createCriticalHarness();
+  useCriticalHarness((harness) => {
+    h = harness;
   });
   beforeEach(async () => {
     f = await provisionCriticalFixture(h);
@@ -187,9 +181,6 @@ describe('Published workbench metrics in daily reports', () => {
       await h.adminDatabase.memberFieldPermission.deleteMany({
         where: { tenantId: f.tenantA.id },
       });
-  });
-  afterAll(async () => {
-    if (h) await closeCriticalHarness(h);
   });
   const publish = async () => {
     const config = json<{ draft: { draftVersion: number } }>(

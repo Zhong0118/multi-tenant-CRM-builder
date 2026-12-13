@@ -14,7 +14,8 @@ import { ownershipDeadline } from './record-ownership';
  *   contact deadline, exactly as assigning from the pool does.
  * - An employee creates their own customer in 待联系, with the contact deadline.
  *
- * Tables without the staged pool keep their previous behaviour.
+ * A named recipient must be able to work on their own record even when the
+ * table has no staged pool. Imports check that recipient once per batch.
  */
 export async function initialPoolPlacement(
   store: RecordsStore,
@@ -23,6 +24,11 @@ export async function initialPoolPlacement(
   requestedOwner: string | null | undefined,
   now: Date,
 ): Promise<Partial<CreateRecordCommandInput>> {
+  // Employees always create for themselves, including create-only workflow
+  // targets. Only an administrator can name a recipient.
+  if (context.role === 'TENANT_ADMIN' && requestedOwner) {
+    await store.lockActiveOwners(requestedOwner, objectCode);
+  }
   const pool = (await store.findPoolLifecycle?.(objectCode)) ?? null;
   if (!pool) return {};
   const at = now.toISOString();
@@ -48,9 +54,6 @@ export async function initialPoolPlacement(
       inPublicPool: true,
     };
   }
-  // The same check as assigning from the pool: an active member who may work
-  // on this table.
-  await store.lockActiveOwners(requestedOwner, objectCode);
   return {
     poolStage: 'PENDING_CONTACT',
     poolOrigin: 'LEAD_POOL',

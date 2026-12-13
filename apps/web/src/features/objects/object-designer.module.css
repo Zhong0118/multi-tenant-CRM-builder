@@ -211,6 +211,7 @@
 
 .crossLink,
 .orderNote {
+  flex-basis: 100%;
   margin: 0;
   color: var(--text-secondary);
   font-size: 13px;

@@ -1,10 +1,4 @@
 "use client";
 
-export {
-  ArrowRightOutlined,
-  CheckOutlined,
-  LockOutlined,
-  PhoneOutlined,
-  TeamOutlined,
-  ThunderboltOutlined,
-} from "@ant-design/icons";
+export { ArrowRightOutlined, TableOutlined } from "@ant-design/icons";
+export { AiSparkIcon } from "@/components/icons/ai-spark-icon";

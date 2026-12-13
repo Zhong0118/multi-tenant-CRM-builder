@@ -594,12 +594,29 @@ describe("RecordImportDrawer", () => {
     const { api } = setup(recordApi(), schema, true);
     chooseFile("姓名\n新客户");
     await screen.findByText("1 行 · 1 列");
-    fireEvent.mouseDown(screen.getByLabelText("导入负责人"));
-    fireEvent.click(await screen.findByText("员工甲"));
+    const owner = screen.getByLabelText("导入负责人");
+    async function chooseOwner(name: string) {
+      fireEvent.mouseDown(owner);
+      // A closing popup can still be mounted. Select from the active control.
+      const option = await waitFor(() => {
+        expect(owner).toHaveAttribute("aria-expanded", "true");
+        const list = document.getElementById(
+          owner.getAttribute("aria-controls")!,
+        );
+        const popup = list?.closest<HTMLElement>(".ant-select-dropdown");
+        expect(popup).toBeInTheDocument();
+        return within(popup!).getByText(name);
+      });
+      fireEvent.click(option);
+      await waitFor(() => {
+        expect(owner).toHaveAttribute("aria-expanded", "false");
+        expect(owner.closest(".ant-select")).toHaveTextContent(name);
+      });
+    }
+    await chooseOwner("员工甲");
     fireEvent.click(screen.getByRole("button", { name: "检查数据" }));
     await screen.findByRole("button", { name: /确认导入/ });
-    fireEvent.mouseDown(screen.getByLabelText("导入负责人"));
-    fireEvent.click(await screen.findByText("员工乙"));
+    await chooseOwner("员工乙");
     expect(
       screen.queryByRole("button", { name: /确认导入/ }),
     ).not.toBeInTheDocument();
@@ -710,6 +727,71 @@ describe("RecordImportDrawer", () => {
     expect(
       screen.queryByRole("button", { name: /确认导入/ }),
     ).not.toBeInTheDocument();
+  });
+  it("requires explicit adoption before writing or appending an AI-selected free-text column", async () => {
+    const call = vi
+      .spyOn(assistApi, "requestImportAssist")
+      .mockResolvedValueOnce({
+        version: 1,
+        generatedAt: "2026-11-25T00:00:00Z",
+        matchFields: [],
+        columns: [
+          {
+            col: "C1",
+            target: { mode: "field", field: "name" },
+            confidence: "high",
+            reason: "名称写法相近",
+          },
+          {
+            col: "C2",
+            target: { mode: "field", field: "memo" },
+            confidence: "high",
+            reason: "表头含义相近",
+          },
+          {
+            col: "C3",
+            target: { mode: "append", field: "memo" },
+            confidence: "high",
+            reason: "表头含义相近",
+          },
+        ],
+      });
+    const { api } = setup(
+      recordApi(),
+      {
+        ...schema,
+        fields: [
+          ...schema.fields,
+          {
+            ...schema.fields[0],
+            id: "memo",
+            fieldKey: "memo",
+            label: "备注",
+            type: "TEXTAREA",
+            required: false,
+          },
+        ],
+      },
+      false,
+      undefined,
+      true,
+    );
+    chooseFile("客户名称,编辑批注,服务说明\n客户甲,排版待修改,周一上门");
+    fireEvent.click(await screen.findByRole("button", { name: "AI 帮我对列" }));
+    await screen.findByText("恢复到 AI 之前的对照");
+    for (const header of ["编辑批注", "服务说明"]) {
+      expect(
+        screen.getByLabelText("映射 " + header).closest(".ant-select"),
+      ).toHaveTextContent("跳过此列");
+    }
+    const append = screen.getByText("建议追加到「备注」");
+    fireEvent.click(within(append).getByRole("button", { name: /采\s*用/ }));
+    await checkAndImport();
+    await waitFor(() => expect(api.importRows).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.importRows).mock.calls[1][2].rows).toEqual([
+      { rowNumber: 2, values: { name: "客户甲", memo: "服务说明：周一上门" } },
+    ]);
+    call.mockRestore();
   });
   it("still marks AI-mapped columns as AI after the rows are imported", async () => {
     const call = vi.spyOn(assistApi, "requestImportAssist").mockResolvedValue({
@@ -857,7 +939,7 @@ describe("RecordImportDrawer", () => {
     expect(api.importRows).not.toHaveBeenCalled();
   });
   it("blocks extra columns, duplicate mappings and missing required fields", async () => {
-    setup();
+    setup(recordApi(), schema, false, undefined, true);
     chooseFile("姓名\n张三,不能丢");
     await screen.findByText(/数据列数超过表头/);
     chooseFile("姓名,name\n张三,李四");
@@ -866,6 +948,11 @@ describe("RecordImportDrawer", () => {
     chooseFile("名字,备注\n张三,未知");
     await screen.findByText(/还没对上必填字段：姓名/);
     expect(screen.getByRole("button", { name: "检查数据" })).toBeDisabled();
+    // All file columns can match even when the destination needs another one.
+    chooseFile("线索状态\n待联系");
+    await screen.findByText("列对照待补全");
+    expect(screen.getByText(/还没对上必填字段：姓名/)).toBeVisible();
+    expect(screen.queryByText("已完成对照")).not.toBeInTheDocument();
   });
   it("rejects fake Excel and explains read failures", async () => {
     setup();

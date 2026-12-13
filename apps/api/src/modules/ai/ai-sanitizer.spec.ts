@@ -46,7 +46,9 @@ describe('AiSanitizer.sanitizeToolResult', () => {
       title: '可见',
       values: { name: '客户', note: '备注' },
     });
-    expect(JSON.stringify(result)).not.toMatch(/tokenHash|passwordHash|sk-live|crm_session/);
+    expect(JSON.stringify(result)).not.toMatch(
+      /tokenHash|passwordHash|sk-live|crm_session/,
+    );
   });
 
   it('does not change ActorContext-shaped objects that are not themselves the payload keys', () => {

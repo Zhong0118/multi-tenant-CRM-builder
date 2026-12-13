@@ -26,7 +26,7 @@ export function DraftGroup({
 }) {
   const [analysis, setAnalysis] = useState<GroupAnalysis>();
   const [error, setError] = useState("");
-  const [published, setPublished] = useState<number>();
+  const [published, setPublished] = useState<Set<string>>();
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   async function run(action: () => Promise<void>) {
@@ -61,14 +61,16 @@ export function DraftGroup({
     <section className={styles.section}>
       <h2>
         {published !== undefined
-          ? `已发布 ${published} 张业务表`
+          ? `已发布 ${published.size} 张业务表`
           : analysis
             ? "整组发布分析"
             : "草稿已保存"}
       </h2>
       <p>
         {published !== undefined
-          ? "员工可按已发布的权限使用业务表。"
+          ? published.size === result.objects.length
+            ? "员工可按已发布的权限使用业务表。"
+            : "部分业务表未确认发布，请返回业务表核对状态。"
           : "检查整组草稿后即可确认发布。需要调整授权时，可打开对应表的员工权限编辑器。"}
       </p>
       <ul className={styles.objects}>
@@ -81,11 +83,18 @@ export function DraftGroup({
                   {row?.name ?? names.get(item.code) ?? item.code}
                 </strong>{" "}
                 <code>{item.code}</code>
-                {row && (
+                {published ? (
                   <small>
-                    草稿 v{row.version} → 预计发布 v{row.nextPublicationNumber}{" "}
-                    · {row.analysis.changes.length} 项变更
+                    {published.has(item.id) ? "已发布" : "未确认发布"}
                   </small>
+                ) : (
+                  row && (
+                    <small>
+                      草稿 v{row.version} → 预计发布 v
+                      {row.nextPublicationNumber} ·{" "}
+                      {row.analysis.changes.length} 项变更
+                    </small>
+                  )
                 )}
                 {row?.analysis.blocking.map((i, n) => (
                   <p className={styles.issue} key={n}>
@@ -142,7 +151,7 @@ export function DraftGroup({
                         expectedPoolConfigVersion: o.poolConfigVersion,
                       })),
                     });
-                    setPublished(value.published.length);
+                    setPublished(new Set(value.published.map((o) => o.id)));
                     onPublished();
                   })
                 }

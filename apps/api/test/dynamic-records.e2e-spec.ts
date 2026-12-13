@@ -614,6 +614,54 @@ describe('Dynamic records API (e2e)', () => {
     });
   });
 
+  it('serializes distinct files matching the same normalized tuple without losing other valid rows', async () => {
+    const send = (email: string) =>
+      request(app.getHttpServer())
+        .post(
+          `/api/v1/workspaces/${tenantCode}/objects/${objectCode}/records/import`,
+        )
+        .set('Cookie', fixture.adminCookie)
+        .set('Origin', origin)
+        .send({
+          batchId: randomUUID(),
+          matchFields: ['email', 'name'],
+          rows: [
+            {
+              rowNumber: 2,
+              values: { name: 'Shared', email: 'USER@example.com' },
+            },
+            { rowNumber: 3, values: { name: 'Shared', email } },
+            {
+              rowNumber: 4,
+              values: { name: 'Shared', email: 'user@example.com' },
+            },
+            { rowNumber: 5, values: { name: 'Invalid', email: 'invalid' } },
+          ],
+        })
+        .expect(201);
+    const results = (
+      await Promise.all([send('a@example.com'), send('b@example.com')])
+    ).map((r) => r.body as RecordImportResponse);
+    expect(results.map((r) => r.created).sort()).toEqual([1, 2]);
+    for (const result of results) {
+      expect(result.items.slice(1).map((item) => item.status)).toEqual([
+        'CREATED',
+        'SKIPPED',
+        'FAILED',
+      ]);
+    }
+    expect(
+      await adminDatabase.record.count({
+        where: { tenantId: fixture.tenantId, objectId: fixture.objectId },
+      }),
+    ).toBe(3);
+    expect(
+      await adminDatabase.auditLog.count({
+        where: { tenantId: fixture.tenantId, action: 'record.created' },
+      }),
+    ).toBe(3);
+  });
+
   it('replays concurrent CSV batches and retries corrected failures without duplicate records', async () => {
     const batchId = '83a0532e-857d-441d-8cab-b7ef0e47d4b0';
     const run = (rows: unknown[]) =>

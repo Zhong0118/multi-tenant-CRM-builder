@@ -693,7 +693,7 @@ describe('AuthService credentials and reset', () => {
       createdAt: new Date('2026-07-01T00:00:00.000Z'),
     });
 
-    const result = await (fixture.service.listSessions as Function)(
+    const result = await fixture.service.listSessions(
       'user-1',
       'current-session',
       { kind: 'HISTORY', page: 1, limit: 10 },

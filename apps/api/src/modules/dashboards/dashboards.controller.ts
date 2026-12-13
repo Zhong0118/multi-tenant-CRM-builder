@@ -31,6 +31,8 @@ import {
   DashboardDraftDto,
   DashboardListItemDto,
   DashboardOrderDto,
+  DashboardMetricRecordsDto,
+  DashboardMetricRecordsQueryDto,
   DashboardOverviewDto,
   DashboardOverviewQueryDto,
   DashboardPeriodInputDto,
@@ -109,7 +111,10 @@ export class DashboardsController {
     @CurrentTenant() context: TenantContext,
     @Query() query: DashboardOverviewQueryDto,
   ) {
-    return this.dashboards.getOverview(context, overviewPeriod(query));
+    return this.dashboards.getOverview(context, {
+      ...overviewPeriod(query),
+      compare: query.compare,
+    });
   }
 
   @Get(':dashboardCode/configuration')
@@ -189,6 +194,23 @@ export class DashboardsController {
     );
   }
 
+  @Get(':dashboardCode/metric-records')
+  @ApiOkResponse({ type: DashboardMetricRecordsDto })
+  metricRecords(
+    @CurrentTenant() context: TenantContext,
+    @Param('dashboardCode') dashboardCode: string,
+    @Query() query: DashboardMetricRecordsQueryDto,
+  ) {
+    return this.dashboards.getMetricRecords(context, {
+      ...periodFrom(query),
+      dashboardCode,
+      widgetId: query.widgetId,
+      optionKey: query.optionKey,
+      cursor: query.cursor,
+      publicationId: query.publicationId,
+    });
+  }
+
   @Get(':dashboardCode/overview')
   @ApiOkResponse({ type: DashboardOverviewDto })
   overview(
@@ -198,6 +220,7 @@ export class DashboardsController {
   ) {
     return this.dashboards.getOverview(context, {
       ...overviewPeriod(query),
+      compare: query.compare,
       dashboardCode,
     });
   }

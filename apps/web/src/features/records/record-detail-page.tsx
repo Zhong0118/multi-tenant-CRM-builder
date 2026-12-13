@@ -16,6 +16,7 @@ import { Alert, Button, Dropdown, Modal, Tabs, Tooltip } from "antd";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { validatedReturnTo } from "./source-navigation";
 import { ObjectIcon } from "@/components/navigation/object-icon";
 import type {
   PublishedFieldView,
@@ -100,7 +101,9 @@ export function RecordDetailPage({
   canDelete = false,
   initialEditing = false,
   poolConfig,
-  followUpId,initialSection,
+  followUpId,
+  initialSection,
+  returnTo,
   position,
   api = defaultRecordApi,
   onClose,
@@ -231,6 +234,13 @@ export function RecordDetailPage({
 
   const refresh = () =>
     api.detail(tenantCode, schema.object.code, record.id).then(onChanged);
+  const source = validatedReturnTo(tenantCode, returnTo);
+  const path = source?.split("?")[0];
+  const backLabel = path === `/workspace/${tenantCode}/statistics`
+    ? "返回数据分析"
+    : path === `/workspace/${tenantCode}/follow-ups`
+      ? "返回跟进待办"
+      : "返回工作台";
   const listPath = `/workspace/${tenantCode}/objects/${schema.object.code}`;
 
   const activeMembers = members.filter(
@@ -493,7 +503,7 @@ export function RecordDetailPage({
       <header className={styles.topbar}>
         <nav className={styles.crumbs} aria-label="位置">
           <Link
-            href={listPath}
+            href={source ?? listPath}
             className={styles.crumbLink}
             onClick={(event) => {
               event.preventDefault();
@@ -501,13 +511,13 @@ export function RecordDetailPage({
             }}
           >
             <LeftOutlined aria-hidden className={styles.crumbBack} />
-            <ObjectIcon name={schema.object.icon} />
-            <span>{schema.object.name}</span>
+            {!source && <ObjectIcon name={schema.object.icon} />}
+            <span>{source ? backLabel : schema.object.name}</span>
           </Link>
           <span className={styles.crumbDivider} aria-hidden>
             /
           </span>
-          <span className={styles.crumbCurrent}>#{record.recordNo}</span>
+          <span className={styles.crumbCurrent}>{source && `${schema.object.name} `}#{record.recordNo}</span>
         </nav>
         <div className={styles.topActions}>
           {position && position.total > 1 ? (
@@ -630,7 +640,7 @@ export function RecordDetailPage({
               {editing && !poolPreview && !deleted ? "编辑记录" : "详细信息"}
             </h2>
             {deleted ? (
-              <Button onClick={onClose}>返回列表</Button>
+              <Button onClick={onClose}>{source ? backLabel : "返回列表"}</Button>
             ) : editing && !poolPreview ? (
               <div
                 className={styles.editor}

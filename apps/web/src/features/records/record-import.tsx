@@ -342,16 +342,18 @@ export function RecordImportDrawer({
       .filter((item) => item.status === "CREATED" || item.status === "SKIPPED")
       .map((item) => item.rowNumber),
   );
+  const columnsReady =
+    (mappedFields.length > 0 ||
+      mapping.some((key) => key.startsWith(APPEND))) &&
+    !dateInferences.some((v, i) => v === "ambiguous" && !overrides[i]) &&
+    !duplicateFields.length &&
+    !missingRequired.length;
   const canCheck =
     !revoked &&
     !!parsed &&
     !!batchId &&
-    (mappedFields.length > 0 ||
-      mapping.some((key) => key.startsWith(APPEND))) &&
+    columnsReady &&
     resolvedOwners.size === owners.length &&
-    !dateInferences.some((v, i) => v === "ambiguous" && !overrides[i]) &&
-    !duplicateFields.length &&
-    !missingRequired.length &&
     completedRows.size < parsed.rows.length;
   const mappingLocked =
     importStarted && (!result || completedRows.size === parsed?.rows.length);
@@ -932,6 +934,7 @@ export function RecordImportDrawer({
             <h3 className={importStyles.stepTitle}>核对列对照</h3>
             <ImportAssistPanel
               assist={assist}
+              columnsReady={columnsReady}
               headers={parsed?.headers}
               busy={!!busy}
             />
@@ -1110,7 +1113,9 @@ export function RecordImportDrawer({
                           {advice && needsReview && (
                             <small>
                               {targetField
-                                ? `可能是「${targetField.label}」`
+                                ? target?.mode === "append"
+                                  ? `建议追加到「${targetField.label}」`
+                                  : `可能是「${targetField.label}」`
                                 : "建议跳过"}
                               <Button
                                 type="link"

@@ -44,8 +44,8 @@ describe('follow-up workbench tenant calendar', () => {
 
   it('rejects an invalid timezone', () => {
     expect(isValidFollowUpTimeZone('Not/A_Timezone')).toBe(false);
-    expect(() =>
-      followUpWorkbenchRange(new Date(), 'Not/A_Timezone'),
-    ).toThrow('Invalid tenant timezone');
+    expect(() => followUpWorkbenchRange(new Date(), 'Not/A_Timezone')).toThrow(
+      'Invalid tenant timezone',
+    );
   });
 });

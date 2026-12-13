@@ -34,11 +34,44 @@ describe("InvitationList", () => {
     expect(
       screen.getByRole("heading", { name: "等待公司邀请" }),
     ).toBeInTheDocument();
+    expect(screen.getByText("188****9301")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "显示手机号" }));
     expect(screen.getByText("+86 188 0000 9301")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("还没有收到");
     fireEvent.click(screen.getByRole("button", { name: /复\s*制/ }));
     await screen.findByRole("button", { name: /已复制/ });
     expect(writeText).toHaveBeenCalledWith("18800009301");
+  });
+
+  it("keeps a failed request distinct from an empty inbox and can recover", async () => {
+    api.GET.mockResolvedValue({ data: [invitation] });
+    render(
+      <InvitationList
+        phone="+8618800009301"
+        initialInvitations={[]}
+        initialError="网络不可用"
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("网络不可用");
+    expect(screen.queryByText("还没有收到")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "刷新邀请" }));
+    expect(await screen.findByText("星云科技演示公司")).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps expired invitations accessible without offering to join", () => {
+    render(
+      <InvitationList
+        phone="+8618800009301"
+        initialInvitations={[{ ...invitation, status: "EXPIRED" }]}
+      />,
+    );
+    expect(screen.getByText("已过期")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /查看邀请/ })).toHaveAttribute(
+      "href",
+      "/invitations/inv-1",
+    );
+    expect(screen.queryByText("你收到了公司邀请")).toBeNull();
   });
 
   it("asks again on its own and shows an invitation when it arrives", async () => {
@@ -55,6 +88,7 @@ describe("InvitationList", () => {
     expect(
       screen.getByRole("heading", { name: "你收到了公司邀请" }),
     ).toBeInTheDocument();
+    expect(screen.getByText(/新公司需等待平台启用/)).toBeVisible();
     expect(screen.getByText("星云科技演示公司")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /查看邀请/ })).toHaveAttribute(
       "href",

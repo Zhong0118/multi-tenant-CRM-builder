@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { PersonalFollowUpWorkbench } from "./follow-up-workbench";
 import type { followUpApi } from "./follow-up-api";
 import type { WorkApi, WorkTask } from "@/features/work/work-api";
+import { goalKeys } from "@/features/work/work-goals-api";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/workspace/northwind/dashboards/sales",
@@ -81,6 +82,7 @@ function setup(
       : vi.fn().mockResolvedValue(payload),
   };
   const work = {
+    updateTask: vi.fn(),
     listTasks: options.taskFail
       ? vi.fn().mockRejectedValue(new Error("offline"))
       : vi.fn().mockResolvedValue({
@@ -103,7 +105,7 @@ function setup(
       />
     </QueryClientProvider>,
   );
-  return api;
+  return { ...api, work, client };
 }
 
 describe("PersonalFollowUpWorkbench", () => {
@@ -193,8 +195,94 @@ describe("PersonalFollowUpWorkbench", () => {
     await waitFor(() => expect(api.workbench).toHaveBeenCalledTimes(2));
   });
 
+  it("completes only authorized general tasks, refreshing goals without writing a follow-up", async () => {
+    const task = {
+      id: "general-1",
+      title: "核对签收单",
+      notes: "核对后告知仓库",
+      status: "OPEN",
+      result: "",
+      dueAt: item.dueAt,
+      version: 2,
+      createdByMemberId: "lead",
+      createdByName: "组长",
+      assigneeMemberId: "me",
+      canComplete: true,
+      canManage: false,
+    } as WorkTask;
+    const locked = {
+      ...task,
+      id: "general-2",
+      title: "暂不可办理",
+      canComplete: false,
+    };
+    const { work, client, update } = setup(workbench, {
+      tasks: [task, locked],
+    });
+    const list = within(
+      await screen.findByRole("region", { name: "我的任务" }),
+    );
+    await list.findByText(task.title);
+    expect(work.listTasks).toHaveBeenCalledWith("northwind", {
+      scope: "mine",
+      status: "OPEN",
+      limit: 5,
+    });
+    const goals = [...goalKeys.progress("northwind"), "mine", "me"];
+    client.setQueryData(goals, { items: [] });
+    vi.mocked(work.updateTask)
+      .mockRejectedValueOnce({
+        status: 409,
+        code: "RECORD_VERSION_CONFLICT",
+        requestId: "v2",
+        message: "版本已变化",
+      })
+      .mockResolvedValueOnce({ ...task, version: 4, status: "DONE" });
+    vi.mocked(work.listTasks)
+      .mockResolvedValueOnce({
+        items: [{ ...task, version: 3, notes: "核对后告知物流" }, locked],
+        total: 2,
+        page: 1,
+        limit: 5,
+      })
+      .mockResolvedValueOnce({ items: [locked], total: 1, page: 1, limit: 5 });
+
+    fireEvent.click(list.getByRole("button", { name: /^完\s*成/ }));
+    expect(list.getByText(task.notes)).toBeInTheDocument();
+    fireEvent.change(list.getByLabelText("核对签收单 的结果"), {
+      target: { value: "  已通知仓库  " },
+    });
+    fireEvent.click(list.getByRole("button", { name: "标记完成" }));
+
+    await list.findByText("核对后告知物流");
+    expect(work.updateTask).toHaveBeenCalledWith("northwind", task.id, {
+      version: 2,
+      status: "DONE",
+      result: "已通知仓库",
+    });
+    expect(list.getByLabelText("核对签收单 的结果")).toHaveValue(
+      "  已通知仓库  ",
+    );
+    expect(list.getByRole("button", { name: "标记完成" })).toBeDisabled();
+    fireEvent.click(list.getByRole("button", { name: "已核对" }));
+    fireEvent.click(list.getByRole("button", { name: "标记完成" }));
+    await list.findByText("1 项进行中");
+    expect(work.updateTask).toHaveBeenLastCalledWith("northwind", task.id, {
+      version: 3,
+      status: "DONE",
+      result: "已通知仓库",
+    });
+    expect(client.getQueryState(goals)?.isInvalidated).toBe(true);
+    expect(list.queryByRole("button")).toBeNull();
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it("isolates a workbench failure from the rest of the page", async () => {
-    const api = setup(workbench, { fail: true });
+    const api = setup(workbench, { fail: true, tasks:[{id:"t", status:"OPEN",title:"整理回访",dueAt:item.dueAt} as WorkTask] });
+    expect(await screen.findByRole("link", { name: "整理回访" })).toHaveAttribute(
+      "href",
+      "/workspace/northwind/work#task-t",
+    );
 
     expect(await screen.findByText("跟进事项暂时无法加载")).toBeInTheDocument();
     expect(screen.getByTestId("page-sibling")).toBeInTheDocument();

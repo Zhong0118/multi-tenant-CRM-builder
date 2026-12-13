@@ -1,0 +1,65 @@
+.badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: var(--radius-status);
+  color: var(--color-ai);
+  background: var(--color-ai-soft);
+  font-size: 12px;
+  font-weight: 500;
+  vertical-align: middle;
+}
+
+.answer {
+  display: grid;
+  gap: 10px;
+  padding-block: 4px;
+}
+
+.answer [role="status"]:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.tasks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tasks li {
+  display: grid;
+  grid-template-columns: 6em 9em minmax(0, 1fr);
+  gap: 0 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tasks b {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.overdue {
+  color: var(--warn);
+}
+
+@container (max-width: 440px) {
+  .prompts button[aria-pressed] {
+    flex-grow: 1;
+    min-height: 40px;
+    padding-inline: 8px;
+    border-radius: 8px;
+    text-align: center;
+  }
+
+  .tasks li {
+    grid-template-columns: 5em minmax(0, 1fr);
+  }
+
+  .tasks li > :last-child {
+    grid-column: 2;
+  }
+}

@@ -23,7 +23,7 @@
   background: var(--bg-surface);
 }
 .group > div {
-  grid-template-columns: 104px minmax(0, 1fr);
+  grid-template-columns: 80px minmax(0, 1fr);
   padding: 10px 0;
 }
 .group > div:last-child {
@@ -49,9 +49,9 @@
 }
 /* Number and display name: set by the company, read here in one small line. */
 .companyHead p {
-  margin: 0;
-  color: var(--text-tertiary);
-  font-size: 12px;
+  margin: 3px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
   line-height: 18px;
 }
 .titleInfo {
@@ -94,8 +94,12 @@
   max-width: 420px;
 }
 .field :global(.ant-input) {
-  flex: 1;
-  min-width: 160px;
+  width: 100%;
+}
+.editActions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
 }
 .field [role="status"] {
   width: 100%;

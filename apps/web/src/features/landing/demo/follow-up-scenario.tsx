@@ -2,63 +2,22 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import type { NewTask, Task } from "./demo-data";
 import styles from "./demo.module.css";
 
 /* 周航's workbench: follow-ups due today, overdue and in the next 7 days, and
    the in-app messages the product sends. Completing a follow-up offers to
    schedule the next one, as the real workbench does. */
 
-type Bucket = "today" | "overdue" | "week";
-
-interface Task {
-  id: number;
-  what: string;
-  record: string;
-  when: string;
-  bucket: Bucket;
-  done?: boolean;
-}
-
-const BUCKETS: { key: Bucket; label: string }[] = [
+const BUCKETS: { key: Task["bucket"]; label: string }[] = [
   { key: "overdue", label: "已逾期" },
   { key: "today", label: "今天" },
   { key: "week", label: "未来 7 天" },
 ];
 
-const INITIAL: Task[] = [
-  {
-    id: 1,
-    what: "补发合同盖章页",
-    record: "滨江职业学校",
-    when: "逾期 2 天",
-    bucket: "overdue",
-  },
-  {
-    id: 2,
-    what: "确认报价单",
-    record: "南湖实验学校",
-    when: "16:00",
-    bucket: "today",
-  },
-  {
-    id: 3,
-    what: "回访样品意见",
-    record: "城东社区医院",
-    when: "17:30",
-    bucket: "today",
-  },
-  {
-    id: 4,
-    what: "上门量尺",
-    record: "启明设计事务所",
-    when: "周五 10:00",
-    bucket: "week",
-  },
-];
-
 const NEXT = [
-  { label: "明天", when: "明天 10:00", bucket: "week" as Bucket },
-  { label: "下周一", when: "下周一 09:30", bucket: "week" as Bucket },
+  { label: "明天", when: "明天 10:00", tomorrow: true },
+  { label: "下周一", when: "下周一 09:30", tomorrow: false },
 ];
 
 const NOTICES = [
@@ -80,8 +39,17 @@ function focusOnMount(node: HTMLElement | null) {
   node?.focus();
 }
 
-export function FollowUpScenario({ onTouch }: { onTouch: () => void }) {
-  const [tasks, setTasks] = useState(INITIAL);
+export function FollowUpScenario({
+  tasks,
+  onComplete,
+  onSchedule,
+  onTouch,
+}: {
+  tasks: Task[];
+  onComplete: (id: number) => void;
+  onSchedule: (task: NewTask) => void;
+  onTouch: () => void;
+}) {
   const [asking, setAsking] = useState<number>();
   const [open, setOpen] = useState(false);
   const [read, setRead] = useState<number[]>([]);
@@ -92,7 +60,9 @@ export function FollowUpScenario({ onTouch }: { onTouch: () => void }) {
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      // Inactive scenarios stay mounted to retain their data.
+      if (event.key !== "Escape" || bellRef.current?.closest("[hidden]"))
+        return;
       setOpen(false);
       bellRef.current?.focus();
     };
@@ -101,11 +71,7 @@ export function FollowUpScenario({ onTouch }: { onTouch: () => void }) {
   }, [open]);
 
   function complete(task: Task) {
-    setTasks((current) =>
-      current.map((item) =>
-        item.id === task.id ? { ...item, done: true } : item,
-      ),
-    );
+    onComplete(task.id);
     setAsking(task.id);
     setStatus(`已完成：${task.record} · ${task.what}。要安排下一次跟进吗？`);
     onTouch();
@@ -114,16 +80,13 @@ export function FollowUpScenario({ onTouch }: { onTouch: () => void }) {
   function schedule(task: Task, next?: (typeof NEXT)[number]) {
     setAsking(undefined);
     if (next) {
-      setTasks((current) => [
-        ...current,
-        {
-          id: Date.now(),
-          what: "再次跟进",
-          record: task.record,
-          when: next.when,
-          bucket: next.bucket,
-        },
-      ]);
+      onSchedule({
+        what: "再次跟进",
+        record: task.record,
+        when: next.when,
+        tomorrow: next.tomorrow,
+        bucket: "week",
+      });
       setStatus(`已安排：${task.record}，${next.when}。`);
     } else {
       setStatus(`${task.record}没有安排下一次跟进。`);
@@ -138,7 +101,16 @@ export function FollowUpScenario({ onTouch }: { onTouch: () => void }) {
           <h3>我的工作台</h3>
           <p className={styles.meta}>周航 · 今天要处理的跟进</p>
         </div>
-        <div className={styles.bellWrap}>
+        <div
+          className={styles.bellWrap}
+          onBlur={(event) => {
+            if (
+              event.relatedTarget &&
+              !event.currentTarget.contains(event.relatedTarget)
+            )
+              setOpen(false);
+          }}
+        >
           <button
             ref={bellRef}
             type="button"

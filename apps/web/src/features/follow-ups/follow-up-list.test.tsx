@@ -41,6 +41,7 @@ describe("follow-up list URL state", () => {
     const link = await screen.findByRole("link", { name: "订单 A · 订单" });
     expect(followUpApi.list).toHaveBeenLastCalledWith("northwind", { recordId: undefined, status: "DONE", page: 3, limit: 20 });
     expect(screen.getByRole("radio", { name: "已完成" })).toBeChecked();
+    expect(screen.getByRole("heading", { name: "跟进待办" }).parentElement).toHaveTextContent("跟进待办61");
     expect(link).toHaveAttribute("href", "/workspace/northwind/objects/orders/record-1?followUp=task-1&returnTo=%2Fworkspace%2Fnorthwind%2Ffollow-ups%3Fstatus%3DDONE%26page%3D3");
     fireEvent.click(screen.getByRole("radio", { name: "已逾期" }));
     expect(navigation.replace).toHaveBeenLastCalledWith("/workspace/northwind/follow-ups?status=OVERDUE&page=1", { scroll: false });

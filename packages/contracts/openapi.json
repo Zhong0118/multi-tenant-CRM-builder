@@ -2904,6 +2904,9 @@
           "sortOrder": {
             "type": "number"
           },
+          "source": {
+            "$ref": "#/components/schemas/DashboardWidgetSourceDto"
+          },
           "state": {
             "enum": ["READY"],
             "type": "string"
@@ -2922,12 +2925,12 @@
         },
         "required": [
           "id",
-          "type",
           "title",
           "objectCode",
           "width",
           "sortOrder",
           "state",
+          "type",
           "data"
         ],
         "type": "object"
@@ -3036,6 +3039,9 @@
           "sortOrder": {
             "type": "number"
           },
+          "source": {
+            "$ref": "#/components/schemas/DashboardWidgetSourceDto"
+          },
           "state": {
             "enum": ["READY"],
             "type": "string"
@@ -3054,12 +3060,12 @@
         },
         "required": [
           "id",
-          "type",
           "title",
           "objectCode",
           "width",
           "sortOrder",
           "state",
+          "type",
           "data"
         ],
         "type": "object"
@@ -3122,6 +3128,10 @@
             },
             "type": "array"
           },
+          "previous": {
+            "nullable": true,
+            "type": "number"
+          },
           "value": {
             "nullable": true,
             "type": "number"
@@ -3143,6 +3153,42 @@
         "required": ["memberId", "value"],
         "type": "object"
       },
+      "DashboardMetricRecordDto": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "value": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": ["id", "title", "value"],
+        "type": "object"
+      },
+      "DashboardMetricRecordsDto": {
+        "properties": {
+          "hasMore": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardMetricRecordDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": ["items", "hasMore", "nextCursor"],
+        "type": "object"
+      },
       "DashboardMetricWidgetDto": {
         "properties": {
           "data": {
@@ -3159,6 +3205,9 @@
           },
           "sortOrder": {
             "type": "number"
+          },
+          "source": {
+            "$ref": "#/components/schemas/DashboardWidgetSourceDto"
           },
           "state": {
             "enum": ["READY"],
@@ -3178,12 +3227,12 @@
         },
         "required": [
           "id",
-          "type",
           "title",
           "objectCode",
           "width",
           "sortOrder",
           "state",
+          "type",
           "data"
         ],
         "type": "object"
@@ -3430,6 +3479,9 @@
           "sortOrder": {
             "type": "number"
           },
+          "source": {
+            "$ref": "#/components/schemas/DashboardWidgetSourceDto"
+          },
           "state": {
             "enum": ["READY"],
             "type": "string"
@@ -3448,12 +3500,12 @@
         },
         "required": [
           "id",
-          "type",
           "title",
           "objectCode",
           "width",
           "sortOrder",
           "state",
+          "type",
           "data"
         ],
         "type": "object"
@@ -3536,6 +3588,9 @@
           "sortOrder": {
             "type": "number"
           },
+          "source": {
+            "$ref": "#/components/schemas/DashboardWidgetSourceDto"
+          },
           "state": {
             "enum": ["READY"],
             "type": "string"
@@ -3554,12 +3609,12 @@
         },
         "required": [
           "id",
-          "type",
           "title",
           "objectCode",
           "width",
           "sortOrder",
           "state",
+          "type",
           "data"
         ],
         "type": "object"
@@ -3620,6 +3675,34 @@
           "sortOrder",
           "state"
         ],
+        "type": "object"
+      },
+      "DashboardWidgetSourceDto": {
+        "properties": {
+          "aggregation": {
+            "enum": ["COUNT", "SUM", "AVG"],
+            "type": "string"
+          },
+          "filterCount": {
+            "type": "number"
+          },
+          "money": {
+            "type": "boolean"
+          },
+          "objectName": {
+            "type": "string"
+          },
+          "periodFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "valueLabel": {
+            "type": "string"
+          }
+        },
+        "required": ["objectName", "periodFields", "filterCount"],
         "type": "object"
       },
       "DefaultViewDto": {
@@ -20563,6 +20646,15 @@
         "parameters": [
           {
             "in": "query",
+            "name": "compare",
+            "required": false,
+            "schema": {
+              "enum": ["previous"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "from",
             "required": false,
             "schema": {
@@ -20768,6 +20860,103 @@
         "tags": ["dashboards"]
       }
     },
+    "/api/v1/workspaces/{tenantCode}/dashboards/{dashboardCode}/metric-records": {
+      "get": {
+        "operationId": "DashboardsController_metricRecords",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dashboardCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Use nextCursor from the same widget, option, viewer, publication and period.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required for a published status distribution. Omit for a metric card.",
+            "in": "query",
+            "name": "optionKey",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "publicationId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "widgetId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardMetricRecordsDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["dashboards"]
+      }
+    },
     "/api/v1/workspaces/{tenantCode}/dashboards/{dashboardCode}/overview": {
       "get": {
         "operationId": "DashboardsController_overview",
@@ -20777,6 +20966,15 @@
             "name": "dashboardCode",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "compare",
+            "required": false,
+            "schema": {
+              "enum": ["previous"],
               "type": "string"
             }
           },

@@ -137,6 +137,12 @@
   border-radius: 7px;
 }
 
+.brandMark img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+
 .brandMark svg {
   width: 16px;
   height: 16px;
@@ -647,17 +653,18 @@
     padding: 0 12px;
   }
 
-  .main {
+  .mainPadded {
     padding: 14px;
   }
 
   .pageHeader {
-    flex-direction: column;
-    margin-bottom: 18px;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
   }
 
   .pageHeaderActions {
-    width: 100%;
+    max-width: 100%;
   }
 }
 

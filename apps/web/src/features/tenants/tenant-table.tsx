@@ -11,6 +11,11 @@ import { StatusTag } from "@/components/workbench/status-tag";
 import { DataPanel } from "@/components/workbench/surface";
 
 import { maskPhone } from "./mask-phone";
+import {
+  tenantQuery,
+  tenantsHref,
+  type TenantFilters,
+} from "./tenant-navigation";
 import styles from "./tenants.module.css";
 import { tenantConfigurationText, tenantNextStep } from "./tenant-next-step";
 import { TenantStatusTag } from "./tenant-status";
@@ -20,30 +25,6 @@ export type PlatformTenantPage =
   components["schemas"]["PlatformTenantPageResponseDto"];
 
 const columns: ColumnsType<PlatformTenant> = [
-  {
-    title: "公司",
-    dataIndex: "name",
-    render: (name: string, tenant) => (
-      <span className={styles.tenantName}>
-        <Link
-          href={`/platform/tenants/${tenant.id}`}
-          className={styles.tenantLink}
-          onClick={(event) => event.stopPropagation()}
-        >
-          {name}
-        </Link>
-        <code>{tenant.code}</code>
-      </span>
-    ),
-  },
-  {
-    title: "状态",
-    dataIndex: "status",
-    width: 96,
-    render: (status: PlatformTenant["status"]) => (
-      <TenantStatusTag status={status} />
-    ),
-  },
   {
     title: "公司管理员",
     // A company that is already running has no pending invitation to show, and
@@ -99,15 +80,41 @@ export function TenantTable({
 }: {
   data: PlatformTenantPage;
   navigate?: (path: string) => void;
-  filters?: { status?: string; search?: string; aiOrder?: "asc" | "desc" };
+  filters?: TenantFilters;
 }) {
   const router = useRouter();
+  const query = tenantQuery(filters, data.page);
+  const detailHref = (id: string) => `/platform/tenants/${id}${query}`;
   return (
     <DataPanel ariaLabel="公司列表" className={styles.tenantTable}>
       <Table
         rowKey="id"
         columns={[
-          columns[0],
+          {
+            title: "公司",
+            dataIndex: "name",
+            width: 176,
+            render: (name: string, tenant) => (
+              <span className={styles.tenantName}>
+                <Link
+                  href={detailHref(tenant.id)}
+                  className={styles.tenantLink}
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  {name}
+                </Link>
+                <code>{tenant.code}</code>
+              </span>
+            ),
+          },
+          {
+            title: "状态",
+            dataIndex: "status",
+            width: 96,
+            render: (status: PlatformTenant["status"]) => (
+              <TenantStatusTag status={status} />
+            ),
+          },
           {
             title: "AI 套餐 · 本月用量",
             key: "ai",
@@ -139,18 +146,16 @@ export function TenantTable({
               </span>
             ),
           },
-          ...columns.slice(1),
+          ...columns,
         ]}
         onChange={(_pagination, _filters, sorter, extra) => {
           if (extra.action !== "sort" || Array.isArray(sorter)) return;
-          const q = new URLSearchParams();
-          if (filters.status) q.set("status", filters.status);
-          if (filters.search) q.set("search", filters.search);
-          if (sorter.order)
-            q.set("aiOrder", sorter.order === "ascend" ? "asc" : "desc");
-          (navigate ?? router.push)(
-            "/platform/tenants" + (q.size ? "?" + q : ""),
-          );
+          const aiOrder = sorter.order
+            ? sorter.order === "ascend"
+              ? "asc"
+              : "desc"
+            : undefined;
+          (navigate ?? router.push)(tenantsHref({ ...filters, aiOrder }));
         }}
         dataSource={data.items}
         scroll={{ x: 920 }}
@@ -161,13 +166,10 @@ export function TenantTable({
           showSizeChanger: false,
           showTotal: (total) => `共 ${total} 家公司`,
           onChange: (page) =>
-            (navigate ?? router.push)(
-              `/platform/tenants?${new URLSearchParams({ ...(Object.fromEntries(Object.entries(filters).filter(([, value]) => Boolean(value))) as Record<string, string>), page: String(page) })}`,
-            ),
+            (navigate ?? router.push)(tenantsHref(filters, page)),
         }}
         onRow={(tenant) => ({
-          onClick: () =>
-            (navigate ?? router.push)(`/platform/tenants/${tenant.id}`),
+          onClick: () => (navigate ?? router.push)(detailHref(tenant.id)),
         })}
       />
     </DataPanel>

@@ -5,7 +5,7 @@ describe('dashboard overview period', () => {
     const to = new Date('2026-09-14T17:06:41.809Z');
     jest.useFakeTimers().setSystemTime(to);
     try {
-      const period = overviewPeriod({} as never);
+      const period = overviewPeriod({});
       expect(period.to).toEqual(to);
       expect(period.from.toISOString()).toBe('2026-08-15T17:06:41.809Z');
     } finally {
@@ -17,14 +17,14 @@ describe('dashboard overview period', () => {
     const explicit = overviewPeriod({
       from: '2026-01-01T00:00:00.000Z',
       to: '2026-01-31T00:00:00.000Z',
-    } as never);
+    });
     expect(explicit.from.toISOString()).toBe('2026-01-01T00:00:00.000Z');
     expect(explicit.to.toISOString()).toBe('2026-01-31T00:00:00.000Z');
 
     const sevenDays = overviewPeriod({
       to: '2026-09-14T17:06:41.809Z',
       days: 7,
-    } as never);
+    });
     expect(sevenDays.from.toISOString()).toBe('2026-09-07T17:06:41.809Z');
   });
 });

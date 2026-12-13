@@ -11,7 +11,9 @@ describe('AI input validation', () => {
   });
 
   it('rejects whitespace-only conversation titles', async () => {
-    const dto = Object.assign(new RenameAiConversationDto(), { title: '     ' });
+    const dto = Object.assign(new RenameAiConversationDto(), {
+      title: '     ',
+    });
     const errors = await validate(dto);
     expect(errors.some((error) => error.property === 'title')).toBe(true);
   });

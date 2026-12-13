@@ -251,14 +251,14 @@ class MemoryStore implements RecordsStore {
   lockImportMatching(): Promise<void> {
     return Promise.resolve();
   }
-  findImportDuplicate(): Promise<string | null> {
-    return Promise.resolve(null);
+  findImportDuplicates(): Promise<Map<number, string>> {
+    return Promise.resolve(new Map<number, string>());
   }
   lockImportBatch(): Promise<void> {
     return Promise.resolve();
   }
-  findImportedRecordId(): Promise<string | null> {
-    return Promise.resolve(null);
+  findImportedRows(): Promise<Set<number>> {
+    return Promise.resolve(new Set<number>());
   }
   saveImportedRecordId(): Promise<void> {
     return Promise.resolve();
@@ -278,6 +278,9 @@ class MemoryStore implements RecordsStore {
   createRecord(record: DynamicRecord): Promise<DynamicRecord> {
     this.records.push(structuredClone(record));
     return Promise.resolve(structuredClone(record));
+  }
+  countPoolStages(): Promise<never> {
+    return Promise.reject(new Error('not used'));
   }
   listRecords(): Promise<{ items: DynamicRecord[]; total: number }> {
     return Promise.resolve({ items: [], total: 0 });
@@ -311,24 +314,6 @@ class MemoryStore implements RecordsStore {
       return null;
     }
     return record;
-  }
-  updateRecord(
-    recordId: string,
-    expectedVersion: number,
-    input: {
-      values: Record<string, unknown>;
-      title: string;
-      ownerMemberId: string | null;
-    },
-  ): Promise<DynamicRecord | null> {
-    const record = this.records.find((item) => item.id === recordId);
-    if (!record || record.version !== expectedVersion)
-      return Promise.resolve(null);
-    record.values = structuredClone(input.values);
-    record.title = input.title;
-    record.ownerMemberId = input.ownerMemberId;
-    record.version += 1;
-    return Promise.resolve(structuredClone(record));
   }
   softDeleteRecord(): Promise<boolean> {
     return Promise.resolve(false);
@@ -764,6 +749,7 @@ describe('HTTP-compatible tenant transaction commands', () => {
   it('applies one ordinary owner-locking update and returns its persisted audit ID', async () => {
     const store = new MemoryStore();
     await seed(store);
+    const read = jest.spyOn(store, 'findRecord');
     const result = await updateRecordCommand({
       store,
       resolved: resolved(),
@@ -779,6 +765,7 @@ describe('HTTP-compatible tenant transaction commands', () => {
       values: { name: 'new', source: '官网' },
     });
     expect(result.record.values).not.toHaveProperty('secret');
+    expect(read).toHaveBeenCalledTimes(1);
     expect(store.recordPatchCalls).toHaveLength(1);
     expect(store.transitionCalls).toHaveLength(0);
     expect(result.auditId).toBe(store.auditIds[0]);

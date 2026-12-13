@@ -14,6 +14,7 @@ import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { AuditService } from '../audit/audit.service';
 import type { RecordsRepository } from '../records/records.repository';
 import { RECORDS_REPOSITORY } from '../records/records.service';
+import { isPoolPreview } from '../records/record-visibility';
 import { createRecordActivityWithContactCommand } from '../records/record-command';
 import { lockRecordActivityTarget } from '../records/record-ownership-locks';
 import {
@@ -42,10 +43,7 @@ import type { FollowUpWorkbenchRange } from './follow-up-workbench-time';
 /** §7.4: each preview bucket is capped, independently of the full counts. */
 const WORKBENCH_PREVIEW_LIMIT = 5;
 
-/**
- * One definition of "this actor may manage this Follow-up", shared by the list
- * page and the Workbench so the two permission surfaces cannot drift.
- */
+/** Shared object and owner scope. Pool previews remain read-only within it. */
 function canManageRecord(
   scopes: FollowUpScope[],
   objectId: string,
@@ -147,7 +145,7 @@ export class FollowUpsRepository {
         },
         include: followUpInclude,
       });
-      return item ? presentFollowUp(item) : null;
+      return item ? presentFollowUp(context, item) : null;
     });
   }
   list(
@@ -198,6 +196,7 @@ export class FollowUpsRepository {
       return {
         items: items.map((item) =>
           presentFollowUp(
+            context,
             item,
             canManageRecord(
               scopes,
@@ -302,11 +301,13 @@ export class FollowUpsRepository {
         dueAt: row.dueAt.toISOString(),
         version: row.version,
         overdue: isOverdue,
-        canManage: canManageRecord(
-          scopes,
-          row.record.objectId,
-          row.record.ownerMemberId,
-        ),
+        canManage:
+          !isPoolPreview(context, row.record) &&
+          canManageRecord(
+            scopes,
+            row.record.objectId,
+            row.record.ownerMemberId,
+          ),
       });
 
       // Leads the actor claimed or was assigned and has not confirmed as
@@ -316,7 +317,14 @@ export class FollowUpsRepository {
         ownerMemberId: context.memberId,
         poolStage: 'PENDING_CONTACT',
         deletedAt: null,
-        objectId: { in: scopes.map((scope) => scope.objectId) },
+        // A leader may retain peer access after losing their own title field.
+        objectId: {
+          in: scopes
+            .filter((scope) =>
+              recordOwnerMatches(scope.ownerMemberId, context.memberId),
+            )
+            .map((scope) => scope.objectId),
+        },
         object: {
           status: 'ACTIVE',
           deletedAt: null,
@@ -603,7 +611,7 @@ export class FollowUpsRepository {
             }
           : undefined,
       );
-      return presentFollowUp(item);
+      return presentFollowUp(context, item);
     });
   }
 }

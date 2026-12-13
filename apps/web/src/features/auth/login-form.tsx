@@ -9,9 +9,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 
-import { resolvePostLoginRoute } from "@/lib/auth/post-login-route";
-
-import { authApi, type AuthApi } from "./auth-api";
+import { accountDestination, authApi, type AuthApi } from "./auth-api";
+import { authField } from "./auth-field";
 import {
   errorText,
   normalizeFormError,
@@ -78,17 +77,11 @@ export function LoginForm({
         deviceSummary: identity.summary,
       }),
     onSuccess: async (result) => {
-      let path = result.user.isPlatformAdmin ? "/platform" : "/workspaces";
-      try {
-        const workspaces = await api.listWorkspaces();
-        path = resolvePostLoginRoute({
-          workspaces,
-          returnTo,
-          isPlatformAdmin: result.user.isPlatformAdmin,
-        });
-      } catch {
-        // Authentication is already committed; the workspace page can retry discovery.
-      }
+      const path = await accountDestination(
+        api,
+        result.user.isPlatformAdmin,
+        returnTo,
+      );
       (navigate ?? router.push)(path);
     },
     onError: (error) => {
@@ -120,6 +113,10 @@ export function LoginForm({
     setSummary(undefined);
     mutation.mutate(values);
   }
+
+  const phoneField = authField("login-phone", errors.phone?.message);
+  const passwordField = authField("login-password", errors.password?.message);
+
   /* eslint-disable react-hooks/refs -- RHF invokes submitLogin only from the DOM submit event. */
   return (
     <form
@@ -153,18 +150,13 @@ export function LoginForm({
           }
         />
       ) : null}
-      <Form.Item
-        label="手机号"
-        htmlFor="login-phone"
-        validateStatus={errors.phone ? "error" : undefined}
-        help={errors.phone?.message}
-      >
+      <Form.Item label="手机号" {...phoneField.item}>
         <Controller
           name="phone"
           control={control}
           render={({ field }) => (
             <Input
-              id="login-phone"
+              {...phoneField.input}
               inputMode="tel"
               autoComplete="tel"
               {...field}
@@ -177,18 +169,13 @@ export function LoginForm({
           )}
         />
       </Form.Item>
-      <Form.Item
-        label="密码"
-        htmlFor="login-password"
-        validateStatus={errors.password ? "error" : undefined}
-        help={errors.password?.message}
-      >
+      <Form.Item label="密码" {...passwordField.item}>
         <Controller
           name="password"
           control={control}
           render={({ field }) => (
             <PasswordField
-              id="login-password"
+              {...passwordField.input}
               autoComplete="current-password"
               {...field}
               onChange={(event) => {

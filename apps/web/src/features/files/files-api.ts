@@ -19,7 +19,7 @@ export const statusLabel = {
   WITHDRAWN: "已撤回",
 };
 export const parseLabel = {
-  PENDING: "待解析",
+  PENDING: "未解析",
   UNSUPPORTED: "暂不解析",
   PROCESSING: "解析中",
   READY: "已解析",

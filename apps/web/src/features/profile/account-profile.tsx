@@ -4,7 +4,7 @@ import { InfoCircleOutlined } from "@ant-design/icons";
 import { Button, Input, Tooltip } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { components } from "@crm/contracts";
 import { ProfileAvatar } from "@/components/identity/profile-avatar";
 import { PageSection, SettingRow } from "@/components/layout/page";
@@ -35,6 +35,7 @@ const profileApi = {
 type Membership = components["schemas"]["AccountMembershipDto"];
 
 function EditableField({
+  draftKey,
   accessibleLabel,
   placeholder,
   initial,
@@ -42,6 +43,7 @@ function EditableField({
   required = false,
   save,
 }: {
+  draftKey: string;
   accessibleLabel: string;
   placeholder?: string;
   initial: string;
@@ -54,10 +56,13 @@ function EditableField({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState(false);
-  const [signedOut, setSignedOut] = useState(false);
+  const [recovery, setRecovery] = useState<"stored" | "unavailable" | null>(
+    null,
+  );
+  const statusId = useId();
   // A value that could not be saved because this device was signed out
   // comes back after signing in again, ready to save.
-  const unsavedKey = "crm.profile.unsaved." + accessibleLabel;
+  const unsavedKey = "crm.profile.unsaved." + draftKey;
   useEffect(() => {
     try {
       const pending = sessionStorage.getItem(unsavedKey);
@@ -70,7 +75,22 @@ function EditableField({
   }, [unsavedKey, initial]);
   // Reloading or closing the tab with an unsaved value asks first — unless
   // the value is already kept for after signing in again.
-  const dirty = value.trim() !== saved && !signedOut;
+  const changed = value.trim() !== saved;
+  const empty = required && !value.trim();
+  const dirty = changed && recovery !== "stored";
+  function reset(next: string) {
+    if (recovery === "stored") {
+      try {
+        sessionStorage.removeItem(unsavedKey);
+      } catch {
+        // Storage may no longer be available.
+      }
+    }
+    setRecovery(null);
+    setValue(next);
+    setStatus("");
+    setError(false);
+  }
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -79,7 +99,7 @@ function EditableField({
   }, [dirty]);
   async function submit() {
     const next = value.trim();
-    if (busy || next === saved || (required && !next)) return;
+    if (busy || !changed || empty || recovery) return;
     setBusy(true);
     setStatus("");
     try {
@@ -94,10 +114,10 @@ function EditableField({
       if (failure.status === 401) {
         try {
           sessionStorage.setItem(unsavedKey, next);
+          setRecovery("stored");
         } catch {
-          // Storage refused: the value is only on this page.
+          setRecovery("unavailable");
         }
-        setSignedOut(true);
         setStatus("这台设备已退出登录，修改还没保存。");
       } else
         setStatus(
@@ -121,28 +141,39 @@ function EditableField({
         value={value}
         maxLength={maxLength}
         disabled={busy}
-        status={error ? "error" : undefined}
-        onChange={(e) => {
-          setValue(e.target.value);
-          setStatus("");
-          setError(false);
+        status={empty || error ? "error" : undefined}
+        aria-invalid={empty || error}
+        aria-describedby={empty || status ? statusId : undefined}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && !event.nativeEvent.isComposing)
+            reset(saved);
         }}
+        onChange={(e) => reset(e.target.value)}
       />
-      {(busy || value.trim() !== saved) && (
-        <Button
-          type="primary"
-          htmlType="submit"
-          aria-label={"保存" + accessibleLabel}
-          loading={busy}
-          disabled={required && !value.trim()}
-        >
-          保存
-        </Button>
+      {(busy || changed) && (
+        <div className={styles.editActions}>
+          <Button
+            disabled={busy}
+            aria-label={"取消修改" + accessibleLabel}
+            onClick={() => reset(saved)}
+          >
+            取消
+          </Button>
+          <Button
+            type="primary"
+            htmlType="submit"
+            aria-label={"保存" + accessibleLabel}
+            loading={busy}
+            disabled={empty || Boolean(recovery)}
+          >
+            保存
+          </Button>
+        </div>
       )}
-      {status && (
-        <span role="status" data-error={error}>
-          {status}
-          {signedOut ? (
+      {(empty || status) && (
+        <span id={statusId} role="status" data-error={empty || error}>
+          {empty ? "请输入账号姓名" : status}
+          {recovery ? (
             <>
               {" "}
               <a
@@ -150,7 +181,9 @@ function EditableField({
               >
                 重新登录
               </a>
-              后会自动填回。
+              {recovery === "stored"
+                ? "后会自动填回。"
+                : "前请复制修改的内容，浏览器无法暂存。"}
             </>
           ) : null}
         </span>
@@ -163,11 +196,13 @@ const COMPANY_NOTE =
   "职位只在对应公司内显示；公司内显示名和工号由公司管理员设置。";
 
 export function AccountProfile({
+  accountId,
   name,
   avatarUrl,
   memberships,
   api = profileApi,
 }: {
+  accountId: string;
   name: string;
   avatarUrl: string | null;
   memberships: Membership[];
@@ -181,7 +216,7 @@ export function AccountProfile({
   const [image, setImage] = useState(avatarUrl);
   return (
     <div className={styles.profile}>
-      <PageSection title="账号">
+      <PageSection title="账号信息">
         <div className={styles.group}>
           <SettingRow label="头像">
             <div className={styles.avatarRow}>
@@ -197,6 +232,7 @@ export function AccountProfile({
           </SettingRow>
           <SettingRow label="账号姓名">
             <EditableField
+              draftKey={`${accountId}.name`}
               accessibleLabel="账号姓名"
               initial={name}
               required
@@ -243,7 +279,7 @@ export function AccountProfile({
                   <h3>{m.tenantName}</h3>
                   <p>
                     {[
-                      m.employeeNo,
+                      m.employeeNo && "工号 " + m.employeeNo,
                       "显示为 " + (m.memberDisplayName ?? displayName),
                     ]
                       .filter(Boolean)
@@ -256,7 +292,8 @@ export function AccountProfile({
               </header>
               <SettingRow label="职位">
                 <EditableField
-                  placeholder="例如：销售经理"
+                  draftKey={`${accountId}.job.${m.memberId}`}
+                  placeholder="例如销售经理"
                   accessibleLabel={m.tenantName + "职位"}
                   initial={m.jobTitle ?? ""}
                   maxLength={50}

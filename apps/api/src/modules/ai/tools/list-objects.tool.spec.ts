@@ -38,7 +38,10 @@ describe('list_objects', () => {
         canUpdate: false,
       },
     ]);
-    const tool = createListObjectsTool(publishedObjects(listAccessible), context);
+    const tool = createListObjectsTool(
+      publishedObjects(listAccessible),
+      context,
+    );
 
     const result = await tool.execute({}, 'call-1');
 

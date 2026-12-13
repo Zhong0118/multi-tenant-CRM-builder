@@ -94,9 +94,11 @@ function transactionFor(options: {
     $executeRaw: jest.fn(() => Promise.resolve(options.executeCount ?? 1)),
   };
   const audit = {
-    append: jest.fn(async () => {
-      if (options.auditError) throw options.auditError;
-    }),
+    append: jest.fn(() =>
+      options.auditError
+        ? Promise.reject(options.auditError)
+        : Promise.resolve(),
+    ),
   };
   const runner = {
     withTenant: jest.fn(

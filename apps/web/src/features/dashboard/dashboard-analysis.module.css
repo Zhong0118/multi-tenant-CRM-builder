@@ -1,0 +1,216 @@
+.toolbar,
+.comparison {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.toolbar {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.help,
+.caption,
+.comparison {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.help {
+  margin: 0 0 12px;
+}
+
+.caption {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+details.caption {
+  margin-top: 8px;
+}
+
+.caption summary {
+  cursor: pointer;
+}
+
+.caption summary:hover,
+.caption[open] summary {
+  color: var(--color-primary);
+}
+
+.caption > div {
+  margin-top: 4px;
+}
+
+.comparison {
+  margin-top: 8px;
+  gap: 2px 12px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.comparison strong {
+  font-weight: 550;
+  color: var(--text-primary);
+}
+
+.detailsButton,
+.link,
+.compare {
+  color: var(--color-primary);
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.detailsButton {
+  min-height: 28px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+}
+
+.compare {
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-data);
+  padding: 5px 10px;
+  background: var(--bg-surface);
+}
+
+.compare[aria-current="true"] {
+  border-color: var(--color-primary);
+  background: var(--bg-selected);
+}
+
+.detailsButton:hover,
+.link:hover {
+  text-decoration: underline;
+}
+
+.groupButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--color-primary);
+  cursor: pointer;
+}
+
+.groupButton :global(.anticon) {
+  font-size: 10px;
+}
+
+/* Keep a single keyboard target while making the full row clickable. */
+.groupButton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-control);
+}
+
+.groupButton:focus-visible {
+  outline: none;
+}
+
+.groupButton:focus-visible::after {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.groupButton:hover {
+  text-decoration: underline;
+}
+
+.metricSummary {
+  margin-bottom: 12px;
+  padding: 12px;
+  border-radius: var(--radius-control);
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.metricSummary > span {
+  display: block;
+  line-height: 1.5;
+}
+
+.metricSummary div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 4px;
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.metricSummary strong {
+  font-size: 22px;
+  font-weight: 650;
+}
+
+.detailsContent {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.detailsPager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-default);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.detailsList {
+  min-height: 48px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.detailsList a {
+  display: flex;
+  gap: 16px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--border-default);
+  font-size: 14px;
+  color: var(--color-primary);
+  overflow-wrap: anywhere;
+}
+
+.detailsList li:last-child a {
+  border-bottom: 0;
+}
+
+.detailsList strong {
+  color: var(--text-primary);
+  font-weight: 550;
+}
+
+.detailsList a:hover,
+.compare:hover {
+  background: var(--bg-hover);
+}

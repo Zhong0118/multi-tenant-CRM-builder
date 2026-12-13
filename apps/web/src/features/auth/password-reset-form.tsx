@@ -8,6 +8,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 
 import { authApi, type AuthApi } from "./auth-api";
+import { authField } from "./auth-field";
 import {
   errorText,
   normalizeFormError,
@@ -50,7 +51,6 @@ export function PasswordResetForm({
     handleSubmit,
     getValues,
     setError,
-    setFocus,
     setValue,
     clearErrors,
     formState: { errors },
@@ -131,19 +131,30 @@ export function PasswordResetForm({
       }
     },
   });
-  function requestCode() {
+  function checkedPhone() {
     const parsed = phoneSchema.safeParse(getValues("phone"));
-    if (!parsed.success) {
-      setError("phone", { message: parsed.error.issues[0]?.message });
-      setSummary({ type: "error", text: "请先填写有效的手机号。" });
-      setFocus("phone");
-      return;
-    }
+    if (parsed.success) return parsed.data;
     setSummary(undefined);
-    codeMutation.mutate({ phone: parsed.data, deviceKey: identity.key });
+    setError(
+      "phone",
+      { message: parsed.error.issues[0]?.message },
+      { shouldFocus: true },
+    );
+  }
+
+  function requestCode() {
+    const phone = checkedPhone();
+    if (!phone) return;
+    setSummary(undefined);
+    codeMutation.mutate({ phone, deviceKey: identity.key });
   }
   function submit(event: FormEvent<HTMLFormElement>) {
-    if (requestedPhone !== getValues("phone")) {
+    const phone = checkedPhone();
+    if (!phone) {
+      event.preventDefault();
+      return;
+    }
+    if (requestedPhone !== phone) {
       event.preventDefault();
       setError(
         "code",
@@ -162,27 +173,31 @@ export function PasswordResetForm({
       resetMutation.mutate(values);
     })(event);
   }
+
+  const phoneField = authField("reset-phone", errors.phone?.message);
+  const codeField = authField("reset-code", errors.code?.message);
+  const newPasswordField = authField(
+    "reset-password",
+    errors.newPassword?.message,
+    newPassword ? PASSWORD_RULE : undefined,
+  );
+
   return (
     <form className={styles.authForm} onSubmit={submit} noValidate>
       {summary && <Alert type={summary.type} showIcon title={summary.text} />}
-      <Form.Item
-        label="手机号"
-        htmlFor="reset-phone"
-        validateStatus={errors.phone ? "error" : undefined}
-        help={errors.phone?.message}
-      >
+      <Form.Item label="手机号" {...phoneField.item}>
         <Controller
           name="phone"
           control={control}
           render={({ field }) => (
             <Input
-              id="reset-phone"
+              {...phoneField.input}
               inputMode="tel"
               autoComplete="tel"
               {...field}
               onChange={(event) => {
                 field.onChange(event);
-                clearErrors("phone");
+                clearErrors(["phone", "code"]);
                 setSummary(undefined);
                 if (requestedPhone && event.target.value !== requestedPhone) {
                   sentCode.clear();
@@ -193,19 +208,14 @@ export function PasswordResetForm({
           )}
         />
       </Form.Item>
-      <Form.Item
-        label="验证码"
-        htmlFor="reset-code"
-        validateStatus={errors.code ? "error" : undefined}
-        help={errors.code?.message}
-      >
+      <Form.Item label="验证码" {...codeField.item}>
         <Space.Compact block>
           <Controller
             name="code"
             control={control}
             render={({ field }) => (
               <Input
-                id="reset-code"
+                {...codeField.input}
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 {...field}
@@ -224,20 +234,13 @@ export function PasswordResetForm({
           </Button>
         </Space.Compact>
       </Form.Item>
-      <Form.Item
-        label="设置新密码"
-        htmlFor="reset-password"
-        validateStatus={errors.newPassword ? "error" : undefined}
-        help={errors.newPassword?.message}
-        // The rule shows up once typing starts; an error replaces it.
-        extra={newPassword && !errors.newPassword ? PASSWORD_RULE : undefined}
-      >
+      <Form.Item label="设置新密码" {...newPasswordField.item}>
         <Controller
           name="newPassword"
           control={control}
           render={({ field }) => (
             <PasswordField
-              id="reset-password"
+              {...newPasswordField.input}
               autoComplete="new-password"
               {...field}
               onChange={(event) => {

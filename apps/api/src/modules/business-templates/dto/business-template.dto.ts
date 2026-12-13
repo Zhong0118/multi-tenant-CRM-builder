@@ -6,7 +6,10 @@ import {
   GOAL_METRICS,
   type GoalMetric,
 } from '../../work/dto/work-goals.dto';
-import { OBJECT_CODE_REFERENCE_PATTERN } from '../../objects/object-code';
+import {
+  FIELD_KEY_REFERENCE_PATTERN,
+  OBJECT_CODE_REFERENCE_PATTERN,
+} from '../../objects/object-code';
 import { Transform, Type } from 'class-transformer';
 import {
   ApiProperty,
@@ -220,8 +223,7 @@ export class TemplateFieldDraftDto {
   @ApiProperty({ type: String, format: 'uuid' }) @IsUUID() id!: string;
 
   @ApiProperty({ type: String, maxLength: 64 })
-  // Published fields can use legacy camelCase keys; preserve their references.
-  @Matches(/^[a-z][a-zA-Z0-9]*(?:_[a-zA-Z0-9]+)*$/)
+  @Matches(FIELD_KEY_REFERENCE_PATTERN)
   @MaxLength(64)
   fieldKey!: string;
 

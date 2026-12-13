@@ -329,6 +329,46 @@ describe('GROUP read boundaries over HTTP', () => {
     expect(adminSchema.body).not.toHaveProperty('ownerMembers');
   });
 
+  it('limits import matching to readable records of this object and scopes replay to the acting member', async () => {
+    const batchId = randomUUID();
+    const names = [
+      '他人线索',
+      '其他组记录',
+      '回滚商机',
+      '租户 B 线索',
+      '回滚商机',
+    ];
+    const send = (actor: CriticalActor, dryRun: boolean) =>
+      request(h.app.getHttpServer())
+        .post(records() + '/import')
+        .set('Cookie', actor.cookie)
+        .set('Origin', origin)
+        .send({
+          batchId,
+          matchFields: ['name'],
+          dryRun,
+          rows: names.map((name, index) => ({
+            rowNumber: index + 2,
+            values: { name },
+          })),
+        })
+        .expect(201);
+    const preview = await send(f.employee, true);
+    expect(preview.body).toMatchObject({
+      items: ['SKIPPED', 'READY', 'READY', 'READY', 'SKIPPED'].map(
+        (status) => ({ status }),
+      ),
+    });
+    expect(JSON.stringify(preview.body)).not.toContain(f.otherRecord.id);
+    const created = await send(f.employee, false);
+    expect(created.body).toMatchObject({ created: 3, skipped: 2, failed: 0 });
+    // The peer owns the first row but cannot read the leader's new records.
+    const peer = await send(f.otherEmployee, false);
+    expect(peer.body).toMatchObject({ created: 3, skipped: 2, failed: 0 });
+    const replay = await send(f.employee, false);
+    expect(replay.body).toMatchObject({ created: 0, skipped: 5, failed: 0 });
+  });
+
   it('scopes list, search, counts and CSV to the current group and retains hidden fields', async () => {
     const response = await get(records()).expect(200);
     const page = response.body as {
@@ -818,7 +858,7 @@ describe('GROUP read boundaries over HTTP', () => {
         (await get(`${records()}/${f.otherRecord.id}`).expect(200)).body,
       ).toHaveProperty('values.reviewCode', 'ai-approved');
     });
-    it('keeps mine and export scopes inside own-title readability while returning peer lists with pool counts', async () => {
+    async function hideOwnTitle() {
       await configure({ name: 'READ_ONLY', reviewCode: 'EDIT' }).expect(200);
       const title = await h.adminDatabase.fieldDefinition.findFirstOrThrow({
         where: { objectId: f.object.id, fieldKey: 'name' },
@@ -832,6 +872,169 @@ describe('GROUP read boundaries over HTTP', () => {
           access: 'HIDDEN',
         },
       });
+    }
+    it('requires a recipient to be able to process their own record before assigning or importing it', async () => {
+      await hideOwnTitle();
+      const post = (path: string, body: object) =>
+        request(h.app.getHttpServer())
+          .post(path)
+          .set('Cookie', f.admin.cookie)
+          .set('Origin', origin)
+          .send(body);
+      const assign = () =>
+        post(`${records()}/${unassignedId}/ownership`, {
+          action: 'ASSIGN',
+          version: 1,
+          ownerMemberId: f.employee.memberId,
+        });
+      await get(`${records()}/${f.otherRecord.id}`).expect(200);
+      await get(`${records()}/${f.ownedRecord.id}`).expect(404);
+      await assign().expect(400);
+      for (const dryRun of [true, false])
+        await post(`${records()}/import`, {
+          ownerMemberId: f.employee.memberId,
+          dryRun,
+          rows: [{ rowNumber: 2, values: { name: '待接手记录' } }],
+        }).expect(400);
+      expect(
+        await h.adminDatabase.record.count({
+          where: { tenantId: f.tenantA.id, title: '待接手记录' },
+        }),
+      ).toBe(0);
+      expect(
+        await h.adminDatabase.auditLog.count({
+          where: {
+            tenantId: f.tenantA.id,
+            resourceId: unassignedId,
+            action: 'record.ownership_assign',
+          },
+        }),
+      ).toBe(0);
+      await h.adminDatabase.memberFieldPermission.deleteMany({
+        where: { tenantId: f.tenantA.id, memberId: f.employee.memberId },
+      });
+      await assign().expect(201);
+      await get(`${records()}/${unassignedId}`).expect(200);
+    });
+    it.each(['create', 'update'] as const)(
+      'rejects an unreadable new owner on ordinary %s until access is restored',
+      async (operation) => {
+        await hideOwnTitle();
+        const ownerMemberId = f.employee.memberId;
+        const values = { name: '普通表指派' };
+        const write = () => {
+          const http = request(h.app.getHttpServer());
+          return (
+            operation === 'create'
+              ? http.post(records())
+              : http.patch(`${records()}/${unassignedId}`)
+          )
+            .set('Cookie', f.admin.cookie)
+            .set('Origin', origin)
+            .send({
+              ...(operation === 'update' ? { version: 1 } : {}),
+              ownerMemberId,
+              values,
+            });
+        };
+        const denied = await write().expect(400);
+        expect(denied.body).toHaveProperty('code', 'OWNER_INVALID');
+        expect(
+          await h.adminDatabase.record.count({
+            where: { tenantId: f.tenantA.id, title: values.name },
+          }),
+        ).toBe(0);
+        await h.adminDatabase.memberFieldPermission.deleteMany({
+          where: { tenantId: f.tenantA.id, memberId: ownerMemberId },
+        });
+        const accepted = await write().expect(
+          operation === 'create' ? 201 : 200,
+        );
+        expect(accepted.body).toMatchObject({ ownerMemberId, values });
+        const { id } = accepted.body as { id: string };
+        await get(`${records()}/${id}`).expect(200);
+      },
+    );
+    it('rejects only new assignments in a mixed batch and keeps the failed record and audit unchanged', async () => {
+      await hideOwnTitle();
+      const response = await request(h.app.getHttpServer())
+        .post(`${records()}/batch`)
+        .set('Cookie', f.admin.cookie)
+        .set('Origin', origin)
+        .send({
+          items: [
+            { recordId: unassignedId, version: 1 },
+            { recordId: f.ownedRecord.id, version: 1 },
+          ],
+          ownerMemberId: f.employee.memberId,
+          values: { name: '仅修改既有负责人的记录' },
+        })
+        .expect(201);
+      expect(response.body).toMatchObject({
+        updated: 1,
+        failed: 1,
+        items: [
+          {
+            recordId: unassignedId,
+            status: 'FAILED',
+            error: { code: 'OWNER_INVALID' },
+          },
+          {
+            recordId: f.ownedRecord.id,
+            status: 'UPDATED',
+            record: { version: 2 },
+          },
+        ],
+      });
+      expect(
+        await h.adminDatabase.record.findUniqueOrThrow({
+          where: { id: unassignedId },
+        }),
+      ).toMatchObject({ ownerMemberId: null, version: 1, title: '未分配记录' });
+      expect(
+        await h.adminDatabase.auditLog.count({
+          where: {
+            tenantId: f.tenantA.id,
+            resourceId: unassignedId,
+            action: 'record.updated',
+          },
+        }),
+      ).toBe(0);
+    });
+    it('drops pending contact counts and titles when a leader loses access to their own records', async () => {
+      await h.adminDatabase.objectDefinition.update({
+        where: { id: f.object.id },
+        data: { poolEnabled: true, poolLifecycleEnabled: true },
+      });
+      await h.adminDatabase.record.update({
+        where: { id: f.ownedRecord.id },
+        data: {
+          poolStage: 'PENDING_CONTACT',
+          poolOrigin: 'LEAD_POOL',
+          poolClaimedAt: new Date(),
+          ownershipExpiresAt: new Date(Date.now() + 86400_000),
+        },
+      });
+      const pending = async () =>
+        (await get(`${base()}/follow-ups/workbench`).expect(200))
+          .body as unknown;
+      const expected = {
+        pendingContacts: { count: 1, items: [{ recordId: f.ownedRecord.id }] },
+      };
+      expect(await pending()).toMatchObject(expected);
+      await hideOwnTitle();
+      await get(`${records()}/${f.otherRecord.id}`).expect(200);
+      await get(`${records()}/${f.ownedRecord.id}`).expect(404);
+      expect(await pending()).toMatchObject({
+        pendingContacts: { count: 0, items: [] },
+      });
+      await h.adminDatabase.memberFieldPermission.deleteMany({
+        where: { tenantId: f.tenantA.id, memberId: f.employee.memberId },
+      });
+      expect(await pending()).toMatchObject(expected);
+    });
+    it('keeps mine and export scopes inside own-title readability while returning peer lists with pool counts', async () => {
+      await hideOwnTitle();
       await h.adminDatabase.objectDefinition.update({
         where: { id: f.object.id },
         data: { poolEnabled: true },

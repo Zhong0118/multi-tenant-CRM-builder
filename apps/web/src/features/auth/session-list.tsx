@@ -4,14 +4,19 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import type { components } from "@crm/contracts";
 import {
+  DesktopOutlined,
+  GlobalOutlined,
+  MobileOutlined,
+} from "@ant-design/icons";
+import {
   Alert,
   Button,
   Empty,
   Form,
-  Input,
   Pagination,
   Popconfirm,
   Segmented,
+  Spin,
 } from "antd";
 import { useState, type ReactNode } from "react";
 import { Controller, useForm } from "react-hook-form";
@@ -24,8 +29,10 @@ import { toApiError } from "@/lib/api/api-error";
 import { browserApiClient } from "@/lib/api/browser-client";
 
 import styles from "./auth.module.css";
+import { authField } from "./auth-field";
 import { normalizeFormError } from "./form-support";
-import { passwordSchema } from "./schemas";
+import { PasswordField } from "./password-field";
+import { PASSWORD_RULE, passwordSchema } from "./schemas";
 
 type Schemas = components["schemas"];
 
@@ -116,6 +123,31 @@ export function deviceLabel(summary?: string | null) {
   return known ? `${kind} · ${known[1]}` : summary;
 }
 
+function useSessionPage(
+  kind: "ACTIVE" | "HISTORY",
+  initial: SecuritySessionPage,
+  list: SecurityApi["listSessions"],
+) {
+  const [data, setData] = useState(initial);
+  const request = useMutation({
+    mutationFn: list
+      ? (page: number) => list(kind, page, data.limit)
+      : undefined,
+  });
+  function load(page: number) {
+    // Only the latest request may update the page, e.g. after a password change.
+    if (list) request.mutate(page, { onSuccess: setData });
+  }
+  return {
+    data,
+    setData,
+    load,
+    loading: request.isPending,
+    error: request.error ? normalizeFormError(request.error) : undefined,
+    retry: () => load(request.variables ?? 1),
+  };
+}
+
 export function SessionList({
   initialSessions,
   initialActive,
@@ -130,27 +162,31 @@ export function SessionList({
   verification?: ReactNode;
   api?: SecurityApi;
 }) {
-  const legacySessions = initialSessions ?? [];
-  const [sessions, setSessions] = useState(
-    initialActive?.items ??
-      legacySessions.filter((session) => !session.revokedAt),
+  const legacyActive = initialSessions?.filter((s) => !s.revokedAt) ?? [];
+  const legacyHistory = initialSessions?.filter((s) => s.revokedAt) ?? [];
+  const active = useSessionPage(
+    "ACTIVE",
+    initialActive ?? {
+      items: legacyActive,
+      page: 1,
+      limit: 100,
+      total: legacyActive.length,
+    },
+    api.listSessions,
   );
-  const [history, setHistory] = useState<SecuritySessionPage>(
+  const history = useSessionPage(
+    "HISTORY",
     initialHistory ?? {
-      items: legacySessions.filter((session) => Boolean(session.revokedAt)),
+      items: legacyHistory,
       page: 1,
       limit: 10,
-      total: legacySessions.filter((session) => Boolean(session.revokedAt))
-        .length,
+      total: legacyHistory.length,
     },
+    api.listSessions,
   );
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyError, setHistoryError] = useState<{
-    page: number;
-    text: string;
-  }>();
   const toast = useToast();
   const [view, setView] = useState<"active" | "history">("active");
+  const current = view === "active" ? active : history;
   const [changing, setChanging] = useState(false);
   const [summary, setSummary] = useState<{
     type: "error" | "success";
@@ -170,60 +206,39 @@ export function SessionList({
     defaultValues: { currentPassword: "", newPassword: "" },
   });
 
+  function refreshSessions(revokedId?: string) {
+    const { items, total, page, limit } = active.data;
+    const remaining = items.filter((session) =>
+      revokedId ? session.id !== revokedId : session.isCurrent,
+    );
+    if (total > limit || active.loading || active.error || !remaining.length) {
+      active.load(revokedId && remaining.length ? page : 1);
+    } else {
+      active.setData({
+        ...active.data,
+        items: remaining,
+        total: remaining.length,
+      });
+    }
+    // The server owns the revocation time and orders history by login time.
+    history.load(1);
+  }
+
   const revokeMutation = useMutation({
     mutationFn: (sessionId: string) => api.revokeSession(sessionId),
     onSuccess: (_result, sessionId) => {
-      setSessions((current) => {
-        const revoked = current.find((session) => session.id === sessionId);
-        if (revoked) {
-          setHistory((page) => ({
-            ...page,
-            total: page.total + 1,
-            items:
-              page.page === 1
-                ? [
-                    { ...revoked, revokedAt: new Date().toISOString() },
-                    ...page.items,
-                  ].slice(0, page.limit)
-                : page.items,
-          }));
-        }
-        return current.filter((session) => session.id !== sessionId);
-      });
-      setSummary(undefined);
+      refreshSessions(sessionId);
       toast.success("会话已撤销，该设备需要重新登录");
     },
-    onError: (error) => {
-      const apiError = normalizeFormError(error);
-      setSummary({
-        type: "error",
-        text: `${apiError.message}（请求编号：${apiError.requestId}）`,
-      });
-    },
   });
-
-  async function loadHistory(page: number) {
-    if (!api.listSessions) return;
-    setHistoryLoading(true);
-    setHistoryError(undefined);
-    try {
-      setHistory(await api.listSessions("HISTORY", page, history.limit));
-    } catch (error) {
-      // Shown beside the history it concerns, with a retry for the same page.
-      const apiError = normalizeFormError(error);
-      setHistoryError({
-        page,
-        text: `登录历史读取失败：${apiError.message}（请求编号：${apiError.requestId}）`,
-      });
-    } finally {
-      setHistoryLoading(false);
-    }
-  }
+  const revokeError =
+    revokeMutation.error && normalizeFormError(revokeMutation.error);
 
   const passwordMutation = useMutation({
     mutationFn: (input: ChangePasswordInput) => api.changePassword(input),
     onSuccess: () => {
-      setSessions((current) => current.filter((session) => session.isCurrent));
+      revokeMutation.reset();
+      refreshSessions();
       reset();
       setChanging(false);
       setSummary({
@@ -257,29 +272,24 @@ export function SessionList({
     },
   });
 
+  const currentPassword = authField(
+    "security-current-password",
+    errors.currentPassword?.message,
+  );
+  const newPassword = authField(
+    "security-new-password",
+    errors.newPassword?.message,
+    PASSWORD_RULE,
+  );
+
   return (
     <div className={styles.securityStack}>
-      {summary && (
-        <Alert
-          className={styles.securityAlert}
-          type={summary.type}
-          showIcon
-          title={summary.text}
-          description={summary.detail}
-        />
-      )}
-
       <PageSection title="登录与验证">
-        <div className={styles.group}>
+        <div className={`${styles.group} ${styles.settings}`}>
           {verification}
           <SettingRow
             label="密码"
-            help={
-              // Rules and the consequence only while the form is open.
-              changing
-                ? "10–72 位，含字母和数字。更新后其他设备会退出登录。"
-                : undefined
-            }
+            help={changing ? "更新后其他设备会退出登录" : undefined}
           >
             {changing ? (
               <form
@@ -293,18 +303,16 @@ export function SessionList({
                 <Form.Item
                   className={styles.rowField}
                   label="当前密码"
-                  htmlFor="security-current-password"
-                  validateStatus={errors.currentPassword ? "error" : undefined}
-                  help={errors.currentPassword?.message}
+                  {...currentPassword.item}
                 >
                   <Controller
                     name="currentPassword"
                     control={control}
                     render={({ field }) => (
-                      <Input.Password
-                        status={errors.currentPassword ? "error" : undefined}
-                        id="security-current-password"
+                      <PasswordField
+                        {...currentPassword.input}
                         autoComplete="current-password"
+                        readOnly={passwordMutation.isPending}
                         autoFocus
                         {...field}
                       />
@@ -314,17 +322,16 @@ export function SessionList({
                 <Form.Item
                   className={styles.rowField}
                   label="新密码"
-                  htmlFor="security-new-password"
-                  validateStatus={errors.newPassword ? "error" : undefined}
-                  help={errors.newPassword?.message}
+                  {...newPassword.item}
                 >
                   <Controller
                     name="newPassword"
                     control={control}
                     render={({ field }) => (
-                      <Input.Password
-                        id="security-new-password"
+                      <PasswordField
+                        {...newPassword.input}
                         autoComplete="new-password"
+                        readOnly={passwordMutation.isPending}
                         {...field}
                       />
                     )}
@@ -335,6 +342,7 @@ export function SessionList({
                     disabled={passwordMutation.isPending}
                     onClick={() => {
                       reset();
+                      setSummary(undefined);
                       setChanging(false);
                     }}
                   >
@@ -343,6 +351,7 @@ export function SessionList({
                   <Button
                     type="primary"
                     htmlType="submit"
+                    disabled={revokeMutation.isPending}
                     loading={passwordMutation.isPending}
                   >
                     更新密码
@@ -362,6 +371,15 @@ export function SessionList({
                 </Button>
               </div>
             )}
+            {summary && (
+              <Alert
+                className={styles.rowNotice}
+                type={summary.type}
+                showIcon
+                title={summary.text}
+                description={summary.detail}
+              />
+            )}
           </SettingRow>
         </div>
       </PageSection>
@@ -375,55 +393,71 @@ export function SessionList({
             value={view}
             onChange={(value) => setView(value as "active" | "history")}
             options={[
-              { value: "active", label: `活跃设备 ${sessions.length}` },
-              { value: "history", label: `登录历史 ${history.total}` },
+              {
+                value: "active",
+                label: active.error
+                  ? "活跃设备"
+                  : `活跃设备 ${active.data.total}`,
+              },
+              {
+                value: "history",
+                label: history.error
+                  ? "登录历史"
+                  : `登录历史 ${history.data.total}`,
+              },
             ]}
           />
         }
       >
         <div className={styles.group}>
-          {view === "active" ? (
-            <SessionRows
-              sessions={sessions}
-              empty="当前没有活跃设备"
-              revokeMutation={revokeMutation}
+          {view === "active" && revokeError && (
+            <Alert
+              className={styles.securityAlert}
+              type="error"
+              showIcon
+              title={`撤销失败：${revokeError.message}`}
+              description={`请求编号：${revokeError.requestId}`}
+            />
+          )}
+          {current.error ? (
+            <Alert
+              className={styles.securityAlert}
+              type="error"
+              showIcon
+              title={`${view === "active" ? "活跃设备" : "登录历史"}读取失败：${current.error.message}`}
+              description={`请求编号：${current.error.requestId}`}
+              action={
+                <Button size="small" onClick={current.retry}>
+                  重试
+                </Button>
+              }
             />
           ) : (
-            <>
-              {historyError ? (
-                <Alert
-                  className={styles.securityAlert}
-                  type="error"
-                  showIcon
-                  title={historyError.text}
-                  action={
-                    <Button
-                      size="small"
-                      loading={historyLoading}
-                      onClick={() => void loadHistory(historyError.page)}
-                    >
-                      重试
-                    </Button>
-                  }
-                />
-              ) : null}
+            <Spin spinning={current.loading} delay={150}>
               <SessionRows
-                sessions={history.items}
-                empty="近 90 天没有历史记录"
+                sessions={current.data.items}
+                empty={
+                  view === "active"
+                    ? "当前没有活跃设备"
+                    : "近 90 天没有历史记录"
+                }
+                revokeMutation={view === "active" ? revokeMutation : undefined}
+                disabled={current.loading || passwordMutation.isPending}
               />
-              {history.total > history.limit ? (
+              {current.data.total > current.data.limit ? (
                 <Pagination
                   className={styles.sessionPagination}
                   size="small"
-                  current={history.page}
-                  pageSize={history.limit}
-                  total={history.total}
+                  current={current.data.page}
+                  pageSize={current.data.limit}
+                  total={current.data.total}
+                  showLessItems
                   showSizeChanger={false}
-                  disabled={historyLoading}
-                  onChange={(page) => void loadHistory(page)}
+                  disabled={current.loading || revokeMutation.isPending}
+                  onChange={current.load}
                 />
               ) : null}
-            </>
+            </Spin>
           )}
         </div>
       </PageSection>
@@ -435,9 +469,11 @@ function SessionRows({
   sessions,
   empty,
   revokeMutation,
+  disabled,
 }: {
   sessions: SecuritySession[];
   empty: string;
+  disabled: boolean;
   revokeMutation?: {
     mutate(sessionId: string): void;
     isPending: boolean;
@@ -448,62 +484,88 @@ function SessionRows({
     return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={empty} />;
   return (
     <div className={styles.sessionList}>
-      {sessions.map((session) => (
-        <article className={styles.sessionRow} key={session.id}>
-          <div>
-            <div className={styles.sessionTitle}>
-              <strong>{deviceLabel(session.deviceSummary)}</strong>
-              {session.isCurrent && (
-                <StatusTag tone="success">当前会话</StatusTag>
-              )}
-              {session.revokedAt && <StatusTag>已撤销</StatusTag>}
-              {!session.revokedAt &&
-              new Date(session.expiresAt) <= new Date() ? (
-                <StatusTag>已过期</StatusTag>
-              ) : null}
-            </div>
-            {/* One line: where, and when it was last used. Expiry is a
+      {sessions.map((session) => {
+        const label = deviceLabel(session.deviceSummary);
+        const Icon = /iPhone|iPad|Android/.test(label)
+          ? MobileOutlined
+          : /macOS|Windows|Linux/.test(label)
+            ? DesktopOutlined
+            : GlobalOutlined;
+        const address = session.ipSummary || "IP 未记录";
+        const activity = session.revokedAt
+          ? `撤销于 ${formatWhen(session.revokedAt)}`
+          : session.lastUsedAt
+            ? `最近使用 ${formatWhen(session.lastUsedAt)}`
+            : `登录于 ${formatWhen(session.createdAt)}`;
+        return (
+          <article className={styles.sessionRow} key={session.id}>
+            <span
+              className={styles.deviceIcon}
+              data-current={session.isCurrent}
+              aria-hidden
+            >
+              <Icon />
+            </span>
+            <div>
+              <div className={styles.sessionTitle}>
+                <strong>{label}</strong>
+                {session.isCurrent && (
+                  <StatusTag tone="success">当前会话</StatusTag>
+                )}
+                {session.revokedAt && <StatusTag>已撤销</StatusTag>}
+                {!session.revokedAt && !revokeMutation ? (
+                  <StatusTag>已过期</StatusTag>
+                ) : null}
+              </div>
+              {/* One line: where, and when it was last used. Expiry is a
                 detail, kept in the hover title. */}
-            <p
-              className={styles.sessionMeta}
-              title={
-                session.revokedAt
-                  ? undefined
-                  : `到期 ${formatWhen(session.expiresAt)}`
-              }
-            >
-              <span>{session.ipSummary || "IP 未记录"}</span>
-              <span aria-hidden> · </span>
-              <span>
-                {session.revokedAt
-                  ? `撤销于 ${formatWhen(session.revokedAt)}`
-                  : formatWhen(session.lastUsedAt ?? session.createdAt)}
-              </span>
-            </p>
-          </div>
-          {revokeMutation && !session.isCurrent && !session.revokedAt ? (
-            <Popconfirm
-              title="撤销这个会话？"
-              description="该设备需要重新登录。"
-              okText="确认撤销"
-              cancelText="取消"
-              onConfirm={() => revokeMutation.mutate(session.id)}
-            >
-              <Button
-                danger
-                type="text"
-                size="small"
-                loading={
-                  revokeMutation.isPending &&
-                  revokeMutation.variables === session.id
+              <p
+                className={styles.sessionMeta}
+                title={
+                  session.revokedAt
+                    ? undefined
+                    : `到期 ${formatWhen(session.expiresAt)}`
                 }
               >
-                撤销
-              </Button>
-            </Popconfirm>
-          ) : null}
-        </article>
-      ))}
+                <span>{address}</span>
+                <span>{activity}</span>
+              </p>
+            </div>
+            {revokeMutation && !session.isCurrent && !session.revokedAt ? (
+              <Popconfirm
+                title="撤销这个会话？"
+                description={
+                  <div className={styles.revokeDetails}>
+                    <strong>{label}</strong>
+                    <p>
+                      {address} · {activity}
+                    </p>
+                    <p>该设备需要重新登录。</p>
+                  </div>
+                }
+                okText="确认撤销"
+                okButtonProps={{ danger: true }}
+                cancelText="取消"
+                onConfirm={() => revokeMutation.mutate(session.id)}
+              >
+                <Button
+                  aria-label={`撤销 ${label} 的会话，${address}，${activity}`}
+                  danger
+                  type="text"
+                  size="small"
+                  disabled={disabled || revokeMutation.isPending}
+                  loading={
+                    revokeMutation.isPending &&
+                    revokeMutation.variables === session.id
+                  }
+                >
+                  撤销
+                </Button>
+              </Popconfirm>
+            ) : null}
+          </article>
+        );
+      })}
     </div>
   );
 }

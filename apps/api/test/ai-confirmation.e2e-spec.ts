@@ -1,3 +1,8 @@
+import type {
+  AiPublicStreamEvent,
+  AssistantBatchResult,
+  components,
+} from '@crm/contracts';
 import { randomUUID } from 'node:crypto';
 import { assertIsolatedTestDatabase } from './helpers/isolated-database';
 import request from 'supertest';
@@ -16,7 +21,30 @@ import {
 
 jest.setTimeout(180_000);
 
-type OperationType = 'UPDATE_RECORD' | 'CREATE_FOLLOW_UP' | 'ADD_ACTIVITY_NOTE';
+type Schemas = components['schemas'];
+type Proposal = Schemas['AiProposalResponseDto'];
+type OperationType = Proposal['operation'];
+
+function streamEvents(text: string): AiPublicStreamEvent[] {
+  return text
+    .split('\n\n')
+    .filter(Boolean)
+    .map((block) => {
+      const lines = block.split('\n');
+      const event = lines.find((line) => line.startsWith('event: '))?.slice(7);
+      const data = lines.find((line) => line.startsWith('data: '));
+      return {
+        event,
+        data: data ? (JSON.parse(data.slice(6)) as unknown) : null,
+      } as AiPublicStreamEvent;
+    });
+}
+
+function assistantMessage({ body }: { body: unknown }) {
+  return (body as Schemas['AiMessagePageDto']).items.find(
+    (item) => item.role === 'ASSISTANT',
+  );
+}
 
 function candidate(type: OperationType, recordId: string) {
   if (type === 'UPDATE_RECORD') {
@@ -271,21 +299,7 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
         })
         .expect(200);
       expect(turn.headers['content-type']).toMatch(/text\/event-stream/);
-      const events = turn.text
-        .split('\n\n')
-        .filter(Boolean)
-        .map((block) => {
-          const name = block
-            .split('\n')
-            .find((line) => line.startsWith('event: '));
-          const data = block
-            .split('\n')
-            .find((line) => line.startsWith('data: '));
-          return {
-            event: name?.slice(7),
-            data: data ? JSON.parse(data.slice(6)) : null,
-          };
-        });
+      const events = streamEvents(turn.text);
       const ready = events.find((event) => event.event === 'proposal.ready');
       expect(ready).toBeDefined();
       expect(events.map((event) => event.event)).toContain('turn.completed');
@@ -338,20 +352,18 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
         .set('Origin', 'http://localhost:3000')
         .send({ idempotencyKey: randomUUID() })
         .expect(200);
-      expect(confirmed.body).toMatchObject({
-        status: 'EXECUTED',
-        auditId: expect.any(String),
-      });
+      expect(confirmed.body).toMatchObject({ status: 'EXECUTED' });
+      expect((confirmed.body as Proposal).auditId).toEqual(expect.any(String));
       const operation =
         await harness.adminDatabase.aiOperation.findUniqueOrThrow({
           where: { id: view.proposalId },
         });
-      expect(operation.auditId).toBe(confirmed.body.auditId);
+      expect(operation.auditId).toBe((confirmed.body as Proposal).auditId);
       const audit = await harness.adminDatabase.auditLog.findUnique({
         where: { id: operation.auditId! },
       });
       expect(audit).toMatchObject({
-        after: expect.objectContaining({ aiOperationId: view.proposalId }),
+        after: { aiOperationId: view.proposalId },
       });
       expect(audit?.action).toBe(
         {
@@ -367,7 +379,7 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
           }),
         ).toMatchObject({
           version: before[0].version + 1,
-          data: expect.objectContaining({ name: 'HTTP confirmed' }),
+          data: { name: 'HTTP confirmed' },
         });
       } else if (type === 'CREATE_FOLLOW_UP') {
         expect(
@@ -412,16 +424,15 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
         content: `critical:propose-change:CREATE_FOLLOW_UP:${fixture.ownedRecord.id}`,
       })
       .expect(200);
-    const proposalReady = turn.text.match(
-      /event: proposal.ready\ndata: ([^\n]+)/,
-    );
-    const conversationReady = turn.text.match(
-      /event: conversation.ready\ndata: ([^\n]+)/,
+    const events = streamEvents(turn.text);
+    const proposalReady = events.find((e) => e.event === 'proposal.ready');
+    const conversationReady = events.find(
+      (e) => e.event === 'conversation.ready',
     );
     expect(proposalReady).toBeTruthy();
     expect(conversationReady).toBeTruthy();
-    const proposalView = JSON.parse(proposalReady![1]).batch.items[0];
-    const conversationId = JSON.parse(conversationReady![1]).conversationId;
+    const proposalView = proposalReady!.data.batch.items[0];
+    const { conversationId } = conversationReady!.data;
 
     const confirmed = await request(harness.app.getHttpServer())
       .post(`${base}/proposals/${proposalView.proposalId}/confirm`)
@@ -429,16 +440,19 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
       .set('Origin', 'http://localhost:3000')
       .send({ idempotencyKey: randomUUID() })
       .expect(200);
+    const { auditId, result } = confirmed.body as Proposal;
     expect(confirmed.body).toMatchObject({
       status: 'EXECUTED',
-      auditId: expect.any(String),
       result: {
         objectCode: 'leads',
         recordId: fixture.ownedRecord.id,
-        followUpId: expect.any(String),
       },
     });
-    const followUpId = confirmed.body.result.followUpId as string;
+    expect(auditId).toEqual(expect.any(String));
+    const followUpId = result?.followUpId;
+    if (typeof followUpId !== 'string' || !followUpId) {
+      throw new Error('Expected a follow-up ID in the confirmed proposal');
+    }
 
     await harness.adminDatabase.objectPermission.createMany({
       data: [
@@ -492,7 +506,7 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
       .expect(200);
     expect(employeeProposal.body).toMatchObject({
       status: 'EXECUTED',
-      auditId: confirmed.body.auditId,
+      auditId,
       result: null,
       changes: [],
     });
@@ -501,25 +515,23 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
       .get(`${base}/conversations/${conversationId}/messages`)
       .set('Cookie', fixture.employee.cookie)
       .expect(200);
-    const assistant = history.body.items.find(
-      (item: { role: string }) => item.role === 'ASSISTANT',
-    );
+    const assistant = assistantMessage(history);
     expect(assistant?.proposal).toMatchObject({
       status: 'EXECUTED',
-      auditId: confirmed.body.auditId,
+      auditId,
       result: null,
       changes: [],
     });
 
-    expect(assistant?.batch.items).toEqual([assistant.proposal]);
-    expect(assistant?.batch.coverage).toBeUndefined();
+    expect(assistant?.batch?.items).toEqual([assistant?.proposal]);
+    expect(assistant?.batch?.coverage).toBeUndefined();
 
     await request(harness.app.getHttpServer())
       .get(`/api/v1/workspaces/${fixture.tenantA.code}/follow-ups`)
       .set('Cookie', fixture.otherEmployee.cookie)
       .expect(200)
       .expect(({ body }) => {
-        expect(body.items).toEqual([
+        expect((body as Schemas['FollowUpPageDto']).items).toEqual([
           expect.objectContaining({
             id: followUpId,
             assigneeMemberId: fixture.otherEmployee.memberId,
@@ -540,9 +552,9 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
         content: `critical:propose-change:ADD_ACTIVITY_NOTE:${fixture.ownedRecord.id}`,
       })
       .expect(200);
-    const conversationId = JSON.parse(
-      first.text.match(/event: conversation.ready\ndata: ([^\n]+)/)![1],
-    ).conversationId as string;
+    const conversationId = streamEvents(first.text).find(
+      (event) => event.event === 'conversation.ready',
+    )!.data.conversationId;
     expect(first.text).toContain('event: proposal.ready');
     const second = await request(harness.app.getHttpServer())
       .post(`${base}/turns`)
@@ -594,7 +606,7 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
       .set('Origin', 'http://localhost:3000')
       .send({ idempotencyKey: randomUUID() })
       .expect(200)
-      .expect(({ body }) => expect(body.status).toBe('REJECTED'));
+      .expect(({ body }) => expect(body).toHaveProperty('status', 'REJECTED'));
     expect(
       await Promise.all([
         harness.adminDatabase.record.findUniqueOrThrow({
@@ -789,20 +801,20 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
         proposalId: view.proposalId,
         status: 'EXECUTED',
       });
-      expect(confirmed.body.auditId).toEqual(expect.any(String));
+      expect((confirmed.body as Proposal).auditId).toEqual(expect.any(String));
       const operation =
         await harness.adminDatabase.aiOperation.findUniqueOrThrow({
           where: { id: view.proposalId },
         });
       expect(operation.status).toBe('EXECUTED');
-      expect(operation.auditId).toBe(confirmed.body.auditId);
+      expect(operation.auditId).toBe((confirmed.body as Proposal).auditId);
       expect(
         await harness.adminDatabase.auditLog.findUnique({
           where: { id: operation.auditId! },
         }),
       ).toMatchObject({
         id: operation.auditId,
-        after: expect.objectContaining({ aiOperationId: view.proposalId }),
+        after: { aiOperationId: view.proposalId },
       });
     },
   );
@@ -887,9 +899,7 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
       .get(`${route}/conversations/${operation.conversationId}/messages`)
       .set('Cookie', fixture.employee.cookie)
       .expect(200);
-    const assistant = history.body.items.find(
-      (item: { role: string }) => item.role === 'ASSISTANT',
-    );
+    const assistant = assistantMessage(history);
     expect(assistant?.proposal).toMatchObject({
       targetSummary: '',
       changes: [],
@@ -943,17 +953,19 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
       .post(base + '/turns/' + operation.turnId + '/proposals/confirm')
       .set('Cookie', fixture.employee.cookie)
       .set('Origin', 'http://localhost:3000')
-      .send({items: [{proposalId: view.proposalId, idempotencyKey: randomUUID()}]})
+      .send({
+        items: [{ proposalId: view.proposalId, idempotencyKey: randomUUID() }],
+      })
       .expect(200);
-    expect(replay.body.items[0].message).toBe('姓名：字段值格式不正确。');
-    expect((await get()).body.fieldErrors).toEqual({
+    expect((replay.body as AssistantBatchResult).items[0].message).toBe(
+      '姓名：字段值格式不正确。',
+    );
+    expect(((await get()).body as Proposal).fieldErrors).toEqual({
       name: ['姓名：字段值格式不正确。'],
     });
-    expect(
-      (await history()).body.items.find(
-        (item: { role: string }) => item.role === 'ASSISTANT',
-      ).proposal.fieldErrors,
-    ).toEqual({ name: ['姓名：字段值格式不正确。'] });
+    expect(assistantMessage(await history())?.proposal?.fieldErrors).toEqual({
+      name: ['姓名：字段值格式不正确。'],
+    });
     await harness.adminDatabase.objectPermission.create({
       data: {
         tenantId: context.tenantId,
@@ -966,12 +978,10 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
         updateScope: 'NONE',
       },
     });
-    expect((await get()).body.fieldErrors).toEqual({});
-    expect(
-      (await history()).body.items.find(
-        (item: { role: string }) => item.role === 'ASSISTANT',
-      ).proposal.fieldErrors,
-    ).toEqual({});
+    expect(((await get()).body as Proposal).fieldErrors).toEqual({});
+    expect(assistantMessage(await history())?.proposal?.fieldErrors).toEqual(
+      {},
+    );
     expect(
       (
         await harness.adminDatabase.aiOperation.findUniqueOrThrow({
@@ -1003,7 +1013,9 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
       .set('Origin', 'http://localhost:3000')
       .send({ idempotencyKey: randomUUID() })
       .expect(200)
-      .expect(({ body }) => expect(body.status).toBe('CONFLICTED'));
+      .expect(({ body }) =>
+        expect(body).toHaveProperty('status', 'CONFLICTED'),
+      );
     await harness.adminDatabase.objectPermission.deleteMany({
       where: {
         tenantId: context.tenantId,
@@ -1025,7 +1037,9 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
       .set('Origin', 'http://localhost:3000')
       .send({ idempotencyKey: randomUUID() })
       .expect(200)
-      .expect(({ body }) => expect(body.status).toBe('CONFLICTED'));
+      .expect(({ body }) =>
+        expect(body).toHaveProperty('status', 'CONFLICTED'),
+      );
 
     const expired = await proposal('CREATE_FOLLOW_UP');
     await harness.adminDatabase.aiOperation.update({
@@ -1040,7 +1054,7 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
       .set('Origin', 'http://localhost:3000')
       .send({ idempotencyKey: randomUUID() })
       .expect(200)
-      .expect(({ body }) => expect(body.status).toBe('EXPIRED'));
+      .expect(({ body }) => expect(body).toHaveProperty('status', 'EXPIRED'));
   });
 
   it('makes duplicate HTTP confirms idempotent and audits invalid stored input without creating a task', async () => {
@@ -1057,8 +1071,8 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
     );
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
-    expect(first.body.status).toBe('EXECUTED');
-    expect(second.body.status).toBe('EXECUTED');
+    expect(first.body).toHaveProperty('status', 'EXECUTED');
+    expect(second.body).toHaveProperty('status', 'EXECUTED');
     expect(
       await harness.adminDatabase.recordActivity.count({
         where: fixtureTenants,
@@ -1092,7 +1106,7 @@ describe('AI confirmation API acceptance (isolated HTTP + DB)', () => {
       .set('Origin', 'http://localhost:3000')
       .send({ idempotencyKey: randomUUID() })
       .expect(200)
-      .expect(({ body }) => expect(body.status).toBe('FAILED'));
+      .expect(({ body }) => expect(body).toHaveProperty('status', 'FAILED'));
     expect(
       await harness.adminDatabase.recordFollowUp.count({
         where: fixtureTenants,

@@ -27,19 +27,20 @@ describe('SMS IP limits behind an exact trusted proxy', () => {
         AuthRepository,
         'pruneAuthArtifacts' | 'createChallenge'
       > = {
-        pruneAuthArtifacts: async () => undefined,
-        createChallenge: async (input) => {
+        pruneAuthArtifacts: () => Promise.resolve(),
+        createChallenge: (input) => {
           const challenge = { ...input, id: `challenge-${challenges.length}` };
           challenges.push(challenge);
-          return challenge;
+          return Promise.resolve(challenge);
         },
       };
       const sessions = {} as SessionService;
       const auth = new AuthService(
         repository as AuthRepository,
         {
-          send: async ({ phone }) => {
+          send: ({ phone }) => {
             sentPhones.push(phone);
+            return Promise.resolve();
           },
         },
         new InMemoryRateLimiter(),
@@ -98,7 +99,7 @@ describe('SMS IP limits behind an exact trusted proxy', () => {
         trusted.app,
         '203.0.113.250, 198.51.100.8',
       ).expect(429);
-      expect(blocked.body.code).toBe('RATE_LIMITED');
+      expect(blocked.body).toHaveProperty('code', 'RATE_LIMITED');
       expect(trusted.challenges).toHaveLength(20);
       expect(trusted.sentPhones).toHaveLength(20);
       expect(
@@ -115,7 +116,7 @@ describe('SMS IP limits behind an exact trusted proxy', () => {
         trusted.app,
         '203.0.113.251, 198.51.100.9',
       ).expect(429);
-      expect(secondBlocked.body.code).toBe('RATE_LIMITED');
+      expect(secondBlocked.body).toHaveProperty('code', 'RATE_LIMITED');
       expect(trusted.sentPhones).toHaveLength(40);
       expect(
         trusted.challenges
@@ -130,7 +131,7 @@ describe('SMS IP limits behind an exact trusted proxy', () => {
         });
       }
       const forged = await send(untrusted.app, '203.0.113.252').expect(429);
-      expect(forged.body.code).toBe('RATE_LIMITED');
+      expect(forged.body).toHaveProperty('code', 'RATE_LIMITED');
       expect(untrusted.sentPhones).toHaveLength(20);
       expect(
         new Set(untrusted.challenges.map((entry) => entry.requestIp)),

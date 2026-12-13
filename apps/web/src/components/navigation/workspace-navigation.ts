@@ -39,6 +39,7 @@ export function workspaceNavigationGroups(
     ...(role === "TENANT_ADMIN"
       ? [{ href: `${root}/team`, label: "团队动态", icon: "team" }]
       : []),
+    { href: `${root}/statistics`, label: "数据分析", icon: "stats" },
     { href: `${root}/ai`, label: "AI 助手", icon: "ai" },
   ];
 

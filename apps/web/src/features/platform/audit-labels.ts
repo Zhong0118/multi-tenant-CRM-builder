@@ -6,6 +6,7 @@ const actionLabels: Record<string, string> = {
   "ai.plan_assigned": "更换公司 AI 套餐",
   "ai.quota_added": "增加本月 AI 额度",
   "ai.allocation_changed": "调整 AI 额度分配方式",
+  "ai.table_blueprint_confirmed": "确认 AI 建表方案",
   "telephony.line_updated": "修改平台电话线路",
   "telephony.callback_token_rotated": "重新生成电话回调地址",
   "telephony.plan_created": "新建通话套餐",

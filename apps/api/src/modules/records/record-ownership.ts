@@ -6,15 +6,16 @@ import { ApiException } from '../../common/errors/api.exception';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import type { EffectiveObjectAccess } from '../objects/effective-access';
 
+export const PUBLIC_POOL_STAGES = ['LEAD_POOL', 'CUSTOMER_POOL'] as const;
 export const POOL_STAGES = [
-  'LEAD_POOL',
-  'CUSTOMER_POOL',
+  ...PUBLIC_POOL_STAGES,
   'PENDING_CONTACT',
   'FOLLOWING',
   'PROTECTED',
 ] as const;
 export type PoolStage = (typeof POOL_STAGES)[number];
-export type PoolOrigin = 'LEAD_POOL' | 'CUSTOMER_POOL';
+export type PoolOrigin = (typeof PUBLIC_POOL_STAGES)[number];
+export type PoolStageCounts = Record<PoolStage | 'LEGACY', number>;
 export type PoolQuality = 'INVALID' | 'DUPLICATE' | 'LOST';
 export type PoolLabels = {
   leadPool: string;

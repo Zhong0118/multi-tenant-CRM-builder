@@ -143,7 +143,13 @@ class PrismaInvitationStore implements InvitationStore {
     });
   }
 
-  appendAudit(event: Parameters<AuditService['append']>[1]): Promise<void> {
+  async appendAudit(
+    event: Parameters<AuditService['append']>[1],
+  ): Promise<void> {
+    // Declining skips createMembership. Scope the audit to the owned invitation.
+    if (event.tenantId) {
+      await this.transaction.$queryRawUnsafe(SET_TENANT, event.tenantId);
+    }
     return this.audit.append(this.transaction, event);
   }
 }

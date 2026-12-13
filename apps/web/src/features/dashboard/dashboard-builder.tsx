@@ -1,6 +1,7 @@
 "use client";
 
 import { Alert, Button, Form, Input, Modal, Popconfirm, Select } from "antd";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { toApiError, type ApiError } from "@/lib/api/api-error";
@@ -17,7 +18,8 @@ import {
 import { DashboardCanvas } from "./dashboard-canvas";
 import { DashboardRenderer } from "./dashboard-renderer";
 import { DashboardWidgetInspector } from "./dashboard-widget-inspector";
-import { DashboardWidgetLibrary } from "./dashboard-widget-library";
+import { dashboardSettingsPath } from "./workbench-period";
+import { DashboardWidgetLibrary, WIDGETS } from "./dashboard-widget-library";
 import { parseDraft } from "./dashboard-types";
 import type {
   DashboardAudience,
@@ -45,6 +47,7 @@ export function DashboardBuilder({
   dashboardCode: string;
   initial: DashboardConfigurationView;
 }) {
+  const router = useRouter();
   const initialDefinition = useMemo(
     () => initial.draft?.draftConfiguration ?? emptyDefinition(),
     [initial.draft?.draftConfiguration],
@@ -187,7 +190,7 @@ export function DashboardBuilder({
     const clone = {
       ...source,
       id: widgetId(source.type),
-      title: `${label(source.type)} ${ordinal}`,
+      title: `${WIDGETS[source.type].label} ${ordinal}`,
     };
     updateWidgets([...definition.widgets, clone]);
     select(clone.id);
@@ -202,6 +205,7 @@ export function DashboardBuilder({
         configuration: normalized(definition),
       });
       setVersion(saved.draftVersion);
+      setPreview(undefined);
       setSavedSignature(signature(definition));
       clearRecovery(tenantCode, dashboardCode);
       setFeedback("草稿已保存，尚未发布。");
@@ -366,18 +370,19 @@ export function DashboardBuilder({
     }
   }
 
+  function canLeaveDraft() {
+    return !dirty || window.confirm("当前修改尚未保存，确定离开吗？");
+  }
+
   async function archiveCurrent() {
+    if (!canLeaveDraft()) return;
     setMetaBusy("archive");
     try {
       await updateDashboard(tenantCode, dashboardCode, { status: "ARCHIVED" });
       const remaining = dashboards.find(
         (item) => item.status === "ACTIVE" && item.code !== dashboardCode,
       );
-      window.location.assign(
-        remaining
-          ? `/workspace/${tenantCode}/settings/dashboards/${remaining.code}`
-          : `/workspace/${tenantCode}/settings/dashboards/home`,
-      );
+      router.push(dashboardSettingsPath(tenantCode, remaining?.code));
     } catch (error) {
       setFeedback(`归档失败：${toApiError(error).message}`);
       setMetaBusy(undefined);
@@ -386,16 +391,14 @@ export function DashboardBuilder({
 
   async function copyCurrent() {
     const name = copyName.trim();
-    if (!name) return;
+    if (!name || !canLeaveDraft()) return;
     setMetaBusy("copy");
     try {
       const created = await createDashboard(tenantCode, {
         name,
         copyFrom: dashboardCode,
       });
-      window.location.assign(
-        `/workspace/${tenantCode}/settings/dashboards/${created.code}`,
-      );
+      router.push(dashboardSettingsPath(tenantCode, created.code));
     } catch (error) {
       setFeedback(`复制失败：${toApiError(error).message}`);
       setMetaBusy(undefined);
@@ -444,9 +447,7 @@ export function DashboardBuilder({
       <header className={styles.builderHeader}>
         <div>
           <h1>{currentDashboard?.name ?? "组件化工作台"}</h1>
-          <p>
-            编辑组件草稿 · {tenantCode} / {dashboardCode}
-          </p>
+          <p>添加组件，选择业务表和统计口径，再预览发布</p>
         </div>
         <div className={styles.actionStrip}>
           <div className={styles.headerActions}>
@@ -458,12 +459,16 @@ export function DashboardBuilder({
                 ? `线上第 ${activePublication.number} 版`
                 : "尚未发布"}
             </span>
-            <Button onClick={() => void save()} loading={busy === "save"}>
+            <Button
+              onClick={() => void save()}
+              disabled={!!busy}
+              loading={busy === "save"}
+            >
               保存草稿
             </Button>
             <Button
               onClick={() => void showPreview()}
-              disabled={dirty || !version}
+              disabled={dirty || !version || !!busy}
               loading={busy === "preview"}
             >
               预览草稿
@@ -471,7 +476,7 @@ export function DashboardBuilder({
             <Button
               type="primary"
               onClick={() => void publish()}
-              disabled={dirty || !version}
+              disabled={dirty || !version || !!busy}
               loading={busy === "publish"}
             >
               发布工作台
@@ -589,6 +594,7 @@ export function DashboardBuilder({
       ) : null}
       <div className={styles.builderLayout}>
         <DashboardCanvas
+          candidates={initial.candidates}
           widgets={definition.widgets}
           selectedId={selectedId}
           issues={visibleIssues}
@@ -818,7 +824,7 @@ function createWidget(
 ): DashboardWidgetDraft {
   const base = {
     id: widgetId(type),
-    title: `${label(type)} ${ordinal}`,
+    title: `${WIDGETS[type].label} ${ordinal}`,
     audience: "ALL" as const,
     objectCode: "",
     width: type === "METRIC" ? ("QUARTER" as const) : ("HALF" as const),
@@ -864,7 +870,7 @@ function createWidget(
   }
 }
 function widgetId(type: DashboardWidgetType) {
-  return `${kind(type)}-${crypto.randomUUID()}`;
+  return `${WIDGETS[type].key}-${crypto.randomUUID()}`;
 }
 function issuesFrom(error: ApiError): DashboardConfigurationIssue[] {
   return Object.entries(error.fieldErrors).flatMap(([path, messages]) =>
@@ -952,25 +958,6 @@ function clearRecovery(tenantCode: string, dashboardCode: string) {
     // Storage may be unavailable; the current in-memory draft remains usable.
   }
 }
-function kind(type: DashboardWidgetType) {
-  return {
-    METRIC: "metric",
-    STATUS_DISTRIBUTION: "distribution",
-    TREND: "trend",
-    LEADERBOARD: "leaderboard",
-    RECORD_LIST: "records",
-  }[type];
-}
-function label(type: DashboardWidgetType) {
-  return {
-    METRIC: "指标卡",
-    STATUS_DISTRIBUTION: "状态分布",
-    TREND: "趋势图",
-    LEADERBOARD: "员工业绩排行",
-    RECORD_LIST: "记录列表",
-  }[type];
-}
-
 function isCompact() {
   return window.matchMedia("(max-width: 1120px)").matches;
 }

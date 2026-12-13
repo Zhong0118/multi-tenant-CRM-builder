@@ -6,13 +6,15 @@ import { LandingPage } from "./landing-page";
 
 afterEach(() => {
   vi.useRealTimers();
+  window.history.replaceState(null, "", "/");
 });
 
 const panel = (id: string) => document.getElementById(`scenario-panel-${id}`)!;
 const tab = (id: string) => document.getElementById(`scenario-tab-${id}`)!;
 const filings = {
   "鲁ICP备2026063095号-1": "https://beian.miit.gov.cn/",
-  "鲁公网安备37081102000896号": "https://beian.mps.gov.cn/#/query/webSearch?code=37081102000896",
+  鲁公网安备37081102000896号:
+    "https://beian.mps.gov.cn/#/query/webSearch?code=37081102000896",
 };
 
 describe("LandingPage", () => {
@@ -31,7 +33,14 @@ describe("LandingPage", () => {
         expect(["/", "/login", "/register"]).toContain(href);
       }
     }
-    for (const label of ["产品", "使用场景", "常见问题"]) {
+    for (const label of [
+      "工作区实景",
+      "业务表",
+      "AI 助手",
+      "产品演示",
+      "如何开通",
+      "常见问题",
+    ]) {
       expect(
         within(screen.getByRole("navigation", { name: "页面导航" })).getByRole(
           "link",
@@ -39,6 +48,120 @@ describe("LandingPage", () => {
         ),
       ).toBeInTheDocument();
     }
+  });
+
+  it("opens a linked AI example, including after navigating away and following the same link", () => {
+    window.history.replaceState(null, "", "/#try-ai");
+    render(<LandingPage />);
+    expect(panel("ai")).toBeVisible();
+    expect(tab("ai")).toHaveFocus();
+    expect(screen.getByRole("link", { name: "试试 AI 助手" })).toHaveAttribute(
+      "href",
+      "#try-ai",
+    );
+    fireEvent.click(tab("team"));
+    expect(window.location.hash).toBe("#try-team");
+    for (const [name, id] of [
+      ["体验 AI 跟进示例", "ai"],
+      ["试试导入客户名单", "import"],
+    ]) {
+      const hash = screen.getByRole("link", { name }).getAttribute("href")!;
+      window.history.pushState(null, "", hash);
+      fireEvent(window, new HashChangeEvent("hashchange"));
+      expect(tab(id)).toHaveAttribute("aria-selected", "true");
+      expect(tab(id)).toHaveFocus();
+    }
+    expect(panel("import")).toBeVisible();
+  });
+
+  it("previews workspace screenshots independently of the practice scenarios", () => {
+    render(<LandingPage />);
+    const gallery = within(screen.getByRole("region", { name: "产品预览" }));
+    expect(gallery.getByRole("img", { name: /销售运营工作台/ })).toBeVisible();
+    const roles = gallery.getAllByRole("tab");
+    expect(roles.map((item) => item.textContent)).toEqual([
+      "经营概览",
+      "商机列表",
+      "AI 助手",
+      "员工待办",
+      "记录动态",
+      "数据分析",
+      "业务配置",
+      "平台运营",
+    ]);
+    roles[0].focus();
+    fireEvent.keyDown(roles[0], { key: "ArrowRight" });
+    expect(roles[1]).toHaveFocus();
+    expect(roles[1]).toHaveAttribute("aria-selected", "true");
+    expect(
+      gallery.getByRole("img", { name: /跟单商机表按负责人/ }),
+    ).toBeVisible();
+    fireEvent.keyDown(roles[1], { key: "End" });
+    expect(roles.at(-1)).toHaveFocus();
+    expect(gallery.getByText(/平台身份不会自动获得/)).toBeVisible();
+    fireEvent.keyDown(roles.at(-1)!, { key: "ArrowRight" });
+    expect(roles[0]).toHaveFocus();
+    fireEvent.click(roles[2]);
+    expect(gallery.getByRole("img", { name: /打开 AI 助手/ })).toBeVisible();
+    expect(gallery.getByText(/问题尚未发送/)).toBeVisible();
+    fireEvent.click(roles[3]);
+    expect(gallery.getByRole("img", { name: /员工.*待办/ })).toBeVisible();
+    fireEvent.click(gallery.getByRole("tab", { name: "数据分析" }));
+    expect(
+      gallery.getByRole("button", { name: /放大.*数据分析/ }),
+    ).toBeVisible();
+    expect(tab("import")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("explains the separate steps for company activation and personal registration", () => {
+    render(<LandingPage />);
+    const start = within(screen.getByRole("region", { name: "如何开通" }));
+    expect(start.getByText(/平台.*首位.*管理员/)).toBeVisible();
+    expect(start.getByText(/注册.*个人账号/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "体验产品" })).toHaveAttribute(
+      "href",
+      "#scenarios",
+    );
+    expect(
+      screen.getAllByRole("link", { name: "创建账号" })[0],
+    ).toHaveAttribute("href", "/register");
+  });
+
+  it("opens the selected screenshot, toggles zoom, and clears zoom on close", () => {
+    const { container } = render(<LandingPage />);
+    fireEvent.click(screen.getByRole("tab", { name: "数据分析" }));
+    const dialog = container.querySelector("dialog")!;
+    dialog.showModal = () => dialog.setAttribute("open", "");
+    dialog.close = () => {
+      dialog.removeAttribute("open");
+      dialog.dispatchEvent(new Event("close"));
+    };
+    fireEvent.click(
+      screen.getByRole("button", { name: "放大查看数据分析截图" }),
+    );
+    const preview = within(
+      screen.getByRole("dialog", { name: "数据分析截图" }),
+    );
+    expect(preview.getByRole("img", { name: /商机明细/ })).toBeVisible();
+    fireEvent.click(preview.getByRole("button", { name: "放大细节" }));
+    expect(preview.getByRole("button", { name: "适应窗口" })).toBeVisible();
+    fireEvent.click(preview.getByRole("button", { name: "关闭截图" }));
+    expect(dialog.open).toBe(false);
+    fireEvent.click(
+      screen.getByRole("button", { name: "放大查看数据分析截图" }),
+    );
+    expect(preview.getByRole("button", { name: "放大细节" })).toBeVisible();
+  });
+
+  it("dismisses the mobile menu when the visitor leaves the header", () => {
+    render(<LandingPage />);
+    const toggle = screen.getByRole("button", { name: "菜单" });
+    fireEvent.click(toggle);
+    fireEvent.pointerDown(screen.getByRole("main"));
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    fireEvent.focusIn(screen.getByRole("link", { name: "体验产品" }));
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
   });
 
   it("exposes every customer stage without requiring scroll animation", () => {
@@ -64,7 +187,10 @@ describe("LandingPage", () => {
     const filingsGroup = screen.getByRole("group", { name: "网站备案" });
     expect(filingsGroup.closest("footer")).not.toBeNull();
     for (const [name, href] of Object.entries(filings)) {
-      expect(within(filingsGroup).getByRole("link", { name })).toHaveAttribute("href", href);
+      expect(within(filingsGroup).getByRole("link", { name })).toHaveAttribute(
+        "href",
+        href,
+      );
     }
   });
 
@@ -107,7 +233,7 @@ describe("ProductDemo", () => {
         .filter((node) => !node.hidden)
         .map((node) => node.id);
 
-    expect(tabs).toHaveLength(5);
+    expect(tabs).toHaveLength(12);
     expect(visible()).toEqual(["scenario-panel-import"]);
 
     tabs[0].focus();
@@ -117,10 +243,13 @@ describe("ProductDemo", () => {
     expect(visible()).toEqual(["scenario-panel-pool"]);
 
     fireEvent.keyDown(tabs[1], { key: "End" });
-    expect(tabs[4]).toHaveFocus();
-    fireEvent.keyDown(tabs[4], { key: "ArrowRight" });
+    expect(tabs.at(-1)).toHaveFocus();
+    fireEvent.keyDown(tabs.at(-1)!, { key: "ArrowRight" });
     expect(tabs[0]).toHaveFocus();
-    expect(tabs.map((node) => node.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+    expect(tabs.map((node) => node.tabIndex)).toEqual([
+      0,
+      ...Array(11).fill(-1),
+    ]);
   });
 
   it("imports a checked sheet into the lead pool the next scenario shows", () => {

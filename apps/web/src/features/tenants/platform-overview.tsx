@@ -1,7 +1,8 @@
 "use client";
 
+import { ArrowRightOutlined } from "@ant-design/icons";
 import type { components } from "@crm/contracts";
-import { Button } from "antd";
+import { StatusTag } from "@/components/workbench/status-tag";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -11,9 +12,15 @@ import { DataPanel } from "@/components/workbench/surface";
 
 import { actionLabel } from "@/features/platform/audit-labels";
 
+import page from "@/components/layout/page.module.css";
 import styles from "./platform-overview.module.css";
+import { tenantsHref } from "./tenant-navigation";
 import { tenantNextStep } from "./tenant-next-step";
-import { TenantStatusTag } from "./tenant-status";
+import {
+  type TenantStatus,
+  TenantStatusTag,
+  tenantStatusText,
+} from "./tenant-status";
 
 type PlatformTenantSummary = components["schemas"]["PlatformTenantSummaryDto"];
 type PlatformTenantPage =
@@ -24,90 +31,147 @@ export function PlatformOverview({
   summary,
   tenants,
   latestChange,
+  earlierChanges = [],
+  services,
 }: {
   summary: PlatformTenantSummary;
   tenants: PlatformTenantPage;
-  /** The newest audit entry; null when there is none, "unavailable" when it could not be read. */
+  services?: components["schemas"]["RuntimeServiceStatusDto"][] | null;
+  earlierChanges?: AuditItem[];
   latestChange?: AuditItem | null | "unavailable";
 }) {
-  const stopped = summary.suspended + summary.closed;
   return (
     <>
       <PageHeader
         title="平台总览"
-        description="多公司工作空间的开通与运行状态"
         extra={
-          <Link href="/platform/tenants/new">
-            <Button type="primary">新增公司</Button>
-          </Link>
+          summary.total > 0 && (
+            <Link href="/platform/tenants/new" className={page.primary}>
+              新增公司
+            </Link>
+          )
         }
       />
-      {summary.total === 0 ? (
-        <StatePanel
-          title="还没有公司"
-          description="创建第一家公司草稿，并邀请首位公司管理员。"
-          action={
-            <Link href="/platform/tenants/new">
-              <Button type="primary">新增公司</Button>
-            </Link>
-          }
-        />
-      ) : (
-        <>
-          <div className={styles.kpis}>
-            <Kpi
-              label="公司总数"
-              value={summary.total}
-              hint="平台内全部工作空间"
+      <div className={styles.grid}>
+        <div className={styles.main}>
+          {summary.total === 0 ? (
+            <StatePanel
+              title="还没有公司"
+              description="创建第一家公司草稿，并邀请首位公司管理员。"
+              action={
+                <Link href="/platform/tenants/new" className={page.primary}>
+                  新增公司
+                </Link>
+              }
             />
-            <Kpi
-              label="运行中"
-              value={summary.active}
-              hint="已激活，成员可进入"
-              tone={summary.active ? "success" : undefined}
-            />
-            <Kpi
-              label="草稿"
-              value={summary.draft}
-              hint="尚未激活"
-              tone={summary.draft ? "warning" : undefined}
-            />
-            <Kpi
-              label="已暂停/已关闭"
-              value={stopped}
-              hint={`${summary.suspended} 暂停 · ${summary.closed} 关闭`}
-              tone={stopped ? "danger" : undefined}
-            />
-          </div>
-          <section className={styles.actions} aria-label="平台待办">
+          ) : (
+            <>
+              <nav aria-label="按状态查看公司" className={styles.kpis}>
+                <Kpi value={summary.total} hint="全部工作空间" />
+                <Kpi
+                  status="DRAFT"
+                  value={summary.draft}
+                  hint="尚未启用"
+                  tone={summary.draft ? "warning" : undefined}
+                />
+                <Kpi
+                  status="ACTIVE"
+                  value={summary.active}
+                  hint="成员可进入"
+                  tone={summary.active ? "success" : undefined}
+                />
+                <Kpi
+                  status="SUSPENDED"
+                  value={summary.suspended}
+                  hint="成员暂不可进入"
+                  tone={summary.suspended ? "warning" : undefined}
+                />
+                <Kpi
+                  status="CLOSED"
+                  value={summary.closed}
+                  hint="不能重新启用"
+                />
+              </nav>
+              <RecentTenants tenants={tenants} />
+            </>
+          )}
+        </div>
+        <aside className={styles.rail}>
+          {summary.total > 0 && (
+            <section className={styles.actions} aria-label="平台待办">
+              <div>
+                <h2>待处理事项</h2>
+              </div>
+              <ActionItem
+                href={tenantsHref({ status: "DRAFT" })}
+                count={summary.draft}
+                title={`${summary.draft} 家草稿公司`}
+                hint="核对管理员邀请与启用条件"
+                none="没有待开通的草稿公司"
+              />
+              <ActionItem
+                href={tenantsHref({ status: "SUSPENDED" })}
+                count={summary.suspended}
+                title={`${summary.suspended} 家暂停公司`}
+                hint="查看公司日志与暂停原因"
+                none="没有暂停的公司"
+              />
+            </section>
+          )}
+          <section className={styles.actions} aria-label="运行服务">
             <div>
-              <h2>待处理事项</h2>
-              <p>
-                按公司当前状态继续开通或处理暂停；业务表发布由公司管理员完成。
-              </p>
+              <h2>运行状态</h2>
+              <Link href="/platform/settings">系统设置</Link>
             </div>
-            <ActionItem
-              href="/platform/tenants?status=DRAFT"
-              count={summary.draft}
-              title={`${summary.draft} 家草稿公司`}
-              hint="核对管理员邀请与启用条件"
-              none="没有待开通的草稿公司"
-            />
-            <ActionItem
-              href="/platform/tenants?status=SUSPENDED"
-              count={summary.suspended}
-              title={`${summary.suspended} 家暂停公司`}
-              hint="查看公司日志与暂停原因"
-              none="没有暂停的公司"
-            />
-            <Link href="/platform/audit">
-              <strong>最近一次变更</strong>
-              <span>{latestChangeText(latestChange)} →</span>
-            </Link>
+            {services?.length ? (
+              services.map((service) => (
+                <div key={service.key}>
+                  <div>
+                    {service.label}
+                    {service.status === "ACTION_REQUIRED" && (
+                      <span className={styles.serviceIssue}>
+                        {service.detail}
+                      </span>
+                    )}
+                  </div>
+                  <StatusTag
+                    tone={
+                      service.status === "ACTION_REQUIRED"
+                        ? "warning"
+                        : service.status === "READY"
+                          ? "success"
+                          : "neutral"
+                    }
+                  >
+                    {service.status === "DEVELOPMENT"
+                      ? "开发模式"
+                      : service.status === "ACTION_REQUIRED"
+                        ? "需处理"
+                        : service.key === "database" || service.key === "redis"
+                          ? "已就绪"
+                          : "已配置"}
+                  </StatusTag>
+                </div>
+              ))
+            ) : (
+              <p>暂时无法读取服务状态</p>
+            )}
           </section>
-          <RecentTenants tenants={tenants} />
-        </>
-      )}
+          <section className={styles.actions} aria-label="近期变更">
+            <div>
+              <h2>近期变更</h2>
+              <Link href="/platform/audit">日志中心</Link>
+            </div>
+            <Link href="/platform/audit">
+              <strong className={styles.srOnly}>最近一次变更</strong>
+              <span>{latestChangeText(latestChange)}</span>
+            </Link>
+            {earlierChanges.map((item) => (
+              <p key={item.id}>{latestChangeText(item)}</p>
+            ))}
+          </section>
+        </aside>
+      </div>
     </>
   );
 }
@@ -134,7 +198,7 @@ function ActionItem({
   return (
     <Link href={href}>
       <strong>{title}</strong>
-      <span>{hint} →</span>
+      <span>{hint}</span>
     </Link>
   );
 }
@@ -163,26 +227,36 @@ function formatWhen(value: string) {
 }
 
 function Kpi({
-  label,
+  status,
   value,
   hint,
   tone,
 }: {
-  label: string;
+  status?: TenantStatus;
   value: number;
   hint: string;
-  tone?: "success" | "warning" | "danger";
+  tone?: "success" | "warning";
 }) {
-  return (
-    <article
-      className={`${styles.kpi} ${tone ? styles[`kpi${capitalize(tone)}`] : ""}`}
-    >
-      <div className={styles.kpiLabel}>{label}</div>
+  const content = (
+    <>
+      <div className={styles.kpiLabel}>
+        {status ? tenantStatusText(status) : "公司总数"}
+        {value > 0 && <ArrowRightOutlined aria-hidden />}
+      </div>
       <div className={styles.kpiValue} data-numeric>
-        {value}
+        {value} <span>家</span>
       </div>
       <div className={styles.kpiHint}>{hint}</div>
-    </article>
+    </>
+  );
+  if (!value) return <div className={styles.kpi}>{content}</div>;
+  return (
+    <Link
+      href={tenantsHref({ status })}
+      className={`${styles.kpi} ${tone ? styles[`kpi${capitalize(tone)}`] : ""}`}
+    >
+      {content}
+    </Link>
   );
 }
 
@@ -193,12 +267,13 @@ function capitalize(value: string) {
 function RecentTenants({ tenants }: { tenants: PlatformTenantPage }) {
   const router = useRouter();
   const rows = tenants.items.slice(0, 8);
+  const detailHref = (id: string) => `/platform/tenants/${id}?from=overview`;
 
   return (
-    <DataPanel ariaLabel="最近开通的公司" className={styles.section}>
+    <DataPanel ariaLabel="最近创建的公司" className={styles.section}>
       <div className={styles.sectionHeading}>
         <div>
-          <h2>最近开通的公司</h2>
+          <h2>最近创建的公司</h2>
           <p>按创建时间排列，最多显示 8 家</p>
         </div>
         <Link href="/platform/tenants">查看全部</Link>
@@ -209,7 +284,7 @@ function RecentTenants({ tenants }: { tenants: PlatformTenantPage }) {
             <tr>
               <th>公司</th>
               <th>状态</th>
-              <th>活跃管理员</th>
+              <th>在职管理员</th>
               <th>下一步</th>
             </tr>
           </thead>
@@ -217,11 +292,11 @@ function RecentTenants({ tenants }: { tenants: PlatformTenantPage }) {
             {rows.map((tenant) => (
               <tr
                 key={tenant.id}
-                onClick={() => router.push(`/platform/tenants/${tenant.id}`)}
+                onClick={() => router.push(detailHref(tenant.id))}
               >
                 <td>
                   <Link
-                    href={`/platform/tenants/${tenant.id}`}
+                    href={detailHref(tenant.id)}
                     className={styles.nameLink}
                     onClick={(event) => event.stopPropagation()}
                   >

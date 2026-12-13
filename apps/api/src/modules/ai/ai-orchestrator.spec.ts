@@ -1,3 +1,4 @@
+import { ReadableStream } from 'node:stream/web';
 import type { AiLedgerService } from './governance/ai-ledger.service';
 import { ApiException } from '../../common/errors/api.exception';
 import { randomUUID } from 'node:crypto';
@@ -85,18 +86,24 @@ function providerWith(
     | ((
         signal: AbortSignal,
         tools: AiProviderTool[],
-      ) => AsyncIterable<AiProviderEvent>),
+      ) =>
+        | Iterable<AiProviderEvent>
+        | AsyncIterable<AiProviderEvent>
+        | Promise<void>),
 ): AiProvider {
   return {
     providerKey: 'fake',
     modelKey: 'fake-model',
-    streamTurn(input) {
-      if (typeof events === 'function') {
-        return events(input.abortSignal, input.tools);
+    async *streamTurn(input) {
+      const source =
+        typeof events === 'function'
+          ? events(input.abortSignal, input.tools)
+          : events;
+      if (source instanceof Promise) {
+        await source;
+        return;
       }
-      return (async function* () {
-        yield* events;
-      })();
+      yield* source;
     },
   };
 }
@@ -212,7 +219,7 @@ describe('AiOrchestrator proposal candidate lifecycle', () => {
         knownTarget,
       ).streamTurn(context, { content: 'note' }, abort.signal),
     );
-    expect(proposals.completeWithBatch).not.toHaveBeenCalled();
+    expect(proposals.completeWithBatch.mock.calls).toHaveLength(0);
     expect(events.map((event) => event.event)).not.toContain('proposal.ready');
   });
 
@@ -223,15 +230,16 @@ describe('AiOrchestrator proposal candidate lifecycle', () => {
     let assistantStatus = 'GENERATING';
     let operationStatus = 'PROPOSED';
     conversations.finalizeAssistant.mockImplementation(
-      async (_context, _turnId, outcome) => {
+      (_context, _turnId, outcome) => {
         assistantStatus = outcome.status;
+        return Promise.resolve();
       },
     );
     proposals.completeWithBatch.mockImplementation(() => {
       assistantStatus = 'COMPLETED';
       operationStatus = 'PROPOSED';
       const committed = Promise.resolve({ items: [proposal] });
-      committed.then(() => abort.abort());
+      void committed.then(() => abort.abort());
       return committed;
     });
     const provider = providerWith(async function* (_signal, tools) {
@@ -253,8 +261,8 @@ describe('AiOrchestrator proposal candidate lifecycle', () => {
     expect(events.map((event) => event.event)).not.toContain('proposal.ready');
     expect(events.map((event) => event.event)).toContain('turn.completed');
     expect(events.map((event) => event.event)).not.toContain('turn.cancelled');
-    expect(conversations.finalizeAssistant).not.toHaveBeenCalled();
-    expect(proposals.completeWithBatch).toHaveBeenCalledTimes(1);
+    expect(conversations.finalizeAssistant.mock.calls).toHaveLength(0);
+    expect(proposals.completeWithBatch.mock.calls).toHaveLength(1);
     expect(assistantStatus).toBe('COMPLETED');
     expect(operationStatus).toBe('PROPOSED');
   });
@@ -292,11 +300,11 @@ describe('AiOrchestrator proposal candidate lifecycle', () => {
       expect(events.map((event) => event.event)).not.toContain(
         'proposal.ready',
       );
-      expect(conversations.finalizeAssistant).toHaveBeenCalledWith(
+      expect(conversations.finalizeAssistant.mock.calls).toContainEqual([
         context,
         begun.turnId,
         expect.objectContaining({ status: 'FAILED' }),
-      );
+      ]);
     } finally {
       if (previous === undefined) delete process.env.AI_TIMEOUT_MS;
       else process.env.AI_TIMEOUT_MS = previous;
@@ -324,7 +332,7 @@ describe('AiOrchestrator proposal candidate lifecycle', () => {
         knownTarget,
       ).streamTurn(context, { content: 'note' }, new AbortController().signal),
     );
-    expect(proposals.completeWithBatch).toHaveBeenCalledWith(
+    expect(proposals.completeWithBatch.mock.calls).toContainEqual([
       context,
       begun.turnId,
       [candidate],
@@ -332,8 +340,8 @@ describe('AiOrchestrator proposal candidate lifecycle', () => {
       expect.objectContaining({ status: 'COMPLETED' }),
       expect.any(Function),
       undefined,
-    );
-    expect(conversations.finalizeAssistant).not.toHaveBeenCalled();
+    ]);
+    expect(conversations.finalizeAssistant.mock.calls).toHaveLength(0);
     expect(events.filter((event) => event.event === 'proposal.ready')).toEqual([
       {
         event: 'proposal.ready',
@@ -379,7 +387,7 @@ describe('AiOrchestrator proposal candidate lifecycle', () => {
       const conversations = conversationMock();
       const proposals = proposalMock();
       const items = Array.from({ length: 20 }, () => ({ id: randomUUID() }));
-      const query = searchTool(async () => ({ items, total }));
+      const query = searchTool(() => Promise.resolve({ items, total }));
       const claim = '已生成 20 项提议';
       const provider = providerWith(async function* (_signal, tools) {
         await tools
@@ -420,20 +428,20 @@ describe('AiOrchestrator proposal candidate lifecycle', () => {
         });
       } else {
         const content = `共找到 ${total} 条，单次最多处理 20 条，请缩小范围后再试。`;
-        expect(proposals.completeWithBatch).not.toHaveBeenCalled();
+        expect(proposals.completeWithBatch.mock.calls).toHaveLength(0);
         expect(JSON.stringify(events)).not.toContain(claim);
         expect(events).toContainEqual({
           event: 'assistant.delta',
           data: { text: content },
         });
-        expect(conversations.finalizeAssistant).toHaveBeenCalledWith(
+        expect(conversations.finalizeAssistant.mock.calls).toContainEqual([
           context,
           begun.turnId,
           expect.objectContaining({
             status: 'COMPLETED',
             content,
           }),
-        );
+        ]);
       }
     },
   );
@@ -459,7 +467,7 @@ describe('AiOrchestrator proposal candidate lifecycle', () => {
       const conversations = conversationMock();
       const proposals = proposalMock();
       const items = Array.from({ length: 20 }, () => ({ id: randomUUID() }));
-      const query = searchTool(async () => ({ items, total }));
+      const query = searchTool(() => Promise.resolve({ items, total }));
       const provider = providerWith(async function* (_signal, tools) {
         await tools
           .find((tool) => tool.name === 'search_records')!
@@ -496,13 +504,13 @@ describe('AiOrchestrator proposal candidate lifecycle', () => {
         event: 'assistant.delta',
         data: { text: content },
       });
-      expect(conversations.finalizeAssistant).toHaveBeenCalledWith(
+      expect(conversations.finalizeAssistant.mock.calls).toContainEqual([
         context,
         begun.turnId,
         expect.objectContaining({ content, status: 'COMPLETED' }),
-      );
+      ]);
       expect(events.map((e) => e.event)).not.toContain('proposal.ready');
-      expect(proposals.completeWithBatch).not.toHaveBeenCalled();
+      expect(proposals.completeWithBatch.mock.calls).toHaveLength(0);
     },
   );
   it('rejects a proposal about a visible but unseen target', async () => {
@@ -523,7 +531,7 @@ describe('AiOrchestrator proposal candidate lifecycle', () => {
     expect((await collect(stream)).map((e) => e.event)).not.toContain(
       'proposal.ready',
     );
-    expect(proposals.completeWithBatch).not.toHaveBeenCalled();
+    expect(proposals.completeWithBatch.mock.calls).toHaveLength(0);
   });
   it('rejects a target proposed before the matching read, even if read later in the turn', async () => {
     const proposals = proposalMock();
@@ -536,10 +544,12 @@ describe('AiOrchestrator proposal candidate lifecycle', () => {
         .execute({ objectCode: candidate.objectCode }, 'lookup');
       yield { type: 'COMPLETED' };
     });
-    const query = searchTool(async () => ({
-      items: [{ id: candidate.recordId }],
-      total: 1,
-    }));
+    const query = searchTool(() =>
+      Promise.resolve({
+        items: [{ id: candidate.recordId }],
+        total: 1,
+      }),
+    );
     const stream = await new AiOrchestrator(
       ledger,
       conversationMock(),
@@ -550,7 +560,7 @@ describe('AiOrchestrator proposal candidate lifecycle', () => {
     expect((await collect(stream)).map((e) => e.event)).not.toContain(
       'proposal.ready',
     );
-    expect(proposals.completeWithBatch).not.toHaveBeenCalled();
+    expect(proposals.completeWithBatch.mock.calls).toHaveLength(0);
   });
   it('invalidates the first candidate when a second provider call has invalid override arguments', async () => {
     const conversations = conversationMock();
@@ -584,13 +594,13 @@ describe('AiOrchestrator proposal candidate lifecycle', () => {
         knownTarget,
       ).streamTurn(context, { content: 'note' }, new AbortController().signal),
     );
-    expect(proposals.completeWithBatch).not.toHaveBeenCalled();
+    expect(proposals.completeWithBatch.mock.calls).toHaveLength(0);
     expect(events.map((event) => event.event)).not.toContain('proposal.ready');
   });
   it('rejects actor overrides at the provider schema without persisting a proposal', async () => {
     const conversations = conversationMock();
     const proposals = proposalMock();
-    const provider = providerWith(async function* (_signal, tools) {
+    const provider = providerWith(function* (_signal, tools) {
       const write = tools.find((tool) => tool.name === 'propose_change')!;
       expect(
         write.inputSchema.safeParse({ ...candidate, tenantId: 'attacker' })
@@ -608,7 +618,7 @@ describe('AiOrchestrator proposal candidate lifecycle', () => {
         knownTarget,
       ).streamTurn(context, { content: 'note' }, new AbortController().signal),
     );
-    expect(proposals.completeWithBatch).not.toHaveBeenCalled();
+    expect(proposals.completeWithBatch.mock.calls).toHaveLength(0);
     expect(events.map((event) => event.event)).not.toContain('proposal.ready');
   });
   it('discards a candidate if the provider fails after calling the tool', async () => {
@@ -630,7 +640,7 @@ describe('AiOrchestrator proposal candidate lifecycle', () => {
         knownTarget,
       ).streamTurn(context, { content: 'note' }, new AbortController().signal),
     );
-    expect(proposals.completeWithBatch).not.toHaveBeenCalled();
+    expect(proposals.completeWithBatch.mock.calls).toHaveLength(0);
     expect(events.map((event) => event.event)).not.toContain('proposal.ready');
   });
   it('fails separately when proposal persistence rejects without emitting ready or completing the turn', async () => {
@@ -655,11 +665,11 @@ describe('AiOrchestrator proposal candidate lifecycle', () => {
         knownTarget,
       ).streamTurn(context, { content: 'note' }, new AbortController().signal),
     );
-    expect(conversations.finalizeAssistant).toHaveBeenCalledWith(
+    expect(conversations.finalizeAssistant.mock.calls).toContainEqual([
       context,
       begun.turnId,
       expect.objectContaining({ status: 'FAILED' }),
-    );
+    ]);
     expect(events.map((event) => event.event)).not.toContain('proposal.ready');
     expect(events.map((event) => event.event)).not.toContain('turn.completed');
     expect(JSON.stringify(events)).not.toContain('raw database details');
@@ -706,7 +716,7 @@ describe('AiOrchestrator.streamTurn', () => {
       { text: '合计 ' },
       { text: '255000 元' },
     ]);
-    expect(conversations.finalizeAssistant).toHaveBeenCalledWith(
+    expect(conversations.finalizeAssistant.mock.calls).toContainEqual([
       context,
       begun.turnId,
       expect.objectContaining({
@@ -715,7 +725,7 @@ describe('AiOrchestrator.streamTurn', () => {
           expect.objectContaining({ callId: 'earlier-tool', status: 'FAILED' }),
         ],
       }),
-    );
+    ]);
   });
 
   it('emits and persists an SDK input failure even when the domain wrapper never ran', async () => {
@@ -751,31 +761,32 @@ describe('AiOrchestrator.streamTurn', () => {
         status: 'FAILED',
         errorCode: 'INVALID_TOOL_ARGUMENT',
         durationMs: 4,
-      }),
+      }) as jest.AsymmetricMatcher,
     });
-    expect(conversations.finalizeAssistant).toHaveBeenCalledWith(
+    expect(conversations.finalizeAssistant.mock.calls).toContainEqual([
       context,
       begun.turnId,
       expect.objectContaining({
         status: 'COMPLETED',
         toolSummary: [expect.objectContaining({ status: 'FAILED' })],
       }),
-    );
+    ]);
   });
 
   it('calls beginTurn first, then streams public events, then finalizes in a separate call', async () => {
     const conversations = conversationMock();
     const order: string[] = [];
-    conversations.beginTurn.mockImplementation(async () => {
+    conversations.beginTurn.mockImplementation(() => {
       order.push('beginTurn');
-      return begun;
+      return Promise.resolve(begun);
     });
-    conversations.finalizeAssistant.mockImplementation(async () => {
+    conversations.finalizeAssistant.mockImplementation(() => {
       order.push('finalizeAssistant');
+      return Promise.resolve();
     });
-    const provider = providerWith(async function* () {
+    const provider = providerWith(function* () {
       order.push('provider');
-      expect(conversations.finalizeAssistant).not.toHaveBeenCalled();
+      expect(conversations.finalizeAssistant.mock.calls).toHaveLength(0);
       yield { type: 'TEXT_DELTA', text: '测试回答' };
       yield { type: 'USAGE', inputTokens: 3, outputTokens: 2 };
       yield { type: 'COMPLETED' };
@@ -793,7 +804,7 @@ describe('AiOrchestrator.streamTurn', () => {
         new AbortController().signal,
       ),
     );
-    expect(conversations.beginTurn).toHaveBeenCalledTimes(1);
+    expect(conversations.beginTurn.mock.calls).toHaveLength(1);
     expect(conversations.beginTurn.mock.invocationCallOrder[0]).toBeLessThan(
       conversations.finalizeAssistant.mock.invocationCallOrder[0],
     );
@@ -813,11 +824,11 @@ describe('AiOrchestrator.streamTurn', () => {
       data: {
         turnId: 'turn-1',
         messageId: 'asst-msg',
-        durationMs: expect.any(Number),
+        durationMs: expect.any(Number) as jest.AsymmetricMatcher,
       },
     });
     expect(JSON.stringify(events)).not.toContain('must-not-leak');
-    expect(conversations.finalizeAssistant).toHaveBeenCalledWith(
+    expect(conversations.finalizeAssistant.mock.calls).toContainEqual([
       context,
       'turn-1',
       expect.objectContaining({
@@ -827,18 +838,18 @@ describe('AiOrchestrator.streamTurn', () => {
           inputTokens: 3,
           outputTokens: 2,
           toolCalls: 0,
-          latencyMs: expect.any(Number),
-        }),
+          latencyMs: expect.any(Number) as jest.AsymmetricMatcher,
+        }) as jest.AsymmetricMatcher,
         toolSummary: [],
         sourceSummary: [],
         providerKey: 'fake',
         modelKey: 'fake-model',
       }),
-    );
-    expect(conversations.contextMessages).toHaveBeenCalledWith(
+    ]);
+    expect(conversations.contextMessages.mock.calls).toContainEqual([
       context,
       'conv-1',
-    );
+    ]);
     expect(AI_SYSTEM_PROMPT).toMatch(/untrusted business content/i);
     expect(AI_SYSTEM_PROMPT).toMatch(/provided read tools/);
     expect(AI_SYSTEM_PROMPT).toMatch(/may be incomplete/);
@@ -854,12 +865,12 @@ describe('AiOrchestrator.streamTurn', () => {
   it('persists official openai providerKey when the adapter has no compatible baseURL', async () => {
     const conversations = conversationMock();
     const provider: AiProvider = {
+      ...providerWith([
+        { type: 'TEXT_DELTA', text: '官方路径' },
+        { type: 'COMPLETED' },
+      ]),
       providerKey: 'openai',
       modelKey: 'gpt-4.1-mini',
-      async *streamTurn() {
-        yield { type: 'TEXT_DELTA', text: '官方路径' };
-        yield { type: 'COMPLETED' };
-      },
     };
     const orchestrator = new AiOrchestrator(
       ledger,
@@ -874,14 +885,14 @@ describe('AiOrchestrator.streamTurn', () => {
         new AbortController().signal,
       ),
     );
-    expect(conversations.finalizeAssistant).toHaveBeenCalledWith(
+    expect(conversations.finalizeAssistant.mock.calls).toContainEqual([
       context,
       'turn-1',
       expect.objectContaining({
         providerKey: 'openai',
         modelKey: 'gpt-4.1-mini',
       }),
-    );
+    ]);
     expect(JSON.stringify(events)).not.toContain('providerKey');
     expect(JSON.stringify(events)).not.toContain('gpt-4.1-mini');
   });
@@ -889,12 +900,12 @@ describe('AiOrchestrator.streamTurn', () => {
   it('persists openai-compatible providerKey for a compatible endpoint without leaking the URL', async () => {
     const conversations = conversationMock();
     const provider: AiProvider = {
+      ...providerWith([
+        { type: 'TEXT_DELTA', text: '兼容路径' },
+        { type: 'COMPLETED' },
+      ]),
       providerKey: 'openai-compatible',
       modelKey: 'deepseek-flash',
-      async *streamTurn() {
-        yield { type: 'TEXT_DELTA', text: '兼容路径' };
-        yield { type: 'COMPLETED' };
-      },
     };
     const orchestrator = new AiOrchestrator(
       ledger,
@@ -909,14 +920,14 @@ describe('AiOrchestrator.streamTurn', () => {
         new AbortController().signal,
       ),
     );
-    expect(conversations.finalizeAssistant).toHaveBeenCalledWith(
+    expect(conversations.finalizeAssistant.mock.calls).toContainEqual([
       context,
       'turn-1',
       expect.objectContaining({
         providerKey: 'openai-compatible',
         modelKey: 'deepseek-flash',
       }),
-    );
+    ]);
     const serialized = JSON.stringify(events);
     expect(serialized).not.toContain('openai-compatible');
     expect(serialized).not.toContain('deepseek-flash');
@@ -927,7 +938,7 @@ describe('AiOrchestrator.streamTurn', () => {
   it('persists CANCELLED with partial text on abort', async () => {
     const conversations = conversationMock();
     const abort = new AbortController();
-    const provider = providerWith(async function* (signal) {
+    const provider = providerWith(function* (signal) {
       yield { type: 'TEXT_DELTA', text: '半' };
       abort.abort();
       if (signal.aborted) return;
@@ -942,18 +953,18 @@ describe('AiOrchestrator.streamTurn', () => {
     const events = await collect(
       await orchestrator.streamTurn(context, { content: '停' }, abort.signal),
     );
-    expect(conversations.finalizeAssistant).toHaveBeenCalledWith(
+    expect(conversations.finalizeAssistant.mock.calls).toContainEqual([
       context,
       'turn-1',
       expect.objectContaining({ status: 'CANCELLED', content: '半' }),
-    );
+    ]);
     expect(events.map((event) => event.event)).toContain('turn.cancelled');
     expect(events.find((event) => event.event === 'turn.cancelled')).toEqual({
       event: 'turn.cancelled',
       data: {
         turnId: 'turn-1',
         messageId: 'asst-msg',
-        durationMs: expect.any(Number),
+        durationMs: expect.any(Number) as jest.AsymmetricMatcher,
       },
     });
   });
@@ -976,21 +987,21 @@ describe('AiOrchestrator.streamTurn', () => {
         new AbortController().signal,
       ),
     );
-    expect(conversations.finalizeAssistant).toHaveBeenCalledWith(
+    expect(conversations.finalizeAssistant.mock.calls).toContainEqual([
       context,
       'turn-1',
       expect.objectContaining({
         status: 'FAILED',
         errorCode: 'AI_PROVIDER_TIMEOUT',
       }),
-    );
+    ]);
     expect(events.find((event) => event.event === 'turn.failed')).toEqual({
       event: 'turn.failed',
       data: {
         turnId: 'turn-1',
         code: 'AI_PROVIDER_TIMEOUT',
         messageId: 'asst-msg',
-        durationMs: expect.any(Number),
+        durationMs: expect.any(Number) as jest.AsymmetricMatcher,
       },
     });
     expect(JSON.stringify(events)).not.toMatch(/ECONNRESET|sk-|stack/i);
@@ -1000,19 +1011,14 @@ describe('AiOrchestrator.streamTurn', () => {
     const previous = process.env.AI_TIMEOUT_MS;
     process.env.AI_TIMEOUT_MS = '20';
     const conversations = conversationMock();
-    const provider = providerWith((signal) => {
-      return {
-        async *[Symbol.asyncIterator]() {
-          await new Promise<void>((resolve) => {
-            if (signal.aborted) {
-              resolve();
-              return;
-            }
+    const provider = providerWith(
+      (signal) =>
+        new Promise<void>((resolve) => {
+          if (signal.aborted) resolve();
+          else
             signal.addEventListener('abort', () => resolve(), { once: true });
-          });
-        },
-      };
-    });
+        }),
+    );
     const orchestrator = new AiOrchestrator(
       ledger,
       conversations,
@@ -1027,21 +1033,21 @@ describe('AiOrchestrator.streamTurn', () => {
           new AbortController().signal,
         ),
       );
-      expect(conversations.finalizeAssistant).toHaveBeenCalledWith(
+      expect(conversations.finalizeAssistant.mock.calls).toContainEqual([
         context,
         'turn-1',
         expect.objectContaining({
           status: 'FAILED',
           errorCode: 'AI_PROVIDER_TIMEOUT',
         }),
-      );
+      ]);
       expect(events.find((event) => event.event === 'turn.failed')).toEqual({
         event: 'turn.failed',
         data: {
           turnId: 'turn-1',
           code: 'AI_PROVIDER_TIMEOUT',
           messageId: 'asst-msg',
-          durationMs: expect.any(Number),
+          durationMs: expect.any(Number) as jest.AsymmetricMatcher,
         },
       });
       expect(events.map((event) => event.event)).not.toContain(
@@ -1072,21 +1078,21 @@ describe('AiOrchestrator.streamTurn', () => {
         new AbortController().signal,
       ),
     );
-    expect(conversations.finalizeAssistant).toHaveBeenCalledWith(
+    expect(conversations.finalizeAssistant.mock.calls).toContainEqual([
       context,
       'turn-1',
       expect.objectContaining({
         status: 'FAILED',
         errorCode: 'AI_TURN_FAILED',
       }),
-    );
+    ]);
     expect(events.find((event) => event.event === 'turn.failed')).toEqual({
       event: 'turn.failed',
       data: {
         turnId: 'turn-1',
         code: 'AI_TURN_FAILED',
         messageId: 'asst-msg',
-        durationMs: expect.any(Number),
+        durationMs: expect.any(Number) as jest.AsymmetricMatcher,
       },
     });
     expect(JSON.stringify(events)).not.toMatch(/db unavailable|stack/i);
@@ -1100,7 +1106,7 @@ describe('AiOrchestrator.streamTurn', () => {
         callId: 'call-1',
         toolName: 'search_records',
       };
-      await tools[0]!.execute({ objectCode: 'leads', limit: 20 }, 'call-1');
+      await tools[0].execute({ objectCode: 'leads', limit: 20 }, 'call-1');
       yield { type: 'TEXT_DELTA', text: '有 1 条线索' };
       yield { type: 'USAGE', inputTokens: 4, outputTokens: 6 };
       yield { type: 'COMPLETED' };
@@ -1110,16 +1116,18 @@ describe('AiOrchestrator.streamTurn', () => {
       conversations,
       provider,
       registryWith([
-        searchTool(async () => ({
-          items: [
-            {
-              id: 'rec-1',
-              title: '自己的线索',
-              values: { name: '自己的线索', secret: '内部备注' },
-            },
-          ],
-          total: 1,
-        })),
+        searchTool(() =>
+          Promise.resolve({
+            items: [
+              {
+                id: 'rec-1',
+                title: '自己的线索',
+                values: { name: '自己的线索', secret: '内部备注' },
+              },
+            ],
+            total: 1,
+          }),
+        ),
       ]),
     );
     const events = await collect(
@@ -1153,17 +1161,19 @@ describe('AiOrchestrator.streamTurn', () => {
       toolName: 'search_records',
       displayName: '查询leads记录',
       status: 'RUNNING',
-      startedAt: expect.any(String),
+      startedAt: expect.any(String) as jest.AsymmetricMatcher,
     });
     expect(JSON.stringify(events)).not.toContain('内部备注');
     expect(JSON.stringify(events)).not.toContain('"values"');
-    expect(conversations.finalizeAssistant).toHaveBeenCalledWith(
+    expect(conversations.finalizeAssistant.mock.calls).toContainEqual([
       context,
       'turn-1',
       expect.objectContaining({
         status: 'COMPLETED',
         content: '有 1 条线索',
-        usage: expect.objectContaining({ toolCalls: 1 }),
+        usage: expect.objectContaining({
+          toolCalls: 1,
+        }) as jest.AsymmetricMatcher,
         toolSummary: [
           expect.objectContaining({
             callId: 'call-1',
@@ -1179,13 +1189,13 @@ describe('AiOrchestrator.streamTurn', () => {
           }),
         ],
       }),
-    );
+    ]);
   });
 
   it('still answers after a partial tool failure and records the failed summary', async () => {
     const conversations = conversationMock();
     const provider = providerWith(async function* (_signal, tools) {
-      const result = await tools[0]!.execute(
+      const result = await tools[0].execute(
         { objectCode: 'leads' },
         'call-fail',
       );
@@ -1197,11 +1207,7 @@ describe('AiOrchestrator.streamTurn', () => {
       ledger,
       conversations,
       provider,
-      registryWith([
-        searchTool(async () => {
-          throw new Error('db down');
-        }),
-      ]),
+      registryWith([searchTool(() => Promise.reject(new Error('db down')))]),
     );
     const events = await collect(
       await orchestrator.streamTurn(
@@ -1213,7 +1219,7 @@ describe('AiOrchestrator.streamTurn', () => {
     expect(events.map((event) => event.event)).toContain('tool.failed');
     expect(events.map((event) => event.event)).toContain('turn.completed');
     expect(JSON.stringify(events)).not.toContain('db down');
-    expect(conversations.finalizeAssistant).toHaveBeenCalledWith(
+    expect(conversations.finalizeAssistant.mock.calls).toContainEqual([
       context,
       'turn-1',
       expect.objectContaining({
@@ -1222,7 +1228,7 @@ describe('AiOrchestrator.streamTurn', () => {
           expect.objectContaining({ status: 'FAILED', callId: 'call-fail' }),
         ],
       }),
-    );
+    ]);
   });
 
   it('permits a seventh sequential tool without sending raw results', async () => {
@@ -1231,7 +1237,7 @@ describe('AiOrchestrator.streamTurn', () => {
     const provider = providerWith(async function* (_signal, tools) {
       for (let index = 0; index < 7; index += 1) {
         results.push(
-          await tools[0]!.execute({ objectCode: 'leads' }, `seq-${index}`),
+          await tools[0].execute({ objectCode: 'leads' }, `seq-${index}`),
         );
       }
       yield { type: 'TEXT_DELTA', text: '已完成查询。' };
@@ -1242,9 +1248,11 @@ describe('AiOrchestrator.streamTurn', () => {
       conversations,
       provider,
       registryWith([
-        searchTool(async () => ({
-          items: [{ id: '1', values: { secret: 'x' } }],
-        })),
+        searchTool(() =>
+          Promise.resolve({
+            items: [{ id: '1', values: { secret: 'x' } }],
+          }),
+        ),
       ]),
     );
     const events = await collect(
@@ -1269,10 +1277,10 @@ describe('AiOrchestrator.streamTurn', () => {
     const conversations = conversationMock();
     const provider = providerWith(async function* (_signal, tools) {
       const settled = await Promise.all([
-        tools[0]!.execute({ objectCode: 'leads' }, 'p1'),
-        tools[0]!.execute({ objectCode: 'leads' }, 'p2'),
-        tools[0]!.execute({ objectCode: 'leads' }, 'p3'),
-        tools[0]!.execute({ objectCode: 'leads' }, 'p4'),
+        tools[0].execute({ objectCode: 'leads' }, 'p1'),
+        tools[0].execute({ objectCode: 'leads' }, 'p2'),
+        tools[0].execute({ objectCode: 'leads' }, 'p3'),
+        tools[0].execute({ objectCode: 'leads' }, 'p4'),
       ]);
       expect(
         settled.filter(
@@ -1320,7 +1328,7 @@ describe('AiOrchestrator.streamTurn', () => {
     });
     const seen: string[] = [];
     const provider = providerWith(async function* (_signal, tools) {
-      const pending = tools[0]!.execute({ objectCode: 'leads' }, 'live-1');
+      const pending = tools[0].execute({ objectCode: 'leads' }, 'live-1');
       await new Promise((resolve) => setImmediate(resolve));
       resolveDomain({ items: [{ id: '1', title: '自己的线索' }], total: 1 });
       await pending;
@@ -1361,8 +1369,8 @@ describe('AiOrchestrator.streamTurn', () => {
       resolveDomain = resolve;
     });
     const execute = jest.fn(() => domain);
-    const provider = providerWith(async function* (signal, tools) {
-      const hanging = tools[0]!.execute({ objectCode: 'leads' }, 'hang-1');
+    const provider = providerWith(async (signal, tools) => {
+      const hanging = tools[0].execute({ objectCode: 'leads' }, 'hang-1');
       await new Promise<void>((resolve) => {
         if (signal.aborted) {
           resolve();
@@ -1386,21 +1394,21 @@ describe('AiOrchestrator.streamTurn', () => {
           new AbortController().signal,
         ),
       );
-      expect(conversations.finalizeAssistant).toHaveBeenCalledWith(
+      expect(conversations.finalizeAssistant.mock.calls).toContainEqual([
         context,
         'turn-1',
         expect.objectContaining({
           status: 'FAILED',
           errorCode: 'AI_PROVIDER_TIMEOUT',
         }),
-      );
+      ]);
       expect(events.find((event) => event.event === 'turn.failed')).toEqual({
         event: 'turn.failed',
         data: {
           turnId: 'turn-1',
           code: 'AI_PROVIDER_TIMEOUT',
           messageId: 'asst-msg',
-          durationMs: expect.any(Number),
+          durationMs: expect.any(Number) as jest.AsymmetricMatcher,
         },
       });
       expect(events.map((event) => event.event)).toContain('tool.started');
@@ -1421,11 +1429,11 @@ describe('AiOrchestrator.streamTurn', () => {
   it('does not start new tools after abort', async () => {
     const conversations = conversationMock();
     const abort = new AbortController();
-    const execute = jest.fn(async () => ({ items: [] }));
+    const execute = jest.fn(() => Promise.resolve({ items: [] }));
     const provider = providerWith(async function* (signal, tools) {
       yield { type: 'TEXT_DELTA', text: '半' };
       abort.abort();
-      await tools[0]!.execute({ objectCode: 'leads' }, 'after-abort');
+      await tools[0].execute({ objectCode: 'leads' }, 'after-abort');
       if (signal.aborted) return;
       yield { type: 'COMPLETED' };
     });
@@ -1440,23 +1448,23 @@ describe('AiOrchestrator.streamTurn', () => {
     );
     expect(execute).not.toHaveBeenCalled();
     expect(events.map((event) => event.event)).not.toContain('tool.started');
-    expect(conversations.finalizeAssistant).toHaveBeenCalledWith(
+    expect(conversations.finalizeAssistant.mock.calls).toContainEqual([
       context,
       'turn-1',
       expect.objectContaining({ status: 'CANCELLED', content: '半' }),
-    );
+    ]);
   });
 
   it('keeps a valid in-flight tool after an unmatched tool.failed from invalid args', async () => {
     const conversations = conversationMock();
     const abort = new AbortController();
     const hanging = new Promise(() => undefined);
-    const provider = providerWith(async function* (signal, tools) {
-      await tools[0]!.execute(
+    const provider = providerWith(async (signal, tools) => {
+      await tools[0].execute(
         { objectCode: 'leads', tenantId: 'other-tenant' },
         'invalid-call',
       );
-      const pending = tools[0]!.execute({ objectCode: 'leads' }, 'valid-call');
+      const pending = tools[0].execute({ objectCode: 'leads' }, 'valid-call');
       await new Promise((resolve) => setImmediate(resolve));
       abort.abort();
       await new Promise<void>((resolve) => {
@@ -1539,8 +1547,8 @@ describe('AiOrchestrator.streamTurn', () => {
     const conversations = conversationMock();
     const abort = new AbortController();
     const hanging = new Promise(() => undefined);
-    const provider = providerWith(async function* (signal, tools) {
-      const pending = tools[0]!.execute({ objectCode: 'leads' }, 'late-fail');
+    const provider = providerWith(async (signal, tools) => {
+      const pending = tools[0].execute({ objectCode: 'leads' }, 'late-fail');
       await new Promise((resolve) => setImmediate(resolve));
       abort.abort();
       await new Promise<void>((resolve) => {
@@ -1600,11 +1608,11 @@ describe('AiOrchestrator.streamTurn', () => {
     const conversations = conversationMock();
     const abort = new AbortController();
     const hanging = new Promise(() => undefined);
-    const provider = providerWith(async function* (signal, tools) {
+    const provider = providerWith(async (signal, tools) => {
       const pending = Promise.all([
-        tools[0]!.execute({ objectCode: 'leads' }, 'p1'),
-        tools[0]!.execute({ objectCode: 'leads' }, 'p2'),
-        tools[0]!.execute({ objectCode: 'leads' }, 'p3'),
+        tools[0].execute({ objectCode: 'leads' }, 'p1'),
+        tools[0].execute({ objectCode: 'leads' }, 'p2'),
+        tools[0].execute({ objectCode: 'leads' }, 'p3'),
       ]);
       await new Promise((resolve) => setImmediate(resolve));
       abort.abort();
@@ -1645,7 +1653,7 @@ describe('AiOrchestrator.streamTurn', () => {
     const queue = new AiPublicEventQueue();
     const abort = new AbortController();
     const addEventListener = jest.spyOn(abort.signal, 'addEventListener');
-    async function* source() {
+    function* source() {
       for (let index = 0; index < 100; index += 1) {
         yield { type: 'TEXT_DELTA' as const, text: 'x' };
       }
@@ -1653,7 +1661,7 @@ describe('AiOrchestrator.streamTurn', () => {
     }
     const items: unknown[] = [];
     for await (const item of mergeProviderAndPublicEvents(
-      source(),
+      ReadableStream.from(source()),
       queue,
       abort.signal,
     )) {
@@ -1838,7 +1846,7 @@ describe('assistant package changes', () => {
   it('offers only entitled tools and returns an admitted step rejection in the SSE stream', async () => {
     const conversation = conversationMock();
     const seen: string[] = [];
-    const provider = providerWith(async function* (_signal, tools) {
+    const provider = providerWith(function* (_signal, tools) {
       seen.push(...tools.map((tool) => tool.name));
       yield {
         type: 'FAILED',
@@ -1878,13 +1886,11 @@ describe('assistant package changes', () => {
   });
 
   it('stops on a nested governance denial even when the SDK swallows the tool exception', async () => {
-    const generate = jest
-      .fn()
-      .mockRejectedValue(
-        new ApiException('AI_MEMBER_QUOTA_EXHAUSTED', 429, {
-          message: '个人额度将在下月恢复',
-        }),
-      );
+    const generate = jest.fn().mockRejectedValue(
+      new ApiException('AI_MEMBER_QUOTA_EXHAUSTED', 429, {
+        message: '个人额度将在下月恢复',
+      }),
+    );
     const actions = {
       forPage: () => [
         { ...searchTool(generate, 'preview_filter'), execute: generate },

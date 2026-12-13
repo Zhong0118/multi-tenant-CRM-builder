@@ -28,6 +28,12 @@
   border-bottom: 1px solid var(--border-hairline);
 }
 
+.task:focus {
+  background: var(--color-primary-soft);
+  outline: 2px solid var(--color-primary);
+  outline-offset: 4px;
+}
+
 .task[data-status="DONE"] strong,
 .task[data-status="CANCELLED"] strong {
   color: var(--text-secondary);
@@ -63,6 +69,7 @@
   margin: 0;
   color: var(--text-secondary);
   font-size: 13px;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
@@ -74,6 +81,22 @@
   display: flex;
   gap: 4px;
   align-items: flex-start;
+}
+
+.taskError {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 560px) {
+  .taskActions[data-preview] {
+    grid-column: 1 / -1;
+  }
+
+  .taskActions[data-preview] button,
+  .completeForm button {
+    flex: 1;
+    min-height: 44px;
+  }
 }
 
 .completeForm {

@@ -107,7 +107,7 @@ function show(
   );
   return send;
 }
-async function openChoices(label: string) {
+async function openChoices(label: string, expectedOption?: string) {
   const control = screen.getByRole("combobox", { name: label });
   fireEvent.mouseDown(control);
   return waitFor(() => {
@@ -116,11 +116,17 @@ async function openChoices(label: string) {
       control.getAttribute("aria-controls")!,
     );
     expect(menu).toHaveAttribute("role", "listbox");
-    return within(menu!);
+    // Dependent selects can replace their initial empty listbox.
+    const choices = within(menu!);
+    if (expectedOption)
+      expect(
+        choices.getByRole("option", { name: expectedOption }),
+      ).toBeInTheDocument();
+    return choices;
   });
 }
 async function choose(label: string, name: string) {
-  const menu = await openChoices(label);
+  const menu = await openChoices(label, name);
   fireEvent.click(menu.getByRole("option", { name }));
 }
 afterEach(() => vi.unstubAllGlobals());

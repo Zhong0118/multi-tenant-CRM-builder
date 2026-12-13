@@ -1,5 +1,6 @@
 "use client";
 
+import { goalKeys } from "@/features/work/work-goals-api";
 import { useEffect, useId, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Form, Input, Modal, Select } from "antd";
@@ -125,6 +126,7 @@ export function FollowUpCompletionDialog({
         committedRef.current = true;
         setCommitted(true);
       }
+      void client.invalidateQueries({ queryKey: goalKeys.progress(tenantCode) });
       await Promise.all([
         client.invalidateQueries(
           { queryKey: followUpQueryKeys.root(tenantCode), refetchType: "all" },

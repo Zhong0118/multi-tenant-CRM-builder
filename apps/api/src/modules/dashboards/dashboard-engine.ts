@@ -21,6 +21,7 @@ import {
 import type {
   DashboardCatalog,
   DashboardPeriod,
+  DashboardMetricRecords,
   DashboardRuntimeResult,
   DashboardWidgetResult,
   DashboardWidgetUnavailableReason,
@@ -48,9 +49,23 @@ export interface DashboardQueryPlan {
   visibleFieldKeys: string[];
   canReadTitle: boolean;
   workReport?: { memberId?: string };
+  compare?: 'previous';
+}
+
+export interface MetricPosition {
+  updatedAt: Date;
+  id: string;
 }
 
 export interface DashboardQueryExecutor {
+  metricRecords(
+    context: TenantContext,
+    plan: DashboardQueryPlan,
+    after?: MetricPosition,
+  ): Promise<{
+    items: DashboardMetricRecords['items'];
+    next: MetricPosition | null;
+  }>;
   execute(
     context: TenantContext,
     plans: DashboardQueryPlan[],
@@ -65,6 +80,7 @@ export interface DashboardEvaluationInput {
   period: DashboardPeriod;
   preview?: boolean;
   workReport?: { memberId?: string };
+  compare?: 'previous';
 }
 
 @Injectable()
@@ -76,10 +92,28 @@ export class DashboardEngine {
     private readonly executor: DashboardQueryExecutor,
   ) {}
 
-  async evaluate(
+  private async plan(
     input: DashboardEvaluationInput,
-  ): Promise<DashboardRuntimeResult> {
+    detail?: { widgetId: string; optionKey?: string },
+  ) {
     const publication = normalizePublication(input.publication, input.catalog);
+    if (detail) {
+      const widget = publication.widgets.find(
+        (candidate) => candidate.id === detail.widgetId,
+      );
+      if (widget?.type === 'METRIC' && detail.optionKey === undefined) {
+        publication.widgets = [widget];
+      } else if (
+        widget?.type === 'STATUS_DISTRIBUTION' &&
+        detail.optionKey !== undefined &&
+        widget.optionKeys.includes(detail.optionKey)
+      ) {
+        // The client can narrow a published group, never choose its field.
+        publication.widgets = [{ ...widget, optionKeys: [detail.optionKey] }];
+      } else {
+        throw new ApiException('DASHBOARD_NOT_FOUND', 404);
+      }
+    }
     if (input.workReport) {
       if (
         input.context.role === 'EMPLOYEE' &&
@@ -139,6 +173,7 @@ export class DashboardEngine {
       }
       plans.push({
         widget: plannedWidget,
+        compare: input.compare,
         object: resolved.schema,
         period: input.period,
         ownerMemberId,
@@ -160,6 +195,30 @@ export class DashboardEngine {
       });
     }
 
+    return { publication, plans, omissions };
+  }
+
+  async metricRecords(
+    input: Pick<
+      DashboardEvaluationInput,
+      'context' | 'publication' | 'catalog' | 'period'
+    > & { optionKey?: string },
+    widgetId: string,
+    after?: MetricPosition,
+  ) {
+    const { plans } = await this.plan(input, {
+      widgetId,
+      optionKey: input.optionKey,
+    });
+    const [plan] = plans;
+    if (!plan) throw new ApiException('DASHBOARD_NOT_FOUND', 404);
+    return this.executor.metricRecords(input.context, plan, after);
+  }
+
+  async evaluate(
+    input: DashboardEvaluationInput,
+  ): Promise<DashboardRuntimeResult> {
+    const { publication, plans, omissions } = await this.plan(input);
     let executed: Map<string, DashboardWidgetResult>;
     try {
       executed = await this.executor.execute(input.context, plans);
