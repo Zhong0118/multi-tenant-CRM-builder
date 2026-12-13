@@ -1,9 +1,9 @@
 import Image from "next/image";
 import Link from "next/link";
 
+import ledger from "@/components/brand/ledger.webp";
 import { FilingLinks } from "@/components/legal/filing-links";
 
-import ledger from "./ledger.webp";
 import { COMPANY, FAQ, NAV_LINKS, START_STEPS } from "./content";
 import { ProductDemo } from "./demo/product-demo";
 import {

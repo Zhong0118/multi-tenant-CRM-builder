@@ -11,6 +11,7 @@ export function LogoMark({ className }: { className?: string }) {
       height={32}
       alt=""
       aria-hidden="true"
+      loading="eager"
       unoptimized
     />
   );

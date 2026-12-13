@@ -1,71 +1,56 @@
-.preview {
-  margin-top: 32px;
-  padding: 0 24px;
-  border: 1px solid var(--color-primary-border);
-  border-radius: var(--radius-panel);
-  color: var(--text-secondary);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-panel);
-  font-size: 14px;
-  line-height: 22px;
-  font-variant-numeric: tabular-nums;
-}
-
-.preview strong {
-  color: var(--text-primary);
+.headline {
+  color: #122c28;
+  font-size: clamp(34px, 3.2vw, 48px);
   font-weight: 600;
+  line-height: 1.22;
+  letter-spacing: -0.04em;
 }
-
-.heading,
-.heading strong,
-.progress {
+.headline strong {
+  color: var(--color-primary);
+  font-weight: inherit;
+}
+.preview {
+  position: relative;
+  width: 100%;
+  height: clamp(310px, 44vh, 440px);
+  margin-top: -28px;
+  background: var(--ledger) right center / contain no-repeat;
+}
+.reminder {
+  position: absolute;
+  left: 0;
+  bottom: 12%;
+  display: grid;
+  gap: 3px;
+  padding: 16px 20px;
+  border-radius: 12px;
+  color: var(--text-secondary);
+  background: #ffffffef;
+  box-shadow: 0 8px 28px #104a4114;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.reminder > span {
   display: flex;
   align-items: center;
-  gap: 10px;
-}
-
-.heading {
-  justify-content: space-between;
-  padding: 20px 0;
+  gap: 7px;
+  color: var(--color-primary-hover);
   font-size: 13px;
 }
-
-.heading strong {
+.reminder strong {
+  margin-top: 4px;
+  color: #122c28;
   font-size: 17px;
-  line-height: 24px;
+  font-weight: 600;
 }
-
-.heading svg {
-  color: var(--color-primary);
-}
-
-.agenda {
-  list-style: none;
-}
-
-.agenda li {
-  display: grid;
-  grid-template-columns: 92px 1fr auto;
-  align-items: center;
-  justify-items: start;
-  gap: 12px;
-  padding: 16px 0;
-  border-top: 1px solid var(--border-hairline);
-}
-
-.agenda strong {
-  font-weight: 500;
-}
-
-.progress {
-  padding: 18px 0;
-  border-top: 1px solid var(--border-default);
-  font-size: 13px;
-}
-
-.progress progress {
-  flex: 1;
-  height: 8px;
-  margin-inline: 6px;
-  accent-color: var(--color-primary);
+@media (prefers-reduced-motion: no-preference) {
+  .reminder {
+    animation: arrive 360ms ease-out;
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
 }

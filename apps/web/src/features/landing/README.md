@@ -4,7 +4,7 @@
 
 ## 预览和操作
 
-首屏的 [ledger.webp](ledger.webp) 是 AI 生成的品牌插画。报价和跟进建议是可操作的页面链接。下方[产品演示](demo/product-demo.tsx)（`#scenarios`）使用[本地合成数据](demo/demo-data.ts)，可切换十二个场景。重置会清空所有场景的操作并保留当前入口。键盘可用方向键、Home 和 End 选择场景。
+首屏的 [ledger.webp](../../components/brand/ledger.webp) 是 AI 生成的品牌插画。报价和跟进建议是可操作的页面链接。下方[产品演示](demo/product-demo.tsx)（`#scenarios`）使用[本地合成数据](demo/demo-data.ts)，可切换十二个场景。重置会清空所有场景的操作并保留当前入口。键盘可用方向键、Home 和 End 选择场景。
 
 | 分组 | 场景链接 | 可核对的结果 |
 | --- | --- | --- |

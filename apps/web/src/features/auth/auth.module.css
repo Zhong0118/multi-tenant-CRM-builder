@@ -1,84 +1,102 @@
-/* One home link and form for all viewports. Only the example is optional. */
 .authPage {
-  --inset: clamp(32px, 4.5vw, 64px);
-
+  --gutter: clamp(20px, 4.5vw, 40px);
+  position: relative;
+  isolation: isolate;
   display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(440px, 0.88fr);
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto 1fr auto;
   min-height: 100vh;
-  min-height: 100dvh;
-  background: var(--color-primary-soft);
+  min-height: 100svh;
+  background: linear-gradient(115deg, #e3f7ed, #f3fbf7 55%, #fafdfb);
+}
+.authPage::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  content: "";
+  background-image:
+    linear-gradient(#32796012 1px, transparent 1px),
+    linear-gradient(90deg, #32796012 1px, transparent 1px);
+  background-size: 54px 54px;
+  mask-image: linear-gradient(115deg, transparent, black 45%, transparent);
 }
 
-.authBrand {
-  display: inline-flex;
-  justify-self: start;
+.top {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.topInner,
+.content {
+  width: min(100%, calc(1200px + 2 * var(--gutter)));
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+.topInner {
+  display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 28px var(--inset) 0;
-  color: var(--text-primary);
-  font-size: 18px;
-  font-weight: 600;
+  justify-content: space-between;
+  height: 68px;
 }
 
+.authBrand,
+.demoLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--text-primary);
+  font-size: 19px;
+  font-weight: 650;
+}
 .authBrand img {
   border-radius: 7px;
 }
-
-.authBrand:hover {
+.demoLink {
+  min-height: 40px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-primary-hover);
+}
+.authPage a:hover {
   color: var(--color-primary);
 }
-
-.showcase {
+.authPage a:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+  border-radius: var(--radius-control);
+}
+.content {
   display: grid;
-  grid-row: 2;
-  place-items: center;
-  padding: 40px var(--inset) 96px;
-}
-
-.showcaseBody {
-  width: min(100%, 576px);
-}
-
-.showcaseTitle {
-  color: var(--text-primary);
-  font-size: clamp(28px, 2.5vw, 36px);
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.02em;
-}
-
-.showcaseText {
-  margin-top: 12px;
-  color: var(--text-secondary);
-  font-size: 16px;
-  line-height: 26px;
+  grid-template-columns: minmax(0, 500px) minmax(410px, 468px);
+  align-items: center;
+  justify-content: center;
+  gap: clamp(44px, 9vw, 136px);
+  padding-block: 40px;
 }
 
 .formPanel {
-  display: flex;
-  grid-column: 2;
-  grid-row: 1 / 3;
   min-width: 0;
-  flex-direction: column;
-  padding: 28px clamp(24px, 5vw, 72px) 24px;
+  padding: 36px 40px 30px;
   background: var(--bg-surface);
-  border-left: 1px solid var(--border-default);
-}
-
-.formCard {
-  width: 100%;
-  max-width: 400px;
-  margin: auto;
-  padding: 32px 0;
+  border-radius: 16px;
+  box-shadow:
+    0 12px 48px #154c4110,
+    0 1px 5px #154c410a;
 }
 
 .formTitle {
   margin: 0;
   color: var(--text-primary);
-  font-size: 26px;
+  font-size: 28px;
   font-weight: 600;
-  line-height: 36px;
+  line-height: 1.35;
+  letter-spacing: -0.03em;
+}
+
+.formTitle + p {
+  margin-top: 10px;
+  color: var(--text-secondary);
+  font-size: 14px;
 }
 
 .authForm {
@@ -112,7 +130,7 @@
 .authForm :global(.ant-form-item .ant-form-item-label > label) {
   height: auto;
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   line-height: 20px;
 }
@@ -239,9 +257,8 @@
 }
 
 .formFooter {
-  margin-top: 24px;
-  padding-top: 20px;
-  border-top: 1px solid var(--border-hairline);
+  margin-top: 18px;
+  text-align: center;
   color: var(--text-secondary);
   font-size: 14px;
 }
@@ -251,46 +268,47 @@
 }
 
 .filing {
-  display: grid;
-  gap: 6px;
-  justify-items: center;
+  padding: 0 var(--gutter) 22px;
+}
+.filing a {
+  color: var(--text-secondary);
 }
 
-@media (max-width: 1023px) {
-  .authPage {
-    --inset: clamp(20px, 5vw, 48px);
-
-    grid-template-columns: minmax(0, 1fr);
-    background: var(--bg-surface);
+@media (max-width: 960px) {
+  .content {
+    grid-template-columns: minmax(0, 468px);
+    padding-block: clamp(28px, 7svh, 80px);
+    align-items: start;
   }
-
   .showcase {
     display: none;
-  }
-
-  .authBrand {
-    margin-top: 20px;
-  }
-
-  .formPanel {
-    grid-area: 2 / 1;
-    padding: 0 var(--inset) 20px;
-    border: 0;
-  }
-
-  .formCard {
-    margin: 0 auto;
-    padding: clamp(32px, 8vh, 96px) 0 40px;
-  }
-
-  .filing {
-    margin-top: auto;
   }
 }
 
 @media (max-width: 560px) {
-  .formCard {
-    padding: clamp(24px, 5vh, 40px) 0;
+  .topInner {
+    height: 60px;
+  }
+  .authBrand {
+    font-size: 17px;
+  }
+  .authBrand img {
+    width: 28px;
+    height: 28px;
+  }
+  .content {
+    padding-inline: 14px;
+    padding-block: clamp(20px, 4svh, 36px);
+  }
+  .formPanel {
+    padding: 26px 20px 22px;
+    border-radius: 12px;
+  }
+  .formTitle {
+    font-size: 24px;
+  }
+  .formFooter {
+    margin-top: 14px;
   }
 
   /* Avoid focus zoom when the phone keyboard opens. */
