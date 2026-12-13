@@ -28,6 +28,12 @@
   border-bottom: 1px solid var(--border-hairline);
 }
 
+.task:focus {
+  background: var(--color-primary-soft);
+  outline: 2px solid var(--color-primary);
+  outline-offset: 4px;
+}
+
 .task[data-status="DONE"] strong,
 .task[data-status="CANCELLED"] strong {
   color: var(--text-secondary);

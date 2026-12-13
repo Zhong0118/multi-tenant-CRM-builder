@@ -81,6 +81,20 @@ function MyTasks({ tenantCode, api }: { tenantCode: string; api: WorkApi }) {
     queryKey: workKeys.tasks(tenantCode, { status, page }),
     queryFn: () => api.listTasks(tenantCode, { status, page }),
   });
+  // The list is loaded after navigation, too late for native anchor scrolling.
+  const located = useRef(false);
+  useEffect(() => {
+    if (!query.data || located.current) return;
+    located.current = true;
+    const { hash } = window.location;
+    if (!hash) return;
+    const target = query.data.items.find((task) => hash === `#task-${task.id}`);
+    if (!target) return;
+    const row = document.getElementById(`task-${target.id}`);
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView?.({ block: "center" });
+  }, [query.data]);
+
   if (
     query.isSuccess &&
     query.isFetchedAfterMount &&
@@ -285,7 +299,12 @@ export function TaskItem({
   const assignedBySomeoneElse =
     task.createdByMemberId !== task.assigneeMemberId;
   return (
-    <li className={styles.task} data-status={task.status}>
+    <li
+      id={`task-${task.id}`}
+      tabIndex={-1}
+      className={styles.task}
+      data-status={task.status}
+    >
       <div className={styles.taskMain}>
         <span className={styles.taskTitleRow}>
           <strong>{task.title}</strong>

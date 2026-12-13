@@ -279,7 +279,10 @@ describe("PersonalFollowUpWorkbench", () => {
 
   it("isolates a workbench failure from the rest of the page", async () => {
     const api = setup(workbench, { fail: true, tasks:[{id:"t", status:"OPEN",title:"整理回访",dueAt:item.dueAt} as WorkTask] });
-    expect(await screen.findByRole("link",{name:"整理回访"})).toHaveAttribute("href","/workspace/northwind/work");
+    expect(await screen.findByRole("link", { name: "整理回访" })).toHaveAttribute(
+      "href",
+      "/workspace/northwind/work#task-t",
+    );
 
     expect(await screen.findByText("跟进事项暂时无法加载")).toBeInTheDocument();
     expect(screen.getByTestId("page-sibling")).toBeInTheDocument();

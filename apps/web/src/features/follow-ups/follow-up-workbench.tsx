@@ -112,28 +112,28 @@ export function PersonalFollowUpWorkbench({
         <h2>今天要处理</h2>
         {data ? (
           <ul className={styles.agendaCounts} aria-label="跟进待办数量">
+            <li>
+              待跟进
+              <strong data-testid="workbench-count-all">
+                {data.counts.allOpen}
+              </strong>
+            </li>
             <li data-tone={data.counts.overdue ? "danger" : undefined}>
-              已逾期
+              逾期跟进
               <strong data-testid="workbench-count-overdue">
                 {data.counts.overdue}
               </strong>
             </li>
             <li data-tone={data.counts.today ? "warning" : undefined}>
-              今日
+              今日跟进
               <strong data-testid="workbench-count-today">
                 {data.counts.today}
               </strong>
             </li>
             <li>
-              未来7天
+              未来 7 天
               <strong data-testid="workbench-count-upcoming">
                 {data.counts.upcoming}
-              </strong>
-            </li>
-            <li>
-              待跟进共
-              <strong data-testid="workbench-count-all">
-                {data.counts.allOpen}
               </strong>
             </li>
           </ul>
@@ -359,7 +359,7 @@ function MyOpenTasks({
               <li key={task.id} className={styles.task}>
                 <div className={styles.taskBody}>
                   <div className={styles.taskTitle}>
-                    <Link href={`/workspace/${tenantCode}/work`}>
+                    <Link href={`/workspace/${tenantCode}/work#task-${task.id}`}>
                       <strong>{task.title}</strong>
                     </Link>
                   </div>
