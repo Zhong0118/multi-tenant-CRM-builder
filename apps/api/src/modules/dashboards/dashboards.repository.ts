@@ -91,7 +91,16 @@ export class PrismaDashboardQueryExecutor implements DashboardQueryExecutor {
     after?: MetricPosition,
   ) {
     const { widget } = plan;
-    if (widget.type !== 'METRIC') throw new Error('Expected a metric');
+    if (
+      widget.type !== 'METRIC' &&
+      !(widget.type === 'STATUS_DISTRIBUTION' && widget.optionKeys.length === 1)
+    ) {
+      throw new Error('Expected a metric or one distribution option');
+    }
+    const group =
+      widget.type === 'STATUS_DISTRIBUTION'
+        ? distributionFilter(widget)
+        : Prisma.empty;
     const title = recordTitle(plan);
     const counted = widget.aggregation === 'COUNT';
     const numeric = counted
@@ -106,6 +115,7 @@ export class PrismaDashboardQueryExecutor implements DashboardQueryExecutor {
       tx.$queryRaw<Row[]>(Prisma.sql`
         SELECT r.id::text AS id, r.updated_at AS "updatedAt", ${title} AS title, (${numeric})::text AS value
         FROM records r WHERE ${commonPredicates(context, plan)}
+          ${group}
           ${counted ? Prisma.empty : Prisma.sql`AND (${numeric}) IS NOT NULL`}
           ${boundary}
         ORDER BY r.updated_at DESC, r.id DESC
@@ -694,6 +704,19 @@ async function executeMetric(
   };
 }
 
+function distributionFilter(
+  widget: Extract<
+    DashboardQueryPlan['widget'],
+    { type: 'STATUS_DISTRIBUTION' }
+  >,
+) {
+  return widget.optionKeys.length
+    ? Prisma.sql`AND r.data ->> ${widget.groupByFieldKey} IN (${Prisma.join(
+        widget.optionKeys,
+      )})`
+    : Prisma.sql`AND FALSE`;
+}
+
 async function executeDistribution(
   transaction: Prisma.TransactionClient,
   context: TenantContext,
@@ -704,11 +727,6 @@ async function executeDistribution(
     >;
   },
 ): Promise<DashboardDistributionWidgetResult> {
-  const optionClause = plan.widget.optionKeys.length
-    ? Prisma.sql`AND r.data ->> ${plan.widget.groupByFieldKey} IN (${Prisma.join(
-        plan.widget.optionKeys,
-      )})`
-    : Prisma.sql`AND FALSE`;
   const rows = await transaction.$queryRaw<
     Array<{ optionKey: string; value: number }>
   >(Prisma.sql`
@@ -720,7 +738,7 @@ async function executeDistribution(
       )} AS value
     FROM records r
     WHERE ${commonPredicates(context, plan)}
-      ${optionClause}
+      ${distributionFilter(plan.widget)}
     GROUP BY 1
   `);
   const values = new Map(rows.map((row) => [row.optionKey, row.value]));

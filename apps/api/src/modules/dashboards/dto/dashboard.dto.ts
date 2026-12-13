@@ -211,13 +211,25 @@ export class DashboardMetricRecordsQueryDto extends DashboardPeriodInputDto {
   @ApiPropertyOptional({
     maxLength: 160,
     description:
-      'Use nextCursor from the same metric, viewer, publication and period.',
+      'Use nextCursor from the same widget, option, viewer, publication and period.',
   })
   @IsOptional()
   @IsString()
   @MaxLength(160)
   @Matches(/^[A-Za-z0-9_-]+$/)
   cursor?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Required for a published status distribution. Omit for a metric card.',
+    minLength: 1,
+    maxLength: 64,
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(64)
+  optionKey?: string;
 
   @ApiProperty({ format: 'uuid' })
   @IsUUID()

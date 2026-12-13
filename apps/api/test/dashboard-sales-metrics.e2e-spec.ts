@@ -382,6 +382,20 @@ describe('Company-configured workbench metrics', () => {
       now: new Date(),
       fields: [
         {
+          key: 'stage',
+          label: '订单阶段',
+          type: 'SINGLE_SELECT',
+          config: {
+            options: [
+              { key: 'draft', label: '草稿' },
+              { key: 'confirmed', label: '已确认' },
+              { key: 'cancelled', label: '已取消' },
+            ],
+          },
+          required: false,
+          access: 'READ_ONLY',
+        },
+        {
           key: 'name',
           label: '名称',
           type: 'TEXT',
@@ -412,7 +426,7 @@ describe('Company-configured workbench metrics', () => {
       title: '订单名称',
       createdAt: at,
       updatedAt: at,
-      data: { name: '订单名称', amount: 100 },
+      data: { name: '订单名称', amount: 100, stage: 'confirmed' },
     };
     await db.record.createMany({
       data: [
@@ -420,8 +434,17 @@ describe('Company-configured workbench metrics', () => {
           ...record,
           recordNo: BigInt(i + 1),
         })),
-        { ...record, recordNo: 22n, updatedAt: new Date(at.getTime() - 1) },
-        { ...record, recordNo: 23n, data: { name: record.title } },
+        {
+          ...record,
+          recordNo: 22n,
+          updatedAt: new Date(at.getTime() - 1),
+          data: { ...record.data, stage: 'draft' },
+        },
+        {
+          ...record,
+          recordNo: 23n,
+          data: { name: record.title, stage: 'draft' },
+        },
         { ...record, recordNo: 24n, ownerMemberId: f.otherEmployee.memberId },
         {
           ...record,
@@ -453,6 +476,21 @@ describe('Company-configured workbench metrics', () => {
           sortOrder: 0,
           aggregation: 'SUM',
           valueFieldKey: 'amount',
+          filters: [{ fieldKey: '$createdAt', operator: 'DASHBOARD_PERIOD' }],
+        },
+        {
+          id: 'stages',
+          title: '各阶段金额',
+          objectCode: 'paged_sales',
+          type: 'STATUS_DISTRIBUTION',
+          audience: 'ALL',
+          width: 'HALF',
+          sortOrder: 1,
+          aggregation: 'SUM',
+          valueFieldKey: 'amount',
+          groupByFieldKey: 'stage',
+          optionKeys: ['draft', 'confirmed'],
+          display: 'BAR',
           filters: [{ fieldKey: '$createdAt', operator: 'DASHBOARD_PERIOD' }],
         },
       ],
@@ -497,6 +535,33 @@ describe('Company-configured workbench metrics', () => {
     expect(first.hasMore).toBe(true);
     expect(first.nextCursor).toEqual(expect.any(String));
     const cursor = first.nextCursor;
+    const group = { widgetId: 'stages', optionKey: 'confirmed' };
+    const page = (await details(group).expect(200)).body as {
+      nextCursor: string;
+      items: unknown[];
+    };
+    expect(page.items).toEqual(items.slice(0, 20));
+    await details({ ...group, cursor: page.nextCursor })
+      .expect(200)
+      .expect((res) =>
+        expect(res.body).toMatchObject({
+          items: items.slice(20, 21),
+          hasMore: false,
+        }),
+      );
+    await details({ ...group, optionKey: 'draft' })
+      .expect(200)
+      .expect((res) =>
+        expect(res.body).toMatchObject({ items: items.slice(21) }),
+      );
+    await details({
+      ...group,
+      optionKey: 'draft',
+      cursor: page.nextCursor,
+    }).expect(400);
+    await details({ widgetId: 'stages' }).expect(404);
+    await details({ ...group, optionKey: 'cancelled' }).expect(404);
+    await details({ optionKey: 'draft' }).expect(404);
     await db.record.create({
       data: { ...record, recordNo: 26n, updatedAt: new Date() },
     });
@@ -541,6 +606,7 @@ describe('Company-configured workbench metrics', () => {
     try {
       await details({ cursor }).expect(404);
       await details({}).expect(404);
+      await details(group).expect(404);
     } finally {
       await db.memberFieldPermission.delete({ where: { id: override.id } });
     }

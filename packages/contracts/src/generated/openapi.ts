@@ -11391,9 +11391,11 @@ export interface operations {
   DashboardsController_metricRecords: {
     parameters: {
       query: {
-        /** @description Use nextCursor from the same metric, viewer, publication and period. */
+        /** @description Use nextCursor from the same widget, option, viewer, publication and period. */
         cursor?: string;
         from: string;
+        /** @description Required for a published status distribution. Omit for a metric card. */
+        optionKey?: string;
         publicationId: string;
         to: string;
         widgetId: string;

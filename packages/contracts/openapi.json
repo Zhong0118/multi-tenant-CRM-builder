@@ -20891,12 +20891,23 @@
             }
           },
           {
-            "description": "Use nextCursor from the same metric, viewer, publication and period.",
+            "description": "Use nextCursor from the same widget, option, viewer, publication and period.",
             "in": "query",
             "name": "cursor",
             "required": false,
             "schema": {
               "maxLength": 160,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required for a published status distribution. Omit for a metric card.",
+            "in": "query",
+            "name": "optionKey",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
               "type": "string"
             }
           },

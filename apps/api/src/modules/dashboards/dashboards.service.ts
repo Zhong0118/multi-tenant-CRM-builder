@@ -495,6 +495,7 @@ export class DashboardsService {
     input: {
       dashboardCode: string;
       widgetId: string;
+      optionKey?: string;
       cursor?: string;
       publicationId: string;
       from: Date;
@@ -536,12 +537,14 @@ export class DashboardsService {
           publication.id,
           input.widgetId,
           period,
+          ...(input.optionKey === undefined ? [] : [input.optionKey]),
         ]),
       )
       .digest('base64url');
     const { items, next } = await this.engine.metricRecords(
       {
         context,
+        optionKey: input.optionKey,
         publication: publication.configuration,
         catalog:
           publication.configuration.kind === 'LEGACY'

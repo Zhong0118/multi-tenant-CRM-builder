@@ -92,12 +92,27 @@ export class DashboardEngine {
     private readonly executor: DashboardQueryExecutor,
   ) {}
 
-  private async plan(input: DashboardEvaluationInput, metricId?: string) {
+  private async plan(
+    input: DashboardEvaluationInput,
+    detail?: { widgetId: string; optionKey?: string },
+  ) {
     const publication = normalizePublication(input.publication, input.catalog);
-    if (metricId !== undefined) {
-      publication.widgets = publication.widgets.filter(
-        (widget) => widget.type === 'METRIC' && widget.id === metricId,
+    if (detail) {
+      const widget = publication.widgets.find(
+        (candidate) => candidate.id === detail.widgetId,
       );
+      if (widget?.type === 'METRIC' && detail.optionKey === undefined) {
+        publication.widgets = [widget];
+      } else if (
+        widget?.type === 'STATUS_DISTRIBUTION' &&
+        detail.optionKey !== undefined &&
+        widget.optionKeys.includes(detail.optionKey)
+      ) {
+        // The client can narrow a published group, never choose its field.
+        publication.widgets = [{ ...widget, optionKeys: [detail.optionKey] }];
+      } else {
+        throw new ApiException('DASHBOARD_NOT_FOUND', 404);
+      }
     }
     if (input.workReport) {
       if (
@@ -187,11 +202,14 @@ export class DashboardEngine {
     input: Pick<
       DashboardEvaluationInput,
       'context' | 'publication' | 'catalog' | 'period'
-    >,
+    > & { optionKey?: string },
     widgetId: string,
     after?: MetricPosition,
   ) {
-    const { plans } = await this.plan(input, widgetId);
+    const { plans } = await this.plan(input, {
+      widgetId,
+      optionKey: input.optionKey,
+    });
     const [plan] = plans;
     if (!plan) throw new ApiException('DASHBOARD_NOT_FOUND', 404);
     return this.executor.metricRecords(input.context, plan, after);
