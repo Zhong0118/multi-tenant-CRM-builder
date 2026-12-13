@@ -3,8 +3,9 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { AccountEmail } from "./account-email";
 import { EmailResetForm } from "./email-reset-form";
 import { emailApi } from "./email-api";
+const refresh = vi.fn();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ refresh, push: vi.fn() }),
 }));
 // A sent code is remembered for the tab; each test starts with none.
 beforeEach(() => window.sessionStorage.clear());
@@ -19,6 +20,47 @@ it("keeps email actions hidden when delivery is unavailable", () => {
   );
   expect(screen.getByText("邮件服务暂未开通")).toBeVisible();
   expect(screen.queryByRole("button")).toBeNull();
+});
+it("offers a retry when a verified email's alert setting could not be read", () => {
+  render(
+    <AccountEmail
+      status="VERIFIED"
+      maskedEmail="z***@example.net"
+      available
+      newDevice={null}
+    />,
+  );
+  expect(screen.queryByRole("switch")).toBeNull();
+  expect(screen.getByText("提醒设置读取失败")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /重\s*试/ }));
+  expect(refresh).toHaveBeenCalled();
+});
+it("keeps the saved alert preference after a failure and retries from the switch", async () => {
+  const save = vi
+    .spyOn(emailApi, "device")
+    .mockRejectedValueOnce({
+      code: "INTERNAL_ERROR",
+      status: 500,
+      message: "服务暂时不可用。",
+      requestId: "req_device",
+    })
+    .mockResolvedValueOnce({ newDeviceMailEnabled: false });
+  render(
+    <AccountEmail
+      status="VERIFIED"
+      maskedEmail="z***@example.net"
+      available
+      newDevice
+    />,
+  );
+  const toggle = screen.getByRole("switch", { name: "新设备登录提醒" });
+  fireEvent.click(toggle);
+  expect(await screen.findByText(/提醒设置未更新.*req_device/)).toBeVisible();
+  expect(toggle).toBeChecked();
+  fireEvent.click(toggle);
+  await waitFor(() => expect(toggle).not.toBeChecked());
+  expect(screen.queryByText(/提醒设置未更新/)).toBeNull();
+  save.mockRestore();
 });
 it("requests re-verification without submitting the masked address", async () => {
   const request = vi

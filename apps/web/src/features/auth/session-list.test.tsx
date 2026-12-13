@@ -71,9 +71,16 @@ describe("SessionList", () => {
   });
 
   it("marks the current session and revokes only another session after confirmation", async () => {
+    const revokedAt = "2026-08-21T11:30:00.000Z";
     const api: SecurityApi = {
       revokeSession: vi.fn().mockResolvedValue({ accepted: true }),
       changePassword: vi.fn(),
+      listSessions: vi.fn().mockResolvedValue({
+        items: [{ ...sessions[1], revokedAt }, sessions[2]],
+        page: 1,
+        limit: 10,
+        total: 2,
+      }),
     };
     renderSecurity(api);
 
@@ -82,7 +89,9 @@ describe("SessionList", () => {
     expect(screen.getByText("203.0.113.11")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /撤\s*销/ })).toHaveLength(1);
 
-    fireEvent.click(screen.getByRole("button", { name: /撤\s*销/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /撤销 Safari · iPhone/ }),
+    );
     fireEvent.click(await screen.findByRole("button", { name: "确认撤销" }));
 
     await waitFor(() =>
@@ -91,12 +100,23 @@ describe("SessionList", () => {
     await waitFor(() =>
       expect(screen.queryByText("Safari · iPhone")).not.toBeInTheDocument(),
     );
+    fireEvent.click(screen.getByRole("radio", { name: /登录历史/ }));
+    expect(
+      await screen.findByText(`撤销于 ${formatWhen(revokedAt)}`),
+    ).toBeVisible();
+    expect(api.listSessions).toHaveBeenCalledWith("HISTORY", 1, 10);
   });
 
   it("changes the password and keeps the current session", async () => {
     const api: SecurityApi = {
       revokeSession: vi.fn(),
       changePassword: vi.fn().mockResolvedValue({ accepted: true }),
+      listSessions: vi.fn().mockResolvedValue({
+        items: [sessions[2]],
+        page: 1,
+        limit: 10,
+        total: 3,
+      }),
     };
     renderSecurity(api);
 
@@ -122,6 +142,8 @@ describe("SessionList", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("当前会话")).toBeInTheDocument();
     expect(screen.queryByLabelText("当前密码")).not.toBeInTheDocument();
+    expect(screen.queryByText("Safari · iPhone")).not.toBeInTheDocument();
+    expect(await screen.findByText("登录历史 3")).toBeVisible();
   });
 
   it("says a wrong current password beside that field, not at the top", async () => {
@@ -148,6 +170,34 @@ describe("SessionList", () => {
     expect(screen.queryByText(/手机号/)).not.toBeInTheDocument();
     expect(screen.queryByText(/req_1/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("当前密码")).toHaveFocus();
+    expect(screen.getByLabelText("当前密码")).toHaveAccessibleDescription(
+      "当前密码不正确。",
+    );
+  });
+
+  it("uses the active session total and lets the user inspect the next page", async () => {
+    const listSessions = vi.fn().mockResolvedValue({
+      items: [sessions[1]],
+      page: 2,
+      limit: 1,
+      total: 2,
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SessionList
+          initialActive={{ items: [sessions[0]], page: 1, limit: 1, total: 2 }}
+          api={{
+            listSessions,
+            revokeSession: vi.fn(),
+            changePassword: vi.fn(),
+          }}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText("活跃设备 2")).toBeVisible();
+    fireEvent.click(screen.getByTitle("2"));
+    expect(await screen.findByText("Safari · iPhone")).toBeVisible();
+    expect(listSessions).toHaveBeenCalledWith("ACTIVE", 2, 1);
   });
 
   it("shows a history read failure beside the history with a retry", async () => {

@@ -328,32 +328,49 @@
 }
 
 .securityAlert {
-  grid-column: 1 / -1;
+  margin-block: 12px;
 }
 .sessionList {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .sessionPagination {
-  margin-top: 20px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-hairline);
   justify-content: flex-end;
 }
 .sessionRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 16px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
   align-items: center;
-  padding: 11px 0;
+  padding: 14px 0;
+  overflow-wrap: anywhere;
   border-bottom: 1px solid var(--border-hairline);
 }
 .sessionRow:last-child {
   border-bottom: 0;
+}
+.deviceIcon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-control);
+  color: var(--text-secondary);
+  background: var(--bg-hover);
+  font-size: 17px;
+}
+.deviceIcon[data-current="true"] {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
 }
 .sessionTitle {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  color: #162532;
+  color: var(--text-primary);
 }
 .sessionTitle strong {
   font-size: 14px;
@@ -361,25 +378,25 @@
   line-height: 22px;
 }
 .sessionMeta {
-  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 4px 0 0;
   color: var(--text-tertiary);
   font-size: 12px;
   line-height: 18px;
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 560px) {
-  .sessionRow {
-    grid-template-columns: 1fr;
-  }
-  .sessionRow > button {
-    justify-self: start;
-  }
+.revokeDetails {
+  max-width: min(260px, 60vw);
+  overflow-wrap: anywhere;
 }
 
 /* Account security inside the account shell: two groups — how you sign in,
    and where you are signed in — each a card of hairline rows. */
 .securityStack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
   align-items: start;
 }
@@ -413,12 +430,12 @@
 
 /* Setting rows in a group: a short label column, the value and its action
    sharing the rest of the line. */
-.group > div:not(.sessionList) {
-  grid-template-columns: 104px minmax(0, 1fr);
+.settings > div {
+  grid-template-columns: 80px minmax(0, 1fr);
   padding: 10px 0;
 }
 
-.group > div:last-child {
+.settings > div:last-child {
   border-bottom: 0;
 }
 
@@ -471,8 +488,10 @@
 /* A change opens in place, under the row's label. */
 .inlineForm {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   max-width: 360px;
+  overflow-wrap: anywhere;
 }
 
 .inlineForm :global(.ant-form-item) {
@@ -532,60 +551,12 @@
 
 .rowNotice {
   margin-top: 10px;
+  overflow-wrap: anywhere;
 }
 
 .rowField {
   max-width: 360px;
   margin-bottom: 0;
-}
-
-.securityStack .sessionRow {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--border-hairline);
-}
-
-.securityStack .sessionRow:last-child {
-  border-bottom: 0;
-}
-
-.securityStack .sessionTitle strong {
-  font-size: 14px;
-  font-weight: 500;
-}
-
-/* Where, when and until when, on one quiet line. */
-.securityStack .sessionMeta {
-  gap: 4px 16px;
-  margin-top: 4px;
-}
-
-.securityStack .sessionMeta div {
-  display: flex;
-  gap: 6px;
-  align-items: baseline;
-}
-
-.securityStack .sessionMeta dt {
-  font-size: 12px;
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-.securityStack .sessionMeta dd {
-  margin: 0;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.securityStack .sessionPagination {
-  margin: 0;
-  padding: 12px 0;
-  border-top: 1px solid var(--border-hairline);
 }
 
 .group :global(.ant-empty) {
@@ -595,17 +566,27 @@
 /* On a phone the label stays on the left and the value on the right, as in
    iOS Settings; a row drops to one column only while its form is open. */
 @media (max-width: 767px) {
-  .group > div:not(.sessionList) {
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 8px 16px;
+  .settings > div {
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 8px 12px;
     align-items: center;
   }
 
-  .group > div:has(.inlineForm) {
+  .settings > div:has(.inlineForm) {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .inlineForm {
     max-width: none;
+  }
+  .inlineForm :global(.ant-input) {
+    min-width: 0;
+    font-size: 16px;
+  }
+  .sessionRow {
+    gap: 8px;
+  }
+  .sessionRow > button {
+    min-height: 36px;
   }
 }
