@@ -42,8 +42,8 @@
 | 页面 | 身份与操作 | 数据范围、限制 | 证据 |
 | --- | --- | --- | --- |
 | `/` | [公开首页](screenshots/landing.webp)可试 12 个场景，包括平台模板、[AI 建表](screenshots/landing-builder.webp)、字段发布、[跨表权限](screenshots/landing-tables.webp)、导入、公海、跟进、审批、AI 问答、筛选写作、建议日报和[团队进展](screenshots/landing-team.webp)。另有 8 张工作区实景 | 仅用合成数据。导入的备注可随客户进入公海，回访和审批可产生跟进。AI 提议确认后才新增待办，日报保存后才对团队可见。重置清空试用操作。示例不调用真实模型或公司接口 | landing-page、product-demo、ai-follow-up、workflow-scenario |
-| `/register`、`/login`、`/forgot-password` | 手机验证码注册，手机号和密码登录，按手机或邮箱验证码重设密码 | 注册只创建个人账号。可用的找回方式受短信、邮件和账号验证状态制约。重置后原登录会话失效 | auth、email-identity |
-| `/waiting`、`/invitations/{invitationId}` | 已登录用户查看、接受、拒绝邀请 | 仅匹配当前账号的有效邀请。接受建立成员关系。拒绝不加入公司，审计归邀请方公司。草稿公司的首位管理员需等待平台启用。已撤销、已过期或已处理的邀请不可重复使用 | onboarding、platform-tenants、critical-api |
+| `/register`、`/login`、`/forgot-password` | 手机验证码注册，手机号和密码登录，按手机或邮箱验证码重设密码。登录、注册和找回密码之间保留邀请入口 | 注册只创建个人账号。归属核验通过后打开对应邀请，否则回到本人邀请列表。找回方式受渠道和账号验证状态制约。重置后原会话失效 | auth、email-identity、login-form |
+| `/waiting`、`/invitations/{invitationId}` | 本人查看[待处理与历史邀请](screenshots/invitations.webp)，可显示或复制注册手机号。核对公司、身份与到期时间后[接受或拒绝](screenshots/invitation-mobile.webp) | 仅本人有效邀请可处理，按服务端时间判定到期。接受后创建成员，工作区加载失败无需再次接受。拒绝不加入公司，审计归邀请方公司。草稿公司需等待平台启用 | invitation-list、invitation-detail、invitations.service、critical-api |
 | `/workspaces` | 已登录用户选择公司，账号菜单可切换工作空间或退出登录 | 一家可用时默认进入。无成员关系的普通账号转等待页，平台管理员可进管理中心。公司未启用或成员已停用时可返回选择页 | Web WorkspacesPage、critical-api |
 | `/account/profile` | 本人修改账号姓名，上传、裁剪、更换或删除头像，分别编辑各公司职位 | 公司内显示名由对应公司的管理员维护，与账号姓名分开 | Web AccountProfile、account-profile |
 | `/account/security` | 本人修改密码，绑定、换绑、重新验证或解绑邮箱，开关新设备登录邮件提醒，查登录历史、撤销其他设备会话 | 解绑后停止邮件找回和通知。主动改密保留当前会话并撤销其他会话 | email-identity、auth、auth-persistence |

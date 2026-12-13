@@ -12,6 +12,8 @@
 
 [桌面首页](docs/screenshots/landing.webp) · [手机首页](docs/screenshots/landing-mobile.webp) · [字段发布](docs/screenshots/landing-design.webp) · [字段权限与关联合同](docs/screenshots/landing-tables.webp) · [AI 建表示例](docs/screenshots/landing-builder.webp) · [AI 跟进](docs/screenshots/landing-ai.webp) · [团队商机明细](docs/screenshots/landing-team.webp)
 
+从[登录](docs/screenshots/login.webp)或[手机注册](docs/screenshots/register-mobile.webp)进入个人账号。已有[公司邀请](docs/screenshots/invitations.webp)时，可核对公司、身份和有效期后[确认加入](docs/screenshots/invitation-mobile.webp)。还没收到邀请时，[等待页](docs/screenshots/waiting-mobile.webp)会自动更新。
+
 ## 一条业务线如何运转
 
 以销售团队为例，管理员从模板建立线索、跟单和客户表，决定哪些字段只能在建档时填写、哪些信息只允许主管查看。线索审核后可以分配或放入公海。员工领取后安排跟进，完成时把结果记入动态。达到业务条件后，工作流可以创建关联记录。管理员从工作台追查逾期事项，也可以点开指标，核对组成金额的具体商机。
