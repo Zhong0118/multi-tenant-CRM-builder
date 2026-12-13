@@ -1,9 +1,7 @@
-import { render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
-}));
+import { workspaceDestination } from "./workspace-access";
 
 import { WorkspaceList, type WorkspaceView } from "./workspace-list";
 
@@ -16,7 +14,6 @@ const workspaces: WorkspaceView[] = [
     memberId: "member-active",
     memberStatus: "ACTIVE",
     role: "TENANT_ADMIN",
-    lastAccessedAt: "2026-08-20T08:00:00.000Z",
   },
   {
     tenantId: "tenant-suspended",
@@ -40,7 +37,7 @@ const workspaces: WorkspaceView[] = [
 
 describe("WorkspaceList", () => {
   it("links active workspaces and keeps inactive entries visible with reasons", () => {
-    render(<WorkspaceList workspaces={workspaces} onNavigate={vi.fn()} />);
+    render(<WorkspaceList workspaces={workspaces} />);
 
     expect(
       screen.getByRole("link", { name: /进入北辰客户服务/ }),
@@ -55,12 +52,34 @@ describe("WorkspaceList", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("automatically enters the only active workspace", async () => {
-    const onNavigate = vi.fn();
-    render(<WorkspaceList workspaces={workspaces} onNavigate={onNavigate} />);
+  it("keeps the chooser visible after an unavailable workspace link", () => {
+    expect(
+      workspaceDestination(workspaces, {
+        unavailable: true,
+        isPlatformAdmin: false,
+      }),
+    ).toBeNull();
+    render(<WorkspaceList workspaces={workspaces} />);
+    expect(
+      screen.getByRole("link", { name: /进入北辰客户服务/ }),
+    ).toBeVisible();
+  });
 
-    await waitFor(() =>
-      expect(onNavigate).toHaveBeenCalledWith("/workspace/northwind"),
-    );
+  it("automatically enters the only active workspace", () => {
+    expect(
+      workspaceDestination(workspaces, {
+        unavailable: false,
+        isPlatformAdmin: false,
+      }),
+    ).toBe("/workspace/northwind");
+  });
+
+  it("sends standalone users to invitations and keeps management available to platform admins", () => {
+    expect(
+      workspaceDestination([], { unavailable: false, isPlatformAdmin: false }),
+    ).toBe("/waiting");
+    expect(
+      workspaceDestination([], { unavailable: false, isPlatformAdmin: true }),
+    ).toBeNull();
   });
 });

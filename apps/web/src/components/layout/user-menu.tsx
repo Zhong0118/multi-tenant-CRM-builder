@@ -46,13 +46,13 @@ export function UserMenu({
     { key: "profile", label: <Link href="/account/profile">个人资料</Link> },
     {
       key: "security",
-      label: <Link href="/account/security">账号与安全</Link>,
+      label: <Link href="/account/security">账号安全</Link>,
     },
     ...(showWorkspaceSwitch
       ? [
           {
             key: "switch-workspace",
-            label: <Link href="/workspaces">切换工作空间</Link>,
+            label: <Link href="/workspaces">切换工作区</Link>,
           },
         ]
       : []),

@@ -1,81 +1,73 @@
-/* Companies the person belongs to, one row each (Linear's workspace switcher). */
 .workspaceList {
-  display: flex;
-  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workspaceList li + li {
   border-top: 1px solid var(--border-hairline);
 }
-
 .workspaceRow {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
-  gap: 14px;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
   align-items: center;
-  padding: 14px 4px;
-  border-bottom: 1px solid var(--border-hairline);
-}
-
-.initial {
-  display: inline-grid;
-  width: 36px;
-  height: 36px;
-  place-items: center;
-  border-radius: var(--radius-control);
-  background: var(--color-primary);
-  color: #fff;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.inactive .initial {
-  background: var(--bg-track);
-  color: var(--text-tertiary);
-}
-
-.rowText {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.rowTitle:global(.ant-typography) {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 22px;
-}
-
-.inactive .rowTitle:global(.ant-typography) {
+  gap: 6px 14px;
+  padding: 19px var(--inset);
   color: var(--text-secondary);
 }
-
-.rowMeta {
+a.workspaceRow {
+  color: var(--text-primary);
+  transition: background-color 160ms;
+}
+a.workspaceRow:hover,
+a.workspaceRow:focus-visible {
+  background: var(--bg-surface-subtle);
+  outline-offset: -3px;
+}
+.initial {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  border-radius: var(--radius-reading);
+  background: var(--bg-track);
+  color: var(--text-secondary);
+  font-size: 17px;
+  font-weight: 600;
+}
+a.workspaceRow .initial {
+  background: var(--color-primary-soft);
+  color: var(--color-primary-hover);
+}
+.rowText {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.rowText strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.rowMeta,
+.reason {
   color: var(--text-secondary);
   font-size: 13px;
-  line-height: 20px;
 }
-
+.enter,
 .reason {
   display: inline-flex;
-  gap: 6px;
+  gap: 7px;
   align-items: center;
-  color: var(--text-secondary);
-  font-size: 13px;
 }
-
 .enter {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  height: 32px;
-  padding: 0 14px;
-  border-radius: var(--radius-control);
-  background: var(--color-primary);
-  color: #fff;
-  font-size: 14px;
+  color: var(--color-primary);
   font-weight: 500;
 }
-
-.enter:hover {
-  background: var(--color-primary-hover);
-  color: #fff;
+@media (max-width: 540px) {
+  .reason {
+    grid-column: 2 / -1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  a.workspaceRow {
+    transition: none;
+  }
 }

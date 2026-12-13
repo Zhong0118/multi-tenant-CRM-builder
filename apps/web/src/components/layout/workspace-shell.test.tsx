@@ -447,7 +447,7 @@ describe("WorkspaceShell", () => {
     expect(screen.queryByText("northwind")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /张三/ }));
-    expect(screen.getByRole("link", { name: "切换工作空间" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "切换工作区" })).toHaveAttribute(
       "href",
       "/workspaces",
     );

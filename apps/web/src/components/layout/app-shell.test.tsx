@@ -63,12 +63,12 @@ describe("AppShell", () => {
     expect(screen.queryByRole("search")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /王明/ }));
     expect(screen.getByText("138****8000")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "账号与安全" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "账号安全" })).toHaveAttribute(
       "href",
       "/account/security",
     );
     expect(
-      screen.queryByRole("menuitem", { name: "切换工作空间" }),
+      screen.queryByRole("menuitem", { name: "切换工作区" }),
     ).not.toBeInTheDocument();
   });
 

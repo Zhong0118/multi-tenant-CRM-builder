@@ -1,11 +1,15 @@
-import { Alert, Button, Space } from "antd";
+import { Alert, Button } from "antd";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { AccountShell } from "@/components/layout/account-shell";
-import { PageHeader } from "@/components/layout/page-header";
+import { AccountHeader } from "@/components/layout/account-header";
 import { StatePanel } from "@/components/workbench/state-panel";
-import { isActiveWorkspace } from "@/features/workspaces/workspace-access";
+import { toApiError } from "@/lib/api/api-error";
+import {
+  isActiveWorkspace,
+  workspaceDestination,
+} from "@/features/workspaces/workspace-access";
 import { WorkspaceList } from "@/features/workspaces/workspace-list";
 import { createServerApiClient } from "@/lib/api/server-client";
 import { requireUser } from "@/lib/auth/require-user";
@@ -21,32 +25,24 @@ export default async function WorkspacesPage({
 }: WorkspacesPageProps) {
   const user = await requireUser("/workspaces");
   const client = await createServerApiClient();
-  const { data: workspaces, response } = await client.GET(
-    "/api/v1/me/workspaces",
-  );
-  if (!workspaces && response.status >= 500) {
-    throw new Error("工作空间列表暂时不可用。");
+  const {
+    data: workspaces,
+    error,
+    response,
+  } = await client.GET("/api/v1/me/workspaces");
+  if (!workspaces) {
+    const failure = toApiError(error, response.status);
+    throw Object.assign(new Error(failure.message), failure);
   }
-  const active = (workspaces ?? []).filter(isActiveWorkspace);
   const { unavailable } = await searchParams;
-  if (active.length === 1 && !unavailable) {
-    redirect(`/workspace/${encodeURIComponent(active[0].tenantCode)}`);
-  }
-  // No company at all: the waiting page is where invitations arrive, so an
-  // empty chooser would only point there. Platform admins stay to reach the
-  // management centre.
-  if (
-    workspaces &&
-    workspaces.length === 0 &&
-    !unavailable &&
-    !user.isPlatformAdmin
-  ) {
-    redirect("/waiting");
-  }
+  const destination = workspaceDestination(workspaces, {
+    unavailable: Boolean(unavailable),
+    isPlatformAdmin: user.isPlatformAdmin,
+  });
+  if (destination) redirect(destination);
 
   return (
     <AccountShell
-      current="workspaces"
       user={{
         displayName: user.displayName,
         phone: user.phone,
@@ -54,44 +50,54 @@ export default async function WorkspacesPage({
         isPlatformAdmin: user.isPlatformAdmin,
       }}
     >
-      <PageHeader title="选择工作空间" />
-      <div>
-        {unavailable ? (
+      <section className={styles.chooser}>
+        <AccountHeader title="我的工作区">
+          {user.displayName}，
+          {workspaces.some(isActiveWorkspace)
+            ? "请选择要进入的公司"
+            : workspaces.length
+              ? "暂时没有可进入的工作区"
+              : "这里会显示你加入的公司"}
+        </AccountHeader>
+        {unavailable && (
           <Alert
             className={styles.notice}
             type="warning"
             showIcon
-            title="无法进入该工作空间"
-            description="公司还在开通中或你的成员身份已停用。"
+            title="无法进入该工作区"
+            description="请确认公司是否已启用，或联系公司管理员核对你的成员身份。"
           />
-        ) : null}
-        {active.length === 0 && (workspaces ?? []).length === 0 ? (
+        )}
+        {workspaces.length ? (
+          <WorkspaceList workspaces={workspaces} />
+        ) : (
           <StatePanel
             title="还没有加入公司"
             description={
               user.isPlatformAdmin
-                ? "可以在管理中心开通公司；被公司邀请后，工作空间会出现在这里。"
-                : "接受公司邀请后，工作空间会出现在这里。"
+                ? "可以在管理中心开通公司，或接受已有公司的邀请。"
+                : "请联系公司管理员发送邀请。"
             }
             action={
               user.isPlatformAdmin ? (
-                <Space wrap>
-                  <Link href="/platform">
-                    <Button type="primary">进入管理中心</Button>
-                  </Link>
-                  <Link href="/waiting">查看公司邀请</Link>
-                </Space>
+                <Button type="primary" href="/platform">
+                  进入管理中心
+                </Button>
               ) : (
-                <Link href="/waiting">
-                  <Button type="primary">查看公司邀请</Button>
-                </Link>
+                <Button type="primary" href="/waiting">
+                  查看公司邀请
+                </Button>
               )
             }
           />
-        ) : (
-          <WorkspaceList workspaces={workspaces ?? []} />
         )}
-      </div>
+        {(workspaces.length > 0 || user.isPlatformAdmin) && (
+          <footer className={styles.footer}>
+            <span>没看到要加入的公司？</span>
+            <Link href="/waiting">查看公司邀请</Link>
+          </footer>
+        )}
+      </section>
     </AccountShell>
   );
 }

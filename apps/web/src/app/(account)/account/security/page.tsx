@@ -1,6 +1,6 @@
 import { AccountShell } from "@/components/layout/account-shell";
 import { SettingRow } from "@/components/layout/page";
-import { PageHeader } from "@/components/layout/page-header";
+import { AccountHeader } from "@/components/layout/account-header";
 import { AccountEmail } from "@/features/auth/account-email";
 import styles from "./security.module.css";
 import { SessionList } from "@/features/auth/session-list";
@@ -38,7 +38,6 @@ export default async function AccountSecurityPage() {
 
   return (
     <AccountShell
-      current="security"
       user={{
         displayName: user.displayName,
         phone: user.phone,
@@ -46,7 +45,9 @@ export default async function AccountSecurityPage() {
         isPlatformAdmin: user.isPlatformAdmin,
       }}
     >
-      <PageHeader title="账号安全" />
+      <AccountHeader title="账号安全" settings>
+        在这里管理你在所有工作区的登录方式和设备
+      </AccountHeader>
       <SessionList
         initialActive={activeResult.data}
         initialHistory={historyResult.data}

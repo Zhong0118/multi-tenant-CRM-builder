@@ -2,7 +2,6 @@
 
 import {
   AppstoreOutlined,
-  ArrowLeftOutlined,
   HomeOutlined,
   MailOutlined,
   SafetyOutlined,
@@ -23,41 +22,25 @@ import { Page } from "./page";
  * feels like leaving the product.
  */
 export function AccountShell({
-  current,
   user,
   children,
 }: {
-  current?: "workspaces" | "profile" | "security";
   user: ShellUser;
   children: ReactNode;
 }) {
-  const inAccount = current === "profile" || current === "security";
   const navGroups: ShellNavGroup[] = [
-    inAccount
-      ? {
-          ariaLabel: "返回",
-          hideLabel: true,
-          items: [
-            {
-              href: "/workspaces",
-              label: "返回工作区",
-              icon: <ArrowLeftOutlined />,
-              subtle: true,
-            },
-          ],
-        }
-      : {
-          ariaLabel: "开始",
-          hideLabel: true,
-          items: [
-            {
-              href: "/workspaces",
-              label: "我的工作区",
-              icon: <HomeOutlined />,
-            },
-            { href: "/waiting", label: "公司邀请", icon: <MailOutlined /> },
-          ],
+    {
+      ariaLabel: "开始",
+      hideLabel: true,
+      items: [
+        {
+          href: "/workspaces",
+          label: "我的工作区",
+          icon: <HomeOutlined />,
         },
+        { href: "/waiting", label: "公司邀请", icon: <MailOutlined /> },
+      ],
+    },
     {
       ariaLabel: "账号",
       items: [

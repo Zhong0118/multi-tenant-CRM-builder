@@ -1,6 +1,7 @@
 import { CheckOutlined } from "@ant-design/icons";
 import type { ReactNode } from "react";
 
+import { AccountHeader } from "@/components/layout/account-header";
 import styles from "./invitations.module.css";
 
 export const inviteGuide =
@@ -16,25 +17,28 @@ export function InvitationHeader({
   step?: 2 | 3;
 }) {
   return (
-    <header className={styles.header}>
-      {step && (
-        <ol className={styles.progress} aria-label="加入公司">
-          {["注册账号", "收到邀请", "确认加入"].map((label, index) => (
-            <li
-              key={label}
-              aria-current={step === index + 1 ? "step" : undefined}
-              data-done={index + 1 < step}
-            >
-              <span aria-hidden>
-                {index + 1 < step ? <CheckOutlined /> : index + 1}
-              </span>
-              {label}
-            </li>
-          ))}
-        </ol>
-      )}
-      <h1>{title}</h1>
-      <p>{children}</p>
-    </header>
+    <AccountHeader
+      title={title}
+      steps={
+        step && (
+          <ol className={styles.progress} aria-label="加入公司">
+            {["注册账号", "收到邀请", "确认加入"].map((label, index) => (
+              <li
+                key={label}
+                aria-current={step === index + 1 ? "step" : undefined}
+                data-done={index + 1 < step}
+              >
+                <span aria-hidden>
+                  {index + 1 < step ? <CheckOutlined /> : index + 1}
+                </span>
+                {label}
+              </li>
+            ))}
+          </ol>
+        )
+      }
+    >
+      {children}
+    </AccountHeader>
   );
 }
