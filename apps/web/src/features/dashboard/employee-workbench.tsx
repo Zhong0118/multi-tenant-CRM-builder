@@ -55,6 +55,7 @@ export function EmployeeWorkbench({
           tenantCode={tenantCode}
           currentCode={overview.dashboardCode}
           dashboards={overview.dashboards}
+          period={overview.period}
         />
         <WorkbenchPeriodNav
           pathname={workbenchPath(tenantCode, overview.dashboardCode)}

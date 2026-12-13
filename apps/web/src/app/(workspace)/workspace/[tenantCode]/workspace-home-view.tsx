@@ -9,7 +9,10 @@ import { TeamAttention } from "@/features/dashboard/team-attention";
 import { EmployeeWorkbench } from "@/features/dashboard/employee-workbench";
 import { dashboardSettingsPath } from "@/features/dashboard/workbench-period";
 import { BusinessObjectBar } from "@/features/dashboard/workbench-elements";
-import { WorkbenchOverviewFailure } from "@/features/dashboard/workbench-chrome";
+import {
+  WorkbenchOverviewFailure,
+  WorkbenchSwitcher,
+} from "@/features/dashboard/workbench-chrome";
 import { PersonalFollowUpWorkbench } from "@/features/follow-ups/follow-up-workbench";
 import { Page } from "@/components/layout/page";
 import { SourceReturnFocus } from "@/features/records/source-return-focus";
@@ -74,6 +77,12 @@ function WorkspaceHomeContent({
         <div className={styles.home}>
           <PageHeader title="管理工作台" description={tenantName} />
           <TeamAttention tenantCode={tenantCode} />
+          <WorkbenchSwitcher
+            tenantCode={tenantCode}
+            currentCode={overview.dashboardCode}
+            dashboards={overview.dashboards}
+            period={overview.period}
+          />
           {businessObjects.length ? (
             <>
               <StatePanel

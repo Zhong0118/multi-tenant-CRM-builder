@@ -41,11 +41,31 @@
   border-color: var(--color-primary);
 }
 
-.periodNav {
+.workbenchSwitcher .backLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline-start: 0;
+  color: var(--color-primary);
+  border: 0;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.workbenchSwitcher .backLink:hover {
+  text-decoration: underline;
+}
+
+.periodNav,
+.presets {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
+}
+
+.presets {
+  min-width: 0;
 }
 
 .periodNav a {

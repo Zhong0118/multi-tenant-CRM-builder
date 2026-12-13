@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
-import { ReloadOutlined } from "@ant-design/icons";
+import { LeftOutlined, ReloadOutlined } from "@ant-design/icons";
 import { Button } from "antd";
 
 import { StatePanel } from "@/components/workbench/state-panel";
@@ -64,19 +64,21 @@ export function WorkbenchPeriodNav({
     >
       <span>统计时段</span>
       <PeriodLabel period={period} publication={publication} />
-      {WORKBENCH_PERIOD_PRESETS.map((preset) => (
-        <Link
-          prefetch={false}
-          key={preset.key}
-          href={workbenchPeriodHref(
-            pathname,
-            workbenchPeriodRange(preset.key, period.timezone, anchor),
-          )}
-          aria-current={current === preset.key ? "true" : undefined}
-        >
-          {preset.label}
-        </Link>
-      ))}
+      <span className={styles.presets}>
+        {WORKBENCH_PERIOD_PRESETS.map((preset) => (
+          <Link
+            prefetch={false}
+            key={preset.key}
+            href={workbenchPeriodHref(
+              pathname,
+              workbenchPeriodRange(preset.key, period.timezone, anchor),
+            )}
+            aria-current={current === preset.key ? "true" : undefined}
+          >
+            {preset.label}
+          </Link>
+        ))}
+      </span>
     </nav>
   );
 }
@@ -85,21 +87,43 @@ export function WorkbenchSwitcher({
   tenantCode,
   currentCode,
   dashboards,
+  period,
   statistics,
 }: {
-  statistics?: { period: DashboardRuntime["period"]; compare: boolean };
   tenantCode: string;
   currentCode?: string;
   dashboards?: DashboardListItem[];
-}) {
+} & (
+  | { period: DashboardRuntime["period"]; statistics?: never }
+  | {
+      period?: never;
+      statistics: { period: DashboardRuntime["period"]; compare: boolean };
+    }
+)) {
   const visible = (dashboards ?? []).filter(
     (dashboard) => dashboard.status === "ACTIVE",
   );
-  if (visible.length < 2 && visible[0]?.code === currentCode) return null;
-  if (!visible.length) return null;
+  const choices =
+    visible.length === 1 && visible[0].code === currentCode ? [] : visible;
+  if (!statistics && !choices.length) return null;
+  const workbenchHref = (code?: string) =>
+    workbenchPeriodHref(
+      workbenchPath(tenantCode, code),
+      statistics ? statistics.period : period,
+    );
   return (
     <nav className={styles.workbenchSwitcher} aria-label="工作台">
-      {visible.map((dashboard) => (
+      {statistics && (
+        <Link
+          prefetch={false}
+          className={styles.backLink}
+          href={workbenchHref(currentCode)}
+        >
+          <LeftOutlined aria-hidden />
+          返回工作台
+        </Link>
+      )}
+      {choices.map((dashboard) => (
         <Link
           prefetch={false}
           key={dashboard.code}
@@ -111,7 +135,7 @@ export function WorkbenchSwitcher({
                   statistics.period,
                   statistics.compare,
                 )
-              : workbenchPath(tenantCode, dashboard.code)
+              : workbenchHref(dashboard.code)
           }
           aria-current={dashboard.code === currentCode ? "page" : undefined}
         >

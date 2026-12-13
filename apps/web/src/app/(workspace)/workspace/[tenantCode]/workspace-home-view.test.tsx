@@ -445,16 +445,27 @@ describe("WorkspaceHomeView", () => {
     );
   });
 
-  it("lets administrators and employees switch among the workbenches they can open", () => {
+  it.each([
+    ["TENANT_ADMIN", "READY"],
+    ["EMPLOYEE", "READY"],
+    ["TENANT_ADMIN", "UNCONFIGURED"],
+  ] as const)("preserves the period when %s switches from a %s dashboard", (role, state) => {
+    const period = {
+      from: "2026-08-24T05:12:34.567Z",
+      to: "2026-08-31T05:12:34.567Z",
+      timezone: "Asia/Shanghai",
+    };
     render(
       <WorkspaceHomeView
         tenantCode="northwind"
         tenantName="百杰"
         userName="张三"
-        role="TENANT_ADMIN"
+        role={role}
         businessObjects={objects}
         overview={{
-          ...readyOverview,
+          ...(state === "READY" ? readyOverview : emptyOverview(role)),
+          role,
+          period,
           dashboardCode: "sales",
           dashboards: [
             {
@@ -475,7 +486,7 @@ describe("WorkspaceHomeView", () => {
               status: "ACTIVE",
               audience: "ALL",
               sortOrder: 10,
-              hasPublishedVersion: true,
+              hasPublishedVersion: state === "READY",
               isDefaultAdmin: true,
               isDefaultEmployee: false,
             },
@@ -485,15 +496,21 @@ describe("WorkspaceHomeView", () => {
     );
 
     const switcher = screen.getByRole("navigation", { name: "工作台" });
+    const range = new URLSearchParams({ from: period.from, to: period.to });
     expect(
       within(switcher).getByRole("link", { name: "管理工作台" }),
-    ).toHaveAttribute("href", "/workspace/northwind/dashboards/home");
+    ).toHaveAttribute("href", `/workspace/northwind/dashboards/home?${range}`);
     expect(
       within(switcher).getByRole("link", { name: "销售工作台" }),
-    ).toHaveAttribute("href", "/workspace/northwind/dashboards/sales");
+    ).toHaveAttribute("href", `/workspace/northwind/dashboards/sales?${range}`);
     expect(
       within(switcher).getByRole("link", { name: "销售工作台" }),
     ).toHaveAttribute("aria-current", "page");
+    if (state === "READY") {
+      expect(screen.getByRole("link", { name: "数据分析" })).toHaveAttribute(
+        "href", `/workspace/northwind/statistics?dashboardCode=sales&${range}`,
+      );
+    }
   });
 
   it("lets employees create and open published objects they can use", () => {

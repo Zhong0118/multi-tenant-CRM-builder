@@ -64,7 +64,7 @@ export default async function StatisticsPage({
           title="数据分析"
           description={
             overview?.state === "READY"
-              ? `${overview.title} · ${overview.period.timezone} · 仅统计你有权查看的记录`
+              ? `${overview.title} · ${overview.period.timezone} · 仅统计可见记录`
               : workspace.tenantName
           }
           extra={
