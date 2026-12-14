@@ -166,6 +166,90 @@ it("previews an intent recommendation without granting it, shows the effective g
   );
 });
 
+it("explains closed tables before draft creation and stages own access only on an explicit batch choice", async () => {
+  const api = setup();
+  const sample = structuredClone(blueprint);
+  sample.tables.push(plan("assets", "设备台账"), plan("payments", "回款"));
+  sample.tables[0].employeeIntent = [
+    { request: "仅本人", reason: "销售权限", recommendation: "CREATE_OWN" },
+  ];
+  api.preview.mockResolvedValue({
+    ...preview(sample),
+    issues: [
+      {
+        code: "EMPLOYEE_ACCESS_UNCONFIGURED",
+        message: "员工权限尚未配置",
+        path: "employeePresets",
+        blocking: false,
+      },
+    ],
+  });
+  api.confirm.mockResolvedValue({ objects: [] });
+  describeBusiness();
+  generate();
+  const contracts = await screen.findByLabelText("合同的员工权限");
+  expect(contracts).toHaveValue("CLOSED");
+  expect(contracts).toHaveAccessibleDescription(
+    /标题字段「合同名称」.*暂不能发布/,
+  );
+  expect(screen.getByText(/4 张表暂不开放/)).toBeVisible();
+  const warning = screen.getByRole("link", { name: /检查员工权限/ });
+  expect(warning).toHaveAttribute(
+    "href",
+    "#" + screen.getByRole("region", { name: "确认员工权限" }).id,
+  );
+  expect(screen.getByText("确认创建 4 张草稿").closest("button")).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: /采用推荐/ }));
+  expect(screen.getByText(/3 张表暂不开放/)).toBeVisible();
+  expect(screen.getByText("合同、设备台账、回款")).toBeVisible();
+  fireEvent.click(
+    screen.getByRole("button", { name: "将这 3 张表设为仅本人" }),
+  );
+  expect(contracts).toHaveValue("CREATE_OWN");
+  expect(warning).not.toBeInTheDocument();
+  expect(screen.queryByText(/张表暂不开放|员工权限尚未配置/)).toBeNull();
+  expect(api.confirm).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("确认员工权限并创建 4 张草稿"));
+  await waitFor(() =>
+    expect(api.confirm.mock.calls[0][1].employeePresets).toEqual({
+      clients: "CREATE_OWN",
+      contracts: "CREATE_OWN",
+      assets: "CREATE_OWN",
+      payments: "CREATE_OWN",
+    }),
+  );
+  expect(api.publish).not.toHaveBeenCalled();
+});
+
+it("keeps prior choices and incompatible employee requests out of the batch", async () => {
+  const api = setup();
+  const sample = structuredClone(blueprint);
+  const costs = plan("costs", "成本");
+  costs.employeeIntent = [
+    { request: "仅管理员", reason: "保密", recommendation: "CLOSED" },
+  ];
+  sample.tables.push(
+    costs,
+    plan("assets", "设备台账"),
+    plan("payments", "回款"),
+  );
+  api.preview.mockResolvedValue(preview(sample));
+  describeBusiness();
+  generate();
+  const clients = await screen.findByLabelText("客户的员工权限");
+  const contracts = screen.getByLabelText("合同的员工权限");
+  fireEvent.change(clients, { target: { value: "CREATE_OWN" } });
+  fireEvent.change(clients, { target: { value: "CLOSED" } });
+  fireEvent.change(contracts, { target: { value: "READ_ALL_UPDATE_OWN" } });
+  fireEvent.click(
+    screen.getByRole("button", { name: "将这 2 张表设为仅本人" }),
+  );
+  expect(clients).toHaveValue("CLOSED");
+  expect(contracts).toHaveValue("READ_ALL_UPDATE_OWN");
+  expect(screen.getByLabelText("成本的员工权限")).toHaveValue("CLOSED");
+  expect(screen.getByText(/2 张表暂不开放/)).toBeVisible();
+});
+
 it("allows only the selected table's reviewed refinement into the current blueprint", async () => {
   const api = setup();
   describeBusiness();
