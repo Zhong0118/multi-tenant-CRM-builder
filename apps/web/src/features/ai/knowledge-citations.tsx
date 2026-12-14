@@ -42,7 +42,6 @@ export function KnowledgeCitations({
     <div className={styles.citations}>
       {result.citations.map((item, i) => (
         <blockquote key={i} className={styles.quote}>
-          <span className={styles.excerpt}>{item.text}</span>
           <button
             type="button"
             className={styles.source}
@@ -52,6 +51,7 @@ export function KnowledgeCitations({
             {item.title} · V{item.versionNumber} ·{" "}
             {hitLocation(item.filename, item.hit)}
           </button>
+          <span className={styles.excerpt}>{item.text}</span>
         </blockquote>
       ))}
       {citation && (

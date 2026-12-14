@@ -343,6 +343,7 @@ function KnowledgeDialog({
                         <Checkbox
                           key={item.token}
                           className={styles.passage}
+                          classNames={{ icon: styles.passageCheck }}
                           checked={selected}
                           disabled={
                             action.pending ||
@@ -356,11 +357,12 @@ function KnowledgeDialog({
                             )
                           }
                         >
-                          <strong>
-                            {item.title} · V{item.versionNumber}
-                          </strong>
-                          <span className={styles.meta}>
-                            {hitLocation(item.filename, item.hit)}
+                          <span className={styles.passageTitle}>
+                            <strong>{item.title}</strong>
+                            <span className={styles.meta}>
+                              V{item.versionNumber} ·{" "}
+                              {hitLocation(item.filename, item.hit)}
+                            </span>
                           </span>
                           <span className={styles.excerpt}>{item.text}</span>
                         </Checkbox>
@@ -368,8 +370,13 @@ function KnowledgeDialog({
                     })}
                   </div>
                   <div className={styles.meta}>
-                    确认后将问题和所选片段发送给 {provider} · {model}，会消耗 AI
-                    额度，可能产生费用。不会自动发送当前记录或历史对话。
+                    确认后仅将问题和所选片段发送给{" "}
+                    <strong>
+                      {provider} · {model}
+                    </strong>
+                    。
+                    <br />
+                    不附带当前记录或历史对话。回答会消耗 AI 额度，可能产生费用。
                   </div>
                 </>
               ) : (

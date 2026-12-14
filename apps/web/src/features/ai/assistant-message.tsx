@@ -1,6 +1,5 @@
 "use client";
 
-import { AiSparkIcon } from "@/components/icons/ai-spark-icon";
 import { ClockCircleOutlined, CopyOutlined } from "@ant-design/icons";
 import { Button } from "antd";
 import { useContext, useState } from "react";
@@ -97,9 +96,6 @@ export function AssistantMessage({
     !message.questions?.length;
   return (
     <article className={styles.assistantRow}>
-      <div className={styles.avatar} aria-hidden>
-        <AiSparkIcon />
-      </div>
       <div className={styles.assistantSurface}>
         <div className={styles.answerMeta}>
           <span>

@@ -253,9 +253,10 @@
 }
 /* A condition AI added beside ones the person already had. */
 .rowWrap[data-ai] {
-  margin-inline-start: -8px;
-  padding-inline-start: 6px;
-  border-inline-start: 2px solid var(--color-ai);
+  margin-inline: -6px;
+  padding: 6px;
+  background: var(--color-ai-soft);
+  border-radius: var(--radius-control);
 }
 .footer .undo {
   margin-inline-end: auto;

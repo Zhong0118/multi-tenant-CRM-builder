@@ -151,7 +151,7 @@ export function ConversationRail({
   return (
     <aside ref={railRef} className={styles.railInner}>
       <div className={styles.railHeader}>
-        {hideBrand ? null : <p className={styles.railBrand}>AI 会话</p>}
+        {hideBrand ? null : <p className={styles.railBrand}>会话记录</p>}
         <Button
           className={styles.railNew}
           icon={<PlusOutlined aria-hidden />}
@@ -179,9 +179,7 @@ export function ConversationRail({
           </div>
         ) : null}
         {empty ? (
-          <p className={styles.railEmpty}>
-            还没有会话。发送第一个问题后，会话会保存在这里。
-          </p>
+          <p className={styles.railEmpty}>还没有会话，提问后会自动保存。</p>
         ) : null}
         {conversations.length > 0 ? (
           <Input

@@ -23,6 +23,7 @@
 
 .passages {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   max-height: min(350px, 34dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -33,6 +34,19 @@
   width: 100%;
   align-items: flex-start;
   padding: 10px 8px;
+}
+
+.passage .passageCheck {
+  align-self: flex-start;
+  margin-top: 3px;
+}
+
+.passageTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  margin-bottom: 6px;
 }
 
 .passage + .passage {
@@ -47,7 +61,7 @@
   display: block;
   white-space: pre-wrap;
   font-size: 14px;
-  line-height: 1.7;
+  line-height: 1.6;
 }
 
 .settings {
@@ -60,17 +74,19 @@
 
 .quote {
   margin: 0;
-  padding-inline-start: 12px;
-  border-inline-start: 3px solid var(--border-default);
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
   color: var(--text-primary);
 }
 
 .source {
   display: block;
-  padding: 4px 0;
+  max-width: 100%;
+  padding: 2px 0 6px;
   text-align: start;
   font: inherit;
   font-size: 13px;
+  overflow-wrap: anywhere;
   border: 0;
   color: var(--color-primary);
   background: none;
