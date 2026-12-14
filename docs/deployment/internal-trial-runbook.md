@@ -18,7 +18,9 @@ Copy the [environment template](../../.env.internal-trial.example) to ignored `.
 
 ### 文件解析
 
-先应用 `0071_file_text` 和 `0072_file_knowledge` 迁移，再切换到新镜像。镜像的运行阶段安装了 `poppler-utils`。可在部署目录执行 `docker compose --env-file .env.internal-trial -f deploy/compose.production.yaml exec -T api pdftotext -v` 确认。解析后的正文位于 PostgreSQL，即使原件使用磁盘卷，备份也包含正文，需按原件的保密要求保管。
+先应用迁移至 `0073_file_search_chunks`，再切换到新镜像。镜像的运行阶段安装了 `poppler-utils`。可在部署目录执行 `docker compose --env-file .env.internal-trial -f deploy/compose.production.yaml exec -T api pdftotext -v` 确认。解析后的正文、标题和词频位于 PostgreSQL，即使原件使用磁盘卷，备份也包含这些内容，需按原件的保密要求保管。
+
+本版无需安装 pgvector。首次收录会自动建立关键词索引，迁移不会批量读取存量正文。旧收录保留字面搜索，可[按版本补建](../guides/local-development.md#收录与查找条款)。升级后抽查一份新资料和一份旧资料，确认多词检索和原文定位生效。
 
 要暂停此能力，在部署环境设置 `FILE_TEXT_ENABLED=false`，按正常发布流程重建所有 API 容器。已有正文和知识库收录保留，知识库暂停访问，用户仍可按原有权限查文件名、标题和下载原件。恢复后可在文件详情逐个解析停用期间上传的文件。无需重传原件或回滚数据库。
 

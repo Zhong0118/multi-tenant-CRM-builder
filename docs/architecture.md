@@ -60,7 +60,7 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 
 [迁移 0071](../packages/database/prisma/migrations/0071_file_text/migration.sql)将正文与原件或其存储键放在同一版本行或记录附件行，沿用租户 RLS。上传与删除同时写入或清空派生文本。旧文件按需解析，重试在取原件前和提交前核对权限、版本和记录归属，已成功版本不重复写入。手动解析的审计记录包含版本 ID 和状态，不保存正文。
 
-[文件搜索](../apps/api/src/modules/files/file-visibility.ts)按可见版本查找字面子串，命中时最多返回 260 字符。打开正文时重新核对版本，响应禁止缓存。正文查询随可见文件量增长，当前没有独立全文索引、OCR 或向量服务。大租户启用前需实测查询耗时与数据库增长。停用方法见[部署手册](deployment/internal-trial-runbook.md#文件解析)。
+「全部文件」的[搜索](../apps/api/src/modules/files/file-visibility.ts)按可见版本查找字面子串，命中时最多返回 260 字符。打开正文时重新核对版本，响应禁止缓存。知识库另有关键词索引。目前不提供 OCR 或向量服务。停用方法见[部署手册](deployment/internal-trial-runbook.md#文件解析)。
 
 ### 知识库引用
 
@@ -69,6 +69,16 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 [可见性查询](../apps/api/src/modules/files/file-visibility.ts)在同一查询中检查来源、当前版本和收录范围，再计算分类、命中数和片段。公司库始终使用生效版本，即使管理员在文件中心能看到较新的草稿。资料失效或撤权后隐藏引用，来源版本的读取权恢复时才可能重新可见。搜索、正文和下载由服务端分别核验，客户端按工作区、成员、版本和知识库区分查询，失权后清除缓存。已打开页面在重新获取数据时更新，没有权限变更推送。
 
 [收录命令](../apps/api/src/modules/files/files.service.ts)在租户事务内锁定成员和文件或记录，根据来源决定写入公司库或个人库。重复设置同一分类不会追加审计。个人引用沿用私人文件的审计隔离。助手没有读取知识库的工具。
+
+### 知识库检索
+
+首次收录时，[切块器](../apps/api/src/modules/files/document-chunks.ts)按 PDF 页、Markdown 标题和中文章、节、条组织正文。短段可合并，长段优先按句拆分，保留少量重叠。页和块起始段落从 1 开始，原文位置采用整个已解析版本的 Unicode 码点半开区间 `[start, end)`，含换页符。[阅读器](../apps/web/src/features/files/file-reader.tsx)再换算为当前页的 JavaScript 下标。
+
+[迁移 0073](../packages/database/prisma/migrations/0073_file_search_chunks/migration.sql)为同一租户的每个版本或记录附件存一套块位置、标题和词频。无整段正文副本。受限角色启用强制 RLS，个人文件另限本人。授权读取后在事务外[分词](../apps/api/src/modules/files/lexical-index.ts)，写入前加锁复查来源和管理资格，索引与收录一起提交。多个私人引用可复用同一份业务资料索引。移出、换版和撤权后，旧块不再参与该用户的查询。删除原件时同步清理索引。
+
+中文分词使用 Node 24 内置的 `Intl.Segmenter`，保留带分隔符的编号。词频使用 PostgreSQL [JSONB 与 GIN](https://www.postgresql.org/docs/18/datatype-json.html#JSON-INDEXING) 存取。查询最多取 32 个不同词，无需单独的检索服务。[检索查询](../apps/api/src/modules/files/knowledge-search.ts)在授权版本和当前分类内统计块数、平均长度及各词的文档频率，按块计算 [BM25](https://www.elastic.co/docs/reference/elasticsearch/index-settings/similarity)（`k1=1.2`，`b=0.75`）。每个文件只取最高分块，完整字面匹配优先，再按分值、更新时间和 ID 排序后分页。含数字且由短横线、斜线或下划线分隔的首个编号须完整匹配，其他词参与排序。
+
+精确子串仍需读取候选正文，语料统计也随授权范围增长。大租户启用前需实测耗时、索引体积和备份增长。旧资料可[按版本补建](guides/local-development.md#收录与查找条款)。[向量方案](adr/0005-knowledge-vector-retrieval.md)仅完成选型，当前迁移不依赖扩展。
 
 ## 维护入口
 
