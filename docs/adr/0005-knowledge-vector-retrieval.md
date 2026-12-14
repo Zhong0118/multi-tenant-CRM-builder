@@ -1,6 +1,6 @@
 # 知识库向量检索复用 PostgreSQL，先按权限精确搜索
 
-2026-12-14 · [第 4 阶段](../ai-roadmap.md) 4C 选型。已做隔离兼容性验证，应用和部署仍沿用关键词检索。未调用模型、未建立业务向量表。
+2026-12-14 · [第 4 阶段](../ai-roadmap.md) 4C 已在本地分支实现，默认关闭。[运行边界](../architecture.md#可选语义检索) · [镜像与可选安装](../deployment/internal-trial-runbook.md#可选的知识库向量检索)
 
 ## 选择
 
@@ -23,4 +23,6 @@
 - 仅使用合成表与 5 条 1,024 维向量。受限角色 `crm_app` 经租户、个人 RLS 与有效性过滤后按距离返回 2、1，排除更近的其他租户、他人私有和失效数据。停用 2 后只返回 1。
 - 用仓库[逻辑备份](../../scripts/deployment/backup.sh)和[空库恢复脚本](../../scripts/deployment/restore-empty-drill-db.sh)恢复到已安装扩展文件的空库，5 行、强制 RLS 和过滤结果均保留。同一备份在原版 Alpine 镜像恢复失败，报 `extension "vector" is not available`。
 
-部署前需给业务库及恢复库提供同版本[扩展文件](https://www.postgresql.org/docs/18/sql-createextension.html)，保持恢复目标库为空，让备份创建扩展。需在目标架构重做全库恢复、实际模型召回及性能验证。本次未更改镜像、生产库或运行配置。
+- 接入后用[可选镜像](../../infrastructure/postgres/Dockerfile.pgvector)实测从本地 ARM64 业务库恢复至模拟 Linux AMD64 空库。完整迁移至 0074，业务库另装可选 SQL，写入合成公司资料和一条 1,024 维向量。恢复后向量相关三表仍强制 RLS，切换租户可见行数为 0、1、0，同一向量余弦距离为 0。恢复脚本会提前拒绝向缺少扩展的服务器恢复向量备份，普通备份不受影响。
+
+部署前需给业务库及恢复库提供同版本[扩展文件](https://www.postgresql.org/docs/18/sql-createextension.html)，保持恢复目标库为空，让备份创建扩展。仍需在实际部署环境演练全库恢复并核验模型召回、费用及性能。

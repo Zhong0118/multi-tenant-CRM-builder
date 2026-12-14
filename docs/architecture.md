@@ -60,7 +60,7 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 
 [迁移 0071](../packages/database/prisma/migrations/0071_file_text/migration.sql)将正文与原件或其存储键放在同一版本行或记录附件行，沿用租户 RLS。上传与删除同时写入或清空派生文本。旧文件按需解析，重试在取原件前和提交前核对权限、版本和记录归属，已成功版本不重复写入。手动解析的审计记录包含版本 ID 和状态，不保存正文。
 
-「全部文件」的[搜索](../apps/api/src/modules/files/file-visibility.ts)按可见版本查找字面子串，命中时最多返回 260 字符。打开正文时重新核对版本，响应禁止缓存。知识库另有关键词索引。目前不提供 OCR 或向量服务。停用方法见[部署手册](deployment/internal-trial-runbook.md#文件解析)。
+「全部文件」的[搜索](../apps/api/src/modules/files/file-visibility.ts)按可见版本查找字面子串，命中时最多返回 260 字符。打开正文时重新核对版本，响应禁止缓存。知识库另有关键词索引和可选的语义索引。目前不提供 OCR。停用方法见[部署手册](deployment/internal-trial-runbook.md#文件解析)。
 
 ### 知识库引用
 
@@ -78,7 +78,15 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 
 中文分词使用 Node 24 内置的 `Intl.Segmenter`，保留带分隔符的编号。词频使用 PostgreSQL [JSONB 与 GIN](https://www.postgresql.org/docs/18/datatype-json.html#JSON-INDEXING) 存取。查询最多取 32 个不同词，无需单独的检索服务。[检索查询](../apps/api/src/modules/files/knowledge-search.ts)在授权版本和当前分类内统计块数、平均长度及各词的文档频率，按块计算 [BM25](https://www.elastic.co/docs/reference/elasticsearch/index-settings/similarity)（`k1=1.2`，`b=0.75`）。每个文件只取最高分块，完整字面匹配优先，再按分值、更新时间和 ID 排序后分页。含数字且由短横线、斜线或下划线分隔的首个编号须完整匹配，其他词参与排序。
 
-精确子串仍需读取候选正文，语料统计也随授权范围增长。大租户启用前需实测耗时、索引体积和备份增长。旧资料可[按版本补建](guides/local-development.md#收录与查找条款)。[向量方案](adr/0005-knowledge-vector-retrieval.md)仅完成选型，当前迁移不依赖扩展。
+精确子串仍需读取候选正文，语料统计也随授权范围增长。大租户启用前需实测耗时、索引体积和备份增长。旧资料可[按版本补建](guides/local-development.md#收录与查找条款)。
+
+### 可选语义检索
+
+[0074](../packages/database/prisma/migrations/0074_embedding_governance/migration.sql)增加两个按输入计费的套餐项，保留既有套餐和文字生成预算。普通安装无需扩展。[可选 SQL](../scripts/deployment/enable-file-vectors.sql)在装有 pgvector 的实例建立公司授权、收录索引和 1,024 维向量三张表，全部强制 RLS。公司授权绑定模型修订、分配版本、切块和输入规则。每份索引绑定收录 ID，私人引用各自授权和删除。
+
+1. [索引命令](../apps/api/src/modules/files/file-semantic.service.ts)重查管理权、当前版本、公司授权和套餐。用户确认后，每批最多取 10 个缺失片段，在事务内领取两分钟租约。请求在事务外执行，发送前及落库前重新核验资料和授权。重复请求不能同时领取同一批，过期响应不能写回。按版本全部完成才参与搜索，完成后删除该引用旧模型的索引。
+2. [模型调用](../apps/api/src/modules/ai/governance/knowledge-embedding.service.ts)使用平台分配和加密凭据，按企业及个人额度预留并结算。向量须按输入顺序返回、每行 1,024 维、有限且非零。索引与查询分别记录用量。明文和密钥不进入审计。移出知识库级联删除该引用的索引，删除原件级联清除对应向量。暂停授权保留已建索引。
+3. [独立检索](../apps/api/src/modules/files/vector-search.ts)复用原有文件可见性。发送问题前检查当前库和分类中是否有可查索引。返回后重新计算授权来源，按余弦距离取每份资料最相近的片段，再返回前 20 份。结果表示相似度排序，尚无经实测标定的相关性阈值。模型不可用、无可用索引或超额时按同一权限范围回退到关键词检索。普通 GET、切换标签和重获焦点均不触发模型。
 
 ## 维护入口
 
