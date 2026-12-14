@@ -14,12 +14,19 @@ import {
   Upload,
 } from "antd";
 import Link from "next/link";
-import { useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import {
+  skipToken,
+  useQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { FileReader } from "./file-reader";
 import {
   accept,
   downloadFile,
   fetchFiles,
+  fileQueryOptions,
   fileRequest,
   parseLabel,
   scopeLabel,
@@ -27,11 +34,19 @@ import {
   uploadBody,
   uploadSizeError,
   type FileDetail,
+  type FileText,
+  type FileVersion,
 } from "./files-api";
 import styles from "./files.module.css";
 
+function readable(version: FileVersion) {
+  return version.status !== "WITHDRAWN" && version.parseStatus === "READY";
+}
+
 export function FileDrawer({
   id,
+  hitVersionId,
+  keyword,
   base,
   tenantCode,
   queryKey,
@@ -40,6 +55,8 @@ export function FileDrawer({
   refresh,
 }: {
   id: string;
+  hitVersionId?: string;
+  keyword: string;
   base: string;
   tenantCode: string;
   queryKey: string[];
@@ -48,10 +65,33 @@ export function FileDrawer({
   refresh: () => Promise<void>;
 }) {
   const url = base + "/" + id;
+  const client = useQueryClient();
   const query = useQuery({
+    ...fileQueryOptions,
     queryKey: [...queryKey, "detail", id],
-    queryFn: () => fetchFiles<FileDetail>(url),
+    queryFn: ({ signal }) => fetchFiles<FileDetail>(url, signal),
   });
+  const file = query.isSuccess ? query.data : undefined;
+  const [readingId, setReadingId] = useState(hitVersionId);
+  const version = file?.versions.find((v) => v.id === readingId && readable(v));
+  const text = useQuery({
+    ...fileQueryOptions,
+    queryKey: [...queryKey, "text", id, version?.id],
+    queryFn: version
+      ? ({ signal }) =>
+          fetchFiles<FileText>(
+            url + "/versions/" + version.id + "/text",
+            signal,
+          )
+      : skipToken,
+  });
+  // Never fall back to a different release when a search result has expired.
+  const unavailable = Boolean(file && readingId && !version);
+  const clearResults = unavailable || query.isError || text.isError;
+  useEffect(() => {
+    if (clearResults)
+      void client.resetQueries({ queryKey: [...queryKey, "list"] });
+  }, [client, clearResults, queryKey]);
   const [publishId, setPublishId] = useState<string>(),
     [from, setFrom] = useState(""),
     [until, setUntil] = useState("");
@@ -62,12 +102,8 @@ export function FileDrawer({
       versionId,
     }: {
       filename: string;
-      versionId?: string;
-    }) =>
-      downloadFile(
-        url + "/download" + (versionId ? "?versionId=" + versionId : ""),
-        filename,
-      ),
+      versionId: string;
+    }) => downloadFile(url + "/download?versionId=" + versionId, filename),
   });
   const mutation = useMutation({
     mutationFn: async ({
@@ -85,7 +121,6 @@ export function FileDrawer({
       await refresh();
     },
   });
-  const file = query.data;
   const publication = admin && file?.scope === "COMPANY" && file.canManage;
   const error = mutation.isError ? (
     <Alert type="error" title={mutation.error.message} />
@@ -94,19 +129,24 @@ export function FileDrawer({
     <Drawer open title={file?.title ?? "文件详情"} onClose={close} size="large">
       {query.isError ? (
         <Alert type="error" title={query.error.message} />
-      ) : query.isPending ? (
+      ) : query.isPending || query.isFetching ? (
         <Spin />
       ) : (
         file && (
           <>
             <Space wrap>
               <Tag>{scopeLabel[file.scope]}</Tag>
-              <Tag>{parseLabel[file.parseStatus]}</Tag>
+              <Tag>{parseLabel[version?.parseStatus ?? file.parseStatus]}</Tag>
               <Button
-                onClick={() => download.mutate({ filename: file.filename })}
+                onClick={() =>
+                  download.mutate({
+                    filename: version?.filename ?? file.filename,
+                    versionId: version?.id ?? file.versionId,
+                  })
+                }
                 icon={<DownloadOutlined />}
               >
-                下载原件
+                {version ? `下载 V${version.versionNumber} 原件` : "下载原件"}
               </Button>
               {file.scope === "RECORD" && file.recordId && file.objectCode && (
                 <Link
@@ -155,6 +195,26 @@ export function FileDrawer({
             {download.isError && (
               <Alert type="error" title={download.error.message} />
             )}
+            {unavailable ? (
+              <Alert
+                type="warning"
+                title="该版本已不可阅读，请查看当前可用版本"
+              />
+            ) : (
+              version &&
+              (text.isError ? (
+                <Alert type="error" title={text.error.message} />
+              ) : text.isPending || text.isFetching ? (
+                <Spin />
+              ) : (
+                <FileReader
+                  key={version.id}
+                  version={version}
+                  text={text.data.text}
+                  keyword={version.id === hitVersionId ? keyword : ""}
+                />
+              ))
+            )}
             <h3 className={styles.heading}>版本记录</h3>
             {file.versions.length === 0 ? (
               <Empty />
@@ -176,7 +236,47 @@ export function FileDrawer({
                       {v.effectiveUntil &&
                         ` · 失效 ${new Date(v.effectiveUntil).toLocaleString()}`}
                     </div>
-                    <Space>
+                    {v.parseStatus === "FAILED" && v.status !== "WITHDRAWN" && (
+                      <Alert
+                        type="warning"
+                        title={v.parseError ?? "无法提取正文，仍可下载此版本"}
+                      />
+                    )}
+                    <Space wrap>
+                      {readable(v) && (
+                        <Button
+                          onClick={() =>
+                            setReadingId(readingId === v.id ? undefined : v.id)
+                          }
+                        >
+                          {readingId === v.id ? "收起正文" : "阅读正文"}
+                        </Button>
+                      )}
+                      {v.status !== "WITHDRAWN" &&
+                        (v.parseStatus === "PENDING" ||
+                          v.parseStatus === "FAILED") &&
+                        (file.canManage ||
+                          (file.scope === "COMPANY" &&
+                            v.status === "DRAFT")) && (
+                          <Button
+                            disabled={mutation.isPending}
+                            loading={
+                              mutation.isPending &&
+                              mutation.variables.suffix ===
+                                "/versions/" + v.id + "/parse"
+                            }
+                            onClick={() =>
+                              mutation.mutate({
+                                suffix: "/versions/" + v.id + "/parse",
+                                init: { method: "POST" },
+                              })
+                            }
+                          >
+                            {v.parseStatus === "FAILED"
+                              ? "重新解析"
+                              : "解析正文"}
+                          </Button>
+                        )}
                       <Button
                         type="link"
                         onClick={() =>

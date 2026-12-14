@@ -2,14 +2,16 @@
 import { UploadOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Input, Segmented, Table, Tag } from "antd";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Page, PageToolbar } from "@/components/layout/page";
 import { PageHeader } from "@/components/layout/page-header";
 import { FileUpload } from "./file-upload";
 import { FileDrawer } from "./file-detail";
+import { Highlight } from "./file-reader";
 import {
   downloadFile,
   fetchFiles,
+  fileQueryOptions,
   filesUrl,
   parseLabel,
   scopeLabel,
@@ -36,14 +38,21 @@ export function FileCenter({
     [q, setQuery] = useState(""),
     [page, setPage] = useState(1),
     [limit, setLimit] = useState(20);
-  const [selected, setSelected] = useState<string>(),
+  const [selected, setSelected] = useState<{
+      id: string;
+      hitVersionId?: string;
+    }>(),
     [uploading, setUploading] = useState(false);
   const client = useQueryClient(),
     base = filesUrl(tenantCode),
-    key = ["workspace-files", tenantCode, memberId];
+    key = useMemo(
+      () => ["workspace-files", tenantCode, memberId],
+      [tenantCode, memberId],
+    );
   const query = useQuery({
+    ...fileQueryOptions,
     queryKey: [...key, "list", scope, q, page, limit],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       fetchFiles<FilePage>(
         base +
           "?" +
@@ -53,11 +62,24 @@ export function FileCenter({
             page: String(page),
             limit: String(limit),
           }),
+        signal,
       ),
   });
+  function open(item: FileItem) {
+    setSelected({
+      id: item.id,
+      hitVersionId:
+        item.excerpt && item.status !== "WITHDRAWN"
+          ? item.versionId
+          : undefined,
+    });
+  }
   const download = useMutation({
     mutationFn: (item: FileItem) =>
-      downloadFile(base + "/" + item.id + "/download", item.filename),
+      downloadFile(
+        base + "/" + item.id + "/download?versionId=" + item.versionId,
+        item.filename,
+      ),
   });
   async function refresh() {
     await Promise.all([
@@ -99,7 +121,7 @@ export function FileCenter({
             aria-label="搜索文件"
             allowClear
             maxLength={180}
-            placeholder="搜索标题或文件名"
+            placeholder="搜索标题、文件名或正文"
             onSearch={(value) => {
               setQuery(value.trim());
               setPage(1);
@@ -116,8 +138,8 @@ export function FileCenter({
         <Table<FileItem>
           className={styles.table}
           rowKey="id"
-          loading={query.isPending}
-          dataSource={query.data?.items ?? []}
+          loading={query.isFetching}
+          dataSource={query.isFetching ? [] : (query.data?.items ?? [])}
           scroll={{ x: 720 }}
           pagination={{
             current: page,
@@ -138,12 +160,21 @@ export function FileCenter({
                   <Button
                     type="link"
                     className={styles.title}
-                    onClick={() => setSelected(item.id)}
+                    onClick={() => open(item)}
                   >
                     {item.title}
                   </Button>
                   {item.filename !== item.title && (
                     <div className={styles.meta}>{item.filename}</div>
+                  )}
+                  {item.excerpt && item.status !== "WITHDRAWN" && (
+                    <button
+                      type="button"
+                      className={styles.excerpt}
+                      onClick={() => open(item)}
+                    >
+                      <Highlight text={item.excerpt} keyword={q} />
+                    </button>
                   )}
                 </>
               ),
@@ -207,8 +238,10 @@ export function FileCenter({
       )}
       {selected && (
         <FileDrawer
-          key={selected}
-          id={selected}
+          key={selected.id}
+          id={selected.id}
+          hitVersionId={selected.hitVersionId}
+          keyword={q}
           base={base}
           queryKey={key}
           tenantCode={tenantCode}

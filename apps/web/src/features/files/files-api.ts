@@ -5,6 +5,8 @@ import { toApiError } from "@/lib/api/api-error";
 type Schemas = components["schemas"];
 export type FileItem = Schemas["FileItemDto"];
 export type FileDetail = Schemas["FileDetailDto"];
+export type FileText = Schemas["FileTextDto"];
+export type FileVersion = Schemas["FileVersionDto"];
 export type FilePage = Schemas["FilesPageDto"];
 export type Scope = FileItem["scope"];
 export const scopeLabel = {
@@ -29,6 +31,14 @@ export const accept = ".pdf,.png,.jpg,.jpeg,.txt,.md,.csv,.docx,.xlsx";
 export type ObjectOption = { code: string; name: string };
 export const filesUrl = (tenant: string) =>
   `${browserApiOrigin()}/api/v1/workspaces/${encodeURIComponent(tenant)}/files`;
+
+// Access to versions, search excerpts and record attachments can change independently.
+export const fileQueryOptions = {
+  gcTime: 0,
+  staleTime: 0,
+  refetchOnWindowFocus: "always",
+  retry: false,
+} as const;
 export async function fileRequest(url: string, init?: RequestInit) {
   const response = await fetch(url, { ...init, credentials: "include" });
   if (!response.ok)
@@ -38,10 +48,13 @@ export async function fileRequest(url: string, init?: RequestInit) {
     );
   return response;
 }
-export async function fetchFiles<T extends FileDetail | FilePage>(
+export async function fetchFiles<T extends FileDetail | FilePage | FileText>(
   url: string,
+  signal: AbortSignal,
 ): Promise<T> {
-  return (await fileRequest(url)).json() as Promise<T>;
+  return (
+    await fileRequest(url, { signal, cache: "no-store" })
+  ).json() as Promise<T>;
 }
 export async function downloadFile(url: string, filename: string) {
   const response = await fileRequest(url);

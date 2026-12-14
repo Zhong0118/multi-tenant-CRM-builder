@@ -20,15 +20,22 @@ const item: FileItem = {
   objectName: null,
   recordId: null,
   recordTitle: null,
+  versionId: "draft",
   versionNumber: 2,
+  excerpt: null,
   status: "DRAFT",
   effectiveFrom: null,
   effectiveUntil: null,
   parseStatus: "PENDING",
+  parseError: null,
   canManage: true,
   updatedAt: "2026-01-01T00:00:00Z",
 };
-function show(admin: boolean) {
+function show(
+  admin: boolean,
+  overrides?: (url: URL, method: string) => Response | undefined,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   const requests: { url: URL; method: string; body: unknown }[] = [];
   vi.stubGlobal(
     "fetch",
@@ -36,6 +43,8 @@ function show(admin: boolean) {
       const url = new URL(input),
         method = init?.method ?? "GET";
       requests.push({ url, method, body: init?.body });
+      const response = overrides?.(url, method);
+      if (response) return response;
       if (url.pathname.endsWith("/download")) {
         return Response.json(
           {
@@ -52,6 +61,8 @@ function show(admin: boolean) {
         ...item,
         canManage: admin,
         status: admin ? "DRAFT" : "PUBLISHED",
+        versionId: admin ? "draft" : "published",
+        versionNumber: admin ? 2 : 1,
       } as const;
       if (url.pathname.endsWith("/" + item.id)) {
         const history: FileDetail["versions"] = [
@@ -69,11 +80,7 @@ function show(admin: boolean) {
     }),
   );
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={client}>
       <FileCenter
         tenantCode="demo"
         memberId="actor"
@@ -85,6 +92,126 @@ function show(admin: boolean) {
   return requests;
 }
 afterEach(() => vi.unstubAllGlobals());
+
+const ready = {
+  ...item,
+  versionId: "published",
+  versionNumber: 1,
+  status: "PUBLISHED",
+  filename: "handbook.pdf",
+  parseStatus: "READY",
+  canManage: false,
+} satisfies FileItem;
+
+it("opens the matching version and PDF page as literal text, even when a newer version exists", async () => {
+  const requests = show(true, (url) => {
+    if (url.pathname.endsWith("/text"))
+      return Response.json({
+        text: "第一页\f报价 A+B <script>示例</script>\n次行",
+      });
+    if (url.pathname.endsWith("/file-1"))
+      return Response.json({
+        ...item,
+        versions: [
+          { ...item, id: "draft" },
+          { ...ready, id: "published" },
+        ],
+      });
+    if (url.searchParams.get("q") === "a+b")
+      return Response.json({
+        items: [{ ...ready, excerpt: "报价 A+B" }],
+        total: 1,
+      });
+  });
+  const search = screen.getByLabelText("搜索文件");
+  fireEvent.change(search, { target: { value: "a+b" } });
+  fireEvent.keyDown(search, { key: "Enter", code: "Enter", keyCode: 13 });
+  const hit = await screen.findByText("A+B", { selector: "mark" });
+  fireEvent.click(hit);
+  const drawer = within(await screen.findByRole("dialog"));
+  const mark = await drawer.findByText("A+B", { selector: "mark" });
+  expect(mark.parentElement).toHaveTextContent("<script>示例</script>");
+  expect(drawer.queryByText("第一页")).toBeNull();
+  expect(requests.at(-1)?.url.pathname).toBe(
+    "/api/v1/workspaces/demo/files/file-1/versions/published/text",
+  );
+  expect(requests.at(-1)?.url.search).toBe("");
+});
+
+it("clears a revoked version and excerpt without opening the replacement", async () => {
+  const client = new QueryClient();
+  let revoked = false;
+  const requests = show(
+    false,
+    (url) => {
+      if (url.pathname.endsWith("/text"))
+        return Response.json({ text: "旧版全文" });
+      if (url.pathname.endsWith("/file-1"))
+        return Response.json({
+          ...ready,
+          versions: [{ ...ready, id: revoked ? "replacement" : "published" }],
+        });
+      return Response.json({
+        items: revoked ? [] : [{ ...ready, excerpt: "旧版片段" }],
+        total: revoked ? 0 : 1,
+      });
+    },
+    client,
+  );
+  fireEvent.click(await screen.findByText("旧版片段"));
+  await screen.findByText("旧版全文");
+  revoked = true;
+  await client.invalidateQueries({
+    queryKey: ["workspace-files", "demo", "actor", "detail"],
+  });
+  await screen.findByText(/该版本已不可阅读/);
+  await waitFor(() =>
+    expect(JSON.stringify(client.getQueriesData({}))).not.toContain("旧版"),
+  );
+  expect(screen.queryByText(/旧版/)).toBeNull();
+  expect(requests.filter((r) => r.url.pathname.endsWith("/text"))).toHaveLength(
+    1,
+  );
+});
+
+it("keeps withdrawn versions download-only and retries the employee's own failed company draft", async () => {
+  let parsed = false;
+  const requests = show(false, (url, method) => {
+    if (method === "POST") {
+      parsed = true;
+      return Response.json({ ...ready, id: "draft" });
+    }
+    if (url.pathname.endsWith("/text"))
+      return Response.json({ text: "草稿正文" });
+    if (url.pathname.endsWith("/file-1")) {
+      const draft = {
+        ...item,
+        canManage: false,
+        parseStatus: parsed ? "READY" : "FAILED",
+        parseError: parsed ? null : "未检测到文字",
+      };
+      return Response.json({
+        ...draft,
+        versions: [
+          { ...draft, id: "draft" },
+          { ...ready, id: "withdrawn", status: "WITHDRAWN" },
+        ],
+      });
+    }
+  });
+  fireEvent.click(await screen.findByRole("button", { name: item.title }));
+  await screen.findByText(/未检测到文字/);
+  expect(screen.queryByRole("button", { name: /阅读正文/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /重新解析/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /阅读正文/ }));
+  expect(await screen.findByText("草稿正文")).toBeInTheDocument();
+  expect(requests.find((r) => r.method === "POST")?.url.pathname).toBe(
+    "/api/v1/workspaces/demo/files/file-1/versions/draft/parse",
+  );
+  expect(
+    requests.filter((r) => r.url.pathname.endsWith("/files")),
+  ).toHaveLength(2);
+});
 
 it("downloads the original blob with the selected filename and releases its URL", async () => {
   const blob = new Blob(["original"]);
@@ -144,7 +271,7 @@ it.each(["list", "drawer", "history"] as const)(
       "/api/v1/workspaces/demo/files/file-1/download",
     );
     expect(requests.at(-1)?.url.searchParams.get("versionId")).toBe(
-      source === "history" ? "published" : null,
+      "published",
     );
   },
 );
