@@ -21,6 +21,7 @@ const active: FileVersion = {
 function show(
   knowledge: NonNullable<FileVersion["knowledge"]>,
   library?: Library,
+  semantic?: (method: string) => Response,
 ) {
   const client = new QueryClient();
   const close = vi.fn();
@@ -44,6 +45,15 @@ function show(
         versions: [draft, { ...active, knowledge }],
       });
     }
+    if (url.endsWith("/knowledge/semantic"))
+      return semantic
+        ? semantic(init?.method ?? "GET")
+        : Response.json({
+            total: 0,
+            completed: 0,
+            hasVectors: false,
+            busy: false,
+          });
     if (url.endsWith("/knowledge/index") && init?.method === "PUT") {
       knowledge.indexed = true;
       return new Response(null, { status: 204 });
@@ -139,6 +149,87 @@ it("repairs the selected version without writing a stale category", async () => 
   );
   await screen.findByText("公司知识库 · 流程");
   expect(screen.queryByText("补建关键词索引")).toBeNull();
+  await waitFor(() =>
+    expect(requests).toHaveBeenCalledWith(
+      base + "/f/versions/v1/knowledge/semantic",
+      expect.objectContaining({ cache: "no-store" }),
+    ),
+  );
+  expect(screen.queryByRole("button", { name: /语义索引/ })).toBeNull();
+});
+
+it("requires confirmation to send each version, resumes after a batch failure and deletes only its semantic index", async () => {
+  const config = {
+    modelKey: "c".repeat(64),
+    model: "演示模型",
+    provider: "演示服务",
+    canIndex: true,
+    enabled: true,
+  };
+  let completed = 0,
+    batches = 0;
+  const { requests } = show(
+    { library: "PERSONAL", category: "合同", canManage: true, indexed: true },
+    "PERSONAL",
+    (method) => {
+      if (method === "POST") {
+        if (++batches === 2)
+          return Response.json(
+            {
+              code: "RATE_LIMITED",
+              message: "请稍后继续",
+              requestId: "quota",
+              status: 429,
+            },
+            { status: 429 },
+          );
+        completed = Math.min(completed + 10, 15);
+      }
+      if (method === "DELETE") {
+        completed = 0;
+        return new Response(null, { status: 204 });
+      }
+      return Response.json({
+        config,
+        total: 15,
+        completed,
+        busy: false,
+        hasVectors: completed > 0,
+      });
+    },
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "建立语义索引" }));
+  expect(
+    screen.getByText(/剩余的 15 段正文/).closest('[role="dialog"]'),
+  ).toHaveTextContent("演示服务 · 演示模型");
+  expect(batches).toBe(0);
+  fireEvent.click(screen.getByRole("button", { name: "确认发送并建立" }));
+  await screen.findByText("请稍后继续");
+  expect(batches).toBe(2);
+  expect(screen.getByText(/10 \/ 15 段/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "继续建立" }));
+  expect(
+    screen.getByText(/剩余的 5 段正文/).closest('[role="dialog"]'),
+  ).toHaveTextContent("演示服务 · 演示模型");
+  fireEvent.click(screen.getByRole("button", { name: "确认发送并建立" }));
+  await screen.findByText(/语义索引已就绪/);
+  expect(batches).toBe(3);
+  const url = base + "/f/versions/v1/knowledge/semantic";
+  expect(requests).toHaveBeenCalledWith(
+    url,
+    expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({ modelKey: config.modelKey }),
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "删除语义索引" }));
+  fireEvent.click(await screen.findByRole("button", { name: "确认删除" }));
+  await screen.findByRole("button", { name: "建立语义索引" });
+  expect(requests).toHaveBeenCalledWith(
+    url,
+    expect.objectContaining({ method: "DELETE" }),
+  );
+  expect(screen.getByText("我的知识库 · 合同")).toBeVisible();
 });
 
 it.each(["text", "download"])(

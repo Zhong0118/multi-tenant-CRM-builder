@@ -17,6 +17,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { FileUpload } from "./file-upload";
 import { FileDrawer } from "./file-detail";
 import { fileColumns } from "./file-columns";
+import { SemanticControls } from "./semantic-controls";
 import {
   downloadFile,
   fetchFiles,
@@ -85,6 +86,11 @@ function MemberFiles({
       hitVersionId?: string;
     }>(),
     [uploading, setUploading] = useState(false);
+  const [result, setResult] = useState<{
+    page: FilePage;
+    q: string;
+    updatedAt: number;
+  }>();
   const client = useQueryClient(),
     base = filesUrl(tenantCode),
     key = useMemo(
@@ -109,13 +115,29 @@ function MemberFiles({
         signal,
       ).catch(unavailableOnRevocation),
   });
-  const data = query.isFetching || query.isError ? undefined : query.data;
+  const list = query.isFetching || query.isError ? undefined : query.data;
+  // A manual search belongs to one verified library snapshot. Expire the
+  // snippets on revalidation instead of resubmitting the user's paid query.
+  const semantic =
+    list?.semantic?.enabled && result?.updatedAt === query.dataUpdatedAt
+      ? result
+      : undefined;
+  if (result && !semantic) {
+    setResult(undefined);
+    setSelected(undefined);
+  }
+  const data = semantic?.page ?? list;
+  const keyword = semantic
+    ? semantic.page.semanticMode === "keyword"
+      ? semantic.q
+      : ""
+    : q;
   const textEnabled = query.data?.textEnabled !== false;
   // Look the location up in the live result. Never retain a private heading,
   // excerpt or matched terms in the selection after the source is removed.
   const selectedItem =
     selected &&
-    query.data?.items.find(
+    (semantic?.page ?? query.data)?.items.find(
       (item) =>
         item.id === selected.id && item.versionId === selected.hitVersionId,
     );
@@ -123,10 +145,10 @@ function MemberFiles({
     setSelected(undefined);
   // Removing the last entry from a category or page can invalidate the
   // active filter. Never retain category labels from an earlier permission set.
-  if (data && category && !data.categories?.includes(category)) {
+  if (list && category && !list.categories?.includes(category)) {
     setCategory(undefined);
     setPage(1);
-  } else if (data && page > 1 && !data.items.length) {
+  } else if (list && page > 1 && !list.items.length) {
     setPage(1);
   }
   function open(item: FileItem) {
@@ -164,6 +186,7 @@ function MemberFiles({
     ]);
   }
   function switchView(next?: Library, source: Scope | "ALL" = "ALL") {
+    setResult(undefined);
     setLibrary(next);
     setScope(source);
     setCategory(undefined);
@@ -185,13 +208,14 @@ function MemberFiles({
               className={styles.category}
               allowClear
               placeholder="全部分类"
-              value={data ? category : undefined}
+              value={list ? category : undefined}
               loading={query.isFetching}
-              options={data?.categories?.map((value) => ({
+              options={list?.categories?.map((value) => ({
                 value,
                 label: value,
               }))}
               onChange={(value) => {
+                setResult(undefined);
                 setCategory(value);
                 setPage(1);
               }}
@@ -227,12 +251,38 @@ function MemberFiles({
                   : "搜索标题、文件名或正文"
             }
             onSearch={(value) => {
+              setResult(undefined);
               setQuery(value.trim());
               setPage(1);
             }}
           />
         }
       />
+      {semantic && (
+        <Alert
+          type={semantic.page.semanticMode === "keyword" ? "warning" : "info"}
+          title={
+            <span className={styles.categoryText}>
+              {semantic.page.semanticMode === "keyword"
+                ? "已切换到关键词检索"
+                : "语义检索"}
+              {" · "}
+              {semantic.q}
+            </span>
+          }
+          description={
+            semantic.page.semanticReason ??
+            (semantic.page.semanticMode === "keyword"
+              ? "语义检索暂不可用，最多显示 20 份资料"
+              : "按相似度排序，最多显示 20 份资料")
+          }
+          action={
+            <Button size="small" onClick={() => setResult(undefined)}>
+              返回列表
+            </Button>
+          }
+        />
+      )}
       {download.isError && (
         <Alert type="error" title={download.error.message} />
       )}
@@ -255,27 +305,33 @@ function MemberFiles({
             emptyText: query.isFetching ? null : (
               <Empty
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={filtered ? "没有匹配的资料" : views[view].empty}
+                description={
+                  semantic || filtered ? "没有匹配的资料" : views[view].empty
+                }
               >
-                {filtered && (
+                {!semantic && filtered && (
                   <Button onClick={() => switchView(library)}>清除筛选</Button>
                 )}
               </Empty>
             ),
           }}
-          pagination={{
-            current: page,
-            pageSize: limit,
-            total: data?.total ?? 0,
-            showSizeChanger: true,
-            onChange: (p, size) => {
-              setPage(size === limit ? p : 1);
-              setLimit(size);
-            },
-          }}
+          pagination={
+            semantic
+              ? false
+              : {
+                  current: page,
+                  pageSize: limit,
+                  total: data?.total ?? 0,
+                  showSizeChanger: true,
+                  onChange: (p, size) => {
+                    setPage(size === limit ? p : 1);
+                    setLimit(size);
+                  },
+                }
+          }
           columns={fileColumns(
             library,
-            q,
+            keyword,
             open,
             ({ id, versionId, filename }) =>
               download.mutate({ id, versionId, filename }),
@@ -288,7 +344,7 @@ function MemberFiles({
     <Page>
       <PageHeader
         title="文件与知识库"
-        count={data?.total}
+        count={semantic ? semantic.page.items.length : data?.total}
         description={
           textEnabled
             ? views[view].description
@@ -297,17 +353,41 @@ function MemberFiles({
         extra={
           library ? (
             textEnabled &&
-            (library === "PERSONAL" || admin) && (
-              <Button
-                onClick={() =>
-                  switchView(
-                    undefined,
-                    library === "COMPANY" ? "COMPANY" : "ALL",
-                  )
-                }
-              >
-                {library === "COMPANY" ? "选择公司资料" : "从文件中选择"}
-              </Button>
+            (list?.semantic || library === "PERSONAL" || admin) && (
+              <>
+                {list?.semantic && (
+                  <SemanticControls
+                    key={JSON.stringify([
+                      library,
+                      category,
+                      list.semantic.modelKey,
+                      query.dataUpdatedAt,
+                    ])}
+                    config={list.semantic}
+                    base={base}
+                    library={library}
+                    category={category}
+                    search={search}
+                    admin={admin}
+                    refresh={() => void client.resetQueries({ queryKey: key })}
+                    onResult={(page, q) =>
+                      setResult({ page, q, updatedAt: query.dataUpdatedAt })
+                    }
+                  />
+                )}
+                {(library === "PERSONAL" || admin) && (
+                  <Button
+                    onClick={() =>
+                      switchView(
+                        undefined,
+                        library === "COMPANY" ? "COMPANY" : "ALL",
+                      )
+                    }
+                  >
+                    {library === "COMPANY" ? "选择公司资料" : "从文件中选择"}
+                  </Button>
+                )}
+              </>
             )
           ) : (
             <Button
@@ -360,7 +440,7 @@ function MemberFiles({
           library={library}
           hitVersionId={selected.hitVersionId}
           searchHit={selectedItem?.searchHit}
-          keyword={q}
+          keyword={keyword}
           base={base}
           queryKey={key}
           tenantCode={tenantCode}

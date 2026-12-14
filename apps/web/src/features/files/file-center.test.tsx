@@ -103,6 +103,121 @@ const ready = {
   canManage: false,
 } satisfies FileItem;
 
+const model = {
+  modelKey: "a".repeat(64),
+  enabled: true,
+  canIndex: false,
+  provider: "演示服务",
+  model: "演示模型",
+};
+
+it("keeps search opt-in and drops semantic results when access is rechecked", async () => {
+  const client = new QueryClient();
+  const file = {
+    ...ready,
+    knowledge: { library: "COMPANY", category: "制度", canManage: false },
+  } satisfies FileItem;
+  const excerpt = "终止交易后按原渠道退还款项";
+  const requests = show(
+    false,
+    (url) => {
+      if (url.pathname.endsWith("/file-1"))
+        return Response.json({
+          ...file,
+          versions: [{ ...file, id: file.versionId }],
+        });
+      if (url.pathname.endsWith("/text"))
+        return Response.json({ text: "协议双方明确约定" + excerpt });
+      if (url.pathname.endsWith("/semantic-search"))
+        return Response.json({
+          semanticMode: "semantic",
+          total: 1,
+          items: [
+            {
+              ...file,
+              excerpt,
+              searchHit: {
+                page: 1,
+                paragraph: 2,
+                heading: "合同解除",
+                start: 8,
+                end: 21,
+                terms: [],
+              },
+            },
+          ],
+        });
+      if (url.searchParams.get("library") === "COMPANY")
+        return Response.json({ semantic: model, items: [], total: 0 });
+    },
+    client,
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "公司知识库" }));
+  fireEvent.click(await screen.findByRole("button", { name: "语义检索" }));
+  expect(screen.queryByText("语义检索设置")).toBeNull();
+  expect(screen.getByRole("dialog")).toHaveTextContent("演示服务 · 演示模型");
+  const paid = () => requests.filter((r) => r.method === "POST");
+  fireEvent.change(screen.getByLabelText("语义检索内容"), {
+    target: { value: "  退还款项  " },
+  });
+  expect(paid()).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "确认检索" }));
+  await screen.findByText(/终止交易后按原渠道/);
+  expect(screen.queryByText("退还款项", { selector: "mark" })).toBeNull();
+  expect(JSON.parse(String(paid()[0].body))).toEqual({
+    library: "COMPANY",
+    modelKey: model.modelKey,
+    q: "退还款项",
+  });
+  fireEvent.click(screen.getByText("第 1 页 · 第 2 段起 · 合同解除"));
+  const drawer = within(await screen.findByRole("dialog"));
+  await drawer.findByText(excerpt);
+  expect(drawer.queryByText("退还款项", { selector: "mark" })).toBeNull();
+  await client.invalidateQueries({
+    queryKey: ["workspace-files", "demo", "actor", "list"],
+  });
+  await waitFor(() => expect(screen.queryByText(/终止交易后/)).toBeNull());
+  expect(paid()).toHaveLength(1);
+});
+
+it("binds company permission to the displayed model and labels keyword fallback", async () => {
+  let enabled = false;
+  const requests = show(true, (url) => {
+    if (url.pathname.endsWith("/semantic-access")) {
+      enabled = true;
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname.endsWith("/semantic-search"))
+      return Response.json({
+        semanticMode: "keyword",
+        semanticReason: "额度不足",
+        items: [],
+        total: 0,
+      });
+    if (url.searchParams.get("library") === "COMPANY")
+      return Response.json({
+        semantic: { ...model, enabled },
+        items: [],
+        total: 0,
+      });
+  });
+  fireEvent.click(screen.getByRole("tab", { name: "公司知识库" }));
+  fireEvent.click(await screen.findByRole("button", { name: "语义检索设置" }));
+  expect(screen.queryByRole("button", { name: "语义检索" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "允许使用" }));
+  fireEvent.click(await screen.findByRole("button", { name: "语义检索" }));
+  expect(
+    JSON.parse(String(requests.find((r) => r.method === "PUT")?.body)),
+  ).toEqual({ modelKey: model.modelKey, enabled: true });
+  expect(requests.some((r) => r.method === "POST")).toBe(false);
+  fireEvent.change(screen.getByLabelText("语义检索内容"), {
+    target: { value: "订金" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "确认检索" }));
+  await screen.findByText("额度不足");
+  expect(screen.getByText(/已切换到关键词检索/)).toBeVisible();
+});
+
 it("keeps file search available without offering disabled libraries", async () => {
   show(true, () => Response.json({ items: [], total: 0, textEnabled: false }));
   await screen.findByPlaceholderText("搜索标题或文件名");
@@ -138,6 +253,7 @@ it("scopes searches and downloads to the selected library and clears them when s
   fireEvent.click(screen.getByRole("tab", { name: "公司知识库" }));
   await screen.findByRole("button", { name: policy.title });
   expect(screen.queryByRole("button", { name: "选择公司资料" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /语义检索/ })).toBeNull();
   fireEvent.mouseDown(screen.getByRole("combobox", { name: "知识分类" }));
   fireEvent.click(
     await screen.findByText("财务", {

@@ -10,6 +10,8 @@ export type FileText = Schemas["FileTextDto"];
 export type FileVersion = Schemas["FileVersionDto"];
 export type Library = NonNullable<FileVersion["knowledge"]>["library"];
 export type FilePage = Schemas["FilesPageDto"];
+export type SemanticConfig = Schemas["FileSemanticConfigDto"];
+export type SemanticStatus = Schemas["FileSemanticStatusDto"];
 export type Scope = FileItem["scope"];
 export const scopeLabel = {
   COMPANY: "公司资料",
@@ -65,10 +67,9 @@ export function unavailableOnRevocation(error: unknown) {
   if (fileAccessLost(error)) return null;
   throw error;
 }
-export async function fetchFiles<T extends FileDetail | FilePage | FileText>(
-  url: string,
-  signal: AbortSignal,
-): Promise<T> {
+export async function fetchFiles<
+  T extends FileDetail | FilePage | FileText | SemanticStatus,
+>(url: string, signal: AbortSignal): Promise<T> {
   return (
     await fileRequest(url, { signal, cache: "no-store" })
   ).json() as Promise<T>;

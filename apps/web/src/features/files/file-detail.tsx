@@ -23,6 +23,7 @@ import {
 } from "@tanstack/react-query";
 import { FileReader } from "./file-reader";
 import { VersionKnowledge } from "./version-knowledge";
+import { SemanticIndex } from "./semantic-index";
 import {
   accept,
   downloadFile,
@@ -232,6 +233,20 @@ export function FileDrawer({
                 <Alert type="error" title={download.error.message} />
               )}
               {knowledgeActions(version)}
+              {version.knowledge?.canManage && version.knowledge.indexed && (
+                <SemanticIndex
+                  key={"semantic-" + version.id}
+                  fileUrl={url}
+                  version={version}
+                  queryKey={queryKey}
+                  onAccessLost={() => {
+                    close();
+                    void client.resetQueries({
+                      queryKey: [...queryKey, "list"],
+                    });
+                  }}
+                />
+              )}
               {reader}
             </>
           )
