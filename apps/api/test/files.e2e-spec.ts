@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { AuditService } from '../src/modules/audit/audit.service';
 import type {
   FileDetailDto,
+  FileItemDto,
   FilesPageDto,
 } from '../src/modules/files/files.dto';
 import {
@@ -23,7 +24,7 @@ describe('workspace files', () => {
   const base = () => `/api/v1/workspaces/${f.tenantA.code}`;
   const center = () => base() + '/files';
   function call(
-    method: 'get' | 'post' | 'delete',
+    method: 'get' | 'post' | 'put' | 'delete',
     actor: CriticalActor,
     path: string,
   ) {
@@ -46,6 +47,13 @@ describe('workspace files', () => {
       .body as FileDetailDto;
   const page = async (actor: CriticalActor, query = '', path = center()) =>
     (await call('get', actor, path + query).expect(200)).body as FilesPageDto;
+  const versionPath = (file: FileItemDto, path = center()) =>
+    `${path}/${file.id}/versions/${file.versionId}`;
+  const collect = (actor: CriticalActor, version: string, category: string) =>
+    call('put', actor, version + '/knowledge').send({ category });
+  const company = '?library=COMPANY';
+  const personal = '?library=PERSONAL';
+  const emptyLibrary = { total: 0, items: [], categories: [] };
   const absent = async (actor: CriticalActor, id: string, path = center()) => {
     for (const suffix of ['', '/download'])
       await call('get', actor, path + '/' + id + suffix).expect(404);
@@ -75,13 +83,15 @@ describe('workspace files', () => {
     if (previousRoot === undefined) delete process.env.ATTACHMENTS_STORAGE_DIR;
     else process.env.ATTACHMENTS_STORAGE_DIR = previousRoot;
     await rm(disk, { recursive: true, force: true });
-    const db = h.adminDatabase,
-      a = f.tenantA.id;
-    await db.$executeRaw`UPDATE workspace_files SET current_version_id=NULL WHERE tenant_id=${a}::uuid`;
-    await db.$executeRaw`DELETE FROM workspace_file_versions WHERE tenant_id=${a}::uuid`;
-    await db.$executeRaw`DELETE FROM workspace_files WHERE tenant_id=${a}::uuid`;
-    await db.$executeRaw`DELETE FROM record_attachments WHERE tenant_id=${a}::uuid`;
-    await db.memberFieldPermission.deleteMany({ where: { tenantId: a } });
+    const db = h.adminDatabase;
+    const tenants = [f.tenantA.id, f.tenantB.id];
+    await db.$executeRaw`UPDATE workspace_files SET current_version_id=NULL WHERE tenant_id=ANY(${tenants}::uuid[])`;
+    await db.$executeRaw`DELETE FROM workspace_file_versions WHERE tenant_id=ANY(${tenants}::uuid[])`;
+    await db.$executeRaw`DELETE FROM workspace_files WHERE tenant_id=ANY(${tenants}::uuid[])`;
+    await db.$executeRaw`DELETE FROM record_attachments WHERE tenant_id=${f.tenantA.id}::uuid`;
+    await db.memberFieldPermission.deleteMany({
+      where: { tenantId: f.tenantA.id },
+    });
   });
   afterAll(async () => {
     await closeCriticalHarness(h);
@@ -176,6 +186,158 @@ describe('workspace files', () => {
       ]),
     );
   });
+  it('isolates same-name company policies and makes repeated collection idempotent', async () => {
+    const { admin, employee, tenantBAdmin } = f;
+    const other = '/api/v1/workspaces/' + f.tenantB.code + '/files';
+    const a = (
+      await upload(admin, 'COMPANY', { status: 'PUBLISHED' }).expect(201)
+    ).body as FileItemDto;
+    const b = (
+      await call('post', tenantBAdmin, other)
+        .field('scope', 'COMPANY')
+        .field('status', 'PUBLISHED')
+        .attach('file', Buffer.from('second'), 'policy.md')
+        .expect(201)
+    ).body as FileItemDto;
+    const version = versionPath(a);
+    await collect(employee, version, 'Sales').expect(403);
+    await collect(admin, version, 'x'.repeat(41)).expect(400);
+    await Promise.all(
+      [1, 2].map(() => collect(admin, version, ' Sales ').expect(204)),
+    );
+    expect(
+      await h.adminDatabase.auditLog.count({
+        where: { resourceId: a.id, action: 'file.knowledge_added' },
+      }),
+    ).toBe(1);
+    await collect(tenantBAdmin, versionPath(b, other), 'Other').expect(204);
+    expect(await page(employee, company + '&q=first')).toMatchObject({
+      total: 1,
+      categories: ['Sales'],
+      items: [
+        {
+          id: a.id,
+          excerpt: 'first',
+          knowledge: {
+            library: 'COMPANY',
+            category: 'Sales',
+            canManage: false,
+          },
+        },
+      ],
+    });
+    expect(await page(tenantBAdmin, company + '&q=first', other)).toMatchObject(
+      {
+        total: 0,
+        items: [],
+        categories: ['Other'],
+      },
+    );
+    await call(
+      'get',
+      tenantBAdmin,
+      versionPath(a, other) + '/text' + company,
+    ).expect(404);
+    await call('get', employee, version + '/text' + personal).expect(404);
+    await call('get', employee, version + '/text' + company).expect(200, {
+      text: 'first',
+    });
+    await call('delete', employee, version + '/knowledge').expect(403);
+    await collect(admin, version, 'Renewal').expect(204);
+    expect(await page(employee, company + '&category=Sales')).toMatchObject({
+      total: 0,
+      categories: ['Renewal'],
+    });
+    await call('delete', admin, version + '/knowledge').expect(204);
+    expect(await page(employee, company)).toMatchObject(emptyLibrary);
+    await call('get', employee, version + '/text' + company).expect(404);
+    await call('get', employee, version + '/text').expect(200, {
+      text: 'first',
+    });
+  });
+  it('pins the effective company version until replacement or withdrawal', async () => {
+    const { admin, employee } = f;
+    const file = (
+      await upload(admin, 'COMPANY', { status: 'PUBLISHED' }).expect(201)
+    ).body as FileItemDto;
+    const v1 = versionPath(file);
+    await collect(admin, v1, 'Policy').expect(204);
+    const draft = async () => {
+      const upload = await call(
+        'post',
+        admin,
+        center() + '/' + file.id + '/versions',
+      )
+        .attach('file', Buffer.from('new policy'), 'policy.md')
+        .expect(201);
+      return versionPath(upload.body as FileItemDto);
+    };
+    const future = await draft();
+    await collect(admin, future, 'Draft').expect(400);
+    await call('post', admin, future + '/publish')
+      .send({ effectiveFrom: '2099-01-01T00:00:00Z' })
+      .expect(200);
+    await collect(admin, future, 'Future').expect(400);
+    const current = await draft();
+    expect((await page(admin, company)).items[0].versionId).toBe(
+      file.versionId,
+    );
+    await call('post', admin, current + '/publish')
+      .send({})
+      .expect(200);
+    expect(await page(employee, company)).toMatchObject(emptyLibrary);
+    await call('get', admin, v1 + '/text' + company).expect(404);
+    await collect(admin, v1, 'Old').expect(400);
+    await collect(admin, current, 'Current').expect(204);
+    await call('post', admin, current + '/withdraw')
+      .send({})
+      .expect(200);
+    expect(await page(admin, company)).toMatchObject(emptyLibrary);
+    await call('get', employee, current + '/text' + company).expect(404);
+  });
+  it('keeps personal references private and hides archived or superseded sources', async () => {
+    const { employee, admin, object } = f;
+    const file = (await upload(employee, 'PERSONAL').expect(201))
+      .body as FileItemDto;
+    const mine = versionPath(file);
+    const shared = (
+      await upload(admin, 'OBJECT', { objectCode: object.code }).expect(201)
+    ).body as FileItemDto;
+    const ref = versionPath(shared);
+    await collect(employee, mine, ' ').expect(204);
+    await collect(employee, ref, 'Templates').expect(204);
+    expect(
+      await page(employee, personal + '&q=first&category=Templates'),
+    ).toMatchObject({
+      total: 1,
+      items: [{ id: shared.id, excerpt: 'first' }],
+    });
+    expect(await page(admin, personal)).toMatchObject(emptyLibrary);
+    await call('get', admin, ref + '/text' + personal).expect(404);
+    await call('get', admin, ref + '/text').expect(200);
+    await call('get', admin, mine + '/text' + personal).expect(404);
+    const audit = await call(
+      'get',
+      admin,
+      base() + '/audit?action=file.knowledge_added',
+    ).expect(200);
+    expect(audit.body).toMatchObject({ items: [], total: 0 });
+    await h.adminDatabase.objectDefinition.update({
+      where: { id: object.id },
+      data: { status: 'ARCHIVED' },
+    });
+    expect(await page(employee, personal)).toMatchObject({
+      total: 1,
+      categories: ['未分类'],
+    });
+    await call('get', employee, ref + '/text' + personal).expect(404);
+    await call('post', employee, center() + '/' + file.id + '/versions')
+      .attach('file', Buffer.from('replacement'), 'policy.md')
+      .expect(201);
+    expect(await page(employee, personal)).toMatchObject(emptyLibrary);
+    await call('get', employee, mine + '/text' + personal).expect(404);
+    await collect(employee, mine, 'Old').expect(400);
+  });
   it('extracts legacy originals once, restricts excerpts and keeps the original when search is disabled', async () => {
     const { employee, admin } = f;
     process.env.FILE_TEXT_ENABLED = 'false';
@@ -237,6 +399,7 @@ describe('workspace files', () => {
     expect(file.parseError).toContain('UTF-8');
     const path = center() + '/' + file.id;
     const version = path + '/versions/' + file.versionId;
+    await collect(f.employee, version, 'Invalid').expect(400);
     const retry = await call('post', f.employee, version + '/parse').expect(
       200,
     );
@@ -372,7 +535,10 @@ describe('workspace files', () => {
     const first = await add('bytea');
     process.env.ATTACHMENTS_STORAGE_DIR = disk;
     const second = await add('disk');
-    const body = center() + '/' + second + '/versions/' + second + '/text';
+    const version = center() + '/' + second + '/versions/' + second;
+    const body = version + '/text';
+    await collect(employee, version, 'Follow-up').expect(204);
+    await call('get', employee, body + personal).expect(200, { text: 'disk' });
     await call('get', employee, body).expect(200, { text: 'disk' });
     await call(
       'get',
@@ -411,6 +577,12 @@ describe('workspace files', () => {
     const record = (data: Parameters<typeof db.record.update>[0]['data']) =>
       db.record.update({ where: { id: ownedRecord.id }, data });
     await record({ ownerMemberId: otherEmployee.memberId });
+    expect(await page(employee, personal + '&q=disk')).toMatchObject(
+      emptyLibrary,
+    );
+    expect(await page(otherEmployee, personal)).toMatchObject(emptyLibrary);
+    await call('get', employee, body + personal).expect(404);
+    await call('get', otherEmployee, body + personal).expect(404);
     await call('get', employee, body).expect(404);
     expect((await page(employee, '?scope=RECORD&q=disk')).total).toBe(0);
     expect(
