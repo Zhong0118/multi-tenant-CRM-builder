@@ -22,20 +22,24 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { FileReader } from "./file-reader";
+import { VersionKnowledge } from "./version-knowledge";
 import {
   accept,
   downloadFile,
   fetchFiles,
+  fileAccessLost,
   fileQueryOptions,
   fileRequest,
   parseLabel,
   scopeLabel,
   statusLabel,
+  unavailableOnRevocation,
   uploadBody,
   uploadSizeError,
   type FileDetail,
   type FileText,
   type FileVersion,
+  type Library,
 } from "./files-api";
 import styles from "./files.module.css";
 
@@ -46,6 +50,7 @@ function readable(version: FileVersion) {
 export function FileDrawer({
   id,
   hitVersionId,
+  library,
   keyword,
   base,
   tenantCode,
@@ -56,6 +61,7 @@ export function FileDrawer({
 }: {
   id: string;
   hitVersionId?: string;
+  library?: Library;
   keyword: string;
   base: string;
   tenantCode: string;
@@ -66,36 +72,6 @@ export function FileDrawer({
 }) {
   const url = base + "/" + id;
   const client = useQueryClient();
-  const query = useQuery({
-    ...fileQueryOptions,
-    queryKey: [...queryKey, "detail", id],
-    queryFn: ({ signal }) => fetchFiles<FileDetail>(url, signal),
-  });
-  const file = query.isSuccess ? query.data : undefined;
-  const [readingId, setReadingId] = useState(hitVersionId);
-  const version = file?.versions.find((v) => v.id === readingId && readable(v));
-  const text = useQuery({
-    ...fileQueryOptions,
-    queryKey: [...queryKey, "text", id, version?.id],
-    queryFn: version
-      ? ({ signal }) =>
-          fetchFiles<FileText>(
-            url + "/versions/" + version.id + "/text",
-            signal,
-          )
-      : skipToken,
-  });
-  // Never fall back to a different release when a search result has expired.
-  const unavailable = Boolean(file && readingId && !version);
-  const clearResults = unavailable || query.isError || text.isError;
-  useEffect(() => {
-    if (clearResults)
-      void client.resetQueries({ queryKey: [...queryKey, "list"] });
-  }, [client, clearResults, queryKey]);
-  const [publishId, setPublishId] = useState<string>(),
-    [from, setFrom] = useState(""),
-    [until, setUntil] = useState("");
-  const [sizeError, setSizeError] = useState<string>();
   const download = useMutation({
     mutationFn: ({
       filename,
@@ -103,8 +79,57 @@ export function FileDrawer({
     }: {
       filename: string;
       versionId: string;
-    }) => downloadFile(url + "/download?versionId=" + versionId, filename),
+    }) =>
+      downloadFile(
+        `${url}/download?versionId=${versionId}` +
+          (library ? "&library=" + library : ""),
+        filename,
+      ),
   });
+  const accessLost = fileAccessLost(download.error);
+  const query = useQuery({
+    ...fileQueryOptions,
+    queryKey: [...queryKey, "detail", id, library, accessLost],
+    queryFn: accessLost
+      ? skipToken
+      : ({ signal }) =>
+          fetchFiles<FileDetail>(url, signal).catch(unavailableOnRevocation),
+  });
+  const file = accessLost ? null : query.isSuccess ? query.data : undefined;
+  const [readingId, setReadingId] = useState(hitVersionId);
+  // A library entry pins one selected, still readable version. The ordinary
+  // file drawer may show other versions, but these must never be a fallback.
+  const version = file?.versions.find(
+    (v) =>
+      v.id === (library ? hitVersionId : readingId) &&
+      readable(v) &&
+      (!library ||
+        (v.knowledge?.library === library && v.knowledge.category !== null)),
+  );
+  const text = useQuery({
+    ...fileQueryOptions,
+    queryKey: [...queryKey, "text", id, version?.id, library],
+    queryFn: version
+      ? ({ signal }) =>
+          fetchFiles<FileText>(
+            `${url}/versions/${version.id}/text` +
+              (library ? "?library=" + library : ""),
+            signal,
+          ).catch(unavailableOnRevocation)
+      : skipToken,
+  });
+  const unavailable =
+    Boolean(file && (library || readingId) && !version) || text.data === null;
+  const clearResults =
+    file === null || unavailable || query.isError || text.isError;
+  useEffect(() => {
+    if (!clearResults) return;
+    void client.resetQueries({ queryKey: [...queryKey, "list"] });
+  }, [client, clearResults, queryKey]);
+  const [publishId, setPublishId] = useState<string>(),
+    [from, setFrom] = useState(""),
+    [until, setUntil] = useState("");
+  const [sizeError, setSizeError] = useState<string>();
   const mutation = useMutation({
     mutationFn: async ({
       suffix,
@@ -125,10 +150,102 @@ export function FileDrawer({
   const error = mutation.isError ? (
     <Alert type="error" title={mutation.error.message} />
   ) : null;
+  function knowledgeActions(v: FileVersion) {
+    return (
+      readable(v) &&
+      v.knowledge && (
+        <VersionKnowledge
+          key={v.id}
+          version={v}
+          knowledge={v.knowledge}
+          base={base}
+          url={url}
+          queryKey={queryKey}
+          disabled={mutation.isPending}
+          onChange={async (removed) => {
+            if (removed && library) close();
+            await refresh();
+          }}
+        />
+      )
+    );
+  }
+  const downloadButton = file && (
+    <Button
+      onClick={() =>
+        download.mutate({
+          filename: version?.filename ?? file.filename,
+          versionId: version?.id ?? file.versionId,
+        })
+      }
+      icon={<DownloadOutlined aria-hidden="true" />}
+    >
+      {version ? `下载 V${version.versionNumber} 原件` : "下载原件"}
+    </Button>
+  );
+  const reader = version && text.data && (
+    <FileReader
+      key={version.id}
+      version={version}
+      text={text.data.text}
+      keyword={version.id === hitVersionId ? keyword : ""}
+    />
+  );
+  if (library) {
+    const failed = clearResults;
+    const loading =
+      query.isPending || query.isFetching || text.isPending || text.isFetching;
+    return (
+      <Drawer
+        open
+        title={failed || loading ? "知识库资料" : file?.title}
+        onClose={close}
+        size="large"
+      >
+        {failed ? (
+          <Alert
+            type="warning"
+            title="暂时无法阅读这份知识库资料"
+            description={
+              download.error?.message ??
+              query.error?.message ??
+              text.error?.message ??
+              "原版本可能已移出知识库或不再生效，请返回列表查看。"
+            }
+          />
+        ) : loading ? (
+          <Spin />
+        ) : (
+          file &&
+          version &&
+          text.data && (
+            <>
+              <Space wrap>
+                <Tag>{scopeLabel[file.scope]}</Tag>
+                {downloadButton}
+              </Space>
+              {download.isError && (
+                <Alert type="error" title={download.error.message} />
+              )}
+              {knowledgeActions(version)}
+              {reader}
+            </>
+          )
+        )}
+      </Drawer>
+    );
+  }
   return (
     <Drawer open title={file?.title ?? "文件详情"} onClose={close} size="large">
-      {query.isError ? (
-        <Alert type="error" title={query.error.message} />
+      {query.isError || file === null ? (
+        <Alert
+          type="error"
+          title={
+            download.error?.message ??
+            query.error?.message ??
+            "该文件已不可访问"
+          }
+        />
       ) : query.isPending || query.isFetching ? (
         <Spin />
       ) : (
@@ -137,22 +254,12 @@ export function FileDrawer({
             <Space wrap>
               <Tag>{scopeLabel[file.scope]}</Tag>
               <Tag>{parseLabel[version?.parseStatus ?? file.parseStatus]}</Tag>
-              <Button
-                onClick={() =>
-                  download.mutate({
-                    filename: version?.filename ?? file.filename,
-                    versionId: version?.id ?? file.versionId,
-                  })
-                }
-                icon={<DownloadOutlined />}
-              >
-                {version ? `下载 V${version.versionNumber} 原件` : "下载原件"}
-              </Button>
+              {downloadButton}
               {file.scope === "RECORD" && file.recordId && file.objectCode && (
                 <Link
                   href={`/workspace/${encodeURIComponent(tenantCode)}/objects/${encodeURIComponent(file.objectCode)}/${file.recordId}`}
                 >
-                  查看客户记录
+                  查看关联记录
                 </Link>
               )}
               {file.canManage && file.scope !== "RECORD" && (
@@ -207,12 +314,7 @@ export function FileDrawer({
               ) : text.isPending || text.isFetching ? (
                 <Spin />
               ) : (
-                <FileReader
-                  key={version.id}
-                  version={version}
-                  text={text.data.text}
-                  keyword={version.id === hitVersionId ? keyword : ""}
-                />
+                reader
               ))
             )}
             <h3 className={styles.heading}>版本记录</h3>
@@ -316,6 +418,7 @@ export function FileDrawer({
                         </Popconfirm>
                       )}
                     </Space>
+                    {knowledgeActions(v)}
                   </li>
                 ))}
               </ul>

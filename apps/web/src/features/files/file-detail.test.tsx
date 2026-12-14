@@ -1,0 +1,170 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { FileDrawer } from "./file-detail";
+import type { FileVersion, Library } from "./files-api";
+
+const base = "https://example.test/files";
+const queryKey = ["workspace-files", "demo", "member"];
+const active: FileVersion = {
+  id: "v1",
+  versionNumber: 1,
+  status: "PUBLISHED",
+  filename: "policy.md",
+  byteSize: 30,
+  parseStatus: "READY",
+  parseError: null,
+  effectiveFrom: null,
+  effectiveUntil: null,
+};
+
+function show(
+  knowledge: NonNullable<FileVersion["knowledge"]>,
+  library?: Library,
+) {
+  const client = new QueryClient();
+  const close = vi.fn();
+  let revoked = false;
+  const requests = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === base + "/f") {
+      const draft = {
+        ...active,
+        id: "v2",
+        versionNumber: 2,
+        status: "DRAFT",
+        filename: "draft.md",
+      };
+      return Response.json({
+        ...draft,
+        id: "f",
+        versionId: draft.id,
+        title: "交付须知",
+        scope: knowledge.library === "COMPANY" ? "COMPANY" : "RECORD",
+        canManage: false,
+        versions: [draft, { ...active, knowledge }],
+      });
+    }
+    if (url.endsWith("/knowledge")) {
+      if (init?.method === "PUT")
+        knowledge.category = JSON.parse(String(init.body)).category || "未分类";
+      else if (init?.method === "DELETE") knowledge.category = null;
+      return new Response(null, { status: 204 });
+    }
+    if (url.includes("/text")) {
+      return revoked
+        ? Response.json({}, { status: 404 })
+        : Response.json({ text: "仅限原授权的条款" });
+    }
+    if (url.includes("/download?")) return Response.json({}, { status: 403 });
+    if (url.startsWith(base + "?"))
+      return Response.json({ categories: ["流程", "客户服务"] });
+    throw new Error("Unexpected request " + url);
+  });
+  vi.stubGlobal("fetch", requests);
+  render(
+    <QueryClientProvider client={client}>
+      <FileDrawer
+        id="f"
+        base={base}
+        library={library}
+        hitVersionId={library ? active.id : undefined}
+        keyword=""
+        tenantCode="demo"
+        queryKey={queryKey}
+        admin={knowledge.library === "COMPANY" && knowledge.canManage}
+        close={close}
+        refresh={() => client.invalidateQueries({ queryKey })}
+      />
+    </QueryClientProvider>,
+  );
+  return {
+    requests,
+    client,
+    close,
+    revoke: () => {
+      revoked = true;
+    },
+  };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("adds and recategorizes only the eligible company version, without editing the draft", async () => {
+  const { requests } = show({
+    library: "COMPANY",
+    category: null,
+    canManage: true,
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: "加入公司知识库" }),
+  );
+  const field = await screen.findByLabelText("知识库分类");
+  fireEvent.change(field, { target: { value: " 流程 " } });
+  fireEvent.click(screen.getByRole("button", { name: "确认加入" }));
+  await screen.findByText("公司知识库 · 流程");
+  expect(requests).toHaveBeenCalledWith(
+    base + "/f/versions/v1/knowledge",
+    expect.objectContaining({
+      method: "PUT",
+      body: JSON.stringify({ category: "流程" }),
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "调整分类" }));
+  expect(screen.getByLabelText("知识库分类")).toHaveValue("流程");
+  fireEvent.change(screen.getByLabelText("知识库分类"), {
+    target: { value: "" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "保存分类" }));
+  await screen.findByText("公司知识库 · 未分类");
+});
+
+it.each(["text", "download"])(
+  "keeps the reader pinned and clears prior text on revoked %s",
+  async (operation) => {
+    const { requests, client, revoke } = show(
+      { library: "COMPANY", category: "政策", canManage: false },
+      "COMPANY",
+    );
+    await screen.findByText("仅限原授权的条款");
+    expect(requests).toHaveBeenCalledWith(
+      base + "/f/versions/v1/text?library=COMPANY",
+      expect.objectContaining({ cache: "no-store" }),
+    );
+    expect(screen.queryByText(/draft.md/)).toBeNull();
+    expect(screen.queryByText("调整分类")).toBeNull();
+    revoke();
+    if (operation === "text") {
+      await client.invalidateQueries({ queryKey: [...queryKey, "text"] });
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: "下载 V1 原件" }));
+      await waitFor(() =>
+        expect(requests).toHaveBeenCalledWith(
+          base + "/f/download?versionId=v1&library=COMPANY",
+          expect.anything(),
+        ),
+      );
+    }
+    await screen.findByText("暂时无法阅读这份知识库资料");
+    expect(screen.queryByText("仅限原授权的条款")).toBeNull();
+    await waitFor(() =>
+      expect(JSON.stringify(client.getQueriesData({}))).not.toContain(
+        "仅限原授权的条款",
+      ),
+    );
+  },
+);
+
+it("lets a reader remove a private reference without deleting the attachment", async () => {
+  const { requests, close } = show(
+    { library: "PERSONAL", category: "跟进", canManage: true },
+    "PERSONAL",
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "移出知识库" }));
+  expect(screen.queryByText("删除文件")).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "确认移出" }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(requests).toHaveBeenCalledWith(
+    base + "/f/versions/v1/knowledge",
+    expect.objectContaining({ method: "DELETE" }),
+  );
+});
