@@ -39,12 +39,7 @@ export async function objectGrants(tx: Tx, context: TenantContext) {
 
 // A newer activated release retires its predecessor. Withdrawing or expiring it
 // does not silently republish history. A cancelled future release never takes over.
-export function visibleVersion(context: TenantContext) {
-  if (context.role === 'TENANT_ADMIN') return Prisma.sql`TRUE`;
-  return Prisma.sql`(
-    f.scope <> 'COMPANY'
-    OR (v.status = 'DRAFT' AND v.uploaded_by_member_id = ${context.memberId}::uuid)
-    OR (v.status = 'PUBLISHED' AND (v.effective_until IS NULL OR v.effective_until > now())
+const activePublication = Prisma.sql`(v.status = 'PUBLISHED' AND (v.effective_until IS NULL OR v.effective_until > now())
         AND v.id = (
           SELECT h.id FROM workspace_file_versions h
           WHERE h.tenant_id = f.tenant_id AND h.file_id = f.id AND h.deleted_at IS NULL
@@ -52,15 +47,48 @@ export function visibleVersion(context: TenantContext) {
             AND (h.effective_until IS NULL OR h.effective_until > greatest(h.effective_from, h.published_at))
             AND (h.withdrawn_at IS NULL OR h.withdrawn_at >= greatest(h.effective_from, h.published_at))
           ORDER BY h.version_number DESC LIMIT 1
-        ))
+        ))`;
+
+export function visibleVersion(context: TenantContext) {
+  if (context.role === 'TENANT_ADMIN') return Prisma.sql`TRUE`;
+  return Prisma.sql`(
+    f.scope <> 'COMPANY'
+    OR (v.status = 'DRAFT' AND v.uploaded_by_member_id = ${context.memberId}::uuid)
+    OR ${activePublication}
   )`;
 }
 
+// Company selection is shared. All other references belong to this member,
+// including those pointing at a readable business object or record.
+export function versionEntry(context: TenantContext) {
+  return Prisma.sql`LEFT JOIN file_knowledge_entries k
+    ON k.tenant_id=f.tenant_id AND k.file_id=f.id AND k.version_id=v.id
+    AND ((f.scope='COMPANY' AND k.owner_user_id IS NULL)
+      OR (f.scope<>'COMPANY' AND k.owner_user_id=${context.userId}::uuid))`;
+}
+
+function knowledge(context: TenantContext, attachment = false) {
+  if (!fileTextEnabled()) return Prisma.sql`NULL::jsonb AS knowledge`;
+  const company = attachment
+    ? Prisma.sql`FALSE`
+    : Prisma.sql`f.scope='COMPANY'`;
+  const eligible = attachment
+    ? Prisma.sql`a.parse_status='READY' AND a.extracted_text IS NOT NULL`
+    : Prisma.sql`v.parse_status='READY' AND v.extracted_text IS NOT NULL
+        AND CASE WHEN ${company} THEN ${activePublication} ELSE v.id=f.current_version_id END`;
+  return Prisma.sql`CASE WHEN ${eligible} THEN jsonb_build_object(
+    'library', CASE WHEN ${company} THEN 'COMPANY' ELSE 'PERSONAL' END,
+    'category', k.category,
+    'canManage', (NOT (${company}) OR ${context.role === 'TENANT_ADMIN'})
+  ) END AS knowledge`;
+}
+
 const disabled = Prisma.sql`'UNSUPPORTED'::text AS "parseStatus", NULL::text AS "parseError"`;
-export const versionFields = () => Prisma.sql`
+export const versionFields = (context: TenantContext) => Prisma.sql`
   v.filename, v.byte_size AS "byteSize", v.version_number AS "versionNumber",
   v.status, v.effective_from AS "effectiveFrom", v.effective_until AS "effectiveUntil",
-  ${fileTextEnabled() ? Prisma.sql`v.parse_status AS "parseStatus", v.parse_error AS "parseError"` : disabled}`;
+  ${fileTextEnabled() ? Prisma.sql`v.parse_status AS "parseStatus", v.parse_error AS "parseError"` : disabled},
+  ${knowledge(context)}`;
 
 export async function filePage(
   tx: Tx,
@@ -69,11 +97,13 @@ export async function filePage(
   id?: string,
 ) {
   const admin = context.role === 'TENANT_ADMIN';
+  const companyLibrary = query.library === 'COMPANY';
   const grants =
-    query.scope === 'PERSONAL' || query.scope === 'COMPANY'
+    companyLibrary || query.scope === 'PERSONAL' || query.scope === 'COMPANY'
       ? []
       : await objectGrants(tx, context);
   const keyword = query.q?.trim();
+  const category = query.category?.trim();
   // Keep the full body out of the page DTO, even on an empty query. NULLIF
   // produces a null excerpt for non-matches. A negative start clips at char 1.
   const excerpt = (column: Prisma.Sql) =>
@@ -81,13 +111,13 @@ export async function filePage(
       ? Prisma.sql`substring(${column} FROM nullif(strpos(lower(${column}), lower(${keyword})), 0) - 40 FOR 260)`
       : Prisma.sql`NULL::text`;
   const [page] = await tx.$queryRaw<
-    { items: FileItemDto[]; total: number }[]
+    { items: FileItemDto[]; total: number; categories?: string[] }[]
   >(Prisma.sql`
     WITH grants AS (
       SELECT * FROM jsonb_to_recordset(${JSON.stringify(grants)}::jsonb)
         AS g(id uuid, code text, name text, owners uuid[], writers uuid[], writable boolean, pool boolean)
     ), visible AS (
-      SELECT f.id, f.scope, f.title, ${versionFields()}, v.id AS "versionId",
+      SELECT f.id, f.scope, f.title, ${versionFields(context)}, v.id AS "versionId",
         CASE WHEN v.status <> 'WITHDRAWN' AND v.parse_status='READY'
           THEN ${excerpt(Prisma.sql`v.extracted_text`)} END AS excerpt,
         g.code AS "objectCode", g.name AS "objectName", NULL::uuid AS "recordId", NULL::text AS "recordTitle",
@@ -97,10 +127,13 @@ export async function filePage(
       LEFT JOIN grants g ON g.id = f.object_id
       CROSS JOIN LATERAL (
         SELECT v.* FROM workspace_file_versions v
-        WHERE v.file_id = f.id AND v.tenant_id = f.tenant_id AND v.deleted_at IS NULL AND ${visibleVersion(context)}
+        WHERE v.file_id = f.id AND v.tenant_id = f.tenant_id AND v.deleted_at IS NULL
+          AND ${companyLibrary ? activePublication : visibleVersion(context)}
         ORDER BY (NOT ${admin} AND v.status = 'PUBLISHED') DESC, v.version_number DESC LIMIT 1
       ) v
+      ${versionEntry(context)}
       WHERE f.tenant_id = ${context.tenantId}::uuid AND f.deleted_at IS NULL
+        ${query.library ? Prisma.sql`AND k.id IS NOT NULL AND (f.scope='COMPANY')=${companyLibrary}` : Prisma.empty}
         AND (f.scope = 'COMPANY' OR (f.scope = 'PERSONAL' AND f.owner_member_id = ${context.memberId}::uuid)
              OR (f.scope = 'OBJECT' AND g.id IS NOT NULL))
         ${id ? Prisma.sql`AND f.id = ${id}::uuid` : Prisma.empty}
@@ -109,27 +142,41 @@ export async function filePage(
 
       SELECT a.id, 'RECORD', a.filename, a.filename, a.byte_size, 1, 'PUBLISHED', NULL::timestamptz, NULL::timestamptz,
         ${fileTextEnabled() ? Prisma.sql`COALESCE(a.parse_status, CASE WHEN a.filename ~* ${PARSEABLE_FILENAME_PATTERN} THEN 'PENDING' ELSE 'UNSUPPORTED' END), a.parse_error` : disabled},
-        a.id, CASE WHEN a.parse_status='READY' THEN ${excerpt(Prisma.sql`a.extracted_text`)} END,
+        ${knowledge(context, true)}, a.id, CASE WHEN a.parse_status='READY' THEN ${excerpt(Prisma.sql`a.extracted_text`)} END,
         g.code, g.name, r.id, r.title,
         (g.writable AND (g.writers IS NULL OR r.owner_member_id = ANY(g.writers)) AND (NOT r.in_public_pool OR ${admin})),
         a.created_at
       FROM record_attachments a
       JOIN records r ON r.id = a.record_id AND r.tenant_id = a.tenant_id
       JOIN grants g ON g.id = r.object_id
+      LEFT JOIN file_knowledge_entries k
+        ON k.tenant_id=a.tenant_id AND k.attachment_id=a.id AND k.version_id IS NULL
+        AND k.owner_user_id=${context.userId}::uuid
       WHERE a.tenant_id = ${context.tenantId}::uuid AND a.deleted_at IS NULL AND r.deleted_at IS NULL
+        ${query.library ? Prisma.sql`AND k.id IS NOT NULL` : Prisma.empty}
         AND (g.owners IS NULL OR r.owner_member_id = ANY(g.owners) OR (g.pool AND r.in_public_pool))
         ${id ? Prisma.sql`AND a.id = ${id}::uuid` : Prisma.empty}
-    ), filtered AS (
+    ), scoped AS (
       SELECT * FROM visible WHERE TRUE
+        ${query.library ? Prisma.sql`AND knowledge->>'library'=${query.library} AND knowledge->>'category' IS NOT NULL` : Prisma.empty}
         ${query.scope === 'ALL' ? Prisma.empty : Prisma.sql`AND scope = ${query.scope}`}
         ${query.objectCode ? Prisma.sql`AND "objectCode" = ${query.objectCode}` : Prisma.empty}
+    ), filtered AS (
+      SELECT * FROM scoped WHERE TRUE
+        ${query.library && category ? Prisma.sql`AND knowledge->>'category'=${category}` : Prisma.empty}
         ${keyword ? Prisma.sql`AND (excerpt IS NOT NULL OR strpos(lower(title), lower(${keyword})) > 0 OR strpos(lower(filename), lower(${keyword})) > 0)` : Prisma.empty}
     ), page_items AS (
       SELECT * FROM filtered ORDER BY "updatedAt" DESC, id DESC LIMIT ${query.limit} OFFSET ${(query.page - 1) * query.limit}
     )
     SELECT (SELECT count(*)::int FROM filtered) AS total,
+      ${query.library ? Prisma.sql`ARRAY(SELECT DISTINCT knowledge->>'category' FROM scoped ORDER BY 1) AS categories,` : Prisma.empty}
       COALESCE(jsonb_agg(to_jsonb(page_items) ORDER BY "updatedAt" DESC, id DESC), '[]'::jsonb) AS items
     FROM page_items
   `);
-  return { ...page, page: query.page, limit: query.limit };
+  return {
+    ...page,
+    page: query.page,
+    limit: query.limit,
+    textEnabled: fileTextEnabled(),
+  };
 }

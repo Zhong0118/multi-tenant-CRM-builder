@@ -9,12 +9,15 @@ import {
   IsUUID,
   Max,
   MaxLength,
+  Matches,
   Min,
   MinLength,
 } from 'class-validator';
 
 export const scopes = ['COMPANY', 'OBJECT', 'PERSONAL', 'RECORD'] as const;
 export type Scope = (typeof scopes)[number];
+const libraries = ['COMPANY', 'PERSONAL'] as const;
+export type Library = (typeof libraries)[number];
 const statuses = ['DRAFT', 'PUBLISHED', 'WITHDRAWN'] as const;
 const parseStatuses = [
   'PENDING',
@@ -23,7 +26,18 @@ const parseStatuses = [
   'READY',
   'FAILED',
 ] as const;
-export class FileQueryDto {
+export class FileTextQueryDto {
+  @ApiPropertyOptional({ enum: libraries })
+  @IsOptional()
+  @IsIn(libraries)
+  library?: Library;
+}
+export class FileQueryDto extends FileTextQueryDto {
+  @ApiPropertyOptional({ maxLength: 40 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  category?: string;
   @ApiPropertyOptional({ enum: ['ALL', ...scopes], default: 'ALL' })
   @IsOptional()
   @IsIn(['ALL', ...scopes])
@@ -52,7 +66,7 @@ export class FileQueryDto {
   @Max(100)
   limit = 20;
 }
-export class DownloadQueryDto {
+export class DownloadQueryDto extends FileTextQueryDto {
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
   @IsUUID()
@@ -88,6 +102,18 @@ export class PublishDto {
   @IsISO8601({ strict: true })
   effectiveUntil?: string;
 }
+export class SetKnowledgeDto {
+  @ApiProperty({ maxLength: 40 })
+  @IsString()
+  @MaxLength(40)
+  @Matches(/^[^\p{Cc}]*$/u)
+  category!: string;
+}
+export class FileKnowledgeDto {
+  @ApiProperty({ enum: libraries }) library!: Library;
+  @ApiProperty({ type: String, nullable: true }) category!: string | null;
+  @ApiProperty() canManage!: boolean;
+}
 export class FileVersionDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() filename!: string;
@@ -97,6 +123,8 @@ export class FileVersionDto {
   @ApiProperty({ enum: parseStatuses })
   parseStatus!: (typeof parseStatuses)[number];
   @ApiProperty({ type: String, nullable: true }) parseError!: string | null;
+  @ApiPropertyOptional({ type: FileKnowledgeDto, nullable: true })
+  knowledge?: FileKnowledgeDto | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   effectiveFrom!: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
@@ -123,6 +151,8 @@ export class FileDetailDto extends FileItemDto {
   @ApiProperty({ type: [FileVersionDto] }) versions!: FileVersionDto[];
 }
 export class FilesPageDto {
+  @ApiProperty() textEnabled!: boolean;
+  @ApiPropertyOptional({ type: [String] }) categories?: string[];
   @ApiProperty({ type: [FileItemDto] }) items!: FileItemDto[];
   @ApiProperty() total!: number;
   @ApiProperty() page!: number;

@@ -11,6 +11,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -44,9 +45,11 @@ import {
   FileItemDto,
   FileQueryDto,
   FileTextDto,
+  FileTextQueryDto,
   FileVersionDto,
   FilesPageDto,
   PublishDto,
+  SetKnowledgeDto,
   UploadFileDto,
 } from './files.dto';
 
@@ -151,8 +154,38 @@ export class FilesController {
     @CurrentTenant() context: TenantContext,
     @Param('id', ParseUUIDPipe) id: string,
     @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Query() query: FileTextQueryDto,
   ) {
-    return this.files.text(context, id, versionId);
+    return this.files.text(context, id, versionId, query.library);
+  }
+  @Put(':id/versions/:versionId/knowledge')
+  @HttpCode(204)
+  @ApiNoContentResponse()
+  addToLibrary(
+    @CurrentTenant() context: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Body() body: SetKnowledgeDto,
+    @Req() r: FileRequest,
+  ) {
+    return this.files.manageKnowledge(
+      context,
+      id,
+      versionId,
+      body.category,
+      meta(r),
+    );
+  }
+  @Delete(':id/versions/:versionId/knowledge')
+  @HttpCode(204)
+  @ApiNoContentResponse()
+  removeFromLibrary(
+    @CurrentTenant() context: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Req() r: FileRequest,
+  ) {
+    return this.files.manageKnowledge(context, id, versionId, null, meta(r));
   }
   @Post(':id/versions/:versionId/parse')
   @HttpCode(200)
@@ -197,7 +230,12 @@ export class FilesController {
     @Query() query: DownloadQueryDto,
     @Res() res: Response,
   ) {
-    const item = await this.files.download(context, id, query.versionId);
+    const item = await this.files.download(
+      context,
+      id,
+      query.versionId,
+      query.library,
+    );
     sendAttachment(res, item.filename, Buffer.from(item.content!));
   }
   @Delete(':id')

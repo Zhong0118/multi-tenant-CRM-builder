@@ -54,6 +54,12 @@ describe('workspace files', () => {
   const company = '?library=COMPANY';
   const personal = '?library=PERSONAL';
   const emptyLibrary = { total: 0, items: [], categories: [] };
+  // Query without application filters to check the runtime role's RLS as well.
+  const storedCategories = (actor: CriticalActor, tenantId: string) =>
+    h.runtimeDatabase.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT set_config('app.tenant_id',${tenantId},true),set_config('app.user_id',${actor.userId},true)`;
+      return tx.$queryRaw`SELECT category FROM file_knowledge_entries ORDER BY category`;
+    });
   const absent = async (actor: CriticalActor, id: string, path = center()) => {
     for (const suffix of ['', '/download'])
       await call('get', actor, path + '/' + id + suffix).expect(404);
@@ -211,6 +217,26 @@ describe('workspace files', () => {
       }),
     ).toBe(1);
     await collect(tenantBAdmin, versionPath(b, other), 'Other').expect(204);
+    expect(await storedCategories(employee, f.tenantA.id)).toEqual([
+      { category: 'Sales' },
+    ]);
+    expect(await storedCategories(tenantBAdmin, f.tenantB.id)).toEqual([
+      { category: 'Other' },
+    ]);
+    const download =
+      center() +
+      '/' +
+      a.id +
+      '/download' +
+      company +
+      '&versionId=' +
+      a.versionId;
+    await call('get', employee, download).expect(200);
+    await call(
+      'get',
+      employee,
+      center() + '/' + a.id + '/download' + company,
+    ).expect(400);
     expect(await page(employee, company + '&q=first')).toMatchObject({
       total: 1,
       categories: ['Sales'],
@@ -249,6 +275,12 @@ describe('workspace files', () => {
       categories: ['Renewal'],
     });
     await call('delete', admin, version + '/knowledge').expect(204);
+    await call('get', employee, download).expect(404);
+    await call(
+      'get',
+      employee,
+      center() + '/' + a.id + '/download?versionId=' + a.versionId,
+    ).expect(200);
     expect(await page(employee, company)).toMatchObject(emptyLibrary);
     await call('get', employee, version + '/text' + company).expect(404);
     await call('get', employee, version + '/text').expect(200, {
@@ -306,6 +338,14 @@ describe('workspace files', () => {
     const ref = versionPath(shared);
     await collect(employee, mine, ' ').expect(204);
     await collect(employee, ref, 'Templates').expect(204);
+    expect(await storedCategories(admin, f.tenantA.id)).toEqual([]);
+    process.env.FILE_TEXT_ENABLED = 'false';
+    expect(await page(employee, personal)).toMatchObject({
+      ...emptyLibrary,
+      textEnabled: false,
+    });
+    await call('get', employee, mine + '/text' + personal).expect(404);
+    process.env.FILE_TEXT_ENABLED = 'true';
     expect(
       await page(employee, personal + '&q=first&category=Templates'),
     ).toMatchObject({

@@ -25,6 +25,7 @@ import { lockRuntimeObjectConfiguration } from '../objects/object-configuration-
 import {
   filePage,
   objectGrants,
+  versionEntry,
   versionFields,
   visibleVersion,
 } from './file-visibility';
@@ -32,6 +33,7 @@ import {
   FileQueryDto,
   type FileItemDto,
   type FileVersionDto,
+  type Library,
   type UploadFileDto,
   type PublishDto,
 } from './files.dto';
@@ -101,6 +103,7 @@ export class FilesService {
         status,
         parseStatus,
         parseError,
+        knowledge,
         effectiveFrom,
         effectiveUntil,
         versionNumber,
@@ -113,6 +116,7 @@ export class FilesService {
           status,
           parseStatus,
           parseError,
+          knowledge,
           effectiveFrom,
           effectiveUntil,
           versionNumber,
@@ -121,8 +125,10 @@ export class FilesService {
     }
     return tx.$queryRaw<
       FileVersionDto[]
-    >(Prisma.sql`SELECT v.id,${versionFields()} FROM workspace_files f
-   JOIN workspace_file_versions v ON v.tenant_id=f.tenant_id AND v.file_id=f.id WHERE f.tenant_id=${context.tenantId}::uuid AND f.id=${item.id}::uuid AND v.deleted_at IS NULL AND ${visibleVersion(context)}
+    >(Prisma.sql`SELECT v.id,${versionFields(context)} FROM workspace_files f
+   JOIN workspace_file_versions v ON v.tenant_id=f.tenant_id AND v.file_id=f.id
+   ${versionEntry(context)}
+   WHERE f.tenant_id=${context.tenantId}::uuid AND f.id=${item.id}::uuid AND v.deleted_at IS NULL AND ${visibleVersion(context)}
    ${versionId ? Prisma.sql`AND v.id=${versionId}::uuid` : Prisma.empty} ORDER BY v.version_number DESC`);
   }
   detail(context: TenantContext, id: string) {
@@ -136,8 +142,10 @@ export class FilesService {
     context: TenantContext,
     id: string,
     versionId: string,
-    write: boolean,
+    operation: 'read' | 'parse' | 'knowledge',
+    library?: Library,
   ) {
+    const write = operation !== 'read';
     let item = await this.lockedItem(tx, context, id, write ? 'write' : 'read');
     if (item.scope === 'RECORD') {
       // Record ownership and attachment removal are serialized on the record.
@@ -150,21 +158,83 @@ export class FilesService {
     const [version] = await this.versions(tx, context, item, versionId);
     if (!version || version.status === 'WITHDRAWN') throw missing();
     if (
-      write &&
+      operation === 'parse' &&
       !item.canManage &&
       !(item.scope === 'COMPANY' && version.status === 'DRAFT')
     )
       throw forbidden();
+    if (
+      library &&
+      (version.knowledge?.library !== library || !version.knowledge.category)
+    )
+      throw missing();
     return { item, version };
   }
-  text(context: TenantContext, id: string, versionId: string) {
+  manageKnowledge(
+    context: TenantContext,
+    id: string,
+    versionId: string,
+    category: string | null,
+    meta: AttachmentMeta,
+  ) {
     return this.run(context, async (tx) => {
       const { item, version } = await this.textVersion(
         tx,
         context,
         id,
         versionId,
-        false,
+        'knowledge',
+      );
+      const knowledge = version.knowledge;
+      if (!knowledge) throw invalid('只能收录有正文的当前有效版本');
+      if (!knowledge.canManage) throw forbidden();
+
+      // The file or parent record is locked. Repeating the same choice has
+      // no effect on the original, its version, or the audit trail.
+      const value = category === null ? null : category.trim() || '未分类';
+      if (value === knowledge.category) return;
+      const personal = knowledge.library === 'PERSONAL';
+      const owner = personal ? context.userId : null;
+      const attachment = item.scope === 'RECORD';
+      if (value === null) {
+        await tx.$executeRaw`DELETE FROM file_knowledge_entries
+          WHERE tenant_id=${context.tenantId}::uuid AND owner_user_id IS NOT DISTINCT FROM ${owner}::uuid
+            AND version_id IS NOT DISTINCT FROM ${attachment ? null : versionId}::uuid
+            AND attachment_id IS NOT DISTINCT FROM ${attachment ? id : null}::uuid`;
+      } else {
+        await tx.$executeRaw`INSERT INTO file_knowledge_entries
+          (tenant_id,owner_user_id,file_id,version_id,attachment_id,category)
+          VALUES (${context.tenantId}::uuid,${owner}::uuid,${attachment ? null : id}::uuid,
+            ${attachment ? null : versionId}::uuid,${attachment ? id : null}::uuid,${value})
+          ON CONFLICT (tenant_id,owner_user_id,version_id,attachment_id)
+          DO UPDATE SET category=EXCLUDED.category`;
+      }
+      const action =
+        value === null
+          ? 'file.knowledge_removed'
+          : knowledge.category === null
+            ? 'file.knowledge_added'
+            : 'file.knowledge_updated';
+      await this.log(tx, context, id, knowledge.library, action, meta, {
+        versionId,
+        category: value,
+      });
+    });
+  }
+  text(
+    context: TenantContext,
+    id: string,
+    versionId: string,
+    library?: Library,
+  ) {
+    return this.run(context, async (tx) => {
+      const { item, version } = await this.textVersion(
+        tx,
+        context,
+        id,
+        versionId,
+        'read',
+        library,
       );
       if (version.parseStatus !== 'READY') throw missing();
       const source =
@@ -186,7 +256,7 @@ export class FilesService {
     meta: AttachmentMeta,
   ) {
     const { version } = await this.run(context, (tx) =>
-      this.textVersion(tx, context, id, versionId, true),
+      this.textVersion(tx, context, id, versionId, 'parse'),
     );
     if (version.parseStatus !== 'PENDING' && version.parseStatus !== 'FAILED')
       return version;
@@ -200,7 +270,7 @@ export class FilesService {
         context,
         id,
         versionId,
-        true,
+        'parse',
       );
       if (current.parseStatus !== 'PENDING' && current.parseStatus !== 'FAILED')
         return current;
@@ -369,9 +439,27 @@ export class FilesService {
       return this.item(tx, context, id);
     });
   }
-  async download(context: TenantContext, id: string, versionId?: string) {
+  async download(
+    context: TenantContext,
+    id: string,
+    versionId?: string,
+    library?: Library,
+  ) {
+    if (library && !versionId) throw invalid('请选择知识库中的文件版本');
     const result = await this.run(context, async (tx) => {
-      const item = await this.lockedItem(tx, context, id, 'read');
+      const item =
+        library && versionId
+          ? (
+              await this.textVersion(
+                tx,
+                context,
+                id,
+                versionId,
+                'read',
+                library,
+              )
+            ).item
+          : await this.lockedItem(tx, context, id, 'read');
       if (item.scope === 'RECORD') {
         if (versionId && versionId !== id) throw missing();
         return { record: item } as const;

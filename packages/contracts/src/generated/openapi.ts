@@ -1972,6 +1972,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/knowledge": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations["FilesController_addToLibrary"];
+    post?: never;
+    delete: operations["FilesController_removeFromLibrary"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/parse": {
     parameters: {
       query?: never;
@@ -4737,6 +4753,7 @@ export interface components {
       filename: string;
       /** Format: uuid */
       id: string;
+      knowledge?: components["schemas"]["FileKnowledgeDto"] | null;
       objectCode: string | null;
       objectName: string | null;
       parseError: string | null;
@@ -4769,6 +4786,7 @@ export interface components {
       filename: string;
       /** Format: uuid */
       id: string;
+      knowledge?: components["schemas"]["FileKnowledgeDto"] | null;
       objectCode: string | null;
       objectName: string | null;
       parseError: string | null;
@@ -4789,10 +4807,18 @@ export interface components {
       versionId: string;
       versionNumber: number;
     };
+    FileKnowledgeDto: {
+      canManage: boolean;
+      category: string | null;
+      /** @enum {string} */
+      library: "COMPANY" | "PERSONAL";
+    };
     FilesPageDto: {
+      categories?: string[];
       items: components["schemas"]["FileItemDto"][];
       limit: number;
       page: number;
+      textEnabled: boolean;
       total: number;
     };
     FileTextDto: {
@@ -4808,6 +4834,7 @@ export interface components {
       filename: string;
       /** Format: uuid */
       id: string;
+      knowledge?: components["schemas"]["FileKnowledgeDto"] | null;
       parseError: string | null;
       /** @enum {string} */
       parseStatus:
@@ -6134,6 +6161,9 @@ export interface components {
       lastUsedAt?: string;
       /** Format: date-time */
       revokedAt?: string;
+    };
+    SetKnowledgeDto: {
+      category: string;
     };
     TableBlueprint: {
       assumptions: string[];
@@ -11694,6 +11724,8 @@ export interface operations {
   FilesController_list: {
     parameters: {
       query?: {
+        category?: string;
+        library?: "COMPANY" | "PERSONAL";
         limit?: number;
         objectCode?: string;
         page?: number;
@@ -11797,6 +11829,7 @@ export interface operations {
   FilesController_download: {
     parameters: {
       query?: {
+        library?: "COMPANY" | "PERSONAL";
         versionId?: string;
       };
       header?: never;
@@ -11844,6 +11877,52 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["FileItemDto"];
         };
+      };
+    };
+  };
+  FilesController_addToLibrary: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetKnowledgeDto"];
+      };
+    };
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  FilesController_removeFromLibrary: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };
@@ -11899,7 +11978,9 @@ export interface operations {
   };
   FilesController_text: {
     parameters: {
-      query?: never;
+      query?: {
+        library?: "COMPANY" | "PERSONAL";
+      };
       header?: never;
       path: {
         id: string;

@@ -4117,6 +4117,15 @@
             "format": "uuid",
             "type": "string"
           },
+          "knowledge": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FileKnowledgeDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
           "objectCode": {
             "nullable": true,
             "type": "string"
@@ -4224,6 +4233,15 @@
             "format": "uuid",
             "type": "string"
           },
+          "knowledge": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FileKnowledgeDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
           "objectCode": {
             "nullable": true,
             "type": "string"
@@ -4295,6 +4313,23 @@
         ],
         "type": "object"
       },
+      "FileKnowledgeDto": {
+        "properties": {
+          "canManage": {
+            "type": "boolean"
+          },
+          "category": {
+            "nullable": true,
+            "type": "string"
+          },
+          "library": {
+            "enum": ["COMPANY", "PERSONAL"],
+            "type": "string"
+          }
+        },
+        "required": ["library", "category", "canManage"],
+        "type": "object"
+      },
       "FileTextDto": {
         "properties": {
           "text": {
@@ -4327,6 +4362,15 @@
             "format": "uuid",
             "type": "string"
           },
+          "knowledge": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FileKnowledgeDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
           "parseError": {
             "nullable": true,
             "type": "string"
@@ -4358,6 +4402,12 @@
       },
       "FilesPageDto": {
         "properties": {
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/FileItemDto"
@@ -4370,11 +4420,14 @@
           "page": {
             "type": "number"
           },
+          "textEnabled": {
+            "type": "boolean"
+          },
           "total": {
             "type": "number"
           }
         },
-        "required": ["items", "total", "page", "limit"],
+        "required": ["textEnabled", "items", "total", "page", "limit"],
         "type": "object"
       },
       "FilterPreviewBody": {
@@ -8283,6 +8336,16 @@
           }
         },
         "required": ["id", "expiresAt", "isCurrent", "createdAt"],
+        "type": "object"
+      },
+      "SetKnowledgeDto": {
+        "properties": {
+          "category": {
+            "maxLength": 40,
+            "type": "string"
+          }
+        },
+        "required": ["category"],
         "type": "object"
       },
       "TableBlueprint": {
@@ -21374,6 +21437,24 @@
         "parameters": [
           {
             "in": "query",
+            "name": "library",
+            "required": false,
+            "schema": {
+              "enum": ["COMPANY", "PERSONAL"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "scope",
             "required": false,
             "schema": {
@@ -21599,6 +21680,15 @@
           },
           {
             "in": "query",
+            "name": "library",
+            "required": false,
+            "schema": {
+              "enum": ["COMPANY", "PERSONAL"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "versionId",
             "required": false,
             "schema": {
@@ -21683,6 +21773,98 @@
                 }
               }
             },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/knowledge": {
+      "delete": {
+        "operationId": "FilesController_removeFromLibrary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      },
+      "put": {
+        "operationId": "FilesController_addToLibrary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetKnowledgeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
             "description": ""
           }
         },
@@ -21819,6 +22001,15 @@
             "name": "versionId",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "library",
+            "required": false,
+            "schema": {
+              "enum": ["COMPANY", "PERSONAL"],
               "type": "string"
             }
           },
