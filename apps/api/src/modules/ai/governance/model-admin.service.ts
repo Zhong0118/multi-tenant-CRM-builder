@@ -31,12 +31,8 @@ import {
   type Revision,
 } from './model-configuration.store';
 import { normalizeModelBaseURL, ModelConnectionError } from './model-transport';
+import { runtime } from './model-runtime.loader';
 
-function runtime(): typeof import('./model-runtime') {
-  // CommonJS Nest also serves legacy/test deployments without loading the SDK.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy CommonJS SDK boundary
-  return require('./model-runtime') as typeof import('./model-runtime');
-}
 type Input<K extends keyof typeof modelInputs> = z.infer<
   (typeof modelInputs)[K]
 >;

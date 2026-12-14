@@ -198,9 +198,15 @@ export function PlatformPlans() {
                           )}
                     </span>
                   ) : (
-                    <Tooltip title="未设置单价，无法估算">
+                    <Tooltip
+                      title={
+                        p.features.includes("knowledge_search")
+                          ? "语义检索与文本生成按不同模型计价，实际成本见企业用量"
+                          : "未设置单价，无法估算"
+                      }
+                    >
                       <span className={styles.muted}>
-                        — <InfoCircleOutlined aria-label="未设置单价" />
+                        — <InfoCircleOutlined aria-label="无法估算成本" />
                       </span>
                     </Tooltip>
                   ),

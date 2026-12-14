@@ -6,9 +6,13 @@ import type { CallRateLimiter } from '../../../infrastructure/rate-limit/rate-li
 import { modelFetch } from './model-transport';
 import type { AiLedgerService, CallSnapshot } from './ai-ledger.service';
 
-import { generationLimits } from './feature-catalog';
+import {
+  generationLimits,
+  type EmbeddingFeature,
+  type MeteredKey,
+} from './feature-catalog';
 export const outputLimit = generationLimits;
-export type GenerationFeature = keyof typeof outputLimit;
+export type GenerationFeature = Exclude<MeteredKey, EmbeddingFeature>;
 export type ModelMeterFactory = (
   actor: TenantContext | undefined,
   feature: GenerationFeature,
@@ -63,7 +67,7 @@ export class ModelMeter {
     private readonly ledger: MeterLedger,
     private readonly limiter: CallRateLimiter,
     private readonly actor: TenantContext,
-    readonly feature: GenerationFeature,
+    readonly feature: MeteredKey,
     private readonly provider: string,
     private readonly model: string,
     private readonly snapshot?: CallSnapshot,

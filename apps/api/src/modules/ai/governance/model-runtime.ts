@@ -11,7 +11,7 @@ import {
 import { modelVisionFixture } from './model-vision-fixture';
 import { failureStatus, type Usage } from './model-meter';
 
-export { ModelConnectionError, normalizeModelBaseURL };
+export { modelClient, ModelConnectionError, normalizeModelBaseURL };
 export { MODEL_TEST_SUITE_VERSION } from './model-admin.contract';
 export type ModelPurpose = 'text' | 'vision' | 'embedding';
 export interface RuntimeModelSnapshot {
@@ -20,6 +20,7 @@ export interface RuntimeModelSnapshot {
   provider: string;
   revisionId: string;
   assignmentVersion: number;
+  dimensions?: number | null;
   model: string;
   protocol: 'responses' | 'chat';
   baseURL: string;
@@ -100,6 +101,33 @@ export interface ModelTestResult {
   inputTokens: number;
   outputTokens: number;
   errorCode: string | null;
+}
+
+// The SDK returns vectors in response order. Verify their original indexes
+// before associating any vector with a source. pgvector stores float32.
+export function embeddingDimensions(
+  vectors: number[][],
+  body: unknown,
+  count: number,
+) {
+  const { data: response } = z
+    .object({ data: z.array(z.object({ index: z.int() })) })
+    .safeParse(body);
+  const width = vectors[0]?.length;
+  if (
+    response?.data.length !== count ||
+    !response.data.every((item, index) => item.index === index) ||
+    vectors.length !== count ||
+    !width ||
+    !vectors.every(
+      (row) =>
+        row.length === width &&
+        row.every((n) => Number.isFinite(Math.fround(n))) &&
+        row.some((n) => Math.fround(n) !== 0),
+    )
+  )
+    return null;
+  return width;
 }
 
 export async function testModel(
@@ -252,26 +280,8 @@ export async function testModel(
       });
       if (Number.isFinite(r.usage.tokens))
         count({ inputTokens: r.usage.tokens });
-      const raw = z
-        .object({
-          data: z.tuple([
-            z.object({ index: z.literal(0) }),
-            z.object({ index: z.literal(1) }),
-          ]),
-        })
-        .safeParse(r.responses?.[0]?.body);
-      const [a, b] = r.embeddings;
-      if (
-        !raw.success ||
-        r.embeddings.length !== 2 ||
-        !a.length ||
-        a.length !== b.length ||
-        !a.every(Number.isFinite) ||
-        !b.every(Number.isFinite)
-      )
-        return false;
-      dimensions = a.length;
-      return true;
+      dimensions = embeddingDimensions(r.embeddings, r.responses?.[0]?.body, 2);
+      return dimensions !== null;
     });
   }
   return {
