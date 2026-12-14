@@ -55,7 +55,7 @@ import {
 } from "./record-import-mapping";
 import { ImportOwners } from "./record-import-owners";
 import { ImportAssistPanel } from "./record-import-assist-panel";
-import { ImportCheckPreview } from "./record-import-preview";
+import { ImportCheckPreview, SkippedColumns } from "./record-import-preview";
 import importStyles from "./record-import.module.css";
 
 import styles from "./records.module.css";
@@ -378,8 +378,16 @@ export function RecordImportDrawer({
   const emptyMarkerCount = checked
     ? readyPlan!.rows.reduce((n, row) => n + (row.emptyMarkerCount ?? 0), 0)
     : 0;
-  const eligible =
-    checked?.items.filter((item) => item.status === "READY").length ?? 0;
+  const readyNumbers = useMemo(
+    () =>
+      new Set(
+        checked?.items
+          .filter((item) => item.status === "READY")
+          .map((item) => item.rowNumber),
+      ),
+    [checked],
+  );
+  const eligible = readyNumbers.size;
   const manualSkipCount =
     checked?.items.filter((item) => item.reason === IMPORT_MANUAL_SKIP)
       .length ?? 0;
@@ -1128,6 +1136,11 @@ export function RecordImportDrawer({
                               >
                                 采用
                               </Button>
+                              {targetField?.type === "TEXTAREA" && (
+                                <span>
+                                  仅保留业务内容，文件校对信息请跳过
+                                </span>
+                              )}
                             </small>
                           )}
                         </div>
@@ -1363,14 +1376,15 @@ export function RecordImportDrawer({
                         }
                       />
                     ) : null}
+                    <SkippedColumns
+                      parsed={parsed!}
+                      mapping={mapping}
+                      readyNumbers={readyNumbers}
+                    />
                     <ImportCheckPreview
                       parsed={parsed!}
                       rows={readyPlan!.rows.filter((row) =>
-                        checked.items.some(
-                          (item) =>
-                            item.rowNumber === row.rowNumber &&
-                            item.status === "READY",
-                        ),
+                        readyNumbers.has(row.rowNumber),
                       )}
                       mapping={mapping}
                       fields={importable}

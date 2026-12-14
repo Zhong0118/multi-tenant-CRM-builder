@@ -371,7 +371,8 @@ export function readImportPlan(
       choices.push({
         value: file.id,
         option: opt?.key ?? null,
-        confidence: v.confidence,
+        // Dropping a value can pass row validation on an optional field.
+        confidence: v.option === null ? 'review' : v.confidence,
       });
     }
     const unique = choices.filter(

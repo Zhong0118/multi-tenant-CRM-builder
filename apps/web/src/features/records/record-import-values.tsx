@@ -48,7 +48,16 @@ export function ImportValues({
       items={[
         {
           key: "values",
-          label: "取值对照 · " + entries.length + " 个不同值",
+          label: (
+            <>
+              取值对照 · {entries.length} 个不同值
+              {remaining.values.length > 0 && (
+                <small>
+                  {remaining.values.length} 个待对照，涉及 {remaining.rowCount} 行
+                </small>
+              )}
+            </>
+          ),
           children: (
             <>
               {remaining.values.length > 0 && (

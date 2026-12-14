@@ -94,7 +94,7 @@ it('keeps file IDs separate after masking collisions and ignores invalid or alre
       {
         ...advice('C1', 'F2'),
         values: [
-          { value: values[0].ref, option: null, confidence: 'review' },
+          { value: values[0].ref, option: null, confidence: 'high' },
           { value: values[1].ref, option: 'O1', confidence: 'high' },
           { value: 'v3', option: 'old', confidence: 'high' },
         ],
@@ -102,9 +102,9 @@ it('keeps file IDs separate after masking collisions and ignores invalid or alre
     ],
     matchFields: [],
   });
-  expect(plan.columns[0].values?.map((v) => [v.value, v.option])).toEqual([
-    ['v1', null],
-    ['v2', 'level_a'],
+  expect(plan.columns[0].values).toEqual([
+    { value: 'v1', option: null, confidence: 'review' },
+    { value: 'v2', option: 'level_a', confidence: 'high' },
   ]);
 });
 
