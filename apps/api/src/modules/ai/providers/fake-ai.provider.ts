@@ -9,6 +9,7 @@ import type { CommunicationProviderInput } from '../communication-output';
 import type {
   AiProvider,
   AiProviderEvent,
+  KnowledgeInput,
   SalesDailyInput,
   AiProviderMessage,
   AiProviderTool,
@@ -31,6 +32,11 @@ export function getFakeAiProviderCapturedToolResult(): unknown {
 
 // Local scripted provider for deterministic integration and browser testing.
 export class FakeAiProvider implements AiProvider {
+  async generateKnowledge(input: KnowledgeInput): Promise<unknown> {
+    input.signal.throwIfAborted();
+    await input.onSend();
+    return { status: 'insufficient', evidence: [] };
+  }
   async generateImportAssist(
     input: ImportAssistModelInput,
     _actor: TenantContext,

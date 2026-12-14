@@ -52,7 +52,17 @@ export interface SalesDailyInput {
   onSend?: () => void | Promise<void>;
 }
 
+export interface KnowledgeInput {
+  actor: TenantContext;
+  question: string;
+  sentences: { id: number; source: number; text: string }[];
+  signal: AbortSignal;
+  onSend: () => Promise<void>;
+}
+
 export interface AiProvider {
+  readonly knowledgeModelKey?: string;
+  generateKnowledge?(input: KnowledgeInput): Promise<unknown>;
   generateImportAssist?(
     input: import('./import-assist-model').ImportAssistModelInput,
     actor: TenantContext,

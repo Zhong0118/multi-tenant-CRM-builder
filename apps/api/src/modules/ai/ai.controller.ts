@@ -78,6 +78,7 @@ export class AiController {
   }
 
   @Get('conversations/:id/messages')
+  @Header('Cache-Control', 'no-store')
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiOkResponse({ type: AiMessagePageDto })
   listMessages(

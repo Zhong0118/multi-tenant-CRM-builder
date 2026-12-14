@@ -72,6 +72,8 @@ export const governedProvider = {
         deploymentConfigId,
       }),
     );
+    if (legacy.modelKey)
+      Object.assign(legacy, { knowledgeModelKey: deploymentConfigId });
     return Object.assign(new UnavailableAiProvider(), {
       async resolveText(actor: TenantContext) {
         const s = await store.resolve(actor, 'text');
@@ -86,7 +88,7 @@ export const governedProvider = {
           outputPrice: s.outputPrice,
           currency: s.currency,
         };
-        return loadVercelOpenAiProvider(
+        const provider = loadVercelOpenAiProvider(
           s.apiKey,
           s.model,
           s.baseURL,
@@ -94,6 +96,19 @@ export const governedProvider = {
           s.protocol,
           s.provider,
         );
+        // Bind consent to the same assignment used by the metered call.
+        // Reassigning the same model name still requires fresh consent.
+        const knowledgeModelKey = createHash('sha256')
+          .update(
+            JSON.stringify([
+              s.providerId,
+              s.revisionId,
+              s.assignmentVersion,
+              s.model,
+            ]),
+          )
+          .digest('hex');
+        return Object.assign(provider, { knowledgeModelKey });
       },
     });
   },

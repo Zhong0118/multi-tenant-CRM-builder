@@ -1,4 +1,6 @@
 import { Logger } from '@nestjs/common';
+import type { KnowledgeInput } from '../ai-provider';
+import { knowledgeSchema, knowledgeSystem } from '../knowledge-evidence';
 import { runImportRequest, type ImportAttemptFailure } from './import-retry';
 import { TABLE_BUILDER_GENERATION_TIMEOUT_MS } from '../table-builder-payload';
 import { modelClient } from './model-client';
@@ -129,6 +131,21 @@ export class VercelOpenAiProvider implements AiProvider {
     ).then(expandImportMapping);
   }
 
+  generateKnowledge(input: KnowledgeInput) {
+    return this.generateStructured(
+      { question: input.question, sentences: input.sentences },
+      input.signal,
+      input.actor,
+      {
+        feature: 'assistant',
+        name: 'knowledge_evidence',
+        schema: knowledgeSchema,
+        system: knowledgeSystem,
+        onSend: input.onSend,
+      },
+    );
+  }
+
   generateSalesDaily(input: SalesDailyInput) {
     return this.generateStructured(
       JSON.parse(input.prompt) as unknown,
@@ -200,7 +217,7 @@ export class VercelOpenAiProvider implements AiProvider {
     abortSignal: AbortSignal,
     actor: TenantContext | undefined,
     config: {
-      feature: Exclude<GenerationFeature, 'assistant'>;
+      feature: GenerationFeature;
       name: string;
       schema: FlexibleSchema<T>;
       disableReasoning?: boolean;

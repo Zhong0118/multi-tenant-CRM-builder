@@ -1364,6 +1364,54 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/ai/knowledge": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["KnowledgeController_config"];
+    put: operations["KnowledgeController_set"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/ai/knowledge/answers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["KnowledgeController_answer"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/ai/knowledge/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["KnowledgeController_preview"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/ai/operations": {
     parameters: {
       query?: never;
@@ -3574,6 +3622,7 @@ export interface components {
       durationMs?: number;
       errorCode?: string | null;
       id: string;
+      knowledge?: components["schemas"]["KnowledgeResultDto"];
       proposal?: components["schemas"]["AiProposalResponseDto"] | null;
       questions?: {
         answer?: {
@@ -5160,6 +5209,79 @@ export interface components {
     };
     JobTitleDto: {
       jobTitle: string;
+    };
+    KnowledgeAnswerDto: {
+      /** Format: uuid */
+      conversationId?: string;
+      /** @enum {string} */
+      library: "COMPANY" | "PERSONAL";
+      modelKey: string;
+      passages: components["schemas"]["KnowledgeSelectionDto"][];
+      q: string;
+    };
+    KnowledgeCitationDto: {
+      /** Format: uuid */
+      fileId: string;
+      filename: string;
+      hit: components["schemas"]["FileSearchHitDto"];
+      /** @enum {string} */
+      library: "COMPANY" | "PERSONAL";
+      text: string;
+      title: string;
+      /** Format: uuid */
+      versionId: string;
+      versionNumber: number;
+    };
+    KnowledgeConfigDto: {
+      canManage: boolean;
+      enabled: boolean;
+      model?: string;
+      modelKey?: string;
+      provider?: string;
+    };
+    KnowledgePassageDto: {
+      /** Format: uuid */
+      fileId: string;
+      filename: string;
+      hit: components["schemas"]["FileSearchHitDto"];
+      /** @enum {string} */
+      library: "COMPANY" | "PERSONAL";
+      text: string;
+      title: string;
+      token: string;
+      /** Format: uuid */
+      versionId: string;
+      versionNumber: number;
+    };
+    KnowledgePreviewDto: {
+      items: components["schemas"]["KnowledgePassageDto"][];
+      reason?: string;
+    };
+    KnowledgePreviewQueryDto: {
+      embeddingKey?: string;
+      /** @enum {string} */
+      library: "COMPANY" | "PERSONAL";
+      modelKey: string;
+      q: string;
+    };
+    KnowledgeResultDto: {
+      citations: components["schemas"]["KnowledgeCitationDto"][];
+      /** @enum {string} */
+      status: "supported" | "conflict" | "insufficient" | "unavailable";
+    };
+    KnowledgeSelectionDto: {
+      /** Format: uuid */
+      fileId: string;
+      start: number;
+      token: string;
+      /** Format: uuid */
+      versionId: string;
+    };
+    KnowledgeTurnDto: {
+      /** Format: uuid */
+      conversationId: string;
+      /** Format: uuid */
+      turnId: string;
     };
     LoginDto: {
       deviceKey: string;
@@ -10399,6 +10521,100 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  KnowledgeController_config: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KnowledgeConfigDto"];
+        };
+      };
+    };
+  };
+  KnowledgeController_set: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FileSemanticAccessDto"];
+      };
+    };
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  KnowledgeController_answer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["KnowledgeAnswerDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KnowledgeTurnDto"];
+        };
+      };
+    };
+  };
+  KnowledgeController_preview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["KnowledgePreviewQueryDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KnowledgePreviewDto"];
+        };
       };
     };
   };

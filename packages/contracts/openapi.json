@@ -284,6 +284,9 @@
           "id": {
             "type": "string"
           },
+          "knowledge": {
+            "$ref": "#/components/schemas/KnowledgeResultDto"
+          },
           "proposal": {
             "allOf": [
               {
@@ -5141,6 +5144,230 @@
           }
         },
         "required": ["jobTitle"],
+        "type": "object"
+      },
+      "KnowledgeAnswerDto": {
+        "properties": {
+          "conversationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "library": {
+            "enum": ["COMPANY", "PERSONAL"],
+            "type": "string"
+          },
+          "modelKey": {
+            "type": "string"
+          },
+          "passages": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeSelectionDto"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "type": "array"
+          },
+          "q": {
+            "maxLength": 180,
+            "type": "string"
+          }
+        },
+        "required": ["modelKey", "library", "q", "passages"],
+        "type": "object"
+      },
+      "KnowledgeCitationDto": {
+        "properties": {
+          "fileId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "hit": {
+            "$ref": "#/components/schemas/FileSearchHitDto"
+          },
+          "library": {
+            "enum": ["COMPANY", "PERSONAL"],
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "versionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "versionNumber": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "fileId",
+          "versionId",
+          "versionNumber",
+          "title",
+          "filename",
+          "library",
+          "hit",
+          "text"
+        ],
+        "type": "object"
+      },
+      "KnowledgeConfigDto": {
+        "properties": {
+          "canManage": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "model": {
+            "type": "string"
+          },
+          "modelKey": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": ["enabled", "canManage"],
+        "type": "object"
+      },
+      "KnowledgePassageDto": {
+        "properties": {
+          "fileId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "hit": {
+            "$ref": "#/components/schemas/FileSearchHitDto"
+          },
+          "library": {
+            "enum": ["COMPANY", "PERSONAL"],
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "versionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "versionNumber": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "fileId",
+          "versionId",
+          "versionNumber",
+          "title",
+          "filename",
+          "library",
+          "hit",
+          "text",
+          "token"
+        ],
+        "type": "object"
+      },
+      "KnowledgePreviewDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgePassageDto"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": ["items"],
+        "type": "object"
+      },
+      "KnowledgePreviewQueryDto": {
+        "properties": {
+          "embeddingKey": {
+            "type": "string"
+          },
+          "library": {
+            "enum": ["COMPANY", "PERSONAL"],
+            "type": "string"
+          },
+          "modelKey": {
+            "type": "string"
+          },
+          "q": {
+            "maxLength": 180,
+            "type": "string"
+          }
+        },
+        "required": ["modelKey", "library", "q"],
+        "type": "object"
+      },
+      "KnowledgeResultDto": {
+        "properties": {
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeCitationDto"
+            },
+            "type": "array"
+          },
+          "status": {
+            "enum": ["supported", "conflict", "insufficient", "unavailable"],
+            "type": "string"
+          }
+        },
+        "required": ["status", "citations"],
+        "type": "object"
+      },
+      "KnowledgeSelectionDto": {
+        "properties": {
+          "fileId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "start": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "token": {
+            "type": "string"
+          },
+          "versionId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["fileId", "versionId", "start", "token"],
+        "type": "object"
+      },
+      "KnowledgeTurnDto": {
+        "properties": {
+          "conversationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "turnId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["conversationId", "turnId"],
         "type": "object"
       },
       "LoginDto": {
@@ -18126,6 +18353,159 @@
           }
         ],
         "tags": ["sales-drafts"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/ai/knowledge": {
+      "get": {
+        "operationId": "KnowledgeController_config",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeConfigDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["ai"]
+      },
+      "put": {
+        "operationId": "KnowledgeController_set",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileSemanticAccessDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["ai"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/ai/knowledge/answers": {
+      "post": {
+        "operationId": "KnowledgeController_answer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeAnswerDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeTurnDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["ai"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/ai/knowledge/preview": {
+      "post": {
+        "operationId": "KnowledgeController_preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgePreviewQueryDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgePreviewDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["ai"]
       }
     },
     "/api/v1/workspaces/{tenantCode}/ai/operations": {
