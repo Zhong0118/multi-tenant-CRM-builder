@@ -18,11 +18,35 @@ Copy the [environment template](../../.env.internal-trial.example) to ignored `.
 
 ### 文件解析
 
-先应用迁移至 `0073_file_search_chunks`，再切换到新镜像。镜像的运行阶段安装了 `poppler-utils`。可在部署目录执行 `docker compose --env-file .env.internal-trial -f deploy/compose.production.yaml exec -T api pdftotext -v` 确认。解析后的正文、标题和词频位于 PostgreSQL，即使原件使用磁盘卷，备份也包含这些内容，需按原件的保密要求保管。
+先应用当前版本全部常规迁移，再切换到新镜像。镜像的运行阶段安装了 `poppler-utils`。可在部署目录执行 `docker compose --env-file .env.internal-trial -f deploy/compose.production.yaml exec -T api pdftotext -v` 确认。解析后的正文、标题和词频位于 PostgreSQL，即使原件使用磁盘卷，备份也包含这些内容，需按原件的保密要求保管。
 
-本版无需安装 pgvector。首次收录会自动建立关键词索引，迁移不会批量读取存量正文。旧收录保留字面搜索，可[按版本补建](../guides/local-development.md#收录与查找条款)。升级后抽查一份新资料和一份旧资料，确认多词检索和原文定位生效。
+关键词检索无需安装 pgvector。首次收录会自动建立关键词索引，迁移不会批量读取存量正文。旧收录保留字面搜索，可[按版本补建](../guides/local-development.md#收录与查找条款)。升级后抽查一份新资料和一份旧资料，确认多词检索和原文定位生效。
 
 要暂停此能力，在部署环境设置 `FILE_TEXT_ENABLED=false`，按正常发布流程重建所有 API 容器。已有正文和知识库收录保留，知识库暂停访问，用户仍可按原有权限查文件名、标题和下载原件。恢复后可在文件详情逐个解析停用期间上传的文件。无需重传原件或回滚数据库。
+
+### 可选的知识库向量检索
+
+本地、测试和部署 Compose 均默认使用 `postgres:18-alpine`，API 默认 `FILE_VECTOR_ENABLED=false`。需要[向量检索](../adr/0005-knowledge-vector-retrieval.md)时，在目标架构构建[扩展镜像](../../infrastructure/postgres/Dockerfile.pgvector)。它沿用 PostgreSQL 18 Alpine 的入口、权限和数据目录，仅提供 pgvector 1.0.0 文件。离线服务器可在 [Internal Trial Image](../../.github/workflows/internal-trial-image.yml) 手动构建时勾选 `pgvector`，下载并校验镜像包。
+
+```sh
+docker build -t crm-postgres:18-alpine-pgvector-1.0.0 \
+  -f infrastructure/postgres/Dockerfile.pgvector infrastructure/postgres
+```
+
+1. 已有部署先安排维护窗口，暂停写入并验证[恢复点](#database-and-file-recovery-point)。保留原 Compose 项目名和 PostgreSQL 数据卷。在对应的 Compose 环境文件中设置 `CRM_POSTGRES_IMAGE=crm-postgres:18-alpine-pgvector-1.0.0`，按原启动命令重建数据库容器。记录实际镜像 ID 并将镜像随备份保留，避免后续重建标签改变基础镜像。
+2. 完成常规迁移（含 `0074`）后，在业务库用数据库管理员执行[启用脚本](../../scripts/deployment/enable-file-vectors.sql)。例如从项目根目录选择下列一条命令，先确认目标数据库。
+
+```sh
+# 本地开发库
+docker compose exec -T postgres psql -X -U crm -d crm -v ON_ERROR_STOP=1 \
+  < scripts/deployment/enable-file-vectors.sql
+# 已获授权的部署环境
+docker compose --env-file .env.internal-trial -f deploy/compose.production.yaml exec -T postgres \
+  sh -ec 'exec psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' \
+  < scripts/deployment/enable-file-vectors.sql
+```
+
+3. 先在独立实例完成一次含向量的[空库恢复](#database-only-backup-and-shared-restore-prerequisites)，再核对嵌入模型分配、租户授权、外发范围和费用上限。保持 `FILE_TEXT_ENABLED=true`，将 `FILE_VECTOR_ENABLED=true` 传给所有 API 实例并重建。暂停语义检索时改回 `false` 并重建 API。数据库仍需保留扩展镜像，关键词检索可继续工作。
 
 ### 平台模型主密钥的首次设置与备份
 
@@ -155,6 +179,16 @@ node scripts/deployment/recovery-point.mjs drill
 5. Start the isolated API with a fresh restricted connection to the drill database and the restored `attachments` and `avatars` subdirectories. Keep provider traffic disabled. Load the corresponding keyring separately from the secret store. Check that a test envelope decrypts only with the expected key, without logging plaintext. Check RLS, object ownership, a record download, a versioned workspace download and a current avatar using an authorized user and an unrelated company. Compare bytes and record elapsed times. Test the disk and role recovery separately from any release rollback.
 
 ### Database-only backup and shared restore prerequisites
+
+含向量的备份须用与来源一致的[扩展镜像](#可选的知识库向量检索)启动独立恢复实例。在演练主机将 `CRM_POSTGRES_IMAGE` 设为已核对的镜像 ID。另备权限为 0600 的 `DRILL_ENV_FILE`，只含 `POSTGRES_USER`（与来源同名的库所有者）和独立的 `POSTGRES_PASSWORD`。以下命令使用独立的临时卷，端口只绑定回环地址。容器停止后演练数据随之清除。
+
+```sh
+drill_id="$(docker run --rm -d --env-file "${DRILL_ENV_FILE:?}" \
+  -e POSTGRES_DB=drill_crm -p 127.0.0.1::5432 "${CRM_POSTGRES_IMAGE:?}")"
+docker port "$drill_id" 5432/tcp
+```
+
+根据返回端口设置 `DRILL_DATABASE_URL` 并单独配置下文所列集群角色。在目标库运行 `SELECT default_version, installed_version FROM pg_available_extensions WHERE name='vector'`，恢复前应返回 `1.0.0` 和 `NULL`。保持目标为空，不预执行迁移、启用脚本或 `CREATE EXTENSION`。恢复脚本会在目标缺少扩展文件时提前退出。恢复完成后核对 `installed_version`、`file_vectors` 行数和受限角色的数据隔离。向量和备份与原文采用相同的保密要求。
 
 The [backup script](../../scripts/deployment/backup.sh) requires `DATABASE_BACKUP_URL`, a host-reachable owner/backup connection covering all RLS-protected data. `crm_app` cannot take a complete tenant backup. Use PostgreSQL 18-compatible client tools for the local PostgreSQL 18 topology. Use a local filesystem with hard-link support. The script publishes a unique .dump file only after pg_dump succeeds. Use the exact path printed on success. Restrict and encrypt backups and preserve the attachment and avatar volumes and cluster globals/roles separately.
 
