@@ -103,6 +103,157 @@ const ready = {
   canManage: false,
 } satisfies FileItem;
 
+it("scopes searches and downloads to the selected library and clears them when switching", async () => {
+  const policy = {
+    ...ready,
+    title: "报销制度",
+    knowledge: { library: "COMPANY", category: "财务", canManage: false },
+  } satisfies FileItem;
+  const requests = show(false, (url) => {
+    if (!url.pathname.endsWith("/files")) return;
+    if (url.searchParams.get("library") === "COMPANY")
+      return Response.json({
+        items: [
+          {
+            ...policy,
+            excerpt: url.searchParams.get("q") ? "月末前提交" : null,
+          },
+        ],
+        categories: ["财务"],
+        total: 1,
+      });
+    if (url.searchParams.get("library") === "PERSONAL")
+      return Response.json({ items: [], categories: [], total: 0 });
+  });
+  fireEvent.click(screen.getByRole("tab", { name: "公司知识库" }));
+  await screen.findByRole("button", { name: policy.title });
+  expect(screen.queryByRole("button", { name: "选择公司资料" })).toBeNull();
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "知识分类" }));
+  fireEvent.click(
+    await screen.findByText("财务", {
+      selector: ".ant-select-item-option-content",
+    }),
+  );
+  const input = screen.getByLabelText("搜索知识库");
+  fireEvent.change(input, { target: { value: "月末" } });
+  fireEvent.keyDown(input, { key: "Enter", code: "Enter", keyCode: 13 });
+  await screen.findByText("月末", { selector: "mark" });
+  expect(Object.fromEntries(requests.at(-1)!.url.searchParams)).toMatchObject({
+    library: "COMPANY",
+    category: "财务",
+    q: "月末",
+    page: "1",
+  });
+  fireEvent.click(screen.getByRole("button", { name: /^下\s*载$/ }));
+  await screen.findByText("文件原件不存在");
+  expect(
+    Object.fromEntries(
+      requests.find((r) => r.url.pathname.endsWith("/download"))!.url
+        .searchParams,
+    ),
+  ).toEqual({
+    library: "COMPANY",
+    versionId: "published",
+  });
+  fireEvent.click(screen.getByRole("tab", { name: "我的知识库" }));
+  await screen.findByText("我的知识库还没有资料");
+  const personal = requests.at(-1)!.url.searchParams;
+  expect(personal.get("library")).toBe("PERSONAL");
+  expect(personal.has("category")).toBe(false);
+  expect(screen.getByLabelText("搜索知识库")).toHaveValue("");
+  expect(screen.queryByText(/报销制度|月末|文件原件不存在/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "从文件中选择" }));
+  await screen.findByRole("button", { name: item.title });
+  expect(requests.at(-1)!.url.searchParams.has("library")).toBe(false);
+});
+
+it("drops a category once its last visible document is gone and directs administrators to company files", async () => {
+  const client = new QueryClient();
+  let removed = false;
+  const requests = show(
+    true,
+    (url) => {
+      if (url.searchParams.get("library") === "COMPANY")
+        return Response.json(
+          removed
+            ? { items: [], total: 0, categories: [] }
+            : {
+                items: [
+                  {
+                    ...ready,
+                    title: "设备规则",
+                    knowledge: {
+                      library: "COMPANY",
+                      category: "设备",
+                      canManage: true,
+                    },
+                  },
+                ],
+                categories: ["设备"],
+                total: 1,
+              },
+        );
+    },
+    client,
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "公司知识库" }));
+  await screen.findByRole("button", { name: "设备规则" });
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "知识分类" }));
+  fireEvent.click(
+    await screen.findByText("设备", {
+      selector: ".ant-select-item-option-content",
+    }),
+  );
+  await waitFor(() =>
+    expect(requests.at(-1)!.url.searchParams.get("category")).toBe("设备"),
+  );
+  await screen.findByRole("button", { name: "设备规则" });
+  removed = true;
+  await client.invalidateQueries({
+    queryKey: ["workspace-files", "demo", "actor", "list"],
+  });
+  await screen.findByText("公司知识库还没有生效的资料");
+  expect(requests.at(-1)!.url.searchParams.has("category")).toBe(false);
+  expect(screen.queryByText("设备规则")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "选择公司资料" }));
+  await screen.findByRole("button", { name: item.title });
+  expect(requests.at(-1)!.url.searchParams.get("scope")).toBe("COMPANY");
+});
+
+it("evicts knowledge excerpts and categories on a denied refetch without repeatedly fetching", async () => {
+  const client = new QueryClient();
+  let denied = false;
+  const requests = show(
+    false,
+    (url) => {
+      if (url.searchParams.get("library") !== "PERSONAL") return;
+      if (denied) return Response.json({}, { status: 403 });
+      return Response.json({
+        items: [{ ...ready, scope: "RECORD", excerpt: "保密内容" }],
+        categories: ["限阅分类"],
+        total: 1,
+      });
+    },
+    client,
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "我的知识库" }));
+  await screen.findByText("保密内容");
+  denied = true;
+  await client.invalidateQueries({
+    queryKey: ["workspace-files", "demo", "actor", "list"],
+  });
+  await screen.findByText(/当前无法访问这些资料/);
+  expect(screen.queryByText("保密内容")).toBeNull();
+  expect(JSON.stringify(client.getQueriesData({}))).not.toMatch(
+    /保密内容|限阅分类/,
+  );
+  expect(
+    requests.filter(
+      ({ url }) => url.searchParams.get("library") === "PERSONAL",
+    ),
+  ).toHaveLength(2);
+});
+
 it("opens the matching version and PDF page as literal text, even when a newer version exists", async () => {
   const requests = show(true, (url) => {
     if (url.pathname.endsWith("/text"))
@@ -267,12 +418,20 @@ it.each(["list", "drawer", "history"] as const)(
           : /下载此版本/;
     fireEvent.click(view.getByRole("button", { name }));
     expect(await view.findByText("文件原件不存在")).toBeInTheDocument();
-    expect(requests.at(-1)?.url.pathname).toBe(
+    const downloads = requests.filter((r) =>
+      r.url.pathname.endsWith("/download"),
+    );
+    expect(downloads).toHaveLength(1);
+    expect(downloads[0].url.pathname).toBe(
       "/api/v1/workspaces/demo/files/file-1/download",
     );
-    expect(requests.at(-1)?.url.searchParams.get("versionId")).toBe(
-      "published",
-    );
+    expect(downloads[0].url.searchParams.get("versionId")).toBe("published");
+    if (source === "list")
+      await waitFor(() =>
+        expect(requests.at(-1)?.url.pathname).toBe(
+          "/api/v1/workspaces/demo/files",
+        ),
+      );
   },
 );
 
@@ -353,7 +512,7 @@ it.each([true, false])(
     expect(Boolean(modal.queryByRole("radio", { name: "业务表资料" }))).toBe(
       admin,
     );
-    expect(modal.queryByRole("radio", { name: "客户附件" })).toBeNull();
+    expect(modal.queryByRole("radio", { name: "记录附件" })).toBeNull();
     fireEvent.click(modal.getByRole("radio", { name: "公司资料" }));
     expect(Boolean(modal.queryByRole("radio", { name: "立即发布" }))).toBe(
       admin,

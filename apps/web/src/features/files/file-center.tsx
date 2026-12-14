@@ -1,40 +1,82 @@
 "use client";
 import { UploadOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Input, Segmented, Table, Tag } from "antd";
+import {
+  Alert,
+  Button,
+  Empty,
+  Input,
+  Segmented,
+  Select,
+  Table,
+  Tabs,
+} from "antd";
 import { useMemo, useState } from "react";
 import { Page, PageToolbar } from "@/components/layout/page";
 import { PageHeader } from "@/components/layout/page-header";
 import { FileUpload } from "./file-upload";
 import { FileDrawer } from "./file-detail";
-import { Highlight } from "./file-reader";
+import { fileColumns } from "./file-columns";
 import {
   downloadFile,
   fetchFiles,
+  fileAccessLost,
   fileQueryOptions,
   filesUrl,
-  parseLabel,
   scopeLabel,
-  statusLabel,
+  unavailableOnRevocation,
   type FilePage,
   type FileItem,
+  type Library,
   type ObjectOption,
   type Scope,
 } from "./files-api";
 import styles from "./files.module.css";
 
-export function FileCenter({
-  tenantCode,
-  memberId,
-  admin,
-  objects,
-}: {
+const views = {
+  FILES: {
+    label: "全部文件",
+    description: "打开文件，在版本记录中选择已解析的资料加入知识库",
+    empty: "还没有可查看的文件",
+  },
+  COMPANY: {
+    label: "公司知识库",
+    description: "仅显示管理员收录且当前生效的公司资料",
+    empty: "公司知识库还没有生效的资料",
+  },
+  PERSONAL: {
+    label: "我的知识库",
+    description: "仅你可见。业务表资料和记录附件仍按原权限读取。",
+    empty: "我的知识库还没有资料",
+  },
+};
+
+interface FileCenterProps {
   tenantCode: string;
   memberId: string;
   admin: boolean;
   objects: ObjectOption[];
-}) {
-  const [scope, setScope] = useState<Scope | "ALL">("ALL"),
+}
+
+export function FileCenter(props: FileCenterProps) {
+  return (
+    <MemberFiles
+      key={JSON.stringify([props.tenantCode, props.memberId])}
+      {...props}
+    />
+  );
+}
+
+function MemberFiles({
+  tenantCode,
+  memberId,
+  admin,
+  objects,
+}: FileCenterProps) {
+  const [library, setLibrary] = useState<Library>(),
+    [category, setCategory] = useState<string>(),
+    [scope, setScope] = useState<Scope | "ALL">("ALL"),
+    [search, setSearch] = useState(""),
     [q, setQuery] = useState(""),
     [page, setPage] = useState(1),
     [limit, setLimit] = useState(20);
@@ -51,35 +93,59 @@ export function FileCenter({
     );
   const query = useQuery({
     ...fileQueryOptions,
-    queryKey: [...key, "list", scope, q, page, limit],
+    queryKey: [...key, "list", library, category, scope, q, page, limit],
     queryFn: ({ signal }) =>
       fetchFiles<FilePage>(
         base +
           "?" +
           new URLSearchParams({
+            ...(library && { library }),
+            ...(category && { category }),
             scope,
             q,
             page: String(page),
             limit: String(limit),
           }),
         signal,
-      ),
+      ).catch(unavailableOnRevocation),
   });
+  const data = query.isFetching || query.isError ? undefined : query.data;
+  if (data === null && selected) setSelected(undefined);
+  // Removing the last entry from a category or page can invalidate the
+  // active filter. Never retain category labels from an earlier permission set.
+  if (data && category && !data.categories?.includes(category)) {
+    setCategory(undefined);
+    setPage(1);
+  } else if (data && page > 1 && !data.items.length) {
+    setPage(1);
+  }
   function open(item: FileItem) {
     setSelected({
       id: item.id,
       hitVersionId:
-        item.excerpt && item.status !== "WITHDRAWN"
+        library || (item.excerpt && item.status !== "WITHDRAWN")
           ? item.versionId
           : undefined,
     });
   }
   const download = useMutation({
-    mutationFn: (item: FileItem) =>
+    gcTime: 0,
+    mutationFn: (item: Pick<FileItem, "id" | "versionId" | "filename">) =>
       downloadFile(
-        base + "/" + item.id + "/download?versionId=" + item.versionId,
+        base +
+          "/" +
+          item.id +
+          "/download?" +
+          new URLSearchParams({
+            versionId: item.versionId,
+            ...(library && { library }),
+          }),
         item.filename,
       ),
+    onError: (error) => {
+      if (fileAccessLost(error))
+        void client.resetQueries({ queryKey: [...key, "list"] });
+    },
   });
   async function refresh() {
     await Promise.all([
@@ -87,41 +153,65 @@ export function FileCenter({
       client.invalidateQueries({ queryKey: ["attachments", tenantCode] }),
     ]);
   }
-  return (
-    <Page>
-      <PageHeader
-        title="文件"
-        count={query.data?.total}
-        extra={
-          <Button
-            type="primary"
-            icon={<UploadOutlined />}
-            onClick={() => setUploading(true)}
-          >
-            上传文件
-          </Button>
-        }
-      />
+  function switchView(next?: Library, source: Scope | "ALL" = "ALL") {
+    setLibrary(next);
+    setScope(source);
+    setCategory(undefined);
+    setQuery("");
+    setSearch("");
+    setPage(1);
+    setSelected(undefined);
+    download.reset();
+  }
+  const filtered = Boolean(category || q || scope !== "ALL");
+  const view = library ?? "FILES";
+  const panel = (
+    <>
       <PageToolbar
         start={
-          <Segmented
-            aria-label="文件分类"
-            options={Object.entries({ ALL: "全部", ...scopeLabel }).map(
-              ([value, label]) => ({ value, label }),
-            )}
-            value={scope}
-            onChange={(value) => {
-              setScope(value as Scope | "ALL");
-              setPage(1);
-            }}
-          />
+          library ? (
+            <Select
+              aria-label="知识分类"
+              className={styles.category}
+              allowClear
+              placeholder="全部分类"
+              value={data ? category : undefined}
+              loading={query.isFetching}
+              options={data?.categories?.map((value) => ({
+                value,
+                label: value,
+              }))}
+              onChange={(value) => {
+                setCategory(value);
+                setPage(1);
+              }}
+            />
+          ) : (
+            <div className={styles.scopes}>
+              <Segmented
+                aria-label="文件分类"
+                options={Object.entries({ ALL: "全部", ...scopeLabel }).map(
+                  ([value, label]) => ({ value, label }),
+                )}
+                value={scope}
+                onChange={(value) => {
+                  setScope(value as Scope | "ALL");
+                  setPage(1);
+                }}
+              />
+            </div>
+          )
         }
         end={
           <Input.Search
-            aria-label="搜索文件"
+            aria-label={library ? "搜索知识库" : "搜索文件"}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
             allowClear
             maxLength={180}
-            placeholder="搜索标题、文件名或正文"
+            placeholder={
+              library ? "搜索资料标题或正文条款" : "搜索标题、文件名或正文"
+            }
             onSearch={(value) => {
               setQuery(value.trim());
               setPage(1);
@@ -132,97 +222,101 @@ export function FileCenter({
       {download.isError && (
         <Alert type="error" title={download.error.message} />
       )}
-      {query.isError ? (
-        <Alert type="error" title={query.error.message} />
+      {query.isError || data === null ? (
+        <Alert
+          type="error"
+          title={
+            query.error?.message ?? "当前无法访问这些资料，请检查登录状态或权限"
+          }
+          action={<Button onClick={() => void query.refetch()}>重试</Button>}
+        />
       ) : (
         <Table<FileItem>
           className={styles.table}
           rowKey="id"
           loading={query.isFetching}
-          dataSource={query.isFetching ? [] : (query.data?.items ?? [])}
-          scroll={{ x: 720 }}
+          dataSource={data?.items ?? []}
+          tableLayout="fixed"
+          locale={{
+            emptyText: query.isFetching ? null : (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={
+                  filtered ? "没有匹配的文件或正文" : views[view].empty
+                }
+              >
+                {filtered && (
+                  <Button onClick={() => switchView(library)}>清除筛选</Button>
+                )}
+              </Empty>
+            ),
+          }}
           pagination={{
             current: page,
             pageSize: limit,
-            total: query.data?.total ?? 0,
+            total: data?.total ?? 0,
             showSizeChanger: true,
             onChange: (p, size) => {
               setPage(size === limit ? p : 1);
               setLimit(size);
             },
           }}
-          columns={[
-            {
-              title: "文件",
-              key: "title",
-              render: (_, item) => (
-                <>
-                  <Button
-                    type="link"
-                    className={styles.title}
-                    onClick={() => open(item)}
-                  >
-                    {item.title}
-                  </Button>
-                  {item.filename !== item.title && (
-                    <div className={styles.meta}>{item.filename}</div>
-                  )}
-                  {item.excerpt && item.status !== "WITHDRAWN" && (
-                    <button
-                      type="button"
-                      className={styles.excerpt}
-                      onClick={() => open(item)}
-                    >
-                      <Highlight text={item.excerpt} keyword={q} />
-                    </button>
-                  )}
-                </>
-              ),
-            },
-            {
-              title: "归属",
-              key: "scope",
-              render: (_, item) => (
-                <>
-                  {scopeLabel[item.scope]}
-                  {item.objectName && (
-                    <div className={styles.meta}>
-                      {[item.objectName, item.recordTitle]
-                        .filter(Boolean)
-                        .join(" / ")}
-                    </div>
-                  )}
-                </>
-              ),
-            },
-            {
-              title: "版本",
-              key: "version",
-              render: (_, item) =>
-                `V${item.versionNumber} · ${statusLabel[item.status]}`,
-            },
-            {
-              title: "解析状态",
-              key: "parseStatus",
-              render: (_, item) => <Tag>{parseLabel[item.parseStatus]}</Tag>,
-            },
-            {
-              title: "更新时间",
-              key: "updatedAt",
-              render: (_, item) => new Date(item.updatedAt).toLocaleString(),
-            },
-            {
-              title: "原件",
-              key: "download",
-              render: (_, item) => (
-                <Button type="link" onClick={() => download.mutate(item)}>
-                  下载
-                </Button>
-              ),
-            },
-          ]}
+          columns={fileColumns(
+            library,
+            q,
+            open,
+            ({ id, versionId, filename }) =>
+              download.mutate({ id, versionId, filename }),
+          )}
         />
       )}
+    </>
+  );
+  return (
+    <Page>
+      <PageHeader
+        title="文件与知识库"
+        count={data?.total}
+        description={views[view].description}
+        extra={
+          library ? (
+            (library === "PERSONAL" || admin) && (
+              <Button
+                onClick={() =>
+                  switchView(
+                    undefined,
+                    library === "COMPANY" ? "COMPANY" : "ALL",
+                  )
+                }
+              >
+                {library === "COMPANY" ? "选择公司资料" : "从文件中选择"}
+              </Button>
+            )
+          ) : (
+            <Button
+              type="primary"
+              icon={<UploadOutlined />}
+              onClick={() => setUploading(true)}
+            >
+              上传文件
+            </Button>
+          )
+        }
+      />
+      <Tabs
+        activeKey={view}
+        onChange={(value) =>
+          switchView(value === "FILES" ? undefined : (value as Library))
+        }
+        animated={false}
+        tabBarGutter={22}
+        destroyOnHidden
+        items={Object.entries(views).map(([key, tab]) => ({
+          key,
+          label: tab.label,
+          children: key === view ? panel : null,
+        }))}
+      />
       {uploading && (
         <FileUpload
           admin={admin}
@@ -231,15 +325,16 @@ export function FileCenter({
           close={() => setUploading(false)}
           saved={() => {
             setUploading(false);
-            setPage(1);
+            switchView();
             void refresh();
           }}
         />
       )}
       {selected && (
         <FileDrawer
-          key={selected.id}
+          key={[view, selected.id, selected.hitVersionId].join("/")}
           id={selected.id}
+          library={library}
           hitVersionId={selected.hitVersionId}
           keyword={q}
           base={base}

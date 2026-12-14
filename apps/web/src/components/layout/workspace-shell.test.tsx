@@ -116,7 +116,7 @@ describe("workspaceNavigation", () => {
         label: "任务与日报",
         icon: "tasks",
       },
-      { href: "/workspace/northwind/files", label: "文件", icon: "files" },
+      { href: "/workspace/northwind/files", label: "文件与知识库", icon: "files" },
       {href:"/workspace/northwind/statistics",label:"数据分析",icon:"stats"},
       {
         href: "/workspace/northwind/ai",

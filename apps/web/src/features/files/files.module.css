@@ -24,6 +24,32 @@
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
+.scopes {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.category {
+  width: min(240px, 100%);
+}
+.categoryText {
+  overflow-wrap: anywhere;
+}
+.mobileMeta {
+  display: none;
+}
+@media (max-width: 767px) {
+  .category {
+    width: 100%;
+  }
+  .mobileMeta {
+    display: block;
+    margin-top: 4px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+  }
+}
 .table {
   margin-top: 16px;
 }
@@ -31,6 +57,8 @@
   padding-inline: 0;
   max-width: 100%;
   white-space: normal;
+  overflow-wrap: anywhere;
+  justify-content: flex-start;
   height: auto;
   text-align: start;
 }

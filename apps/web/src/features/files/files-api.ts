@@ -7,12 +7,13 @@ export type FileItem = Schemas["FileItemDto"];
 export type FileDetail = Schemas["FileDetailDto"];
 export type FileText = Schemas["FileTextDto"];
 export type FileVersion = Schemas["FileVersionDto"];
+export type Library = NonNullable<FileVersion["knowledge"]>["library"];
 export type FilePage = Schemas["FilesPageDto"];
 export type Scope = FileItem["scope"];
 export const scopeLabel = {
   COMPANY: "公司资料",
   OBJECT: "业务表资料",
-  RECORD: "客户附件",
+  RECORD: "记录附件",
   PERSONAL: "我的资料",
 } satisfies Record<Scope, string>;
 export const statusLabel = {
@@ -41,12 +42,27 @@ export const fileQueryOptions = {
 } as const;
 export async function fileRequest(url: string, init?: RequestInit) {
   const response = await fetch(url, { ...init, credentials: "include" });
-  if (!response.ok)
-    throw new Error(
-      toApiError(await response.json().catch(() => null), response.status)
-        .message,
+  if (!response.ok) {
+    const error = toApiError(
+      await response.json().catch(() => null),
+      response.status,
     );
+    throw Object.assign(new Error(error.message), { status: response.status });
+  }
   return response;
+}
+export function fileAccessLost(error: unknown) {
+  return (
+    error instanceof Error &&
+    "status" in error &&
+    [401, 403, 404].includes(Number(error.status))
+  );
+}
+// On failed refetch React Query keeps the previous data. A permission loss
+// must replace cached content, even while a list or drawer is still mounted.
+export function unavailableOnRevocation(error: unknown) {
+  if (fileAccessLost(error)) return null;
+  throw error;
 }
 export async function fetchFiles<T extends FileDetail | FilePage | FileText>(
   url: string,
