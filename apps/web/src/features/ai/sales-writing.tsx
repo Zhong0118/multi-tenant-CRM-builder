@@ -325,7 +325,7 @@ export function SalesWriting({
         }}
         closable={!saving}
         keyboard={!saving}
-        maskClosable={!saving}
+        mask={{ closable: !saving }}
       >
         {log && draft && (
           <RecordActivityTimeline

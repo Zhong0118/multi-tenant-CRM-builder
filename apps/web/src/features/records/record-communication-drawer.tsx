@@ -146,7 +146,7 @@ export function RecordCommunicationDrawer({
         title="沟通动态"
         onClose={close}
         closable={!draft.saving}
-        maskClosable={!draft.saving}
+        mask={{ closable: !draft.saving }}
         keyboard={!draft.saving}
       >
         <div className={styles.heading}>
