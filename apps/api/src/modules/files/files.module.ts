@@ -19,6 +19,7 @@ import { SemanticAccessService } from './semantic-access';
     AiGovernanceAdminModule,
   ],
   controllers: [FilesController],
+  exports: [FilesService, FileSemanticService],
   providers: [
     FilesService,
     AiLedgerService,
