@@ -112,6 +112,8 @@ export class SetKnowledgeDto {
 export class FileKnowledgeDto {
   @ApiProperty({ enum: libraries }) library!: Library;
   @ApiProperty({ type: String, nullable: true }) category!: string | null;
+  @ApiPropertyOptional({ description: '已收录版本是否支持分词检索和原文定位' })
+  indexed?: boolean;
   @ApiProperty() canManage!: boolean;
 }
 export class FileVersionDto {
@@ -130,7 +132,18 @@ export class FileVersionDto {
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   effectiveUntil!: string | null;
 }
+export class FileSearchHitDto {
+  @ApiProperty({ description: '原文起始位置，按 Unicode 码点从 0 计数' })
+  start!: number;
+  @ApiProperty({ description: '原文结束位置，不含该码点' }) end!: number;
+  @ApiProperty({ minimum: 1 }) page!: number;
+  @ApiProperty({ minimum: 1 }) paragraph!: number;
+  @ApiProperty({ type: String, nullable: true }) heading!: string | null;
+  @ApiProperty({ type: [String] }) terms!: string[];
+}
 export class FileItemDto extends FileVersionDto {
+  @ApiPropertyOptional({ type: FileSearchHitDto, nullable: true })
+  searchHit?: FileSearchHitDto | null;
   @ApiProperty({ format: 'uuid' }) versionId!: string;
   @ApiProperty({ type: String, nullable: true }) excerpt!: string | null;
   @ApiProperty({ enum: scopes }) scope!: Scope;

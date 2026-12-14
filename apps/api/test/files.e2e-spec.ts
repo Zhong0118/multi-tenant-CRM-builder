@@ -287,6 +287,99 @@ describe('workspace files', () => {
       text: 'first',
     });
   });
+  it('ranks Chinese passages before pagination and distinguishes similar contract IDs', async () => {
+    const { admin, employee } = f;
+    const publish = async (text: string, category: string) => {
+      const item = (
+        await call('post', admin, center())
+          .field('scope', 'COMPANY')
+          .field('status', 'PUBLISHED')
+          .attach('file', Buffer.from(text), category + '.md')
+          .expect(201)
+      ).body as FileItemDto;
+      await collect(admin, versionPath(item), category).expect(204);
+      return item;
+    };
+    const text =
+      '# 客户服务制度📎\n## 服务范围\n退款流程仅供参考\n\n## 售后政策\n第六条 退款须由部门主管确认并审批。\nHT-2026-0038';
+    const policy = await publish(text, 'Policy');
+    const other = await publish('退款流程说明 HT-2026-00380', 'Outline');
+    const search = (q: string, extra = '') =>
+      page(
+        employee,
+        company + '&q=' + encodeURIComponent(q) + '&limit=1' + extra,
+      );
+    const q = '审批 退款';
+    const result = await search(q);
+    expect(result.total).toBe(2);
+    const [first] = result.items;
+    expect(first.id).toBe(policy.id);
+    const hit = first.searchHit!;
+    expect(hit.heading).toContain('售后政策');
+    expect(hit.terms).toEqual(expect.arrayContaining(['退款', '审批']));
+    expect(Array.from(text).slice(hit.start, hit.end).join('')).toBe(
+      first.excerpt,
+    );
+    expect(first).not.toHaveProperty('rank');
+    expect((await search(q, '&page=2')).items[0].id).toBe(other.id);
+    expect(await search(q, '&category=Outline')).toMatchObject({
+      total: 1,
+      items: [{ id: other.id }],
+    });
+    expect(await search('ht-2026-003')).toMatchObject({ total: 0 });
+    expect(await search('%')).toMatchObject({ total: 0 });
+    expect(await search('ht-2026-0038')).toMatchObject({
+      total: 1,
+      items: [{ id: policy.id }],
+    });
+    expect(await search('HT-2026-0038 退款')).toMatchObject({
+      total: 1,
+      items: [{ id: policy.id }],
+    });
+    await call('delete', admin, versionPath(policy) + '/knowledge').expect(204);
+    expect(await search('审批')).toMatchObject({ total: 0 });
+  });
+  it('keeps legacy entries readable and repairs only the existing authorized membership', async () => {
+    const { admin, employee } = f;
+    const item = (
+      await upload(admin, 'COMPANY', { status: 'PUBLISHED' }).expect(201)
+    ).body as FileItemDto;
+    const version = versionPath(item);
+    const repair = (actor: CriticalActor) =>
+      call('put', actor, version + '/knowledge/index');
+    await collect(admin, version, 'Sales').expect(204);
+    await h.adminDatabase
+      .$executeRaw`DELETE FROM file_search_chunks WHERE source_id=${item.versionId}::uuid`;
+    expect((await page(employee, company + '&q=first')).items[0]).toMatchObject(
+      {
+        knowledge: { category: 'Sales', indexed: false },
+        excerpt: 'first',
+        searchHit: null,
+      },
+    );
+    await repair(employee).expect(403);
+    await repair(admin).expect(204);
+    await repair(admin).expect(204);
+    expect((await page(employee, company + '&q=first')).items[0]).toMatchObject(
+      {
+        knowledge: { category: 'Sales', indexed: true },
+        searchHit: { start: 0, end: 5 },
+      },
+    );
+    expect(
+      await h.adminDatabase.auditLog.count({
+        where: { resourceId: item.id, action: 'file.knowledge_added' },
+      }),
+    ).toBe(1);
+    await call('delete', admin, version + '/knowledge').expect(204);
+    await repair(admin).expect(404);
+    expect(await page(employee, company)).toMatchObject(emptyLibrary);
+    await call('delete', admin, center() + '/' + item.id).expect(204);
+    expect(
+      await h.adminDatabase
+        .$queryRaw`SELECT 1 FROM file_search_chunks WHERE source_id=${item.versionId}::uuid`,
+    ).toEqual([]);
+  });
   it('pins the effective company version until replacement or withdrawal', async () => {
     const { admin, employee } = f;
     const file = (
@@ -339,6 +432,16 @@ describe('workspace files', () => {
     await collect(employee, mine, ' ').expect(204);
     await collect(employee, ref, 'Templates').expect(204);
     expect(await storedCategories(admin, f.tenantA.id)).toEqual([]);
+    const privateChunks = (actor: CriticalActor, tenantId: string) =>
+      h.runtimeDatabase.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT set_config('app.tenant_id',${tenantId},true),set_config('app.user_id',${actor.userId},true)`;
+        return tx.$queryRaw`SELECT start_at FROM file_search_chunks WHERE source_id=${file.versionId}::uuid`;
+      });
+    expect(await privateChunks(employee, f.tenantA.id)).toEqual([
+      { start_at: 0 },
+    ]);
+    expect(await privateChunks(admin, f.tenantA.id)).toEqual([]);
+    expect(await privateChunks(employee, f.tenantB.id)).toEqual([]);
     process.env.FILE_TEXT_ENABLED = 'false';
     expect(await page(employee, personal)).toMatchObject({
       ...emptyLibrary,
@@ -578,6 +681,10 @@ describe('workspace files', () => {
     const version = center() + '/' + second + '/versions/' + second;
     const body = version + '/text';
     await collect(employee, version, 'Follow-up').expect(204);
+    expect(await page(employee, personal + '&q=disk')).toMatchObject({
+      total: 1,
+      items: [{ id: second, searchHit: { start: 0, end: 4 } }],
+    });
     await call('get', employee, body + personal).expect(200, { text: 'disk' });
     await call('get', employee, body).expect(200, { text: 'disk' });
     await call(

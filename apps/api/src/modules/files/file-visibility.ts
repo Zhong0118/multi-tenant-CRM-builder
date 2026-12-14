@@ -13,6 +13,7 @@ import { PARSEABLE_FILENAME_PATTERN } from '../attachments/attachment-policy';
 import { fileTextEnabled } from '../attachments/file-text';
 import { canReadPublicPool } from '../records/record-list-query';
 import type { FileItemDto, FileQueryDto } from './files.dto';
+import { searchIntent, searchKnowledge } from './knowledge-search';
 
 type Tx = Prisma.TransactionClient;
 export async function objectGrants(tx: Tx, context: TenantContext) {
@@ -79,6 +80,9 @@ function knowledge(context: TenantContext, attachment = false) {
   return Prisma.sql`CASE WHEN ${eligible} THEN jsonb_build_object(
     'library', CASE WHEN ${company} THEN 'COMPANY' ELSE 'PERSONAL' END,
     'category', k.category,
+    'indexed', k.id IS NOT NULL AND EXISTS(
+      SELECT 1 FROM file_search_chunks c WHERE c.tenant_id=k.tenant_id AND c.source_id=coalesce(k.version_id,k.attachment_id)
+    ),
     'canManage', (NOT (${company}) OR ${context.role === 'TENANT_ADMIN'})
   ) END AS knowledge`;
 }
@@ -103,23 +107,26 @@ export async function filePage(
       ? []
       : await objectGrants(tx, context);
   const keyword = query.q?.trim();
-  const category = query.category?.trim();
+  const ranked =
+    query.library && keyword && fileTextEnabled()
+      ? searchIntent(keyword)
+      : undefined;
   // Keep the full body out of the page DTO, even on an empty query. NULLIF
   // produces a null excerpt for non-matches. A negative start clips at char 1.
   const excerpt = (column: Prisma.Sql) =>
-    keyword && fileTextEnabled()
-      ? Prisma.sql`substring(${column} FROM nullif(strpos(lower(${column}), lower(${keyword})), 0) - 40 FOR 260)`
-      : Prisma.sql`NULL::text`;
-  const [page] = await tx.$queryRaw<
-    { items: FileItemDto[]; total: number; categories?: string[] }[]
-  >(Prisma.sql`
+    ranked
+      ? ranked.position(column)
+      : keyword && fileTextEnabled()
+        ? Prisma.sql`substring(${column} FROM nullif(strpos(lower(${column}), lower(${keyword})), 0) - 40 FOR 260)`
+        : Prisma.sql`NULL::text`;
+  const visible = Prisma.sql`
     WITH grants AS (
       SELECT * FROM jsonb_to_recordset(${JSON.stringify(grants)}::jsonb)
         AS g(id uuid, code text, name text, owners uuid[], writers uuid[], writable boolean, pool boolean)
     ), visible AS (
       SELECT f.id, f.scope, f.title, ${versionFields(context)}, v.id AS "versionId",
         CASE WHEN v.status <> 'WITHDRAWN' AND v.parse_status='READY'
-          THEN ${excerpt(Prisma.sql`v.extracted_text`)} END AS excerpt,
+          THEN ${excerpt(Prisma.sql`v.extracted_text`)} END AS ${ranked ? Prisma.sql`literal_at` : Prisma.sql`excerpt`},
         g.code AS "objectCode", g.name AS "objectName", NULL::uuid AS "recordId", NULL::text AS "recordTitle",
         (${admin} OR f.scope = 'PERSONAL') AS "canManage",
         greatest(v.created_at, v.published_at, v.withdrawn_at) AS "updatedAt"
@@ -161,7 +168,27 @@ export async function filePage(
         ${query.library ? Prisma.sql`AND knowledge->>'library'=${query.library} AND knowledge->>'category' IS NOT NULL` : Prisma.empty}
         ${query.scope === 'ALL' ? Prisma.empty : Prisma.sql`AND scope = ${query.scope}`}
         ${query.objectCode ? Prisma.sql`AND "objectCode" = ${query.objectCode}` : Prisma.empty}
-    ), filtered AS (
+    )`;
+  const info = {
+    page: query.page,
+    limit: query.limit,
+    textEnabled: fileTextEnabled(),
+  };
+  if (ranked) {
+    const results = await searchKnowledge(
+      tx,
+      context.tenantId,
+      visible,
+      query,
+      ranked,
+    );
+    return { ...results, ...info };
+  }
+  const category = query.category?.trim();
+  const [page] = await tx.$queryRaw<
+    { items: FileItemDto[]; total: number; categories?: string[] }[]
+  >(Prisma.sql`
+    ${visible}, filtered AS (
       SELECT * FROM scoped WHERE TRUE
         ${query.library && category ? Prisma.sql`AND knowledge->>'category'=${category}` : Prisma.empty}
         ${keyword ? Prisma.sql`AND (excerpt IS NOT NULL OR strpos(lower(title), lower(${keyword})) > 0 OR strpos(lower(filename), lower(${keyword})) > 0)` : Prisma.empty}
@@ -173,10 +200,5 @@ export async function filePage(
       COALESCE(jsonb_agg(to_jsonb(page_items) ORDER BY "updatedAt" DESC, id DESC), '[]'::jsonb) AS items
     FROM page_items
   `);
-  return {
-    ...page,
-    page: query.page,
-    limit: query.limit,
-    textEnabled: fileTextEnabled(),
-  };
+  return { ...page, ...info };
 }

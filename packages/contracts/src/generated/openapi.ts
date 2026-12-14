@@ -1988,6 +1988,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/knowledge/index": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations["FilesController_indexLibraryVersion"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/parse": {
     parameters: {
       query?: never;
@@ -4765,6 +4781,7 @@ export interface components {
       recordTitle: string | null;
       /** @enum {string} */
       scope: "COMPANY" | "OBJECT" | "PERSONAL" | "RECORD";
+      searchHit?: components["schemas"]["FileSearchHitDto"] | null;
       /** @enum {string} */
       status: "DRAFT" | "PUBLISHED" | "WITHDRAWN";
       title: string;
@@ -4798,6 +4815,7 @@ export interface components {
       recordTitle: string | null;
       /** @enum {string} */
       scope: "COMPANY" | "OBJECT" | "PERSONAL" | "RECORD";
+      searchHit?: components["schemas"]["FileSearchHitDto"] | null;
       /** @enum {string} */
       status: "DRAFT" | "PUBLISHED" | "WITHDRAWN";
       title: string;
@@ -4810,8 +4828,20 @@ export interface components {
     FileKnowledgeDto: {
       canManage: boolean;
       category: string | null;
+      /** @description 已收录版本是否支持分词检索和原文定位 */
+      indexed?: boolean;
       /** @enum {string} */
       library: "COMPANY" | "PERSONAL";
+    };
+    FileSearchHitDto: {
+      /** @description 原文结束位置，不含该码点 */
+      end: number;
+      heading: string | null;
+      page: number;
+      paragraph: number;
+      /** @description 原文起始位置，按 Unicode 码点从 0 计数 */
+      start: number;
+      terms: string[];
     };
     FilesPageDto: {
       categories?: string[];
@@ -11906,6 +11936,27 @@ export interface operations {
     };
   };
   FilesController_removeFromLibrary: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  FilesController_indexLibraryVersion: {
     parameters: {
       query?: never;
       header?: never;

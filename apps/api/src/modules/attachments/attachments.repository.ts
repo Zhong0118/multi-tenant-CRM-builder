@@ -166,6 +166,7 @@ export class AttachmentsRepository {
       const count =
         await tx.$executeRaw`UPDATE record_attachments SET content=NULL,storage_key=NULL,extracted_text=NULL,parse_error=NULL,deleted_at=now() WHERE id=${id}::uuid AND tenant_id=${c.tenantId}::uuid AND record_id=${s.recordId}::uuid AND deleted_at IS NULL`;
       if (count !== 1) throw new ApiException('RECORD_NOT_FOUND', 404);
+      await tx.$executeRaw`DELETE FROM file_search_chunks WHERE tenant_id=${c.tenantId}::uuid AND attachment_id=${id}::uuid`;
       await this.audit.append(tx, {
         tenantId: c.tenantId,
         actorId: c.userId,

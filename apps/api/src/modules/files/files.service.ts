@@ -14,6 +14,7 @@ import {
   MAX_WORKSPACE_FILE_BYTES,
 } from '../attachments/attachment-policy';
 import { extractFileText } from '../attachments/file-text';
+import { indexDocument, storeChunks } from './lexical-index';
 import {
   attachmentStorageRoot,
   workspaceStorageKey,
@@ -45,6 +46,14 @@ const forbidden = () => new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
 const invalid = (message: string) =>
   new ApiException('VALIDATION_FAILED', 400, { message });
 type KeyRow = { id: string; storageKey: string };
+
+function editableKnowledge(version: FileVersionDto, repair: boolean) {
+  const knowledge = version.knowledge;
+  if (!knowledge) throw invalid('只能收录有正文的当前有效版本');
+  if (!knowledge.canManage) throw forbidden();
+  if (repair && !knowledge.category) throw missing();
+  return knowledge;
+}
 
 @Injectable()
 export class FilesService {
@@ -170,13 +179,67 @@ export class FilesService {
       throw missing();
     return { item, version };
   }
-  manageKnowledge(
+  private async originalText(
+    tx: Tx,
+    context: TenantContext,
+    item: FileItemDto,
+    versionId: string,
+  ) {
+    const source =
+      item.scope === 'RECORD'
+        ? Prisma.sql`record_attachments WHERE record_id=${item.recordId}::uuid`
+        : Prisma.sql`workspace_file_versions WHERE file_id=${item.id}::uuid`;
+    const [row] = await tx.$queryRaw<{ text: string }[]>(Prisma.sql`
+      SELECT extracted_text AS text FROM ${source}
+      AND id=${versionId}::uuid AND tenant_id=${context.tenantId}::uuid
+      AND deleted_at IS NULL AND extracted_text IS NOT NULL`);
+    if (!row) throw missing();
+    return row;
+  }
+  private async prepareIndex(
     context: TenantContext,
     id: string,
     versionId: string,
-    category: string | null,
+    repair: boolean,
+  ) {
+    const original = await this.run(context, async (tx) => {
+      const { item, version } = await this.textVersion(
+        tx,
+        context,
+        id,
+        versionId,
+        'read',
+      );
+      const knowledge = editableKnowledge(version, repair);
+      if (knowledge.indexed) return;
+      // An uncollected source can already have a shared index. Its existence
+      // is never exposed in another user's file or version metadata.
+      if (!knowledge.category) {
+        const [indexed] = await tx.$queryRaw<
+          { exists: boolean }[]
+        >`SELECT EXISTS(
+          SELECT 1 FROM file_search_chunks WHERE tenant_id=${context.tenantId}::uuid AND source_id=${versionId}::uuid
+        )`;
+        if (indexed.exists) return;
+      }
+      const { text } = await this.originalText(tx, context, item, versionId);
+      return { text, filename: version.filename };
+    });
+    // Segment outside the transaction. Source versions are immutable, and
+    // collection rechecks the exact version under lock before writing.
+    return original && indexDocument(original.filename, original.text);
+  }
+  async manageKnowledge(
+    context: TenantContext,
+    id: string,
+    versionId: string,
+    change: { category: string | null } | 'index',
     meta: AttachmentMeta,
   ) {
+    const chunks =
+      change !== 'index' && change.category === null
+        ? undefined
+        : await this.prepareIndex(context, id, versionId, change === 'index');
     return this.run(context, async (tx) => {
       const { item, version } = await this.textVersion(
         tx,
@@ -185,12 +248,14 @@ export class FilesService {
         versionId,
         'knowledge',
       );
-      const knowledge = version.knowledge;
-      if (!knowledge) throw invalid('只能收录有正文的当前有效版本');
-      if (!knowledge.canManage) throw forbidden();
+      const knowledge = editableKnowledge(version, change === 'index');
+      if (chunks) await storeChunks(tx, context, item, versionId, chunks);
+      // A repair cannot undo a concurrent removal or category edit.
+      if (change === 'index') return;
 
       // The file or parent record is locked. Repeating the same choice has
       // no effect on the original, its version, or the audit trail.
+      const { category } = change;
       const value = category === null ? null : category.trim() || '未分类';
       if (value === knowledge.category) return;
       const personal = knowledge.library === 'PERSONAL';
@@ -237,16 +302,7 @@ export class FilesService {
         library,
       );
       if (version.parseStatus !== 'READY') throw missing();
-      const source =
-        item.scope === 'RECORD'
-          ? Prisma.sql`record_attachments WHERE record_id=${item.recordId}::uuid`
-          : Prisma.sql`workspace_file_versions WHERE file_id=${id}::uuid`;
-      const [row] = await tx.$queryRaw<{ text: string }[]>(Prisma.sql`
-        SELECT extracted_text AS text FROM ${source}
-        AND id=${versionId}::uuid AND tenant_id=${context.tenantId}::uuid
-        AND deleted_at IS NULL AND extracted_text IS NOT NULL`);
-      if (!row) throw missing();
-      return row;
+      return this.originalText(tx, context, item, versionId);
     });
   }
   async parse(
@@ -524,6 +580,7 @@ export class FilesService {
       const paths = rows.map((row) =>
         workspaceStoragePath(root!, row.storageKey, context.tenantId, row.id),
       );
+      await tx.$executeRaw`DELETE FROM file_search_chunks WHERE tenant_id=${context.tenantId}::uuid AND file_id=${id}::uuid`;
       await tx.$executeRaw`UPDATE workspace_file_versions SET deleted_at=now(),content=NULL,storage_key=NULL,extracted_text=NULL,parse_error=NULL WHERE tenant_id=${context.tenantId}::uuid AND file_id=${id}::uuid AND deleted_at IS NULL`;
       await tx.$executeRaw`UPDATE workspace_files SET deleted_at=now(),updated_at=now(),current_version_id=NULL WHERE tenant_id=${context.tenantId}::uuid AND id=${id}::uuid`;
       await this.log(tx, context, id, item.scope, 'file.deleted', meta);

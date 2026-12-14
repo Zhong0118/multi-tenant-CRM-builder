@@ -172,9 +172,20 @@ export class FilesController {
       context,
       id,
       versionId,
-      body.category,
+      { category: body.category },
       meta(r),
     );
+  }
+  @Put(':id/versions/:versionId/knowledge/index')
+  @HttpCode(204)
+  @ApiNoContentResponse()
+  indexLibraryVersion(
+    @CurrentTenant() context: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Req() r: FileRequest,
+  ) {
+    return this.files.manageKnowledge(context, id, versionId, 'index', meta(r));
   }
   @Delete(':id/versions/:versionId/knowledge')
   @HttpCode(204)
@@ -185,7 +196,13 @@ export class FilesController {
     @Param('versionId', ParseUUIDPipe) versionId: string,
     @Req() r: FileRequest,
   ) {
-    return this.files.manageKnowledge(context, id, versionId, null, meta(r));
+    return this.files.manageKnowledge(
+      context,
+      id,
+      versionId,
+      { category: null },
+      meta(r),
+    );
   }
   @Post(':id/versions/:versionId/parse')
   @HttpCode(200)

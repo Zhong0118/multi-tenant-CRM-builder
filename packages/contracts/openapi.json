@@ -4155,6 +4155,15 @@
             "enum": ["COMPANY", "OBJECT", "PERSONAL", "RECORD"],
             "type": "string"
           },
+          "searchHit": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FileSearchHitDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
           "status": {
             "enum": ["DRAFT", "PUBLISHED", "WITHDRAWN"],
             "type": "string"
@@ -4271,6 +4280,15 @@
             "enum": ["COMPANY", "OBJECT", "PERSONAL", "RECORD"],
             "type": "string"
           },
+          "searchHit": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FileSearchHitDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
           "status": {
             "enum": ["DRAFT", "PUBLISHED", "WITHDRAWN"],
             "type": "string"
@@ -4322,12 +4340,48 @@
             "nullable": true,
             "type": "string"
           },
+          "indexed": {
+            "description": "已收录版本是否支持分词检索和原文定位",
+            "type": "boolean"
+          },
           "library": {
             "enum": ["COMPANY", "PERSONAL"],
             "type": "string"
           }
         },
         "required": ["library", "category", "canManage"],
+        "type": "object"
+      },
+      "FileSearchHitDto": {
+        "properties": {
+          "end": {
+            "description": "原文结束位置，不含该码点",
+            "type": "number"
+          },
+          "heading": {
+            "nullable": true,
+            "type": "string"
+          },
+          "page": {
+            "minimum": 1,
+            "type": "number"
+          },
+          "paragraph": {
+            "minimum": 1,
+            "type": "number"
+          },
+          "start": {
+            "description": "原文起始位置，按 Unicode 码点从 0 计数",
+            "type": "number"
+          },
+          "terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["start", "end", "page", "paragraph", "heading", "terms"],
         "type": "object"
       },
       "FileTextDto": {
@@ -21863,6 +21917,48 @@
           },
           "required": true
         },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/knowledge/index": {
+      "put": {
+        "operationId": "FilesController_indexLibraryVersion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": ""
