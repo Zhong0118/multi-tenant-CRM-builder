@@ -68,7 +68,7 @@ export function VersionKnowledge({
   disabled,
   onChange,
 }: {
-  version: FileVersion;
+  version: Pick<FileVersion, "id" | "filename" | "versionNumber">;
   knowledge: NonNullable<FileVersion["knowledge"]>;
   base: string;
   url: string;

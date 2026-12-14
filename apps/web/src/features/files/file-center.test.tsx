@@ -111,6 +111,84 @@ const model = {
   model: "演示模型",
 };
 
+it("previews only the current library version and hides it on denied revalidation", async () => {
+  const media = window.matchMedia;
+  const desktop = vi
+    .spyOn(window, "matchMedia")
+    .mockImplementation((query) => ({
+      ...media(query),
+      matches: query.includes("min-width"),
+    }));
+  try {
+    const client = new QueryClient();
+    let denied = false;
+    const requests = show(
+      false,
+      (url) => {
+        if (url.pathname.endsWith("/text"))
+          return denied
+            ? Response.json({}, { status: 403 })
+            : Response.json({ text: "当前版本原文" });
+        if (url.searchParams.get("library") === "COMPANY")
+          return Response.json({ items: [ready], total: 1, textEnabled: true });
+      },
+      client,
+    );
+    fireEvent.click(screen.getByText("公司知识库"));
+    await screen.findByText("当前版本原文");
+    const reads = () =>
+      requests.filter(({ url }) => url.pathname.endsWith("/text"));
+    expect(reads()[0].url.search).toBe("?library=COMPANY");
+    expect(reads()[0].url.pathname).toMatch(
+      /file-1\/versions\/published\/text$/,
+    );
+    denied = true;
+    await client.invalidateQueries({
+      queryKey: ["workspace-files", "demo", "actor", "text"],
+    });
+    await screen.findByText("显示预览");
+    expect(screen.queryByText("当前版本原文")).toBeNull();
+    expect(reads()).toHaveLength(2);
+  } finally {
+    desktop.mockRestore();
+  }
+});
+
+it("offers only eligible recent files in an empty personal library", async () => {
+  const knowledge = { library: "PERSONAL", category: null, canManage: true };
+  const file = { ...ready, scope: "PERSONAL", knowledge };
+  show(false, (url) => {
+    const items = url.searchParams.has("library")
+      ? []
+      : [
+          { ...file, title: "回访清单" },
+          { ...file, title: "待解析", parseStatus: "PENDING" },
+          {
+            ...file,
+            title: "无权收录",
+            knowledge: { ...knowledge, canManage: false },
+          },
+          {
+            ...file,
+            title: "已收录",
+            knowledge: { ...knowledge, category: "客户" },
+          },
+          {
+            ...file,
+            title: "其他库",
+            knowledge: { ...knowledge, library: "COMPANY" },
+          },
+        ];
+    return Response.json({ items, total: items.length, textEnabled: true });
+  });
+  fireEvent.click(screen.getByText("我的知识库"));
+  const candidates = within(await screen.findByLabelText("近期可收录的文件"));
+  expect(candidates.getByText("回访清单")).toBeVisible();
+  expect(candidates.queryByText(/待解析|无权收录|已收录|其他库/)).toBeNull();
+  expect(candidates.getByText("加入我的知识库")).toBeVisible();
+  expect(screen.getByText("从文件中选择")).toBeVisible();
+});
+
 it("keeps search opt-in and drops semantic results when access is rechecked", async () => {
   const client = new QueryClient();
   const file = {
@@ -349,9 +427,13 @@ it("scopes searches and downloads to the selected library and clears them when s
   });
   fireEvent.click(screen.getByRole("tab", { name: "我的知识库" }));
   await screen.findByText("我的知识库还没有资料");
-  const personal = requests.at(-1)!.url.searchParams;
+  const personal = requests.findLast(({ url }) =>
+    url.searchParams.has("library"),
+  )!.url.searchParams;
   expect(personal.get("library")).toBe("PERSONAL");
   expect(personal.has("category")).toBe(false);
+  expect(requests.at(-1)!.url.searchParams.get("scope")).toBe("ALL");
+  expect(requests.at(-1)!.url.searchParams.has("category")).toBe(false);
   expect(screen.getByLabelText("搜索知识库")).toHaveValue("");
   expect(screen.queryByText(/报销制度|月末|文件原件不存在/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "从文件中选择" }));

@@ -1,3 +1,4 @@
+import { skipToken } from "@tanstack/react-query";
 import type { components } from "@crm/contracts";
 import { browserApiOrigin } from "@/lib/api/api-origin";
 import { toApiError } from "@/lib/api/api-error";
@@ -44,6 +45,27 @@ export const fileQueryOptions = {
   refetchOnWindowFocus: "always",
   retry: false,
 } as const;
+
+export function fileTextQuery(
+  key: string[],
+  base: string,
+  id: string,
+  versionId?: string,
+  library?: Library,
+) {
+  return {
+    ...fileQueryOptions,
+    queryKey: [...key, "text", id, versionId, library],
+    queryFn: versionId
+      ? ({ signal }: { signal: AbortSignal }) =>
+          fetchFiles<FileText>(
+            `${base}/${id}/versions/${versionId}/text` +
+              (library ? "?library=" + library : ""),
+            signal,
+          ).catch(unavailableOnRevocation)
+      : skipToken,
+  } as const;
+}
 export async function fileRequest(url: string, init?: RequestInit) {
   const response = await fetch(url, { ...init, credentials: "include" });
   if (!response.ok) {

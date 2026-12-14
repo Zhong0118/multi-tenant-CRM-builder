@@ -1,3 +1,12 @@
+import {
+  DownloadOutlined,
+  FileExcelOutlined,
+  FileImageOutlined,
+  FileMarkdownOutlined,
+  FilePdfOutlined,
+  FileTextOutlined,
+  FileWordOutlined,
+} from "@ant-design/icons";
 import { Button, Tag, type TableProps } from "antd";
 import { Highlight, hitLocation } from "./file-reader";
 import {
@@ -15,66 +24,108 @@ const matchLabel = {
   both: "关键词 + 语义",
 } satisfies Record<NonNullable<FileItem["matchSource"]>, string>;
 
+const date = new Intl.DateTimeFormat("zh-CN", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+function FileIcon({ filename }: { filename: string }) {
+  const name = filename.toLowerCase();
+  const Icon = name.endsWith(".pdf")
+    ? FilePdfOutlined
+    : /\.(xlsx|csv)$/.test(name)
+      ? FileExcelOutlined
+      : /\.(png|jpe?g)$/.test(name)
+        ? FileImageOutlined
+        : name.endsWith(".md")
+          ? FileMarkdownOutlined
+          : name.endsWith(".docx")
+            ? FileWordOutlined
+            : FileTextOutlined;
+  return <Icon aria-hidden className={styles.fileIcon} />;
+}
+
 export function fileColumns(
   library: Library | undefined,
   keyword: string,
   open: (item: FileItem) => void,
   download: (item: FileItem) => void,
+  previewId?: string,
 ): TableProps<FileItem>["columns"] {
   return [
     {
       title: "文件",
       key: "title",
       render: (_, item) => (
-        <>
-          <Button
-            type="link"
-            className={styles.title}
-            onClick={() => open(item)}
-          >
-            {item.title}
-          </Button>
-          {(item.filename !== item.title || item.matchSource) && (
-            <div className={styles.meta}>
-              {item.matchSource && <span>{matchLabel[item.matchSource]}</span>}
-              {item.matchSource && item.filename !== item.title && " · "}
-              {item.filename !== item.title && item.filename}
-            </div>
-          )}
-          <div className={styles.mobileMeta}>
-            {[scopeLabel[item.scope], item.objectName, item.recordTitle]
-              .filter(Boolean)
-              .join(" / ")}{" "}
-            · V{item.versionNumber} ·{" "}
-            {library ? item.knowledge?.category : statusLabel[item.status]}
-          </div>
-          {library && item.knowledge?.indexed === false && (
-            <div className={styles.meta}>正文仅支持原文匹配</div>
-          )}
-          {item.excerpt && item.status !== "WITHDRAWN" && (
-            <button
-              type="button"
-              className={styles.excerpt}
+        <div className={styles.fileCell}>
+          <FileIcon filename={item.filename} />
+          <div>
+            <Button
+              type="text"
+              aria-pressed={previewId ? item.id === previewId : undefined}
+              className={styles.title}
               onClick={() => open(item)}
             >
-              {item.searchHit && (
-                <span className={styles.location}>
-                  {hitLocation(item.filename, item.searchHit)}
-                </span>
-              )}
-              <Highlight
-                text={item.excerpt}
-                keyword={keyword}
-                terms={item.searchHit?.terms}
-              />
-            </button>
-          )}
-        </>
+              {item.title}
+            </Button>
+            {(item.filename !== item.title || item.matchSource) && (
+              <div className={styles.meta}>
+                {item.matchSource && (
+                  <span>{matchLabel[item.matchSource]}</span>
+                )}
+                {item.matchSource && item.filename !== item.title && " · "}
+                {item.filename !== item.title && item.filename}
+              </div>
+            )}
+            <div className={previewId ? styles.meta : styles.mobileMeta}>
+              {[
+                library === "COMPANY" ? null : scopeLabel[item.scope],
+                item.objectName,
+                item.recordTitle,
+              ]
+                .filter(Boolean)
+                .map((label) => label + " · ")}
+              {library
+                ? item.knowledge?.category
+                : item.knowledge?.category
+                  ? "已收录 · " + item.knowledge.category
+                  : parseLabel[item.parseStatus]}{" "}
+              · V{item.versionNumber}
+              {item.status !== "PUBLISHED" && " · " + statusLabel[item.status]}
+            </div>
+            {library && item.knowledge?.indexed === false && (
+              <div className={styles.meta}>正文仅支持原文匹配</div>
+            )}
+            {item.excerpt && item.status !== "WITHDRAWN" && (
+              <button
+                type="button"
+                className={styles.excerpt}
+                onClick={() => open(item)}
+              >
+                {item.searchHit && (
+                  <span className={styles.location}>
+                    {hitLocation(item.filename, item.searchHit)}
+                  </span>
+                )}
+                <Highlight
+                  text={item.excerpt}
+                  keyword={keyword}
+                  terms={item.searchHit?.terms}
+                />
+              </button>
+            )}
+          </div>
+        </div>
       ),
     },
     {
       title: "归属",
       key: "scope",
+      hidden: !!previewId,
       width: "18%",
       responsive: ["md"],
       render: (_, item) => (
@@ -91,6 +142,7 @@ export function fileColumns(
     {
       title: "版本",
       key: "version",
+      hidden: !!previewId,
       width: 128,
       responsive: ["md"],
       render: (_, item) =>
@@ -99,6 +151,7 @@ export function fileColumns(
     {
       title: library ? "分类" : "解析状态",
       key: "parseStatus",
+      hidden: !!previewId,
       width: "16%",
       responsive: ["md"],
       render: (_, item) =>
@@ -121,17 +174,26 @@ export function fileColumns(
       title: "更新时间",
       key: "updatedAt",
       responsive: ["lg"],
-      width: 185,
-      render: (_, item) => new Date(item.updatedAt).toLocaleString(),
+      width: 162,
+      render: (_, item) => (
+        <time className={styles.time} dateTime={item.updatedAt}>
+          {date.format(new Date(item.updatedAt))}
+        </time>
+      ),
     },
     {
       title: "原件",
       key: "download",
-      width: 80,
+      width: 64,
+      align: "center",
       render: (_, item) => (
-        <Button type="link" onClick={() => download(item)}>
-          下载
-        </Button>
+        <Button
+          aria-label="下载"
+          title={`下载 ${item.filename}`}
+          type="text"
+          icon={<DownloadOutlined aria-hidden />}
+          onClick={() => download(item)}
+        />
       ),
     },
   ];

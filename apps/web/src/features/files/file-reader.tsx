@@ -83,7 +83,7 @@ export function FileReader({
   keyword,
   hit,
 }: {
-  version: FileVersion;
+  version: Pick<FileVersion, "versionNumber" | "filename">;
   text: string;
   keyword: string;
   hit?: FileSearchHit | null;
@@ -105,10 +105,14 @@ export function FileReader({
   useLayoutEffect(() => {
     const body = content.current;
     if (!body) return;
-    body.scrollTop = 0;
-    (body.querySelector("mark") ?? passage.current ?? body).scrollIntoView?.({
-      block: "center",
-    });
+    const target = body.querySelector("mark") ?? passage.current;
+    // A preview must never scroll the surrounding file list or its toolbar.
+    body.scrollTop = target
+      ? body.scrollTop +
+        target.getBoundingClientRect().top -
+        body.getBoundingClientRect().top -
+        body.clientHeight / 3
+      : 0;
   }, [page, range]);
 
   return (

@@ -31,6 +31,7 @@ import {
   fileAccessLost,
   fileQueryOptions,
   fileRequest,
+  fileTextQuery,
   parseLabel,
   scopeLabel,
   statusLabel,
@@ -39,7 +40,6 @@ import {
   uploadSizeError,
   type FileDetail,
   type FileSearchHit,
-  type FileText,
   type FileVersion,
   type Library,
 } from "./files-api";
@@ -114,18 +114,9 @@ export function FileDrawer({
       (!library ||
         (v.knowledge?.library === library && v.knowledge.category !== null)),
   );
-  const text = useQuery({
-    ...fileQueryOptions,
-    queryKey: [...queryKey, "text", id, version?.id, library],
-    queryFn: version
-      ? ({ signal }) =>
-          fetchFiles<FileText>(
-            `${url}/versions/${version.id}/text` +
-              (library ? "?library=" + library : ""),
-            signal,
-          ).catch(unavailableOnRevocation)
-      : skipToken,
-  });
+  const text = useQuery(
+    fileTextQuery(queryKey, base, id, version?.id, library),
+  );
   const unavailable =
     Boolean(file && (library || readingId) && !version) || text.data === null;
   const clearResults =
