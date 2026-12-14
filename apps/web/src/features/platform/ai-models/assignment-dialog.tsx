@@ -215,7 +215,12 @@ export function AssignmentDialog({
         {error && <Alert type="error" showIcon title={error} />}
         {!testOnly && check?.status === "success" && (
           <div className={styles.confirm}>
-            <strong>{purposeNames[purpose]} · 所有公司立即生效</strong>
+            <strong>
+              {purposeNames[purpose]} ·{" "}
+              {purpose === "embedding"
+                ? "分配后需公司授权"
+                : "所有公司立即生效"}
+            </strong>
             <div>当前使用　{currentSource(data, purpose)}</div>
             <div>
               更换为　{p?.name} / {model}

@@ -38,6 +38,16 @@ export function CheckResults({ check }: { check: Check }) {
         </div>
       ))}
       {check.dimensions != null && <div>实测维度 {check.dimensions}</div>}
+      {check.purpose === "embedding" && check.status === "success" && (
+        <Alert
+          type={check.dimensions === 1024 ? "info" : "warning"}
+          title={
+            check.dimensions === 1024
+              ? "更新向量模型分配后，各公司需重新授权并为资料重建语义索引"
+              : "知识库仅支持 1024 维向量。使用此模型会停用语义检索，关键词检索仍可用。"
+          }
+        />
+      )}
     </div>
   );
 }

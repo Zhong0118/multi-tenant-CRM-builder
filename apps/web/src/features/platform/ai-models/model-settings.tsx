@@ -182,6 +182,11 @@ export function PlatformModelSettings() {
                             缺少 {data.environment.missing.join("、")}
                           </small>
                         )}
+                      {purpose === "embedding" &&
+                        a &&
+                        a.dimensions !== 1024 && (
+                          <small>知识库仅支持 1024 维向量</small>
+                        )}
                     </div>
                     {state && (
                       <span
