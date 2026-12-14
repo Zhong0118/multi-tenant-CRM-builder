@@ -6,6 +6,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -42,6 +43,8 @@ import {
   FileDetailDto,
   FileItemDto,
   FileQueryDto,
+  FileTextDto,
+  FileVersionDto,
   FilesPageDto,
   PublishDto,
   UploadFileDto,
@@ -79,6 +82,7 @@ const upload = FileInterceptor('file', {
 export class FilesController {
   constructor(private readonly files: FilesService) {}
   @Get()
+  @Header('Cache-Control', 'private, no-store')
   @ApiOkResponse({ type: FilesPageDto })
   list(@CurrentTenant() context: TenantContext, @Query() query: FileQueryDto) {
     return this.files.list(context, query);
@@ -109,6 +113,7 @@ export class FilesController {
     return this.files.upload(context, file, meta(r), { create });
   }
   @Get(':id')
+  @Header('Cache-Control', 'private, no-store')
   @ApiOkResponse({ type: FileDetailDto })
   detail(
     @CurrentTenant() context: TenantContext,
@@ -138,6 +143,27 @@ export class FilesController {
     @Req() r: FileRequest,
   ) {
     return this.files.upload(context, file, meta(r), { id });
+  }
+  @Get(':id/versions/:versionId/text')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: FileTextDto })
+  text(
+    @CurrentTenant() context: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+  ) {
+    return this.files.text(context, id, versionId);
+  }
+  @Post(':id/versions/:versionId/parse')
+  @HttpCode(200)
+  @ApiOkResponse({ type: FileVersionDto })
+  parse(
+    @CurrentTenant() context: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Req() r: FileRequest,
+  ) {
+    return this.files.parse(context, id, versionId, meta(r));
   }
   @Post(':id/versions/:versionId/publish')
   @HttpCode(200)

@@ -20,6 +20,7 @@ import { DatabaseContextRunner } from '../../infrastructure/database/context-run
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { ApiException } from '../../common/errors/api.exception';
 import { AuditService } from '../audit/audit.service';
+import { extractFileText } from './file-text';
 export interface AttachmentScope {
   objectId: string;
   recordId: string;
@@ -89,6 +90,7 @@ export class AttachmentsRepository {
     const root = attachmentStorageRoot();
     const id = randomUUID();
     const key = root ? attachmentStorageKey(c.tenantId, id) : undefined;
+    const parsed = await extractFileText(filename, content);
     const work = this.runner.withTenant(c, async (tx) => {
       await this.lock(tx, c, s, true);
       const [quota] = await tx.$queryRaw<
@@ -101,7 +103,9 @@ export class AttachmentsRepository {
       if (root) await writeAttachmentFile(root, key!, content);
       const [row] = await tx.$queryRaw<
         AttachmentRow[]
-      >`INSERT INTO record_attachments(id,tenant_id,record_id,filename,byte_size,content,storage_key,created_by_member_id) VALUES (${id}::uuid,${c.tenantId}::uuid,${s.recordId}::uuid,${filename},${content.length},${root ? null : content},${key ?? null},${c.memberId}::uuid) RETURNING id,filename,byte_size AS "byteSize",created_at AS "createdAt"`;
+      >`INSERT INTO record_attachments(id,tenant_id,record_id,filename,byte_size,content,storage_key,created_by_member_id,parse_status,parse_error,extracted_text)
+        VALUES (${id}::uuid,${c.tenantId}::uuid,${s.recordId}::uuid,${filename},${content.length},${root ? null : content},${key ?? null},${c.memberId}::uuid,${parsed.status},${parsed.error},${parsed.text})
+        RETURNING id,filename,byte_size AS "byteSize",created_at AS "createdAt"`;
       await this.audit.append(tx, {
         tenantId: c.tenantId,
         actorId: c.userId,
@@ -160,7 +164,7 @@ export class AttachmentsRepository {
       >`SELECT storage_key AS "storageKey" FROM record_attachments WHERE id=${id}::uuid AND tenant_id=${c.tenantId}::uuid AND record_id=${s.recordId}::uuid AND deleted_at IS NULL FOR UPDATE`;
       if (!existing) throw new ApiException('RECORD_NOT_FOUND', 404);
       const count =
-        await tx.$executeRaw`UPDATE record_attachments SET content=NULL,storage_key=NULL,deleted_at=now() WHERE id=${id}::uuid AND tenant_id=${c.tenantId}::uuid AND record_id=${s.recordId}::uuid AND deleted_at IS NULL`;
+        await tx.$executeRaw`UPDATE record_attachments SET content=NULL,storage_key=NULL,extracted_text=NULL,parse_error=NULL,deleted_at=now() WHERE id=${id}::uuid AND tenant_id=${c.tenantId}::uuid AND record_id=${s.recordId}::uuid AND deleted_at IS NULL`;
       if (count !== 1) throw new ApiException('RECORD_NOT_FOUND', 404);
       await this.audit.append(tx, {
         tenantId: c.tenantId,

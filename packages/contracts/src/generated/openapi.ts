@@ -1972,6 +1972,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/parse": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["FilesController_parse"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/publish": {
     parameters: {
       query?: never;
@@ -1982,6 +1998,22 @@ export interface paths {
     get?: never;
     put?: never;
     post: operations["FilesController_publish"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/text": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["FilesController_text"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -4701,11 +4733,13 @@ export interface components {
       effectiveFrom: string | null;
       /** Format: date-time */
       effectiveUntil: string | null;
+      excerpt: string | null;
       filename: string;
       /** Format: uuid */
       id: string;
       objectCode: string | null;
       objectName: string | null;
+      parseError: string | null;
       /** @enum {string} */
       parseStatus:
         "PENDING" | "UNSUPPORTED" | "PROCESSING" | "READY" | "FAILED";
@@ -4719,6 +4753,8 @@ export interface components {
       title: string;
       /** Format: date-time */
       updatedAt: string;
+      /** Format: uuid */
+      versionId: string;
       versionNumber: number;
       versions: components["schemas"]["FileVersionDto"][];
     };
@@ -4729,11 +4765,13 @@ export interface components {
       effectiveFrom: string | null;
       /** Format: date-time */
       effectiveUntil: string | null;
+      excerpt: string | null;
       filename: string;
       /** Format: uuid */
       id: string;
       objectCode: string | null;
       objectName: string | null;
+      parseError: string | null;
       /** @enum {string} */
       parseStatus:
         "PENDING" | "UNSUPPORTED" | "PROCESSING" | "READY" | "FAILED";
@@ -4747,6 +4785,8 @@ export interface components {
       title: string;
       /** Format: date-time */
       updatedAt: string;
+      /** Format: uuid */
+      versionId: string;
       versionNumber: number;
     };
     FilesPageDto: {
@@ -4754,6 +4794,10 @@ export interface components {
       limit: number;
       page: number;
       total: number;
+    };
+    FileTextDto: {
+      /** @description 纯文本，PDF 页间以换页符分隔 */
+      text: string;
     };
     FileVersionDto: {
       byteSize: number;
@@ -4764,6 +4808,7 @@ export interface components {
       filename: string;
       /** Format: uuid */
       id: string;
+      parseError: string | null;
       /** @enum {string} */
       parseStatus:
         "PENDING" | "UNSUPPORTED" | "PROCESSING" | "READY" | "FAILED";
@@ -11802,6 +11847,29 @@ export interface operations {
       };
     };
   };
+  FilesController_parse: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileVersionDto"];
+        };
+      };
+    };
+  };
   FilesController_publish: {
     parameters: {
       query?: never;
@@ -11825,6 +11893,29 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["FileItemDto"];
+        };
+      };
+    };
+  };
+  FilesController_text: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileTextDto"];
         };
       };
     };

@@ -4106,6 +4106,10 @@
             "nullable": true,
             "type": "string"
           },
+          "excerpt": {
+            "nullable": true,
+            "type": "string"
+          },
           "filename": {
             "type": "string"
           },
@@ -4118,6 +4122,10 @@
             "type": "string"
           },
           "objectName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "parseError": {
             "nullable": true,
             "type": "string"
           },
@@ -4149,6 +4157,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "versionId": {
+            "format": "uuid",
+            "type": "string"
+          },
           "versionNumber": {
             "type": "number"
           },
@@ -4166,8 +4178,11 @@
           "versionNumber",
           "status",
           "parseStatus",
+          "parseError",
           "effectiveFrom",
           "effectiveUntil",
+          "versionId",
+          "excerpt",
           "scope",
           "title",
           "objectCode",
@@ -4198,6 +4213,10 @@
             "nullable": true,
             "type": "string"
           },
+          "excerpt": {
+            "nullable": true,
+            "type": "string"
+          },
           "filename": {
             "type": "string"
           },
@@ -4210,6 +4229,10 @@
             "type": "string"
           },
           "objectName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "parseError": {
             "nullable": true,
             "type": "string"
           },
@@ -4241,6 +4264,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "versionId": {
+            "format": "uuid",
+            "type": "string"
+          },
           "versionNumber": {
             "type": "number"
           }
@@ -4252,8 +4279,11 @@
           "versionNumber",
           "status",
           "parseStatus",
+          "parseError",
           "effectiveFrom",
           "effectiveUntil",
+          "versionId",
+          "excerpt",
           "scope",
           "title",
           "objectCode",
@@ -4263,6 +4293,16 @@
           "canManage",
           "updatedAt"
         ],
+        "type": "object"
+      },
+      "FileTextDto": {
+        "properties": {
+          "text": {
+            "description": "纯文本，PDF 页间以换页符分隔",
+            "type": "string"
+          }
+        },
+        "required": ["text"],
         "type": "object"
       },
       "FileVersionDto": {
@@ -4287,6 +4327,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "parseError": {
+            "nullable": true,
+            "type": "string"
+          },
           "parseStatus": {
             "enum": ["PENDING", "UNSUPPORTED", "PROCESSING", "READY", "FAILED"],
             "type": "string"
@@ -4306,6 +4350,7 @@
           "versionNumber",
           "status",
           "parseStatus",
+          "parseError",
           "effectiveFrom",
           "effectiveUntil"
         ],
@@ -21649,6 +21694,55 @@
         "tags": ["files"]
       }
     },
+    "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/parse": {
+      "post": {
+        "operationId": "FilesController_parse",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileVersionDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
     "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/publish": {
       "post": {
         "operationId": "FilesController_publish",
@@ -21694,6 +21788,55 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FileItemDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/text": {
+      "get": {
+        "operationId": "FilesController_text",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileTextDto"
                 }
               }
             },

@@ -96,12 +96,15 @@ export class FileVersionDto {
   @ApiProperty({ enum: statuses }) status!: (typeof statuses)[number];
   @ApiProperty({ enum: parseStatuses })
   parseStatus!: (typeof parseStatuses)[number];
+  @ApiProperty({ type: String, nullable: true }) parseError!: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   effectiveFrom!: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   effectiveUntil!: string | null;
 }
 export class FileItemDto extends FileVersionDto {
+  @ApiProperty({ format: 'uuid' }) versionId!: string;
+  @ApiProperty({ type: String, nullable: true }) excerpt!: string | null;
   @ApiProperty({ enum: scopes }) scope!: Scope;
   @ApiProperty() title!: string;
   @ApiProperty({ type: String, nullable: true }) objectCode!: string | null;
@@ -111,6 +114,10 @@ export class FileItemDto extends FileVersionDto {
   @ApiProperty({ type: String, nullable: true }) recordTitle!: string | null;
   @ApiProperty() canManage!: boolean;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
+}
+export class FileTextDto {
+  @ApiProperty({ description: '纯文本，PDF 页间以换页符分隔' })
+  text!: string;
 }
 export class FileDetailDto extends FileItemDto {
   @ApiProperty({ type: [FileVersionDto] }) versions!: FileVersionDto[];

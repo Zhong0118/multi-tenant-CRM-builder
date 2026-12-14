@@ -10,6 +10,7 @@ import {
   recordOwnerIds,
 } from '../objects/record-read-scope';
 import { PARSEABLE_FILENAME_PATTERN } from '../attachments/attachment-policy';
+import { fileTextEnabled } from '../attachments/file-text';
 import { canReadPublicPool } from '../records/record-list-query';
 import type { FileItemDto, FileQueryDto } from './files.dto';
 
@@ -55,10 +56,11 @@ export function visibleVersion(context: TenantContext) {
   )`;
 }
 
-export const versionFields = Prisma.sql`
+const disabled = Prisma.sql`'UNSUPPORTED'::text AS "parseStatus", NULL::text AS "parseError"`;
+export const versionFields = () => Prisma.sql`
   v.filename, v.byte_size AS "byteSize", v.version_number AS "versionNumber",
   v.status, v.effective_from AS "effectiveFrom", v.effective_until AS "effectiveUntil",
-  v.parse_status AS "parseStatus"`;
+  ${fileTextEnabled() ? Prisma.sql`v.parse_status AS "parseStatus", v.parse_error AS "parseError"` : disabled}`;
 
 export async function filePage(
   tx: Tx,
@@ -72,6 +74,12 @@ export async function filePage(
       ? []
       : await objectGrants(tx, context);
   const keyword = query.q?.trim();
+  // Keep the full body out of the page DTO, even on an empty query. NULLIF
+  // produces a null excerpt for non-matches. A negative start clips at char 1.
+  const excerpt = (column: Prisma.Sql) =>
+    keyword && fileTextEnabled()
+      ? Prisma.sql`substring(${column} FROM nullif(strpos(lower(${column}), lower(${keyword})), 0) - 40 FOR 260)`
+      : Prisma.sql`NULL::text`;
   const [page] = await tx.$queryRaw<
     { items: FileItemDto[]; total: number }[]
   >(Prisma.sql`
@@ -79,7 +87,9 @@ export async function filePage(
       SELECT * FROM jsonb_to_recordset(${JSON.stringify(grants)}::jsonb)
         AS g(id uuid, code text, name text, owners uuid[], writers uuid[], writable boolean, pool boolean)
     ), visible AS (
-      SELECT f.id, f.scope, f.title, ${versionFields},
+      SELECT f.id, f.scope, f.title, ${versionFields()}, v.id AS "versionId",
+        CASE WHEN v.status <> 'WITHDRAWN' AND v.parse_status='READY'
+          THEN ${excerpt(Prisma.sql`v.extracted_text`)} END AS excerpt,
         g.code AS "objectCode", g.name AS "objectName", NULL::uuid AS "recordId", NULL::text AS "recordTitle",
         (${admin} OR f.scope = 'PERSONAL') AS "canManage",
         greatest(v.created_at, v.published_at, v.withdrawn_at) AS "updatedAt"
@@ -98,7 +108,8 @@ export async function filePage(
       UNION ALL
 
       SELECT a.id, 'RECORD', a.filename, a.filename, a.byte_size, 1, 'PUBLISHED', NULL::timestamptz, NULL::timestamptz,
-        CASE WHEN a.filename ~* ${PARSEABLE_FILENAME_PATTERN} THEN 'PENDING' ELSE 'UNSUPPORTED' END,
+        ${fileTextEnabled() ? Prisma.sql`COALESCE(a.parse_status, CASE WHEN a.filename ~* ${PARSEABLE_FILENAME_PATTERN} THEN 'PENDING' ELSE 'UNSUPPORTED' END), a.parse_error` : disabled},
+        a.id, CASE WHEN a.parse_status='READY' THEN ${excerpt(Prisma.sql`a.extracted_text`)} END,
         g.code, g.name, r.id, r.title,
         (g.writable AND (g.writers IS NULL OR r.owner_member_id = ANY(g.writers)) AND (NOT r.in_public_pool OR ${admin})),
         a.created_at
@@ -112,7 +123,7 @@ export async function filePage(
       SELECT * FROM visible WHERE TRUE
         ${query.scope === 'ALL' ? Prisma.empty : Prisma.sql`AND scope = ${query.scope}`}
         ${query.objectCode ? Prisma.sql`AND "objectCode" = ${query.objectCode}` : Prisma.empty}
-        ${keyword ? Prisma.sql`AND (strpos(lower(title), lower(${keyword})) > 0 OR strpos(lower(filename), lower(${keyword})) > 0)` : Prisma.empty}
+        ${keyword ? Prisma.sql`AND (excerpt IS NOT NULL OR strpos(lower(title), lower(${keyword})) > 0 OR strpos(lower(filename), lower(${keyword})) > 0)` : Prisma.empty}
     ), page_items AS (
       SELECT * FROM filtered ORDER BY "updatedAt" DESC, id DESC LIMIT ${query.limit} OFFSET ${(query.page - 1) * query.limit}
     )
