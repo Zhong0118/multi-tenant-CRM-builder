@@ -18,9 +18,9 @@ Copy the [environment template](../../.env.internal-trial.example) to ignored `.
 
 ### 文件解析
 
-先应用 `0071_file_text` 迁移，再切换到新镜像。镜像的运行阶段安装了 `poppler-utils`。可在部署目录执行 `docker compose --env-file .env.internal-trial -f deploy/compose.production.yaml exec -T api pdftotext -v` 确认。解析后的正文位于 PostgreSQL，即使原件使用磁盘卷，备份也包含正文，需按原件的保密要求保管。
+先应用 `0071_file_text` 和 `0072_file_knowledge` 迁移，再切换到新镜像。镜像的运行阶段安装了 `poppler-utils`。可在部署目录执行 `docker compose --env-file .env.internal-trial -f deploy/compose.production.yaml exec -T api pdftotext -v` 确认。解析后的正文位于 PostgreSQL，即使原件使用磁盘卷，备份也包含正文，需按原件的保密要求保管。
 
-要暂停此能力，在部署环境设置 `FILE_TEXT_ENABLED=false`，按正常发布流程重建所有 API 容器。已有正文保留，用户只能按原有权限查文件名、标题和下载原件。恢复后可在文件详情逐个解析停用期间上传的文件。无需重传原件或回滚数据库。
+要暂停此能力，在部署环境设置 `FILE_TEXT_ENABLED=false`，按正常发布流程重建所有 API 容器。已有正文和知识库收录保留，知识库暂停访问，用户仍可按原有权限查文件名、标题和下载原件。恢复后可在文件详情逐个解析停用期间上传的文件。无需重传原件或回滚数据库。
 
 ### 平台模型主密钥的首次设置与备份
 
