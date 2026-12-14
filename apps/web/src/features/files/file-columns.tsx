@@ -9,6 +9,12 @@ import {
 } from "./files-api";
 import styles from "./files.module.css";
 
+const matchLabel = {
+  keyword: "关键词匹配",
+  semantic: "语义相近",
+  both: "关键词 + 语义",
+} satisfies Record<NonNullable<FileItem["matchSource"]>, string>;
+
 export function fileColumns(
   library: Library | undefined,
   keyword: string,
@@ -28,8 +34,12 @@ export function fileColumns(
           >
             {item.title}
           </Button>
-          {item.filename !== item.title && (
-            <div className={styles.meta}>{item.filename}</div>
+          {(item.filename !== item.title || item.matchSource) && (
+            <div className={styles.meta}>
+              {item.matchSource && <span>{matchLabel[item.matchSource]}</span>}
+              {item.matchSource && item.filename !== item.title && " · "}
+              {item.filename !== item.title && item.filename}
+            </div>
           )}
           <div className={styles.mobileMeta}>
             {[scopeLabel[item.scope], item.objectName, item.recordTitle]

@@ -160,6 +160,7 @@ it("keeps search opt-in and drops semantic results when access is rechecked", as
   fireEvent.change(screen.getByLabelText("语义检索内容"), {
     target: { value: "  退还款项  " },
   });
+  fireEvent.click(screen.getByRole("radio", { name: "仅语义" }));
   expect(paid()).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: "确认检索" }));
   await screen.findByText(/终止交易后按原渠道/);
@@ -167,6 +168,7 @@ it("keeps search opt-in and drops semantic results when access is rechecked", as
   expect(JSON.parse(String(paid()[0].body))).toEqual({
     library: "COMPANY",
     modelKey: model.modelKey,
+    mode: "semantic",
     q: "退还款项",
   });
   fireEvent.click(screen.getByText("第 1 页 · 第 2 段起 · 合同解除"));
@@ -180,6 +182,64 @@ it("keeps search opt-in and drops semantic results when access is rechecked", as
   expect(paid()).toHaveLength(1);
 });
 
+it("confirms hybrid search once and distinguishes the source of each match", async () => {
+  const personal = { ...ready, scope: "PERSONAL", title: "售后手册" };
+  const requests = show(false, (url) => {
+    if (url.pathname.endsWith("/semantic-search"))
+      return Response.json({
+        semanticMode: "hybrid",
+        total: 3,
+        items: [
+          {
+            ...personal,
+            matchSource: "both",
+            excerpt: "原路退款",
+            searchHit: {
+              page: 1,
+              paragraph: 1,
+              start: 0,
+              end: 4,
+              terms: ["退款"],
+            },
+          },
+          { ...personal, id: "2", title: "退款", matchSource: "keyword" },
+          {
+            ...personal,
+            id: "3",
+            title: "退订",
+            matchSource: "semantic",
+            excerpt: "取消后返还款项",
+          },
+        ],
+      });
+    if (url.searchParams.get("library") === "PERSONAL")
+      return Response.json({ semantic: model, items: [], total: 0 });
+  });
+  fireEvent.click(screen.getByRole("tab", { name: "我的知识库" }));
+  fireEvent.click(await screen.findByRole("button", { name: "语义检索" }));
+  expect(screen.getByRole("radio", { name: "混合检索" })).toBeChecked();
+  expect(screen.getByRole("dialog")).toHaveTextContent("可能产生费用");
+  fireEvent.change(screen.getByLabelText("语义检索内容"), {
+    target: { value: "退款流程" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "确认检索" }));
+  await screen.findByText("混合检索 · 退款流程");
+  expect(screen.getByText("关键词 + 语义")).toBeVisible();
+  expect(screen.getByText("关键词匹配")).toBeVisible();
+  expect(screen.getByText("语义相近")).toBeVisible();
+  expect(screen.getByText("退款", { selector: "mark" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "语义检索" }));
+  expect(screen.getByLabelText("语义检索内容")).toHaveValue("退款流程");
+  const paid = requests.filter((r) => r.method === "POST");
+  expect(paid).toHaveLength(1);
+  expect(JSON.parse(String(paid[0].body))).toEqual({
+    library: "PERSONAL",
+    modelKey: model.modelKey,
+    mode: "hybrid",
+    q: "退款流程",
+  });
+});
+
 it("binds company permission to the displayed model and labels keyword fallback", async () => {
   let enabled = false;
   const requests = show(true, (url) => {
@@ -191,8 +251,8 @@ it("binds company permission to the displayed model and labels keyword fallback"
       return Response.json({
         semanticMode: "keyword",
         semanticReason: "额度不足",
-        items: [],
-        total: 0,
+        items: [ready],
+        total: 23,
       });
     if (url.searchParams.get("library") === "COMPANY")
       return Response.json({
@@ -216,6 +276,12 @@ it("binds company permission to the displayed model and labels keyword fallback"
   fireEvent.click(screen.getByRole("button", { name: "确认检索" }));
   await screen.findByText("额度不足");
   expect(screen.getByText(/已切换到关键词检索/)).toBeVisible();
+  expect(screen.getByText(/共有 23 份候选资料/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "查看全部关键词结果" }));
+  await waitFor(() =>
+    expect(requests.at(-1)?.url.searchParams.get("q")).toBe("订金"),
+  );
+  expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
 });
 
 it("keeps file search available without offering disabled libraries", async () => {

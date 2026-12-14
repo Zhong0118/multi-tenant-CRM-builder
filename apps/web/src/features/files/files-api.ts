@@ -11,6 +11,7 @@ export type FileVersion = Schemas["FileVersionDto"];
 export type Library = NonNullable<FileVersion["knowledge"]>["library"];
 export type FilePage = Schemas["FilesPageDto"];
 export type SemanticConfig = Schemas["FileSemanticConfigDto"];
+export type SemanticMode = NonNullable<Schemas["FileSemanticQueryDto"]["mode"]>;
 export type SemanticStatus = Schemas["FileSemanticStatusDto"];
 export type Scope = FileItem["scope"];
 export const scopeLabel = {

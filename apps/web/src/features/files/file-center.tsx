@@ -52,6 +52,12 @@ const views = {
   },
 };
 
+const resultLabels = {
+  keyword: "已切换到关键词检索",
+  hybrid: "混合检索",
+  semantic: "语义检索",
+} satisfies Record<NonNullable<FilePage["semanticMode"]>, string>;
+
 interface FileCenterProps {
   tenantCode: string;
   memberId: string;
@@ -127,11 +133,8 @@ function MemberFiles({
     setSelected(undefined);
   }
   const data = semantic?.page ?? list;
-  const keyword = semantic
-    ? semantic.page.semanticMode === "keyword"
-      ? semantic.q
-      : ""
-    : q;
+  const resultMode = semantic?.page.semanticMode ?? "semantic";
+  const keyword = semantic ? (resultMode === "keyword" ? semantic.q : "") : q;
   const textEnabled = query.data?.textEnabled !== false;
   // Look the location up in the live result. Never retain a private heading,
   // excerpt or matched terms in the selection after the source is removed.
@@ -260,21 +263,41 @@ function MemberFiles({
       />
       {semantic && (
         <Alert
-          type={semantic.page.semanticMode === "keyword" ? "warning" : "info"}
+          type="info"
           title={
             <span className={styles.categoryText}>
-              {semantic.page.semanticMode === "keyword"
-                ? "已切换到关键词检索"
-                : "语义检索"}
-              {" · "}
-              {semantic.q}
+              {resultLabels[resultMode]} · {semantic.q}
             </span>
           }
           description={
-            semantic.page.semanticReason ??
-            (semantic.page.semanticMode === "keyword"
-              ? "语义检索暂不可用，最多显示 20 份资料"
-              : "按相似度排序，最多显示 20 份资料")
+            <>
+              <span>
+                {semantic.page.semanticReason ??
+                  (resultMode === "keyword"
+                    ? "语义检索暂不可用"
+                    : "相近内容可能与问题无关，请核对原文。")}
+              </span>
+              {semantic.page.total > semantic.page.items.length && (
+                <div>
+                  共有 {semantic.page.total} 份候选资料，显示前{" "}
+                  {semantic.page.items.length} 份
+                  {resultMode === "keyword" && (
+                    <Button
+                      type="link"
+                      size="small"
+                      onClick={() => {
+                        setSearch(semantic.q);
+                        setQuery(semantic.q);
+                        setPage(1);
+                        setResult(undefined);
+                      }}
+                    >
+                      查看全部关键词结果
+                    </Button>
+                  )}
+                </div>
+              )}
+            </>
           }
           action={
             <Button size="small" onClick={() => setResult(undefined)}>
@@ -344,7 +367,7 @@ function MemberFiles({
     <Page>
       <PageHeader
         title="文件与知识库"
-        count={semantic ? semantic.page.items.length : data?.total}
+        count={data?.total}
         description={
           textEnabled
             ? views[view].description
@@ -367,7 +390,7 @@ function MemberFiles({
                     base={base}
                     library={library}
                     category={category}
-                    search={search}
+                    search={semantic && search === q ? semantic.q : search}
                     admin={admin}
                     refresh={() => void client.resetQueries({ queryKey: key })}
                     onResult={(page, q) =>

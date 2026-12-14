@@ -1,5 +1,5 @@
 .form,
-.form label {
+.form > label {
   display: grid;
   gap: 6px;
 }
