@@ -111,7 +111,16 @@ function MemberFiles({
   });
   const data = query.isFetching || query.isError ? undefined : query.data;
   const textEnabled = query.data?.textEnabled !== false;
-  if (data === null && selected) setSelected(undefined);
+  // Look the location up in the live result. Never retain a private heading,
+  // excerpt or matched terms in the selection after the source is removed.
+  const selectedItem =
+    selected &&
+    query.data?.items.find(
+      (item) =>
+        item.id === selected.id && item.versionId === selected.hitVersionId,
+    );
+  if (selected && (data === null || (library && data && !selectedItem)))
+    setSelected(undefined);
   // Removing the last entry from a category or page can invalidate the
   // active filter. Never retain category labels from an earlier permission set.
   if (data && category && !data.categories?.includes(category)) {
@@ -350,6 +359,7 @@ function MemberFiles({
           id={selected.id}
           library={library}
           hitVersionId={selected.hitVersionId}
+          searchHit={selectedItem?.searchHit}
           keyword={q}
           base={base}
           queryKey={key}

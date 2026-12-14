@@ -37,6 +37,7 @@ import {
   uploadBody,
   uploadSizeError,
   type FileDetail,
+  type FileSearchHit,
   type FileText,
   type FileVersion,
   type Library,
@@ -50,6 +51,7 @@ function readable(version: FileVersion) {
 export function FileDrawer({
   id,
   hitVersionId,
+  searchHit,
   library,
   keyword,
   base,
@@ -61,6 +63,7 @@ export function FileDrawer({
 }: {
   id: string;
   hitVersionId?: string;
+  searchHit?: FileSearchHit | null;
   library?: Library;
   keyword: string;
   base: string;
@@ -189,6 +192,7 @@ export function FileDrawer({
       version={version}
       text={text.data.text}
       keyword={version.id === hitVersionId ? keyword : ""}
+      hit={version.id === hitVersionId ? searchHit : null}
     />
   );
   if (library) {

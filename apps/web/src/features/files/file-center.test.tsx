@@ -264,6 +264,73 @@ it("evicts knowledge excerpts and categories on a denied refetch without repeate
   ).toHaveLength(2);
 });
 
+it("opens only the ranked passage across PDF pages and drops the hit when access is lost", async () => {
+  const client = new QueryClient();
+  const before = "𠀀产品手册\fA+B 退款示例𠮷\n";
+  const clause = "正式退款须在 A+B 平台申请<script>示例</script>";
+  const hit = {
+    start: [...before].length,
+    end: [...(before + clause)].length,
+    page: 2,
+    paragraph: 2,
+    heading: "售后细则 / 受理条件",
+    terms: ["退款", "a+b"],
+  };
+  const file = {
+    ...ready,
+    knowledge: { library: "COMPANY", category: "制度", canManage: false },
+  } satisfies FileItem;
+  let revoked = false;
+  show(
+    false,
+    (url) => {
+      if (url.pathname.endsWith("/text"))
+        return Response.json({ text: before + clause + "\n退款另议" });
+      if (url.pathname.endsWith("/file-1"))
+        return Response.json({
+          ...file,
+          versions: [{ ...file, id: file.versionId }],
+        });
+      if (url.searchParams.get("library") === "COMPANY")
+        return Response.json({
+          items:
+            revoked || !url.searchParams.get("q")
+              ? []
+              : [{ ...file, searchHit: hit, excerpt: clause }],
+          total: revoked ? 0 : 1,
+        });
+    },
+    client,
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "公司知识库" }));
+  const input = screen.getByLabelText("搜索知识库");
+  fireEvent.change(input, { target: { value: "A+B 退款" } });
+  fireEvent.keyDown(input, { key: "Enter", code: "Enter", keyCode: 13 });
+  const location = "第 2 页 · 第 2 段起 · 售后细则 / 受理条件";
+  const link = await screen.findByText(location);
+  expect(screen.getByText("退款", { selector: "mark" })).toBeVisible();
+  fireEvent.click(link);
+  const drawer = within(await screen.findByRole("dialog"));
+  await drawer.findByText(location);
+  const marked = drawer.getByText("退款", { selector: "mark" });
+  expect(marked.parentElement?.textContent).toBe(clause);
+  expect(drawer.getByText("A+B", { selector: "mark" }).parentElement).toBe(
+    marked.parentElement,
+  );
+  expect(marked.parentElement?.querySelector("script")).toBeNull();
+  expect(drawer.queryByText(/产品手册/)).toBeNull();
+  revoked = true;
+  await client.invalidateQueries({
+    queryKey: ["workspace-files", "demo", "actor", "list"],
+  });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() =>
+    expect(JSON.stringify(client.getQueriesData({}))).not.toMatch(
+      /售后细则|正式退款/,
+    ),
+  );
+});
+
 it("opens the matching version and PDF page as literal text, even when a newer version exists", async () => {
   const requests = show(true, (url) => {
     if (url.pathname.endsWith("/text"))

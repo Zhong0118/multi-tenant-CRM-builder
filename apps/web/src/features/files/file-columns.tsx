@@ -1,5 +1,5 @@
 import { Button, Tag, type TableProps } from "antd";
-import { Highlight } from "./file-reader";
+import { Highlight, hitLocation } from "./file-reader";
 import {
   parseLabel,
   scopeLabel,
@@ -44,7 +44,16 @@ export function fileColumns(
               className={styles.excerpt}
               onClick={() => open(item)}
             >
-              <Highlight text={item.excerpt} keyword={keyword} />
+              {item.searchHit && (
+                <span className={styles.location}>
+                  {hitLocation(item.filename, item.searchHit)}
+                </span>
+              )}
+              <Highlight
+                text={item.excerpt}
+                keyword={keyword}
+                terms={item.searchHit?.terms}
+              />
             </button>
           )}
         </>

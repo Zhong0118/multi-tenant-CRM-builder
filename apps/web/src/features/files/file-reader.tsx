@@ -1,58 +1,115 @@
 "use client";
 import { Pagination } from "antd";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { FileVersion } from "./files-api";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import type { FileSearchHit, FileVersion } from "./files-api";
 import styles from "./files.module.css";
 
-function literal(keyword: string) {
-  return new RegExp(keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu");
+export function hitLocation(filename: string, hit: FileSearchHit) {
+  return [
+    /\.pdf$/i.test(filename) && `第 ${hit.page} 页`,
+    `第 ${hit.paragraph} 段起`,
+    hit.heading,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
-// Keep the DOM bounded even when every character in a large file matches.
+function escapeLiteral(term: string) {
+  return term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// Limit the number of rendered marks, even for a single repeated character.
 export function Highlight({
   text,
   keyword,
+  terms,
 }: {
   text: string;
   keyword: string;
+  terms?: string[];
 }) {
-  const match = keyword && literal(keyword).exec(text);
-  if (!match) return text;
+  const words = [...new Set([keyword, ...(terms ?? [])].filter(Boolean))];
+  if (!words.length) return text;
+  const pattern = new RegExp(
+    words
+      .sort((a, b) => b.length - a.length)
+      .map(escapeLiteral)
+      .join("|"),
+    "giu",
+  );
+  const parts: ReactNode[] = [];
+  const maxMarks = terms?.length ? 16 : 1;
+  let cursor = 0;
+  for (const match of text.matchAll(pattern)) {
+    parts.push(
+      text.slice(cursor, match.index),
+      <mark className={styles.match} key={match.index}>
+        {match[0]}
+      </mark>,
+    );
+    cursor = match.index + match[0].length;
+    if (parts.length === maxMarks * 2) break;
+  }
   return (
     <>
-      {text.slice(0, match.index)}
-      <mark className={styles.match}>{match[0]}</mark>
-      {text.slice(match.index + match[0].length)}
+      {parts}
+      {text.slice(cursor)}
     </>
   );
+}
+
+// PostgreSQL offsets count code points in the entire source, including form
+// feeds. JS slice uses UTF-16. Walk only to the hit, without a full character array.
+function pageRange(text: string, hit: FileSearchHit) {
+  let start = 0;
+  let end = 0;
+  for (let point = 0; point < hit.end && end < text.length; point++) {
+    if (point === hit.start) start = end;
+    end += text.codePointAt(end)! > 0xffff ? 2 : 1;
+  }
+  const offset = text.lastIndexOf("\f", start - 1) + 1;
+  return { start: start - offset, end: end - offset };
 }
 
 export function FileReader({
   version,
   text,
   keyword,
+  hit,
 }: {
   version: FileVersion;
   text: string;
   keyword: string;
+  hit?: FileSearchHit | null;
 }) {
   const pages = useMemo(
     () => (/\.pdf$/i.test(version.filename) ? text.split("\f") : [text]),
     [text, version.filename],
   );
+  const range = useMemo(() => hit && pageRange(text, hit), [text, hit]);
   const [page, setPage] = useState(() => {
+    if (hit) return hit.page;
     if (!keyword) return 1;
-    const pattern = literal(keyword);
+    const pattern = new RegExp(escapeLiteral(keyword), "iu");
     return Math.max(1, pages.findIndex((part) => pattern.test(part)) + 1);
   });
   const content = useRef<HTMLDivElement>(null);
+  const passage = useRef<HTMLSpanElement>(null);
+  const current = pages[page - 1];
   useLayoutEffect(() => {
     const body = content.current;
     if (!body) return;
     body.scrollTop = 0;
-    const hit = body.querySelector("mark");
-    (hit ?? body).scrollIntoView?.({ block: "center" });
-  }, [page]);
+    (body.querySelector("mark") ?? passage.current ?? body).scrollIntoView?.({
+      block: "center",
+    });
+  }, [page, range]);
 
   return (
     <section
@@ -60,7 +117,14 @@ export function FileReader({
       aria-label={`V${version.versionNumber} 正文`}
     >
       <div className={styles.readerHeader}>
-        <strong>V{version.versionNumber} 正文</strong>
+        <div>
+          <strong>V{version.versionNumber} 正文</strong>
+          {hit?.page === page && (
+            <span className={styles.location}>
+              {hitLocation(version.filename, hit)}
+            </span>
+          )}
+        </div>
         {pages.length > 1 && (
           <Pagination
             simple
@@ -74,10 +138,22 @@ export function FileReader({
         )}
       </div>
       <div className={styles.content} ref={content} tabIndex={0}>
-        {pages[page - 1] ? (
-          <Highlight text={pages[page - 1]} keyword={keyword} />
-        ) : (
+        {!current ? (
           <span className={styles.meta}>本页没有可读取的文字</span>
+        ) : hit?.page === page && range ? (
+          <>
+            {current.slice(0, range.start)}
+            <span className={styles.passage} ref={passage}>
+              <Highlight
+                text={current.slice(range.start, range.end)}
+                keyword={keyword}
+                terms={hit.terms}
+              />
+            </span>
+            {current.slice(range.end)}
+          </>
+        ) : (
+          <Highlight text={current} keyword={keyword} />
         )}
       </div>
     </section>

@@ -64,7 +64,7 @@
 }
 .excerpt {
   display: block;
-  max-width: 48ch;
+  max-width: min(48ch, 100%);
   margin-top: 4px;
   padding: 0;
   border: 0;
@@ -79,6 +79,21 @@
 .excerpt:hover,
 .excerpt:focus-visible {
   color: var(--color-primary-hover);
+}
+.location {
+  display: block;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--color-primary);
+  overflow-wrap: anywhere;
+}
+.excerpt .location {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.passage {
+  background: var(--bg-selected);
 }
 .match {
   background: var(--color-warning-border);

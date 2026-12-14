@@ -4,6 +4,7 @@ import { toApiError } from "@/lib/api/api-error";
 
 type Schemas = components["schemas"];
 export type FileItem = Schemas["FileItemDto"];
+export type FileSearchHit = NonNullable<FileItem["searchHit"]>;
 export type FileDetail = Schemas["FileDetailDto"];
 export type FileText = Schemas["FileTextDto"];
 export type FileVersion = Schemas["FileVersionDto"];
