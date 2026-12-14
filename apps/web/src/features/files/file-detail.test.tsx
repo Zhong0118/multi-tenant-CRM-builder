@@ -45,6 +45,7 @@ function show(
       });
     }
     if (url.endsWith("/knowledge")) {
+      if (revoked) return Response.json({}, { status: 400 });
       if (init?.method === "PUT")
         knowledge.category = JSON.parse(String(init.body)).category || "未分类";
       else if (init?.method === "DELETE") knowledge.category = null;
@@ -153,6 +154,22 @@ it.each(["text", "download"])(
     );
   },
 );
+
+it("rechecks the open document if a new release takes effect during a category edit", async () => {
+  const { revoke } = show(
+    { library: "COMPANY", category: "原分类", canManage: true },
+    "COMPANY",
+  );
+  await screen.findByText("仅限原授权的条款");
+  fireEvent.click(screen.getByRole("button", { name: "调整分类" }));
+  fireEvent.change(await screen.findByLabelText("知识库分类"), {
+    target: { value: "新分类" },
+  });
+  revoke();
+  fireEvent.click(screen.getByRole("button", { name: "保存分类" }));
+  await screen.findByText("暂时无法阅读这份知识库资料");
+  expect(screen.queryByText("仅限原授权的条款")).toBeNull();
+});
 
 it("lets a reader remove a private reference without deleting the attachment", async () => {
   const { requests, close } = show(

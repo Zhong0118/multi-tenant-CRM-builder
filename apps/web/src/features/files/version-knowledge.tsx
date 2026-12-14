@@ -102,6 +102,10 @@ export function VersionKnowledge({
       if (fileAccessLost(error)) {
         setEditing(false);
         await onChange(true);
+      } else if ("status" in error && error.status === 400) {
+        // A newer release can retire this version while the dialog is open.
+        // Refresh the pinned read too, never apply this edit to the new release.
+        await onChange(false);
       }
     },
   });

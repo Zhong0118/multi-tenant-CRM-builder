@@ -103,6 +103,16 @@ const ready = {
   canManage: false,
 } satisfies FileItem;
 
+it("keeps file search available without offering disabled libraries", async () => {
+  show(true, () => Response.json({ items: [], total: 0, textEnabled: false }));
+  await screen.findByPlaceholderText("搜索标题或文件名");
+  expect(screen.getByRole("tab", { name: "公司知识库" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  expect(screen.getByRole("button", { name: "上传文件" })).toBeEnabled();
+});
+
 it("scopes searches and downloads to the selected library and clears them when switching", async () => {
   const policy = {
     ...ready,

@@ -110,6 +110,7 @@ function MemberFiles({
       ).catch(unavailableOnRevocation),
   });
   const data = query.isFetching || query.isError ? undefined : query.data;
+  const textEnabled = query.data?.textEnabled !== false;
   if (data === null && selected) setSelected(undefined);
   // Removing the last entry from a category or page can invalidate the
   // active filter. Never retain category labels from an earlier permission set.
@@ -210,7 +211,11 @@ function MemberFiles({
             allowClear
             maxLength={180}
             placeholder={
-              library ? "搜索资料标题或正文条款" : "搜索标题、文件名或正文"
+              !textEnabled
+                ? "搜索标题或文件名"
+                : library
+                  ? "搜索资料标题或正文条款"
+                  : "搜索标题、文件名或正文"
             }
             onSearch={(value) => {
               setQuery(value.trim());
@@ -241,9 +246,7 @@ function MemberFiles({
             emptyText: query.isFetching ? null : (
               <Empty
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={
-                  filtered ? "没有匹配的文件或正文" : views[view].empty
-                }
+                description={filtered ? "没有匹配的资料" : views[view].empty}
               >
                 {filtered && (
                   <Button onClick={() => switchView(library)}>清除筛选</Button>
@@ -277,9 +280,14 @@ function MemberFiles({
       <PageHeader
         title="文件与知识库"
         count={data?.total}
-        description={views[view].description}
+        description={
+          textEnabled
+            ? views[view].description
+            : "正文阅读和知识库已停用，仍可搜索标题、文件名和下载原件"
+        }
         extra={
           library ? (
+            textEnabled &&
             (library === "PERSONAL" || admin) && (
               <Button
                 onClick={() =>
@@ -295,7 +303,7 @@ function MemberFiles({
           ) : (
             <Button
               type="primary"
-              icon={<UploadOutlined />}
+              icon={<UploadOutlined aria-hidden="true" />}
               onClick={() => setUploading(true)}
             >
               上传文件
@@ -314,7 +322,13 @@ function MemberFiles({
         items={Object.entries(views).map(([key, tab]) => ({
           key,
           label: tab.label,
-          children: key === view ? panel : null,
+          disabled: !textEnabled && key !== "FILES" && key !== view,
+          children:
+            key !== view ? null : library && !textEnabled ? (
+              <Button onClick={() => switchView()}>返回全部文件</Button>
+            ) : (
+              panel
+            ),
         }))}
       />
       {uploading && (
