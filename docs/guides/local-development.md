@@ -25,10 +25,24 @@
 1. 先按[镜像和扩展说明](../deployment/internal-trial-runbook.md#可选的知识库向量检索)在开发库安装可选 SQL 并开启 API 开关。平台管理员在「系统设置 → AI 模型」分配通过校验的 1,024 维向量模型，配置密钥与输入单价。在目标公司套餐勾选「知识库语义检索」和「知识库向量索引」，核对可用额度。只开检索时不能新建索引。
 2. 企业管理员在「公司知识库 → 语义检索设置」核对供应商和模型。确认资料外发范围、处理地域、保留期及费用后再允许使用。授权覆盖公司库和本公司成员的个人库。更换模型分配后需重新授权，即使新模型维度相同。
 3. 打开已收录的版本，点击「建立语义索引」。管理员可处理公司库，个人库只允许本人操作。确认后分批发送当前版本正文，每批最多 10 段。停止会阻止后续批次，已发出的批次可能完成并计费。遇到限流或额度不足时先查看用量，恢复后点击「刷新进度」或重新打开详情，确认继续。已完成的片段不会重复发送。
-4. 在对应知识库选择分类，点击「语义检索」，输入问题并确认。每次只向模型发送本次检索内容。结果列出最多 20 份相近资料，可直接点开核对原文。完整编号建议使用普通搜索。语义检索尚未与关键词混排，也不会调用助手生成答案。
+4. 在对应知识库选择分类，点击「语义检索」。弹窗默认「混合检索」，兼顾关键词与相近表达，标注每份资料的命中方式。识别到 `HT-2026-0038` 这类完整编号时只在库内精确查找。切换「仅语义」会只查已建语义索引的资料。确认后如需调用模型，仅发送本次检索内容。最多显示 20 份候选，点开核对原文。相近的资料也可能无法回答问题。两种模式均不生成答案。
 5. 「删除语义索引」保留原件和关键词索引。「移出知识库」同时删除该引用的向量。暂停授权保留已建向量。失去原件访问权后，该资料不再参与检索。
 
 本地回归可使用[专用测试库](#回归测试)和模拟模型。在隔离测试库完成常规迁移和可选 SQL 后，设置两个测试数据库 URL，运行 `TEST_FILE_VECTORS=true pnpm --filter @crm/api test:e2e --runInBand --runTestsByPath test/file-semantic.e2e-spec.ts`。该用例不需要真实密钥。
+
+#### 离线复现检索对照
+
+使用同样的专用本地测试库和 `TEST_DATABASE_URL`、`TEST_DATABASE_ADMIN_URL`。脚本使用并清理 E2E 固定租户，请单独运行。提前准备 [Qwen3-Embedding-0.6B 的固定版本](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B/tree/97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3) 的 `config.json`、`tokenizer.json`、`tokenizer_config.json` 和 `model.safetensors`，将目录设为 `MODEL_DIR`。以下命令在项目根目录执行，Python 仅用于本地评测。
+
+```bash
+work=$(mktemp -d)
+uv venv --python 3.12 "$work/venv"
+uv pip install --python "$work/venv/bin/python" --only-binary=:all: torch==2.8.0 transformers==4.57.3 'numpy<2.4'
+HF_HUB_OFFLINE=1 "$work/venv/bin/python" apps/api/test/evals/knowledge/embed.py "$MODEL_DIR" "$work/vectors.json"
+pnpm --filter @crm/api eval:knowledge "$work/vectors.json"
+```
+
+[样例](../../apps/api/test/evals/knowledge/samples.json)中的每篇正文恰好一段。脚本核对入库片段与向量输入完全一致，以员工身份查询，并输出逐题排名、首位和前三命中数、无目标题空结果数及耗时。[口径和局限](../ai-roadmap.md#4d-本地检索对照)随参数调整同步更新。临时目录内的虚拟环境和向量可在运行后删除。
 
 ## 第一次启动
 
