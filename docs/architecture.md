@@ -54,6 +54,14 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 
 表内的测试短名对应 [API E2E](../apps/api/test/)。RLS、触发器、并发和不可变性另见[数据库集成](../packages/database/test/integration/)。
 
+### 文件正文与版本
+
+[正文提取](../apps/api/src/modules/attachments/file-text.ts)在上传事务前执行。TXT 和 Markdown 只按 UTF-8 文本解码，PDF 由本机 Poppler 的 `pdftotext` 通过标准输入输出读取。每个 API 进程至多同时运行 2 个 PDF 读取进程，单次限时 5 秒，最多 200 页和 1 MiB 正文。繁忙或失败时保留原件和可读的失败原因。解析期间不占用文件或记录锁。
+
+[迁移 0071](../packages/database/prisma/migrations/0071_file_text/migration.sql)将正文与原件或其存储键放在同一版本行或记录附件行，沿用租户 RLS。上传与删除同时写入或清空派生文本。旧文件按需解析，重试在取原件前和提交前核对权限、版本和记录归属，已成功版本不重复写入。手动解析的审计记录包含版本 ID 和状态，不保存正文。
+
+[文件搜索](../apps/api/src/modules/files/file-visibility.ts)按可见版本查找字面子串，命中时最多返回 260 字符。打开正文时重新核对版本，响应禁止缓存。正文查询随可见文件量增长，当前没有独立全文索引、OCR 或向量服务。大租户启用前需实测查询耗时与数据库增长。停用方法见[部署手册](deployment/internal-trial-runbook.md#文件解析)。
+
 ## 维护入口
 
 | 变更 | 先改哪一层 | 一起核对 |
