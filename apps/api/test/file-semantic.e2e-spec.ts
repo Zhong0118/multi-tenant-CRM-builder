@@ -57,7 +57,7 @@ suite('permission-scoped semantic file retrieval', () => {
         .send({ library, q, modelKey })
         .expect(200)
     ).body as FilesPageDto;
-  const add = async (text: string, personal = false) => {
+  const add = async (text: string, personal = false, category = 'Policy') => {
     const actor = personal ? f.employee : f.admin;
     let upload = call(actor, 'post', '').field(
       'scope',
@@ -68,7 +68,7 @@ suite('permission-scoped semantic file retrieval', () => {
       await upload.attach('file', Buffer.from(text), 'manual.md').expect(201)
     ).body as FileItemDto;
     const path = `/${file.id}/versions/${file.versionId}/knowledge`;
-    await call(actor, 'put', path).send({ category: 'Policy' }).expect(204);
+    await call(actor, 'put', path).send({ category }).expect(204);
     return { file, path: path + '/semantic' };
   };
   const model = {
@@ -218,6 +218,78 @@ suite('permission-scoped semantic file retrieval', () => {
     await call(f.admin, 'delete', source.path).expect(204);
     expect(await status(source.path)).toMatchObject({ hasVectors: false });
     expect(network).toHaveBeenCalledTimes(calls);
+  });
+
+  it('fuses authorized sources once, keeps lexical-only files and skips model calls for identifiers', async () => {
+    const network = fakeModel();
+    const { modelKey } = (await config(f.admin))!;
+    await setting(modelKey).expect(204);
+    const category = 'Returns';
+    const hybrid = async (q: string) =>
+      (
+        await call(f.employee, 'post', '/semantic-search')
+          .send({ library: 'COMPANY', category, q, mode: 'hybrid', modelKey })
+          .expect(200)
+      ).body as FilesPageDto;
+    const indexed = await add('合同 HT-2026-00380 可申请退款', false, category);
+    const local = await add(
+      '合同 HT-2026-0038 退钱须主管签字',
+      false,
+      category,
+    );
+    const outside = await add('退钱须主管签字');
+    for (const { path } of [indexed, outside])
+      await build(path, (await status(path)).config!.modelKey).expect(200);
+    network.mockClear();
+    expect(await hybrid('ht-2026-0038 退款')).toMatchObject({
+      semanticMode: 'keyword',
+      total: 1,
+      items: [{ id: local.file.id }],
+    });
+    expect((await hybrid('HT-2026-003')).items).toEqual([]);
+    const prefix = Array.from({ length: 33 }, (_, i) => 'q' + i).join(' ');
+    expect(await hybrid(prefix + ' HT-2026-0038.pdf')).toMatchObject({
+      semanticMode: 'keyword',
+      total: 1,
+      items: [{ id: local.file.id }],
+    });
+    expect(network).not.toHaveBeenCalled();
+
+    const result = await hybrid('退钱');
+    expect(result).toMatchObject({
+      semanticMode: 'hybrid',
+      total: 2,
+      items: [
+        {
+          id: local.file.id,
+          matchSource: 'keyword',
+          searchHit: { terms: ['退钱'] },
+        },
+        {
+          id: indexed.file.id,
+          matchSource: 'semantic',
+          searchHit: { terms: [] },
+        },
+      ],
+    });
+    expect(network).toHaveBeenCalledTimes(1);
+    expect(await hybrid('退款')).toMatchObject({
+      semanticMode: 'hybrid',
+      total: 1,
+      items: [
+        {
+          id: indexed.file.id,
+          matchSource: 'both',
+          searchHit: { terms: ['退款'] },
+        },
+      ],
+    });
+    network.mockRejectedValueOnce(new Error('offline'));
+    expect(await hybrid('退钱')).toMatchObject({
+      semanticMode: 'keyword',
+      total: 1,
+      items: [{ id: local.file.id }],
+    });
   });
 
   it('fences in-flight writes and isolates personal vectors even from company admins', async () => {

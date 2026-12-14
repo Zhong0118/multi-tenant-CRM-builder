@@ -143,6 +143,8 @@ export class FileSearchHitDto {
   @ApiProperty({ type: [String] }) terms!: string[];
 }
 export class FileItemDto extends FileVersionDto {
+  @ApiPropertyOptional({ enum: ['keyword', 'semantic', 'both'] })
+  matchSource?: 'keyword' | 'semantic' | 'both';
   @ApiPropertyOptional({ type: FileSearchHitDto, nullable: true })
   searchHit?: FileSearchHitDto | null;
   @ApiProperty({ format: 'uuid' }) versionId!: string;
@@ -187,6 +189,10 @@ export class FileSemanticStatusDto {
   @ApiProperty() busy!: boolean;
 }
 export class FileSemanticQueryDto extends FileSemanticModelDto {
+  @ApiPropertyOptional({ enum: ['semantic', 'hybrid'] })
+  @IsOptional()
+  @IsIn(['semantic', 'hybrid'])
+  mode?: 'semantic' | 'hybrid';
   @ApiProperty({ enum: libraries }) @IsIn(libraries) library!: Library;
   @ApiPropertyOptional({ maxLength: 40 })
   @IsOptional()
@@ -202,8 +208,8 @@ export class FileSemanticQueryDto extends FileSemanticModelDto {
 export class FilesPageDto {
   @ApiPropertyOptional({ type: FileSemanticConfigDto })
   semantic?: FileSemanticConfigDto;
-  @ApiPropertyOptional({ enum: ['semantic', 'keyword'] })
-  semanticMode?: 'semantic' | 'keyword';
+  @ApiPropertyOptional({ enum: ['semantic', 'hybrid', 'keyword'] })
+  semanticMode?: 'semantic' | 'hybrid' | 'keyword';
   @ApiPropertyOptional() semanticReason?: string;
   @ApiProperty() textEnabled!: boolean;
   @ApiPropertyOptional({ type: [String] }) categories?: string[];

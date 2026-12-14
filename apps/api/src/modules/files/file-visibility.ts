@@ -99,7 +99,7 @@ export async function fileVisibility(
   context: TenantContext,
   query: FileQueryDto,
   id?: string,
-  semantic = false,
+  vectorMode?: 'semantic' | 'hybrid',
 ) {
   const admin = context.role === 'TENANT_ADMIN';
   const companyLibrary = query.library === 'COMPANY';
@@ -109,13 +109,13 @@ export async function fileVisibility(
       : await objectGrants(tx, context);
   const keyword = query.q?.trim();
   const ranked =
-    query.library && keyword && fileTextEnabled()
+    vectorMode !== 'semantic' && query.library && keyword && fileTextEnabled()
       ? searchIntent(keyword)
       : undefined;
   // Keep the full body out of the page DTO, even on an empty query. NULLIF
   // produces a null excerpt for non-matches. A negative start clips at char 1.
   const excerpt = (column: Prisma.Sql) =>
-    semantic
+    vectorMode === 'semantic'
       ? Prisma.sql`0::int`
       : ranked
         ? ranked.position(column)
@@ -129,8 +129,8 @@ export async function fileVisibility(
     ), visible AS (
       SELECT f.id, f.scope, f.title, ${versionFields(context)}, v.id AS "versionId",
         CASE WHEN v.status <> 'WITHDRAWN' AND v.parse_status='READY'
-          THEN ${excerpt(Prisma.sql`v.extracted_text`)} END AS ${semantic || ranked ? Prisma.sql`literal_at` : Prisma.sql`excerpt`},
-        ${semantic ? Prisma.sql`k.id AS entry_id,` : Prisma.empty}
+          THEN ${excerpt(Prisma.sql`v.extracted_text`)} END AS ${vectorMode || ranked ? Prisma.sql`literal_at` : Prisma.sql`excerpt`},
+        ${vectorMode ? Prisma.sql`k.id AS entry_id,` : Prisma.empty}
         g.code AS "objectCode", g.name AS "objectName", NULL::uuid AS "recordId", NULL::text AS "recordTitle",
         (${admin} OR f.scope = 'PERSONAL') AS "canManage",
         greatest(v.created_at, v.published_at, v.withdrawn_at) AS "updatedAt"
@@ -154,7 +154,7 @@ export async function fileVisibility(
       SELECT a.id, 'RECORD', a.filename, a.filename, a.byte_size, 1, 'PUBLISHED', NULL::timestamptz, NULL::timestamptz,
         ${fileTextEnabled() ? Prisma.sql`COALESCE(a.parse_status, CASE WHEN a.filename ~* ${PARSEABLE_FILENAME_PATTERN} THEN 'PENDING' ELSE 'UNSUPPORTED' END), a.parse_error` : disabled},
         ${knowledge(context, true)}, a.id, CASE WHEN a.parse_status='READY' THEN ${excerpt(Prisma.sql`a.extracted_text`)} END,
-        ${semantic ? Prisma.sql`k.id,` : Prisma.empty}
+        ${vectorMode ? Prisma.sql`k.id,` : Prisma.empty}
         g.code, g.name, r.id, r.title,
         (g.writable AND (g.writers IS NULL OR r.owner_member_id = ANY(g.writers)) AND (NOT r.in_public_pool OR ${admin})),
         a.created_at

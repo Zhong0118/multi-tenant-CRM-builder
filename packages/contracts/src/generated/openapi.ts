@@ -4818,6 +4818,8 @@ export interface components {
       /** Format: uuid */
       id: string;
       knowledge?: components["schemas"]["FileKnowledgeDto"] | null;
+      /** @enum {string} */
+      matchSource?: "keyword" | "semantic" | "both";
       objectCode: string | null;
       objectName: string | null;
       parseError: string | null;
@@ -4852,6 +4854,8 @@ export interface components {
       /** Format: uuid */
       id: string;
       knowledge?: components["schemas"]["FileKnowledgeDto"] | null;
+      /** @enum {string} */
+      matchSource?: "keyword" | "semantic" | "both";
       objectCode: string | null;
       objectName: string | null;
       parseError: string | null;
@@ -4909,6 +4913,8 @@ export interface components {
       category?: string;
       /** @enum {string} */
       library: "COMPANY" | "PERSONAL";
+      /** @enum {string} */
+      mode?: "semantic" | "hybrid";
       modelKey: string;
       q: string;
     };
@@ -4926,7 +4932,7 @@ export interface components {
       page: number;
       semantic?: components["schemas"]["FileSemanticConfigDto"];
       /** @enum {string} */
-      semanticMode?: "semantic" | "keyword";
+      semanticMode?: "semantic" | "hybrid" | "keyword";
       semanticReason?: string;
       textEnabled: boolean;
       total: number;

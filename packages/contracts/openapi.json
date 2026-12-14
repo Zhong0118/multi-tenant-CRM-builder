@@ -4126,6 +4126,10 @@
             "nullable": true,
             "type": "object"
           },
+          "matchSource": {
+            "enum": ["keyword", "semantic", "both"],
+            "type": "string"
+          },
           "objectCode": {
             "nullable": true,
             "type": "string"
@@ -4250,6 +4254,10 @@
             ],
             "nullable": true,
             "type": "object"
+          },
+          "matchSource": {
+            "enum": ["keyword", "semantic", "both"],
+            "type": "string"
           },
           "objectCode": {
             "nullable": true,
@@ -4436,6 +4444,10 @@
             "enum": ["COMPANY", "PERSONAL"],
             "type": "string"
           },
+          "mode": {
+            "enum": ["semantic", "hybrid"],
+            "type": "string"
+          },
           "modelKey": {
             "type": "string"
           },
@@ -4562,7 +4574,7 @@
             "$ref": "#/components/schemas/FileSemanticConfigDto"
           },
           "semanticMode": {
-            "enum": ["semantic", "keyword"],
+            "enum": ["semantic", "hybrid", "keyword"],
             "type": "string"
           },
           "semanticReason": {

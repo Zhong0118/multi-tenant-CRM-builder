@@ -4,17 +4,23 @@ import { searchWords } from './lexical-index';
 
 // A complete identifier is a single term. "HT-2026-003" must not match
 // "HT-2026-0038". Only the validated ASCII identifier enters this pattern.
+export function searchIdentifier(keyword: string) {
+  // Check the whole input before the 32-term BM25 cap, including pasted
+  // filenames (HT-2026-0038.pdf). Use the same boundaries as the SQL below.
+  return keyword
+    .toLowerCase()
+    .split(/[^a-z0-9_/-]+/)
+    .find((term) => /^(?=.*\d)[a-z0-9]+(?:[-_/][a-z0-9]+)+$/.test(term));
+}
+
 export function searchIntent(keyword: string) {
-  const terms = searchWords(keyword);
-  const code = terms.find((term) =>
-    /^(?=.*\d)[a-z0-9]+(?:[-_/][a-z0-9]+)+$/.test(term),
-  );
+  const code = searchIdentifier(keyword);
   const position = (field: Prisma.Sql) =>
     code
       ? Prisma.sql`regexp_instr(lower(${field}), ${'(?<![a-z0-9_/-])' + code + '(?![a-z0-9_/-])'})`
       : Prisma.sql`strpos(lower(${field}), lower(${keyword}))`;
   return {
-    terms,
+    terms: searchWords(keyword),
     position,
     literal: code ?? keyword,
     requireLiteral: Boolean(code),
@@ -49,21 +55,16 @@ function withExcerpt({ item, hit, passage }: Match): FileItemDto {
 // "scoped" contains only current, authorized library versions. Derive both
 // corpus statistics and postings from this set, before any scoring or LIMIT.
 // One document in BM25 is one chunk; retain the best passage per source.
-export async function searchKnowledge(
-  tx: Prisma.TransactionClient,
+export function lexicalRanking(
   tenantId: string,
   visible: Prisma.Sql,
   query: FileQueryDto,
   intent: ReturnType<typeof searchIntent>,
 ) {
-  const { terms, position, literal, requireLiteral } = intent;
+  const { terms, position, requireLiteral } = intent;
   const category = query.category?.trim();
   const scope = sourceScope(tenantId);
-  return rankedPage(
-    tx,
-    tenantId,
-    query,
-    Prisma.sql`
+  return Prisma.sql`
     ${visible}, docs AS (
       SELECT s.*, (${position(Prisma.sql`s.title`)}>0 OR ${position(Prisma.sql`s.filename`)}>0) AS named
       FROM scoped s ${category ? Prisma.sql`WHERE knowledge->>'category'=${category}` : Prisma.empty}
@@ -84,14 +85,29 @@ export async function searchKnowledge(
       FROM postings p CROSS JOIN corpus
       GROUP BY p.source_id,p.start_at
       ORDER BY p.source_id,score DESC,p.start_at
-    ), ranked AS (
+    ), lexical AS (
       SELECT d.*,b.start_at,b.words,
         row_number() OVER (ORDER BY (d.literal_at>0 OR d.named) DESC,b.score DESC NULLS LAST,
           d."updatedAt" DESC,d.id DESC) AS rank
       FROM docs d LEFT JOIN best b ON b.source_id=d."versionId"
       WHERE d.literal_at>0 OR d.named ${requireLiteral ? Prisma.empty : Prisma.sql`OR b.source_id IS NOT NULL`}
-    )`,
-    literal,
+    )`;
+}
+
+export function searchKnowledge(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  visible: Prisma.Sql,
+  query: FileQueryDto,
+  intent: ReturnType<typeof searchIntent>,
+) {
+  const lexical = lexicalRanking(tenantId, visible, query, intent);
+  return rankedPage(
+    tx,
+    tenantId,
+    query,
+    Prisma.sql`${lexical}, ranked AS (SELECT * FROM lexical)`,
+    intent.literal,
   );
 }
 

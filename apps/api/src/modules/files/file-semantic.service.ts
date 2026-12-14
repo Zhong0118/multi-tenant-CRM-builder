@@ -7,6 +7,7 @@ import { KnowledgeEmbeddingService } from '../ai/governance/knowledge-embedding.
 import type { AttachmentMeta } from '../attachments/attachments.repository';
 import { AuditService } from '../audit/audit.service';
 import { FilesService } from './files.service';
+import { searchIdentifier } from './knowledge-search';
 import {
   FileQueryDto,
   type FilesPageDto,
@@ -207,6 +208,9 @@ export class FileSemanticService {
       semanticMode: 'keyword',
       semanticReason: reason,
     });
+    const mode = input.mode ?? 'semantic';
+    if (mode === 'hybrid' && searchIdentifier(query.q))
+      return fallback('识别到完整编号，已按编号精确查找，未调用模型。');
     try {
       const access = await this.access.resolve(ctx);
       if (!access?.grantId || access.config.modelKey !== input.modelKey)
@@ -231,12 +235,12 @@ export class FileSemanticService {
         throw changed();
       const result = await this.files.run(ctx, async (tx) => {
         await this.access.check(tx, ctx, access, 'knowledge_search');
-        return searchVectors(tx, ctx, query, input.modelKey, vector);
+        return searchVectors(tx, ctx, query, input.modelKey, vector, mode);
       });
       if (!result.total) return fallback('可用资料已变更，已按关键词查找。');
       return {
         ...result,
-        semanticMode: 'semantic',
+        semanticMode: mode,
         page: 1,
         limit: query.limit,
         textEnabled: true,
