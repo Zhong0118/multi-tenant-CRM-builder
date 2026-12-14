@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsIn,
   IsInt,
   IsISO8601,
@@ -163,7 +164,47 @@ export class FileTextDto {
 export class FileDetailDto extends FileItemDto {
   @ApiProperty({ type: [FileVersionDto] }) versions!: FileVersionDto[];
 }
+export class FileSemanticModelDto {
+  @ApiProperty()
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/)
+  modelKey!: string;
+}
+export class FileSemanticAccessDto extends FileSemanticModelDto {
+  @ApiProperty() @IsBoolean() enabled!: boolean;
+}
+export class FileSemanticConfigDto extends FileSemanticAccessDto {
+  @ApiProperty() model!: string;
+  @ApiProperty() provider!: string;
+  @ApiProperty() canIndex!: boolean;
+}
+export class FileSemanticStatusDto {
+  @ApiPropertyOptional({ type: FileSemanticConfigDto })
+  config?: FileSemanticConfigDto;
+  @ApiProperty() total!: number;
+  @ApiProperty() completed!: number;
+  @ApiProperty() hasVectors!: boolean;
+  @ApiProperty() busy!: boolean;
+}
+export class FileSemanticQueryDto extends FileSemanticModelDto {
+  @ApiProperty({ enum: libraries }) @IsIn(libraries) library!: Library;
+  @ApiPropertyOptional({ maxLength: 40 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  category?: string;
+  @ApiProperty({ maxLength: 180 })
+  @IsString()
+  @MaxLength(180)
+  @Matches(/\S/u)
+  q!: string;
+}
 export class FilesPageDto {
+  @ApiPropertyOptional({ type: FileSemanticConfigDto })
+  semantic?: FileSemanticConfigDto;
+  @ApiPropertyOptional({ enum: ['semantic', 'keyword'] })
+  semanticMode?: 'semantic' | 'keyword';
+  @ApiPropertyOptional() semanticReason?: string;
   @ApiProperty() textEnabled!: boolean;
   @ApiPropertyOptional({ type: [String] }) categories?: string[];
   @ApiProperty({ type: [FileItemDto] }) items!: FileItemDto[];

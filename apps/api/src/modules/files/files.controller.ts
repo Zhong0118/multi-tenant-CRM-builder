@@ -39,6 +39,8 @@ import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { MAX_WORKSPACE_FILE_BYTES } from '../attachments/attachment-policy';
 import { sendAttachment } from '../attachments/attachment-download';
 import { FilesService, type Upload } from './files.service';
+import { SemanticAccessService } from './semantic-access';
+import { FileSemanticService } from './file-semantic.service';
 import {
   DownloadQueryDto,
   FileDetailDto,
@@ -48,6 +50,10 @@ import {
   FileTextQueryDto,
   FileVersionDto,
   FilesPageDto,
+  FileSemanticAccessDto,
+  FileSemanticModelDto,
+  FileSemanticQueryDto,
+  FileSemanticStatusDto,
   PublishDto,
   SetKnowledgeDto,
   UploadFileDto,
@@ -83,12 +89,70 @@ const upload = FileInterceptor('file', {
 @UseGuards(SessionAuthGuard, WorkspaceGuard)
 @UseFilters(FilesAccessFilter)
 export class FilesController {
-  constructor(private readonly files: FilesService) {}
+  constructor(
+    private readonly files: FilesService,
+    private readonly semantic: FileSemanticService,
+    private readonly semanticAccess: SemanticAccessService,
+  ) {}
   @Get()
   @Header('Cache-Control', 'private, no-store')
   @ApiOkResponse({ type: FilesPageDto })
   list(@CurrentTenant() context: TenantContext, @Query() query: FileQueryDto) {
-    return this.files.list(context, query);
+    return this.semantic.list(context, query);
+  }
+  @Put('semantic-access')
+  @HttpCode(204)
+  @ApiNoContentResponse()
+  setSemanticAccess(
+    @CurrentTenant() ctx: TenantContext,
+    @Body() body: FileSemanticAccessDto,
+    @Req() r: FileRequest,
+  ) {
+    return this.semanticAccess.set(ctx, body, meta(r));
+  }
+  @Post('semantic-search')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: FilesPageDto })
+  searchSemantic(
+    @CurrentTenant() ctx: TenantContext,
+    @Body() body: FileSemanticQueryDto,
+  ) {
+    return this.semantic.search(ctx, body);
+  }
+  @Get(':id/versions/:versionId/knowledge/semantic')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: FileSemanticStatusDto })
+  semanticStatus(
+    @CurrentTenant() ctx: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+  ) {
+    return this.semantic.status(ctx, id, versionId);
+  }
+  @Post(':id/versions/:versionId/knowledge/semantic')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: FileSemanticStatusDto })
+  buildSemantic(
+    @CurrentTenant() ctx: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Body() body: FileSemanticModelDto,
+    @Req() r: FileRequest,
+  ) {
+    return this.semantic.build(ctx, id, versionId, body.modelKey, meta(r));
+  }
+  @Delete(':id/versions/:versionId/knowledge/semantic')
+  @HttpCode(204)
+  @ApiNoContentResponse()
+  removeSemantic(
+    @CurrentTenant() ctx: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Req() r: FileRequest,
+  ) {
+    return this.semantic.remove(ctx, id, versionId, meta(r));
   }
   @Post()
   @UseInterceptors(upload)

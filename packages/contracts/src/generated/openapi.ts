@@ -2004,6 +2004,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/knowledge/semantic": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["FilesController_semanticStatus"];
+    put?: never;
+    post: operations["FilesController_buildSemantic"];
+    delete: operations["FilesController_removeSemantic"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/parse": {
     parameters: {
       query?: never;
@@ -2062,6 +2078,38 @@ export interface paths {
     get?: never;
     put?: never;
     post: operations["FilesController_withdraw"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/files/semantic-access": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations["FilesController_setSemanticAccess"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/files/semantic-search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["FilesController_searchSemantic"];
     delete?: never;
     options?: never;
     head?: never;
@@ -4843,11 +4891,43 @@ export interface components {
       start: number;
       terms: string[];
     };
+    FileSemanticAccessDto: {
+      enabled: boolean;
+      modelKey: string;
+    };
+    FileSemanticConfigDto: {
+      canIndex: boolean;
+      enabled: boolean;
+      model: string;
+      modelKey: string;
+      provider: string;
+    };
+    FileSemanticModelDto: {
+      modelKey: string;
+    };
+    FileSemanticQueryDto: {
+      category?: string;
+      /** @enum {string} */
+      library: "COMPANY" | "PERSONAL";
+      modelKey: string;
+      q: string;
+    };
+    FileSemanticStatusDto: {
+      busy: boolean;
+      completed: number;
+      config?: components["schemas"]["FileSemanticConfigDto"];
+      hasVectors: boolean;
+      total: number;
+    };
     FilesPageDto: {
       categories?: string[];
       items: components["schemas"]["FileItemDto"][];
       limit: number;
       page: number;
+      semantic?: components["schemas"]["FileSemanticConfigDto"];
+      /** @enum {string} */
+      semanticMode?: "semantic" | "keyword";
+      semanticReason?: string;
       textEnabled: boolean;
       total: number;
     };
@@ -8030,6 +8110,8 @@ export interface operations {
                 | "writing"
                 | "daily_report"
                 | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index"
               )[];
               month: string & string;
               name: string;
@@ -8582,6 +8664,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             /** Format: uuid */
             id: string;
@@ -8616,6 +8700,8 @@ export interface operations {
             | "writing"
             | "daily_report"
             | "import_assist"
+            | "knowledge_search"
+            | "knowledge_index"
           )[];
           /** @description Exact token count in decimal notation */
           monthlyTokens: string;
@@ -8643,6 +8729,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             /** Format: uuid */
             id: string;
@@ -8685,6 +8773,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             /** Format: uuid */
             id: string;
@@ -8751,6 +8841,8 @@ export interface operations {
             | "writing"
             | "daily_report"
             | "import_assist"
+            | "knowledge_search"
+            | "knowledge_index"
           )[];
           /** @description Exact token count in decimal notation */
           monthlyTokens: string;
@@ -8780,6 +8872,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             /** Format: uuid */
             id: string;
@@ -8816,6 +8910,8 @@ export interface operations {
             | "writing"
             | "daily_report"
             | "import_assist"
+            | "knowledge_search"
+            | "knowledge_index"
           )[];
           /** @description Exact token count in decimal notation */
           monthlyTokens: string;
@@ -8844,6 +8940,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             version: number;
           };
@@ -8886,7 +8984,9 @@ export interface operations {
                 | "daily_brief"
                 | "writing"
                 | "daily_report"
-                | "import_assist";
+                | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index";
               label: string;
               outputLimit: number | null;
               purpose: string;
@@ -8902,6 +9002,8 @@ export interface operations {
                 | "writing"
                 | "daily_report"
                 | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index"
                 | null;
             }[];
             configured: boolean;
@@ -9546,7 +9648,9 @@ export interface operations {
                 | "daily_brief"
                 | "writing"
                 | "daily_report"
-                | "import_assist";
+                | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index";
               label: string;
               outputLimit: number | null;
               purpose: string;
@@ -9562,6 +9666,8 @@ export interface operations {
                 | "writing"
                 | "daily_report"
                 | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index"
                 | null;
             }[];
             code: string;
@@ -9585,6 +9691,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             month: string & string;
             name: string;
@@ -9625,7 +9733,9 @@ export interface operations {
                 | "daily_brief"
                 | "writing"
                 | "daily_report"
-                | "import_assist";
+                | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index";
               /** @description Exact token count in decimal notation */
               inputTokens: string;
               /** @description Exact token count in decimal notation */
@@ -9683,6 +9793,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             month: string & string;
             name: string;
@@ -9743,6 +9855,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             confirmation: string;
             name: string;
@@ -9758,6 +9872,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             /** @description Exact token count in decimal notation */
             totalTokens: string;
@@ -10124,6 +10240,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             /** @enum {string|null} */
             notice: "company_warning" | "company_exhausted" | "personal" | null;
@@ -10291,7 +10409,9 @@ export interface operations {
           | "daily_brief"
           | "writing"
           | "daily_report"
-          | "import_assist";
+          | "import_assist"
+          | "knowledge_search"
+          | "knowledge_index";
         from?: string;
         limit?: number;
         memberId?: string;
@@ -10329,7 +10449,9 @@ export interface operations {
                 | "daily_brief"
                 | "writing"
                 | "daily_report"
-                | "import_assist";
+                | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index";
               /** Format: uuid */
               id: string;
               /** Format: uuid */
@@ -10377,7 +10499,9 @@ export interface operations {
               | "daily_brief"
               | "writing"
               | "daily_report"
-              | "import_assist";
+              | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index";
             /** Format: uuid */
             id: string;
             items: {
@@ -10509,7 +10633,9 @@ export interface operations {
                 | "daily_brief"
                 | "writing"
                 | "daily_report"
-                | "import_assist";
+                | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index";
               label: string;
               outputLimit: number | null;
               purpose: string;
@@ -10525,6 +10651,8 @@ export interface operations {
                 | "writing"
                 | "daily_report"
                 | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index"
                 | null;
             }[];
             code: string;
@@ -10541,6 +10669,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             month: string & string;
             name: string;
@@ -10615,7 +10745,9 @@ export interface operations {
                 | "daily_brief"
                 | "writing"
                 | "daily_report"
-                | "import_assist";
+                | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index";
               label: string;
               outputLimit: number | null;
               purpose: string;
@@ -10631,6 +10763,8 @@ export interface operations {
                 | "writing"
                 | "daily_report"
                 | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index"
                 | null;
             }[];
             code: string;
@@ -10647,6 +10781,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             month: string & string;
             name: string;
@@ -11131,7 +11267,9 @@ export interface operations {
                 | "daily_brief"
                 | "writing"
                 | "daily_report"
-                | "import_assist";
+                | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index";
               /** @description Exact token count in decimal notation */
               inputTokens: string;
               /** @description Exact token count in decimal notation */
@@ -11977,6 +12115,77 @@ export interface operations {
       };
     };
   };
+  FilesController_semanticStatus: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileSemanticStatusDto"];
+        };
+      };
+    };
+  };
+  FilesController_buildSemantic: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FileSemanticModelDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileSemanticStatusDto"];
+        };
+      };
+    };
+  };
+  FilesController_removeSemantic: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   FilesController_parse: {
     parameters: {
       query?: never;
@@ -12071,6 +12280,54 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["FileItemDto"];
+        };
+      };
+    };
+  };
+  FilesController_setSemanticAccess: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FileSemanticAccessDto"];
+      };
+    };
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  FilesController_searchSemantic: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FileSemanticQueryDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FilesPageDto"];
         };
       };
     };

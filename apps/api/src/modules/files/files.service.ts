@@ -62,7 +62,7 @@ export class FilesService {
     private readonly audit: AuditService,
     private readonly attachments: AttachmentsService,
   ) {}
-  private run<T>(context: TenantContext, work: (tx: Tx) => Promise<T>) {
+  run<T>(context: TenantContext, work: (tx: Tx) => Promise<T>) {
     return this.runner.withTenant(context, async (tx) => {
       await lockRuntimeObjectConfiguration(tx, context.tenantId);
       await lockMembers(tx, context);
@@ -71,6 +71,33 @@ export class FilesService {
   }
   list(context: TenantContext, query: FileQueryDto) {
     return this.run(context, (tx) => filePage(tx, context, query));
+  }
+  withManagedEntry<T>(
+    context: TenantContext,
+    id: string,
+    versionId: string,
+    work: (tx: Tx, entryId: string, library: Library) => Promise<T>,
+  ) {
+    return this.run(context, async (tx) => {
+      const { item, version } = await this.textVersion(
+        tx,
+        context,
+        id,
+        versionId,
+        'knowledge',
+      );
+      const knowledge = editableKnowledge(version, true);
+      if (!knowledge.indexed) throw invalid('请先补建关键词索引');
+      const [entry] = await tx.$queryRaw<
+        { id: string }[]
+      >`SELECT id FROM file_knowledge_entries
+        WHERE tenant_id=${context.tenantId}::uuid
+          AND owner_user_id IS NOT DISTINCT FROM ${knowledge.library === 'COMPANY' ? null : context.userId}::uuid
+          AND (attachment_id IS NOT NULL)=${item.scope === 'RECORD'}
+          AND coalesce(version_id,attachment_id)=${versionId}::uuid FOR UPDATE`;
+      if (!entry) throw missing();
+      return work(tx, entry.id, knowledge.library);
+    });
   }
   private async item(tx: Tx, context: TenantContext, id: string) {
     const [item] = (await filePage(tx, context, new FileQueryDto(), id)).items;

@@ -58,11 +58,12 @@ export async function searchKnowledge(
 ) {
   const { terms, position, literal, requireLiteral } = intent;
   const category = query.category?.trim();
-  const scope = Prisma.sql`c.tenant_id=${tenantId}::uuid AND c.source_id=d."versionId"
-    AND (c.attachment_id IS NOT NULL)=(d.scope='RECORD')`;
-  const [page] = await tx.$queryRaw<
-    { total: number; categories: string[]; matches: Match[] }[]
-  >(Prisma.sql`
+  const scope = sourceScope(tenantId);
+  return rankedPage(
+    tx,
+    tenantId,
+    query,
+    Prisma.sql`
     ${visible}, docs AS (
       SELECT s.*, (${position(Prisma.sql`s.title`)}>0 OR ${position(Prisma.sql`s.filename`)}>0) AS named
       FROM scoped s ${category ? Prisma.sql`WHERE knowledge->>'category'=${category}` : Prisma.empty}
@@ -89,13 +90,36 @@ export async function searchKnowledge(
           d."updatedAt" DESC,d.id DESC) AS rank
       FROM docs d LEFT JOIN best b ON b.source_id=d."versionId"
       WHERE d.literal_at>0 OR d.named ${requireLiteral ? Prisma.empty : Prisma.sql`OR b.source_id IS NOT NULL`}
-    ), selected AS (
+    )`,
+    literal,
+  );
+}
+
+function sourceScope(tenantId: string) {
+  return Prisma.sql`c.tenant_id=${tenantId}::uuid AND c.source_id=d."versionId"
+    AND (c.attachment_id IS NOT NULL)=(d.scope='RECORD')`;
+}
+
+// Both ranking strategies project the same source and passage coordinates.
+// Keep excerpts, page offsets and the authorized source join identical.
+export async function rankedPage(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  query: FileQueryDto,
+  ranked: Prisma.Sql,
+  literal = '',
+) {
+  const scope = sourceScope(tenantId);
+  const [page] = await tx.$queryRaw<
+    { total: number; categories: string[]; matches: Match[] }[]
+  >(Prisma.sql`
+    ${ranked}, selected AS (
       SELECT * FROM ranked ORDER BY rank LIMIT ${query.limit} OFFSET ${(query.page - 1) * query.limit}
     )
     SELECT (SELECT count(*)::int FROM ranked) AS total,
       ARRAY(SELECT DISTINCT knowledge->>'category' FROM scoped ORDER BY 1) AS categories,
       coalesce(jsonb_agg(jsonb_build_object(
-        'item', to_jsonb(d)-ARRAY['named','rank','literal_at','start_at','words'],
+        'item', to_jsonb(d)-ARRAY['named','rank','literal_at','start_at','words','entry_id'],
         'hit', CASE WHEN pos.start_at IS NOT NULL THEN jsonb_build_object(
            'page',pos.page,'paragraph',pos.paragraph,'heading',pos.heading,
            'start',CASE WHEN d.literal_at>0 THEN d.literal_at-1 ELSE pos.start_at END,

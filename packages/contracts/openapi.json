@@ -4384,6 +4384,90 @@
         "required": ["start", "end", "page", "paragraph", "heading", "terms"],
         "type": "object"
       },
+      "FileSemanticAccessDto": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "modelKey": {
+            "type": "string"
+          }
+        },
+        "required": ["modelKey", "enabled"],
+        "type": "object"
+      },
+      "FileSemanticConfigDto": {
+        "properties": {
+          "canIndex": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "model": {
+            "type": "string"
+          },
+          "modelKey": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": ["modelKey", "enabled", "model", "provider", "canIndex"],
+        "type": "object"
+      },
+      "FileSemanticModelDto": {
+        "properties": {
+          "modelKey": {
+            "type": "string"
+          }
+        },
+        "required": ["modelKey"],
+        "type": "object"
+      },
+      "FileSemanticQueryDto": {
+        "properties": {
+          "category": {
+            "maxLength": 40,
+            "type": "string"
+          },
+          "library": {
+            "enum": ["COMPANY", "PERSONAL"],
+            "type": "string"
+          },
+          "modelKey": {
+            "type": "string"
+          },
+          "q": {
+            "maxLength": 180,
+            "type": "string"
+          }
+        },
+        "required": ["modelKey", "library", "q"],
+        "type": "object"
+      },
+      "FileSemanticStatusDto": {
+        "properties": {
+          "busy": {
+            "type": "boolean"
+          },
+          "completed": {
+            "type": "number"
+          },
+          "config": {
+            "$ref": "#/components/schemas/FileSemanticConfigDto"
+          },
+          "hasVectors": {
+            "type": "boolean"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": ["total", "completed", "hasVectors", "busy"],
+        "type": "object"
+      },
       "FileTextDto": {
         "properties": {
           "text": {
@@ -4473,6 +4557,16 @@
           },
           "page": {
             "type": "number"
+          },
+          "semantic": {
+            "$ref": "#/components/schemas/FileSemanticConfigDto"
+          },
+          "semanticMode": {
+            "enum": ["semantic", "keyword"],
+            "type": "string"
+          },
+          "semanticReason": {
+            "type": "string"
           },
           "textEnabled": {
             "type": "boolean"
@@ -12924,7 +13018,9 @@
                                 "daily_brief",
                                 "writing",
                                 "daily_report",
-                                "import_assist"
+                                "import_assist",
+                                "knowledge_search",
+                                "knowledge_index"
                               ],
                               "type": "string"
                             },
@@ -14497,7 +14593,9 @@
                             "daily_brief",
                             "writing",
                             "daily_report",
-                            "import_assist"
+                            "import_assist",
+                            "knowledge_search",
+                            "knowledge_index"
                           ],
                           "type": "string"
                         },
@@ -14579,7 +14677,9 @@
                         "daily_brief",
                         "writing",
                         "daily_report",
-                        "import_assist"
+                        "import_assist",
+                        "knowledge_search",
+                        "knowledge_index"
                       ],
                       "type": "string"
                     },
@@ -14639,7 +14739,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -14793,7 +14895,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -14885,7 +14989,9 @@
                         "daily_brief",
                         "writing",
                         "daily_report",
-                        "import_assist"
+                        "import_assist",
+                        "knowledge_search",
+                        "knowledge_index"
                       ],
                       "type": "string"
                     },
@@ -14952,7 +15058,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -15042,7 +15150,9 @@
                         "daily_brief",
                         "writing",
                         "daily_report",
-                        "import_assist"
+                        "import_assist",
+                        "knowledge_search",
+                        "knowledge_index"
                       ],
                       "type": "string"
                     },
@@ -15105,7 +15215,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -15195,7 +15307,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "type": "string"
                           },
@@ -15224,7 +15338,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "nullable": true,
                             "type": "string"
@@ -16476,7 +16592,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "type": "string"
                           },
@@ -16505,7 +16623,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "nullable": true,
                             "type": "string"
@@ -16575,7 +16695,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -16701,7 +16823,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "type": "string"
                           },
@@ -16856,7 +16980,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -17024,7 +17150,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -17054,7 +17182,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -17649,7 +17779,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -18054,7 +18186,9 @@
                 "daily_brief",
                 "writing",
                 "daily_report",
-                "import_assist"
+                "import_assist",
+                "knowledge_search",
+                "knowledge_index"
               ],
               "type": "string"
             }
@@ -18127,7 +18261,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "type": "string"
                           },
@@ -18239,7 +18375,9 @@
                         "daily_brief",
                         "writing",
                         "daily_report",
-                        "import_assist"
+                        "import_assist",
+                        "knowledge_search",
+                        "knowledge_index"
                       ],
                       "type": "string"
                     },
@@ -18536,7 +18674,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "type": "string"
                           },
@@ -18565,7 +18705,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "nullable": true,
                             "type": "string"
@@ -18606,7 +18748,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -18824,7 +18968,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "type": "string"
                           },
@@ -18853,7 +18999,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "nullable": true,
                             "type": "string"
@@ -18894,7 +19042,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -20134,7 +20284,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "type": "string"
                           },
@@ -21647,6 +21799,85 @@
         "tags": ["files"]
       }
     },
+    "/api/v1/workspaces/{tenantCode}/files/semantic-access": {
+      "put": {
+        "operationId": "FilesController_setSemanticAccess",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileSemanticAccessDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/files/semantic-search": {
+      "post": {
+        "operationId": "FilesController_searchSemantic",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileSemanticQueryDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesPageDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
     "/api/v1/workspaces/{tenantCode}/files/{id}": {
       "delete": {
         "operationId": "FilesController_remove",
@@ -21961,6 +22192,152 @@
         ],
         "responses": {
           "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/knowledge/semantic": {
+      "delete": {
+        "operationId": "FilesController_removeSemantic",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      },
+      "get": {
+        "operationId": "FilesController_semanticStatus",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSemanticStatusDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      },
+      "post": {
+        "operationId": "FilesController_buildSemantic",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileSemanticModelDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSemanticStatusDto"
+                }
+              }
+            },
             "description": ""
           }
         },
