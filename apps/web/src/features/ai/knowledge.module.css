@@ -1,0 +1,82 @@
+.body,
+.citations {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.meta {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.passages {
+  display: grid;
+  max-height: min(350px, 34dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-block: 1px solid var(--border-default);
+}
+
+.passages .passage {
+  width: 100%;
+  align-items: flex-start;
+  padding: 10px 8px;
+}
+
+.passage + .passage {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.passage:has(input:checked) {
+  background: var(--bg-selected);
+}
+
+.excerpt {
+  display: block;
+  white-space: pre-wrap;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.settings {
+  justify-self: start;
+}
+
+.reference:empty {
+  display: none;
+}
+
+.quote {
+  margin: 0;
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--border-default);
+  color: var(--text-primary);
+}
+
+.source {
+  display: block;
+  padding: 4px 0;
+  text-align: start;
+  font: inherit;
+  font-size: 13px;
+  border: 0;
+  color: var(--color-primary);
+  background: none;
+  cursor: pointer;
+}
+
+.source:hover {
+  text-decoration: underline;
+}

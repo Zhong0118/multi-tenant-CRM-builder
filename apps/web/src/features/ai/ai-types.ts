@@ -1,4 +1,5 @@
 import type {
+  components,
   AssistantQuestion,
   AssistantAction,
   AssistantBatch,
@@ -51,6 +52,7 @@ export interface AiMessage {
   content: string;
   toolSummary: AiToolSummary[];
   sourceSummary: AiSourceSummary[];
+  knowledge?: components["schemas"]["KnowledgeResultDto"];
   proposal?: AiProposalView | null;
   questions?: AssistantQuestion[];
   batch?: AssistantBatch | null;

@@ -66,6 +66,7 @@ export const aiApi = {
   ): Promise<AiMessagePage> {
     const page = await dataOrThrow(
       await browserApiClient.GET(MESSAGES, {
+        cache: "no-store",
         params: {
           path: { tenantCode, id: conversationId },
           query: before ? { before } : {},
@@ -202,6 +203,7 @@ function presentMessage(item: {
   content: string;
   toolSummary: unknown[];
   sourceSummary: unknown[];
+  knowledge?: AiMessage["knowledge"];
   proposal?: unknown;
   batch?: unknown;
   questions?: unknown;

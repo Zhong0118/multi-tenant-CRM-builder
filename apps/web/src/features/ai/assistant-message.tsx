@@ -13,6 +13,7 @@ import { AiErrorState } from "./ai-error-state";
 import { AnswerText } from "./ai-rich-text";
 import { sourceHref } from "./ai-copy";
 import { SourceCard } from "./source-card";
+import { KnowledgeCitations } from "./knowledge-citations";
 import { ToolActivity } from "./tool-activity";
 import { userErrorMessage } from "./ai-turn-reducer";
 import { AssistantCommandContext } from "./assistant-commands";
@@ -61,6 +62,7 @@ export function AssistantMessage({
       message.toolSummary.some((tool) => tool.status === "FAILED"));
   const retryable =
     !active &&
+    !message.knowledge &&
     !message.proposal &&
     !message.batch &&
     !message.action &&
@@ -134,9 +136,18 @@ export function AssistantMessage({
             follow it. */}
         {message.content ? (
           <div className={styles.answerContent}>
-            <AnswerText content={message.content} links={citationLinks} />
+            {message.knowledge ? message.content : (
+              <AnswerText content={message.content} links={citationLinks} />
+            )}
           </div>
         ) : null}
+        {message.knowledge && (
+          <KnowledgeCitations
+            tenantCode={tenantCode}
+            conversationId={message.conversationId}
+            result={message.knowledge}
+          />
+        )}
         {message.questions?.map((question) => (
           <QuestionCard
             key={question.questionId}
@@ -169,7 +180,7 @@ export function AssistantMessage({
             onReject={() => onRejectProposal?.(message.proposal!.proposalId)}
           />
         ) : null}
-        {message.content && !active && message.status !== "FAILED" ? (
+        {message.content && !message.knowledge && !active && message.status !== "FAILED" ? (
           <div className={styles.answerActions}>
             <Button
               size="small"

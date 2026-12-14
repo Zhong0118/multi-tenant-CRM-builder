@@ -59,6 +59,8 @@ export function FileDrawer({
   tenantCode,
   queryKey,
   admin,
+  readOnly = false,
+  onAccessLost,
   close,
   refresh,
 }: {
@@ -71,6 +73,8 @@ export function FileDrawer({
   tenantCode: string;
   queryKey: string[];
   admin: boolean;
+  readOnly?: boolean;
+  onAccessLost?: () => void;
   close: () => void;
   refresh: () => Promise<void>;
 }) {
@@ -128,8 +132,12 @@ export function FileDrawer({
     file === null || unavailable || query.isError || text.isError;
   useEffect(() => {
     if (!clearResults) return;
+    if (onAccessLost) {
+      onAccessLost();
+      return;
+    }
     void client.resetQueries({ queryKey: [...queryKey, "list"] });
-  }, [client, clearResults, queryKey]);
+  }, [client, clearResults, onAccessLost, queryKey]);
   const [publishId, setPublishId] = useState<string>(),
     [from, setFrom] = useState(""),
     [until, setUntil] = useState("");
@@ -232,21 +240,23 @@ export function FileDrawer({
               {download.isError && (
                 <Alert type="error" title={download.error.message} />
               )}
-              {knowledgeActions(version)}
-              {version.knowledge?.canManage && version.knowledge.indexed && (
-                <SemanticIndex
-                  key={"semantic-" + version.id}
-                  fileUrl={url}
-                  version={version}
-                  queryKey={queryKey}
-                  onAccessLost={() => {
-                    close();
-                    void client.resetQueries({
-                      queryKey: [...queryKey, "list"],
-                    });
-                  }}
-                />
-              )}
+              {!readOnly && knowledgeActions(version)}
+              {!readOnly &&
+                version.knowledge?.canManage &&
+                version.knowledge.indexed && (
+                  <SemanticIndex
+                    key={"semantic-" + version.id}
+                    fileUrl={url}
+                    version={version}
+                    queryKey={queryKey}
+                    onAccessLost={() => {
+                      close();
+                      void client.resetQueries({
+                        queryKey: [...queryKey, "list"],
+                      });
+                    }}
+                  />
+                )}
               {reader}
             </>
           )

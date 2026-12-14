@@ -18,7 +18,6 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   type ReactNode,
   useEffect,
-  useMemo,
   useReducer,
   useRef,
   useState,
@@ -43,6 +42,8 @@ import styles from "./ai-assistant.module.css";
 import { assistantHistory, rowFingerprint } from "./assistant-history";
 import { useAssistantProposals } from "./use-assistant-proposals";
 import { AiComposer } from "./ai-composer";
+import { KnowledgeLookup } from "./knowledge-lookup";
+import { useAssistantMessages } from "./use-assistant-messages";
 import { AiEmptyState } from "./ai-empty-state";
 import { AiErrorState } from "./ai-error-state";
 import { AiMessageList } from "./ai-message-list";
@@ -52,7 +53,6 @@ import {
   userErrorMessage,
 } from "./ai-turn-reducer";
 import { ConversationRail } from "./conversation-rail";
-import type { AiMessage } from "./ai-types";
 
 export function AiAssistantPage({
   tenantCode,
@@ -131,14 +131,7 @@ export function AiAssistantPage({
     queryFn: ({ pageParam }) => aiApi.listConversations(tenantCode, pageParam),
     getNextPageParam: (last) => last.nextCursor,
   });
-  const messages = useInfiniteQuery({
-    queryKey: aiQueryKeys.messages(tenantCode, conversationId ?? ""),
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      aiApi.listMessages(tenantCode, conversationId!, pageParam),
-    getNextPageParam: (last) => last.nextBefore,
-    enabled: !!conversationId,
-  });
+  const { messages, fullHistory } = useAssistantMessages(tenantCode, conversationId);
 
   function abandonActiveTurn() {
     generationRef.current += 1;
@@ -170,10 +163,6 @@ export function AiAssistantPage({
     };
   }, []);
 
-  const fullHistory = useMemo(() => {
-    const pages = messages.data?.pages ?? [];
-    return [...pages].reverse().flatMap((page) => page.items) as AiMessage[];
-  }, [messages.data]);
   const shown = assistantHistory(fullHistory, retriedRow, state, proposalUpdates).map(item=>{
     const live=liveWriting[item.turnId];
     return item.action?.kind==='writing' && live?.recordId===item.action.recordId && live.objectCode===item.action.objectCode ? {...item,action:live}:item;
@@ -338,6 +327,7 @@ export function AiAssistantPage({
     );
     if (
       row?.proposal ||
+      row?.knowledge ||
       row?.batch ||
       row?.questions?.some((question) => question.state === "OPEN") ||
       row?.action ||
@@ -733,6 +723,32 @@ export function AiAssistantPage({
             {cardError && <p role="alert">{cardError}</p>}
             <AiComposer
               disabled={quotaExhausted}
+              actions={memberId && (
+                <KnowledgeLookup
+                  key={JSON.stringify([tenantCode, memberId, conversationId])}
+                  tenantCode={tenantCode}
+                  memberId={memberId}
+                  conversationId={conversationId}
+                  draft={state.draft}
+                  disabled={
+                    quotaExhausted ||
+                    state.phase === "SENDING" ||
+                    state.phase === "STREAMING" ||
+                    cardBusy ||
+                    confirmProposal.isPending ||
+                    rejectProposal.isPending
+                  }
+                  onComplete={({ conversationId: id }) => {
+                    setRetriedRow(null);
+                    setCardError("");
+                    dispatch({ type: "reset" });
+                    dispatch({ type: "hydrate", conversationId: id });
+                    if (id !== conversationId) selectConversation(id);
+                    void client.invalidateQueries({ queryKey: aiQueryKeys.messages(tenantCode, id) });
+                    void client.invalidateQueries({ queryKey: aiQueryKeys.conversations(tenantCode) });
+                  }}
+                />
+              )}
               value={state.draft}
               phase={state.phase}
               inputRef={composerRef}

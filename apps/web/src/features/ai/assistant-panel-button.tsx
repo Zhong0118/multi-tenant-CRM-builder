@@ -196,6 +196,15 @@ function AvailableAssistantPanel(
             tenantCode={tenantCode}
             objectCode={objectCode}
             recordId={recordId}
+            lookup={
+              props.assistant && memberId
+                ? {
+                    memberId,
+                    conversationId,
+                    select: (id) => writeAssistantSession(activeKey, id),
+                  }
+                : undefined
+            }
           />
         )}
         {!compose && props.assistant && (

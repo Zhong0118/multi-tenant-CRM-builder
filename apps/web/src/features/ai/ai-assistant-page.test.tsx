@@ -74,6 +74,7 @@ beforeEach(() => {
   mocks.getProposal.mockReset();
   mocks.rename.mockReset();
   mocks.remove.mockReset();
+  mocks.streamTurn.mockReset();
   mocks.streamTurn.mockImplementation(async function* () {
     yield {
       event: "conversation.ready",
@@ -104,6 +105,35 @@ function renderPage(client?: QueryClient) {
 }
 
 describe("AiAssistantPage", () => {
+  it("hides previously cited text throughout a failing history recheck", async () => {
+    mocks.conversation = "c1";
+    mocks.listMessages.mockResolvedValueOnce({
+      items: [{
+        id: "m", role: "ASSISTANT", status: "COMPLETED", turnId: "t",
+        conversationId: "c1", createdAt: "2026-12-14", content: "答案在此",
+        toolSummary: [], sourceSummary: [],
+        knowledge: {
+          status: "supported",
+          citations: [{
+            library: "COMPANY", title: "内部制度", versionNumber: 1,
+            filename: "policy.md", text: "已授权片段", hit: { paragraph: 1 },
+          }],
+        },
+      }],
+    });
+    const { client } = renderPage();
+    await screen.findByText("已授权片段");
+    let deny!: () => void;
+    mocks.listMessages.mockImplementationOnce(
+      () => new Promise((_, reject) => { deny = () => reject(new Error("revoked")); }),
+    );
+    const recheck = client.invalidateQueries({ queryKey: ["ai", "northwind", "c1"] });
+    await waitFor(() => expect(screen.queryByText("已授权片段")).toBeNull());
+    await act(async () => { deny(); await recheck; });
+    expect(screen.queryByText(/内部制度/)).toBeNull();
+    expect(screen.queryByText("已授权片段")).toBeNull();
+  });
+
   it("keeps a draft but blocks sending and quick prompts until the company quota recovers", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const caps: Capabilities = { features: ["assistant"], disabled: false, allocation: "shared", restoresAt: "2026-11-30T16:00:00Z", notice: null, percent: null, remainingTokens: null };
