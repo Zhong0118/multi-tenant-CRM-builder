@@ -38,6 +38,9 @@ export function fileColumns(
             · V{item.versionNumber} ·{" "}
             {library ? item.knowledge?.category : statusLabel[item.status]}
           </div>
+          {library && item.knowledge?.indexed === false && (
+            <div className={styles.meta}>正文仅支持原文匹配</div>
+          )}
           {item.excerpt && item.status !== "WITHDRAWN" && (
             <button
               type="button"

@@ -82,21 +82,26 @@ export function VersionKnowledge({
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
   const mutation = useMutation({
-    mutationFn: async (next: string | null) => {
+    mutationFn: async (change: { category: string | null } | "index") => {
+      const path = url + "/versions/" + version.id + "/knowledge";
+      if (change === "index") {
+        await fileRequest(path + "/index", { method: "PUT" });
+        return;
+      }
       await fileRequest(
-        url + "/versions/" + version.id + "/knowledge",
-        next === null
+        path,
+        change.category === null
           ? { method: "DELETE" }
           : {
               method: "PUT",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ category: next }),
+              body: JSON.stringify(change),
             },
       );
     },
-    onSuccess: async (_, next) => {
+    onSuccess: async (_, change) => {
       setEditing(false);
-      await onChange(next === null);
+      await onChange(change !== "index" && change.category === null);
     },
     onError: async (error) => {
       if (fileAccessLost(error)) {
@@ -124,6 +129,16 @@ export function VersionKnowledge({
       )}
       {canManage && (
         <>
+          {category && knowledge.indexed === false && (
+            <Button
+              size="small"
+              disabled={busy}
+              loading={mutation.isPending && mutation.variables === "index"}
+              onClick={() => mutation.mutate("index")}
+            >
+              补建关键词索引
+            </Button>
+          )}
           <Button
             size="small"
             disabled={busy}
@@ -144,7 +159,7 @@ export function VersionKnowledge({
                   : "仅移除你的收藏，原件和访问权限保留。"
               }
               okText="确认移出"
-              onConfirm={() => mutation.mutate(null)}
+              onConfirm={() => mutation.mutate({ category: null })}
             >
               <Button size="small" type="text" disabled={busy}>
                 移出知识库
@@ -157,7 +172,7 @@ export function VersionKnowledge({
               title={action}
               onCancel={() => setEditing(false)}
               okText={category ? "保存分类" : "确认加入"}
-              onOk={() => mutation.mutate(name.trim())}
+              onOk={() => mutation.mutate({ category: name.trim() })}
               confirmLoading={mutation.isPending}
               okButtonProps={{ disabled: busy }}
             >

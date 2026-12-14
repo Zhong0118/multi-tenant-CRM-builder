@@ -223,7 +223,7 @@ function MemberFiles({
               !textEnabled
                 ? "搜索标题或文件名"
                 : library
-                  ? "搜索资料标题或正文条款"
+                  ? "输入关键词或完整编号，如 退款 审批"
                   : "搜索标题、文件名或正文"
             }
             onSearch={(value) => {

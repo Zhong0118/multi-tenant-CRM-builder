@@ -44,6 +44,10 @@ function show(
         versions: [draft, { ...active, knowledge }],
       });
     }
+    if (url.endsWith("/knowledge/index") && init?.method === "PUT") {
+      knowledge.indexed = true;
+      return new Response(null, { status: 204 });
+    }
     if (url.endsWith("/knowledge")) {
       if (revoked) return Response.json({}, { status: 400 });
       if (init?.method === "PUT")
@@ -117,6 +121,24 @@ it("adds and recategorizes only the eligible company version, without editing th
   });
   fireEvent.click(screen.getByRole("button", { name: "保存分类" }));
   await screen.findByText("公司知识库 · 未分类");
+});
+
+it("repairs the selected version without writing a stale category", async () => {
+  const { requests } = show(
+    { library: "COMPANY", category: "流程", canManage: true, indexed: false },
+    "COMPANY",
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "补建关键词索引" }),
+  );
+  await waitFor(() =>
+    expect(requests).toHaveBeenCalledWith(
+      base + "/f/versions/v1/knowledge/index",
+      expect.objectContaining({ method: "PUT" }),
+    ),
+  );
+  await screen.findByText("公司知识库 · 流程");
+  expect(screen.queryByText("补建关键词索引")).toBeNull();
 });
 
 it.each(["text", "download"])(

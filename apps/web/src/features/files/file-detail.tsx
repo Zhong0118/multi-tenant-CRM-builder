@@ -158,7 +158,7 @@ export function FileDrawer({
       readable(v) &&
       v.knowledge && (
         <VersionKnowledge
-          key={v.id}
+          key={"knowledge-" + v.id}
           version={v}
           knowledge={v.knowledge}
           base={base}
