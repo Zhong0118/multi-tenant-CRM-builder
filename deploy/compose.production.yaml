@@ -47,6 +47,7 @@ services:
       MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
       AVATARS_STORAGE_DIR: /var/lib/crm/avatars
       ATTACHMENTS_STORAGE_DIR: /var/lib/crm/attachments
+      FILE_TEXT_ENABLED: ${FILE_TEXT_ENABLED:-true}
     networks:
       edge:
         ipv4_address: 172.30.26.3

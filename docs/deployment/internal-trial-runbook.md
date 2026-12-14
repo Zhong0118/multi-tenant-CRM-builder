@@ -16,6 +16,12 @@ For the proposed Ubuntu 24.04 / 4 CPU / 8 GB target, [Compose](../../deploy/comp
 
 Copy the [environment template](../../.env.internal-trial.example) to ignored `.env.internal-trial`, restrict its permissions to 0600, and replace every placeholder. `WEB_HOST` is a hostname without a scheme. Use one public HTTPS `WEB_ORIGIN`: Caddy routes `/api/v1/*` to API and all other paths to Web, preserving the host-only session cookie for browser requests and SSR. Compose supplies the browser build argument and API public origin from `WEB_ORIGIN`; keep the template's `API_ORIGIN` and `NEXT_PUBLIC_API_ORIGIN` aligned with it. Web SSR uses private `http://api:3001` and forwards incoming cookies. Do not restore split app/API domains without a separately verified session design. Supply unique owner, `crm_app`, and Redis passwords; passwords in connection URLs must be URL-encoded. Runtime URLs use Compose hostnames `postgres` and `redis`, not localhost. Keep `CRM_APP_PASSWORD` consistent with `DATABASE_URL`, and `REDIS_PASSWORD` with `REDIS_URL`. Environment-backed AI uses the existing AI settings. Production requires `SMS_PROVIDER=tencent` plus all `TENCENT_SMS_*` credentials and approved provider identifiers in the template. Compose forwards them only to API; Web and build arguments receive no SMS or AI secrets.
 
+### 文件解析
+
+先应用 `0071_file_text` 迁移，再切换到新镜像。镜像的运行阶段安装了 `poppler-utils`。可在部署目录执行 `docker compose --env-file .env.internal-trial -f deploy/compose.production.yaml exec -T api pdftotext -v` 确认。解析后的正文位于 PostgreSQL，即使原件使用磁盘卷，备份也包含正文，需按原件的保密要求保管。
+
+要暂停此能力，在部署环境设置 `FILE_TEXT_ENABLED=false`，按正常发布流程重建所有 API 容器。已有正文保留，用户只能按原有权限查文件名、标题和下载原件。恢复后可在文件详情逐个解析停用期间上传的文件。无需重传原件或回滚数据库。
+
 ### 平台模型主密钥的首次设置与备份
 
 在服务器部署目录运行以下命令。部署文件按实际环境选择，示例使用 Compose 已读取的 `.env.internal-trial`。命令生成 32 字节随机密钥，以 0600 权限原子更新该文件，不输出密钥。遇到已有的非空配置会停止。多 API 实例从同一份受控配置分发，避免每台机器各自生成。

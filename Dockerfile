@@ -23,6 +23,9 @@ RUN DATABASE_ADMIN_URL=postgresql://build:build@localhost:5432/build \
     && rm -rf apps/web/.next/cache
 
 FROM tooling AS runtime
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends poppler-utils \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV NODE_ENV=production
 ENV COREPACK_ENABLE_NETWORK=0

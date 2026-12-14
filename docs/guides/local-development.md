@@ -4,6 +4,12 @@
 
 使用 Node.js 24、pnpm 11.19.0、PostgreSQL 18 与 Redis 7.4。以下命令从仓库根目录执行。API、Worker 和 Prisma 读取根目录的本地配置。Web 的 `NEXT_PUBLIC_API_ORIGIN`、`API_ORIGIN` 默认均指向 `http://localhost:3001`。更改端口时为 Web 进程单独设置这两项。
 
+## 文件正文
+
+应用迁移 `0071_file_text` 后，API 默认在上传时提取 UTF-8 的 TXT、Markdown 与带文字层的 PDF。PDF 需要 `pdftotext`，macOS 可用 `brew install poppler`，Debian 可用 `apt-get install poppler-utils`。用 `pdftotext -v` 检查 API 进程使用的环境。Docker 运行镜像已声明该依赖。单份正文上限 1 MiB，PDF 另限 200 页。超限、扫描件或解析工具缺失时可下载原件。
+
+文件中心搜索正文词语，点击高亮片段打开对应版本。没有自动回填旧资料，具备管理权限的人可在版本记录里点「解析正文」或「重新解析」。设置 `FILE_TEXT_ENABLED=false` 并重启 API 可保留文件名搜索和原件下载，停用正文提取、检索和阅读。
+
 ## 第一次启动
 
 ```bash
