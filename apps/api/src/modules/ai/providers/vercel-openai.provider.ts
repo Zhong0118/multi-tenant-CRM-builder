@@ -154,6 +154,7 @@ export class VercelOpenAiProvider implements AiProvider {
       name: 'table_blueprint',
       schema: tableModelSchema,
       system: tableSystemPrompt,
+      disableReasoning: true,
     });
   }
 
@@ -232,8 +233,7 @@ export class VercelOpenAiProvider implements AiProvider {
         providerOptions: {
           openai: {
             store: false,
-            // On long shortlists DeepSeek can spend the entire output budget
-            // on reasoning before returning any suggestions. The SDK needs
+            // Reserve the output budget for the structured result. The SDK needs
             // forceReasoning to forward the official endpoint's effort setting.
             ...((config.feature === 'daily_brief' || config.disableReasoning) &&
             this.protocol === 'responses' &&
