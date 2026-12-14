@@ -24,6 +24,10 @@ Copy the [environment template](../../.env.internal-trial.example) to ignored `.
 
 要暂停此能力，在部署环境设置 `FILE_TEXT_ENABLED=false`，按正常发布流程重建所有 API 容器。已有正文和知识库收录保留，知识库暂停访问，用户仍可按原有权限查文件名、标题和下载原件。恢复后可在文件详情逐个解析停用期间上传的文件。无需重传原件或回滚数据库。
 
+### 可选的知识库问答
+
+按正常流程应用 [0075](../../packages/database/prisma/migrations/0075_knowledge_answer_access/migration.sql)，默认不向文字模型发送原文。使用关键词选段时可继续使用原有 PostgreSQL 镜像。核对文字模型的服务地址、处理地域、数据保留政策及 `assistant` 额度后，由租户管理员在[助手内授权](../guides/local-development.md#查知识库并核对回答)。更换分配后需重新授权。需要暂停问答时关闭「管理问答授权」，无需删除原件或回滚数据库。下方的向量检索独立控制。
+
 ### 可选的知识库向量检索
 
 本地、测试和部署 Compose 均默认使用 `postgres:18-alpine`，API 默认 `FILE_VECTOR_ENABLED=false`。需要[向量检索](../adr/0005-knowledge-vector-retrieval.md)时，在目标架构构建[扩展镜像](../../infrastructure/postgres/Dockerfile.pgvector)。它沿用 PostgreSQL 18 Alpine 的入口、权限和数据目录，仅提供 pgvector 1.0.0 文件。离线服务器可在 [Internal Trial Image](../../.github/workflows/internal-trial-image.yml) 手动构建时勾选 `pgvector`，下载并校验镜像包。
