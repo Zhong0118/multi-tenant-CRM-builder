@@ -127,7 +127,7 @@
 
 ## AI 功能明细
 
-[九项真实模型抽查及人工修正](audits/product-renewal/ai-evals.md#1d-九项真实模型抽查) · [工作区操作截图与模拟回答](audits/product-renewal/role-walkthrough.md#九项-ai-在正式工作区的表现)
+[AI、文件与知识库实景图册](screenshots/ai/README.md) · [九项真实模型抽查及人工修正](audits/product-renewal/ai-evals.md#1d-九项真实模型抽查) · [早期工作区操作截图与模拟回答](audits/product-renewal/role-walkthrough.md#九项-ai-在正式工作区的表现)
 
 公司工作区的[套餐目录](../apps/api/src/modules/ai/governance/feature-catalog.ts)包含九项已有业务功能和两项可选知识库功能。平台管理员需另有公司身份才能使用。模型调用受平台开关、配置、公司套餐、公司及个人可用额度约束。写入提议依赖对话助手，向量索引依赖语义检索。员工和公司管理员均以当前身份使用，确认前重新核对权限和版本。公开首页的 AI 体验仅用模拟数据。
 

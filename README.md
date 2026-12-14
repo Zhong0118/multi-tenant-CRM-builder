@@ -33,7 +33,7 @@
 - **跟进和交接**　从[待办](docs/screenshots/follow-ups.png)进入[记录动态](docs/screenshots/record-detail.png)，跟进结果与原记录关联。公海预览限制沟通历史，领取后重新核验。停用成员前可交接负责记录和未完工作。
 - **一张表，多种用法**　[业务表设计器](docs/screenshots/designer.png)管理表单顺序、列表、权限和流程。员工可从[业务列表](docs/screenshots/records.png)搜索、筛选、保存个人视图，在[显示设置](docs/screenshots/record-columns.webp)查找可用列，按授权进行批量操作和导入导出。
 - **文件与知识库**　管理员收录已生效的公司制度。员工可在公司库和[自己的知识库](docs/guides/local-development.md#收录与查找条款)用关键词或合同编号查找条款，点开片段核对版本、章节和 PDF 页码。企业授权后还可[混合检索](docs/guides/local-development.md#可选的语义检索)，用「客户反悔想退钱，这事谁批？」找到退款审批规定。资料管理者选择允许建向量索引的版本。记录附件始终按当前权限读取。
-- **带出处的回答**　公司单独授权文字模型后，员工能在助手和「帮我写」里[选择原文提问](docs/guides/local-development.md#查知识库并核对回答)。回答附可点击的文件版本与位置，条款冲突时并列核对。撤回原件后，重开会话会隐藏失效引用。
+- **带出处的回答**　公司单独授权文字模型后，员工能在助手和「帮我写」里[选择原文提问](docs/guides/local-development.md#查知识库并核对回答)。回答附可点击的文件版本与位置，条款冲突时并列核对。撤回原件后，重开会话会隐藏失效引用。[查看 AI、文件与知识库实景图册](docs/screenshots/ai/README.md)
 - **业务中的 AI**　公司开通并授权后，可在[商机表旁](apps/web/src/features/landing/screens/assistant.webp)描述筛选条件、整理沟通或查询自己的跟进。创建跟进需本人确认。管理员可以从业务描述预览表结构，检查草稿与权限后再发布。
 - **可追查的指标**　[工作台配置](docs/screenshots/builder.png)支持指标、趋势、状态分布、排行和记录列表。[数据分析](docs/screenshots/statistics.png)复用已发布定义和当前权限。只有联动时段的指标支持上期对比。从[数据分析返回工作台](docs/screenshots/analysis-period.webp)会保留所选时段。可逐页核对匹配记录，每页重新检查权限。在同一标签页打开记录后，返回时保留时段和页码。
 
