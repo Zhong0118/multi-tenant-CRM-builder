@@ -471,9 +471,14 @@ export class ConversationRepository {
         chronological.flatMap((row) => {
           const usage = row.providerUsage;
           if (row.role !== 'ASSISTANT' || !isKnowledgeTurn(usage)) return [];
-          const current =
-            authorizationRevisionOf(usage) === authorizationRevision?.revision;
-          return [{ id: row.id, value: current ? usage.knowledge : null }];
+          // Only replay coordinates through live file permissions. The tenant
+          // revision still guards cached CRM content, tools and batch totals.
+          return [
+            {
+              id: row.id,
+              value: row.status === 'COMPLETED' ? usage.knowledge : null,
+            },
+          ];
         }),
       );
       return {

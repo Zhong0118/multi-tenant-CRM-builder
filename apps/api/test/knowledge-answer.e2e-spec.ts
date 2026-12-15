@@ -23,7 +23,7 @@ describe('knowledge answers with live passage authorization', () => {
   const storage = process.env.ATTACHMENTS_STORAGE_DIR;
   const textFlag = process.env.FILE_TEXT_ENABLED;
   const call = (
-    method: 'get' | 'post' | 'put' | 'delete',
+    method: 'get' | 'post' | 'put' | 'patch' | 'delete',
     path: string,
     actor: CriticalActor = f.employee,
   ) =>
@@ -34,7 +34,11 @@ describe('knowledge answers with live passage authorization', () => {
   const base = '/ai/knowledge';
   const authorize = (enabled: boolean, actor = f.admin) =>
     call('put', base, actor).send({ modelKey, enabled });
-  async function collect(text: string, personal = false) {
+  async function collect(
+    text: string,
+    personal = false,
+    filename = 'policy.md',
+  ) {
     const actor = personal ? f.employee : f.admin;
     const upload = call('post', '/files', actor).field(
       'scope',
@@ -42,7 +46,7 @@ describe('knowledge answers with live passage authorization', () => {
     );
     if (!personal) upload.field('status', 'PUBLISHED');
     const file = (
-      await upload.attach('file', Buffer.from(text), 'policy.md').expect(201)
+      await upload.attach('file', Buffer.from(text), filename).expect(201)
     ).body as FileItemDto;
     const url = '/files/' + file.id + '/versions/' + file.versionId;
     await call('put', url + '/knowledge', actor)
@@ -69,17 +73,21 @@ describe('knowledge answers with live passage authorization', () => {
   }
   const answer = (input: unknown, actor = f.employee) =>
     call('post', base + '/answers', actor).send(input as object);
-  const history = async ({ conversationId, turnId }: KnowledgeTurnDto) => {
+  const answers = async (conversationId: string) => {
     const page = (
       await call(
         'get',
         '/ai/conversations/' + conversationId + '/messages',
       ).expect(200)
     ).body as ConversationMessagePage;
-    return page.items.find(
-      (m) => m.role === 'ASSISTANT' && m.turnId === turnId,
+    return new Map(
+      page.items
+        .filter((m) => m.role === 'ASSISTANT')
+        .map((m) => [m.turnId, m]),
     );
   };
+  const history = async ({ conversationId, turnId }: KnowledgeTurnDto) =>
+    (await answers(conversationId)).get(turnId);
   beforeAll(async () => {
     h = await createCriticalHarness();
     f = await provisionCriticalFixture(h);
@@ -106,6 +114,7 @@ describe('knowledge answers with live passage authorization', () => {
     if (!h) return;
     if (f) {
       const db = h.adminDatabase;
+      await db.$executeRaw`DELETE FROM record_attachments WHERE tenant_id=${f.tenantA.id}::uuid`;
       await db.$executeRaw`UPDATE workspace_files SET current_version_id=NULL WHERE tenant_id=${f.tenantA.id}::uuid`;
       await db.$executeRaw`DELETE FROM workspace_file_versions WHERE tenant_id=${f.tenantA.id}::uuid`;
       await db.$executeRaw`DELETE FROM workspace_files WHERE tenant_id=${f.tenantA.id}::uuid`;
@@ -243,6 +252,112 @@ describe('knowledge answers with live passage authorization', () => {
       status: 'unavailable',
       citations: [],
     });
+  });
+
+  it('rechecks each answer independently when a record is transferred and returned', async () => {
+    const path = `/objects/${f.object.code}/records/${f.ownedRecord.id}`;
+    const assign = (ownerMemberId: string, version: number) =>
+      call('patch', path, f.admin).send({ ownerMemberId, version }).expect(200);
+    const note = '验收封签使用蓝色。';
+    const attachment = '验收封签使用绿色。';
+    const policy = '发货须由仓库主管签字。';
+    await collect(policy);
+    await collect(note, true, 'memo.md');
+    const { id } = (
+      await call('post', path + '/attachments')
+        .attach('file', Buffer.from(attachment), 'delivery.md')
+        .expect(201)
+    ).body as { id: string };
+    const url = `/files/${id}/versions/${id}`;
+    await call('put', url + '/knowledge')
+      .send({ category: '交接' })
+      .expect(204);
+    const model = jest
+      .spyOn(FakeAiProvider.prototype, 'generateKnowledge')
+      .mockImplementation(async (input) => {
+        await input.onSend();
+        return input.sentences.length === 2
+          ? { status: 'conflict', evidence: [1, 2] }
+          : { status: 'supported', evidence: [1] };
+      });
+    const ask = async (input: object) =>
+      (await answer(input).expect(200)).body as KnowledgeTurnDto;
+    const company = await ask(await preview('发货'));
+    const input = await preview('验收封签', 'PERSONAL');
+    expect(input.passages).toHaveLength(2);
+    const memo = await ask({
+      ...input,
+      passages: input.passages.filter((p) => p.fileId !== id),
+    });
+    const { conversationId } = memo;
+    const conflict = await ask({ ...input, conversationId });
+    const single = {
+      ...input,
+      conversationId,
+      passages: input.passages.filter((p) => p.fileId === id),
+    };
+    const receipt = await ask(single);
+    model.mockImplementationOnce(async (input) => {
+      await input.onSend();
+      return { status: 'insufficient', evidence: [] };
+    });
+    const insufficient = await ask(single);
+    const supported = (text: string) => ({
+      status: 'supported',
+      citations: [{ text }],
+    });
+    const checkHistory = async (canReplay: boolean) => {
+      const rows = await answers(conversationId);
+      expect(rows.get(memo.turnId)?.knowledge).toMatchObject(supported(note));
+      expect(rows.get(insufficient.turnId)?.knowledge).toEqual({
+        status: 'insufficient',
+        citations: [],
+      });
+      if (canReplay) {
+        expect(rows.get(receipt.turnId)?.knowledge).toMatchObject(
+          supported(attachment),
+        );
+        const pair = rows.get(conflict.turnId)?.knowledge;
+        expect(pair?.status).toBe('conflict');
+        expect(pair?.citations.map((c) => c.text).sort()).toEqual(
+          [note, attachment].sort(),
+        );
+      } else {
+        for (const turn of [receipt, conflict]) {
+          expect(rows.get(turn.turnId)?.knowledge).toEqual({
+            status: 'unavailable',
+            citations: [],
+          });
+        }
+        expect(JSON.stringify([...rows.values()])).not.toContain(attachment);
+      }
+    };
+    await checkHistory(true);
+    const moved = await assign(f.otherEmployee.memberId, f.ownedRecord.version);
+    await call('get', url + '/text?library=PERSONAL').expect(404);
+    await call(
+      'get',
+      '/ai/conversations/' + conversationId + '/messages',
+      f.otherEmployee,
+    ).expect(404);
+    await answer(single).expect(409);
+    await checkHistory(false);
+    expect((await history(company))?.knowledge).toMatchObject(
+      supported(policy),
+    );
+    await assign(
+      f.employee.memberId,
+      (moved.body as { version: number }).version,
+    );
+    await checkHistory(true);
+    // Re-collecting the same bytes creates a new entry, unlike a transfer back.
+    await call('delete', url + '/knowledge').expect(204);
+    await call('put', url + '/knowledge')
+      .send({ category: '交接' })
+      .expect(204);
+    await call('get', url + '/text?library=PERSONAL').expect(200);
+    await checkHistory(false);
+    expect(model).toHaveBeenCalledTimes(5);
   });
 
   it('protects a private collection, invalidates old confirmations and fences an in-flight withdrawal', async () => {
