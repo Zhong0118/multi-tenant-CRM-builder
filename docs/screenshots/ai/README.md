@@ -4,6 +4,8 @@
 
 [角色与权限](../../product.md#ai-功能明细) · [本地操作步骤](../../guides/local-development.md#文件正文) · [历史模型评测](../../audits/product-renewal/ai-evals.md)
 
+[12 月 15 日补充截图](../../audits/product-renewal/ai-acceptance-2026-12-15/README.md)对照同一会话在记录转交、转回和重新收录后的变化，另有混合检索与手机长文档定位。
+
 ## 员工如何核对一笔退款
 
 在「文件与知识库」打开公司制度。左侧点文件，右侧直接核对受理条件、审批人和到账回访要求。点「详情与版本」可查看发布记录或收录资料。
