@@ -93,6 +93,11 @@ function show(
 }
 afterEach(() => vi.unstubAllGlobals());
 
+// Ant renders the button label in a span. Match that text inside a button
+// without computing accessible names for every control in the file table.
+const buttonText = { selector: "button, button *" };
+const tabText = { selector: '[role="tab"]' };
+
 const ready = {
   ...item,
   versionId: "published",
@@ -230,8 +235,8 @@ it("keeps search opt-in and drops semantic results when access is rechecked", as
     },
     client,
   );
-  fireEvent.click(screen.getByRole("tab", { name: "公司知识库" }));
-  fireEvent.click(await screen.findByRole("button", { name: "语义检索" }));
+  fireEvent.click(screen.getByText("公司知识库", tabText));
+  fireEvent.click(await screen.findByText("语义检索", buttonText));
   expect(screen.queryByText("语义检索设置")).toBeNull();
   expect(screen.getByRole("dialog")).toHaveTextContent("演示服务 · 演示模型");
   const paid = () => requests.filter((r) => r.method === "POST");
@@ -240,7 +245,7 @@ it("keeps search opt-in and drops semantic results when access is rechecked", as
   });
   fireEvent.click(screen.getByRole("radio", { name: "仅语义" }));
   expect(paid()).toHaveLength(0);
-  fireEvent.click(screen.getByRole("button", { name: "确认检索" }));
+  fireEvent.click(screen.getByText("确认检索", buttonText));
   await screen.findByText(/终止交易后按原渠道/);
   expect(screen.queryByText("退还款项", { selector: "mark" })).toBeNull();
   expect(JSON.parse(String(paid()[0].body))).toEqual({
@@ -293,20 +298,20 @@ it("confirms hybrid search once and distinguishes the source of each match", asy
     if (url.searchParams.get("library") === "PERSONAL")
       return Response.json({ semantic: model, items: [], total: 0 });
   });
-  fireEvent.click(screen.getByRole("tab", { name: "我的知识库" }));
-  fireEvent.click(await screen.findByRole("button", { name: "语义检索" }));
+  fireEvent.click(screen.getByText("我的知识库", tabText));
+  fireEvent.click(await screen.findByText("语义检索", buttonText));
   expect(screen.getByRole("radio", { name: "混合检索" })).toBeChecked();
   expect(screen.getByRole("dialog")).toHaveTextContent("可能产生费用");
   fireEvent.change(screen.getByLabelText("语义检索内容"), {
     target: { value: "退款流程" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "确认检索" }));
+  fireEvent.click(screen.getByText("确认检索", buttonText));
   await screen.findByText("混合检索 · 退款流程");
   expect(screen.getByText("关键词 + 语义")).toBeVisible();
   expect(screen.getByText("关键词匹配")).toBeVisible();
   expect(screen.getByText("语义相近")).toBeVisible();
   expect(screen.getByText("退款", { selector: "mark" })).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "语义检索" }));
+  fireEvent.click(screen.getByText("语义检索", buttonText));
   expect(screen.getByLabelText("语义检索内容")).toHaveValue("退款流程");
   const paid = requests.filter((r) => r.method === "POST");
   expect(paid).toHaveLength(1);
@@ -373,11 +378,11 @@ it("binds company permission to the displayed model and labels keyword fallback"
         total: 0,
       });
   });
-  fireEvent.click(screen.getByRole("tab", { name: "公司知识库" }));
-  fireEvent.click(await screen.findByRole("button", { name: "语义检索设置" }));
-  expect(screen.queryByRole("button", { name: "语义检索" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "允许使用" }));
-  fireEvent.click(await screen.findByRole("button", { name: "语义检索" }));
+  fireEvent.click(screen.getByText("公司知识库", tabText));
+  fireEvent.click(await screen.findByText("语义检索设置", buttonText));
+  expect(screen.queryByText("语义检索", buttonText)).toBeNull();
+  fireEvent.click(screen.getByText("允许使用", buttonText));
+  fireEvent.click(await screen.findByText("语义检索", buttonText));
   expect(
     JSON.parse(String(requests.find((r) => r.method === "PUT")?.body)),
   ).toEqual({ modelKey: model.modelKey, enabled: true });
@@ -385,11 +390,11 @@ it("binds company permission to the displayed model and labels keyword fallback"
   fireEvent.change(screen.getByLabelText("语义检索内容"), {
     target: { value: "订金" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "确认检索" }));
+  fireEvent.click(screen.getByText("确认检索", buttonText));
   await screen.findByText("额度不足");
   expect(screen.getByText(/已切换到关键词检索/)).toBeVisible();
   expect(screen.getByText(/共有 23 份候选资料/)).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "查看全部关键词结果" }));
+  fireEvent.click(screen.getByText("查看全部关键词结果", buttonText));
   await waitFor(() =>
     expect(requests.at(-1)?.url.searchParams.get("q")).toBe("订金"),
   );
@@ -399,11 +404,13 @@ it("binds company permission to the displayed model and labels keyword fallback"
 it("keeps file search available without offering disabled libraries", async () => {
   show(true, () => Response.json({ items: [], total: 0, textEnabled: false }));
   await screen.findByPlaceholderText("搜索标题或文件名");
-  expect(screen.getByRole("tab", { name: "公司知识库" })).toHaveAttribute(
+  expect(screen.getByText("公司知识库", tabText)).toHaveAttribute(
     "aria-disabled",
     "true",
   );
-  expect(screen.getByRole("button", { name: "上传文件" })).toBeEnabled();
+  expect(
+    screen.getByText("上传文件", buttonText).closest("button"),
+  ).toBeEnabled();
 });
 
 it("scopes searches and downloads to the selected library and clears them when switching", async () => {
@@ -428,11 +435,11 @@ it("scopes searches and downloads to the selected library and clears them when s
     if (url.searchParams.get("library") === "PERSONAL")
       return Response.json({ items: [], categories: [], total: 0 });
   });
-  fireEvent.click(screen.getByRole("tab", { name: "公司知识库" }));
-  await screen.findByRole("button", { name: policy.title });
-  expect(screen.queryByRole("button", { name: "选择公司资料" })).toBeNull();
-  expect(screen.queryByRole("button", { name: /语义检索/ })).toBeNull();
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "知识分类" }));
+  fireEvent.click(screen.getByText("公司知识库", tabText));
+  await screen.findByText(policy.title, buttonText);
+  expect(screen.queryByText("选择公司资料", buttonText)).toBeNull();
+  expect(screen.queryByText(/语义检索/, buttonText)).toBeNull();
+  fireEvent.mouseDown(screen.getByLabelText("知识分类"));
   fireEvent.click(
     await screen.findByText("财务", {
       selector: ".ant-select-item-option-content",
@@ -448,7 +455,7 @@ it("scopes searches and downloads to the selected library and clears them when s
     q: "月末",
     page: "1",
   });
-  fireEvent.click(screen.getByRole("button", { name: /^下\s*载$/ }));
+  fireEvent.click(screen.getByLabelText("下载", { selector: "button" }));
   await screen.findByText("文件原件不存在");
   expect(
     Object.fromEntries(
@@ -459,7 +466,7 @@ it("scopes searches and downloads to the selected library and clears them when s
     library: "COMPANY",
     versionId: "published",
   });
-  fireEvent.click(screen.getByRole("tab", { name: "我的知识库" }));
+  fireEvent.click(screen.getByText("我的知识库", tabText));
   await screen.findByText("我的知识库还没有资料");
   const personal = requests.findLast(({ url }) =>
     url.searchParams.has("library"),
@@ -470,8 +477,8 @@ it("scopes searches and downloads to the selected library and clears them when s
   expect(requests.at(-1)!.url.searchParams.has("category")).toBe(false);
   expect(screen.getByLabelText("搜索知识库")).toHaveValue("");
   expect(screen.queryByText(/报销制度|月末|文件原件不存在/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "从文件中选择" }));
-  await screen.findByRole("button", { name: item.title });
+  fireEvent.click(screen.getByText("从文件中选择", buttonText));
+  await screen.findByText(item.title, buttonText);
   expect(requests.at(-1)!.url.searchParams.has("library")).toBe(false);
 });
 
@@ -504,9 +511,9 @@ it("drops a category once its last visible document is gone and directs administ
     },
     client,
   );
-  fireEvent.click(screen.getByRole("tab", { name: "公司知识库" }));
-  await screen.findByRole("button", { name: "设备规则" });
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "知识分类" }));
+  fireEvent.click(screen.getByText("公司知识库", tabText));
+  await screen.findByText("设备规则", buttonText);
+  fireEvent.mouseDown(screen.getByLabelText("知识分类"));
   fireEvent.click(
     await screen.findByText("设备", {
       selector: ".ant-select-item-option-content",
@@ -515,7 +522,7 @@ it("drops a category once its last visible document is gone and directs administ
   await waitFor(() =>
     expect(requests.at(-1)!.url.searchParams.get("category")).toBe("设备"),
   );
-  await screen.findByRole("button", { name: "设备规则" });
+  await screen.findByText("设备规则", buttonText);
   removed = true;
   await client.invalidateQueries({
     queryKey: ["workspace-files", "demo", "actor", "list"],
@@ -523,8 +530,8 @@ it("drops a category once its last visible document is gone and directs administ
   await screen.findByText("公司知识库还没有生效的资料");
   expect(requests.at(-1)!.url.searchParams.has("category")).toBe(false);
   expect(screen.queryByText("设备规则")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "选择公司资料" }));
-  await screen.findByRole("button", { name: item.title });
+  fireEvent.click(screen.getByText("选择公司资料", buttonText));
+  await screen.findByText(item.title, buttonText);
   expect(requests.at(-1)!.url.searchParams.get("scope")).toBe("COMPANY");
 });
 
@@ -544,7 +551,7 @@ it("evicts knowledge excerpts and categories on a denied refetch without repeate
     },
     client,
   );
-  fireEvent.click(screen.getByRole("tab", { name: "我的知识库" }));
+  fireEvent.click(screen.getByText("我的知识库", tabText));
   await screen.findByText("保密内容");
   denied = true;
   await client.invalidateQueries({
@@ -600,7 +607,7 @@ it("opens only the ranked passage across PDF pages and drops the hit when access
     },
     client,
   );
-  fireEvent.click(screen.getByRole("tab", { name: "公司知识库" }));
+  fireEvent.click(screen.getByText("公司知识库", tabText));
   const input = screen.getByLabelText("搜索知识库");
   fireEvent.change(input, { target: { value: "A+B 退款" } });
   fireEvent.keyDown(input, { key: "Enter", code: "Enter", keyCode: 13 });
@@ -725,11 +732,11 @@ it("keeps withdrawn versions download-only and retries the employee's own failed
       });
     }
   });
-  fireEvent.click(await screen.findByRole("button", { name: item.title }));
+  fireEvent.click(await screen.findByText(item.title, buttonText));
   await screen.findByText(/未检测到文字/);
-  expect(screen.queryByRole("button", { name: /阅读正文/ })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /重新解析/ }));
-  fireEvent.click(await screen.findByRole("button", { name: /阅读正文/ }));
+  expect(screen.queryByText("阅读正文", buttonText)).toBeNull();
+  fireEvent.click(screen.getByText("重新解析", buttonText));
+  fireEvent.click(await screen.findByText("阅读正文", buttonText));
   expect(await screen.findByText("草稿正文")).toBeInTheDocument();
   expect(requests.find((r) => r.method === "POST")?.url.pathname).toBe(
     "/api/v1/workspaces/demo/files/file-1/versions/draft/parse",
@@ -778,20 +785,21 @@ it.each(["list", "drawer", "history"] as const)(
   "shows a failed %s download in place",
   async (source) => {
     const requests = show(false);
-    const title = await screen.findByRole("button", { name: item.title });
+    const title = await screen.findByText(item.title, buttonText);
     if (source !== "list") {
       fireEvent.click(title);
       await screen.findByText("版本记录");
     }
     const view =
       source === "list" ? screen : within(screen.getByRole("dialog"));
-    const name =
+    fireEvent.click(
       source === "list"
-        ? /^下\s*载$/
-        : source === "drawer"
-          ? /下载原件/
-          : /下载此版本/;
-    fireEvent.click(view.getByRole("button", { name }));
+        ? view.getByLabelText("下载", { selector: "button" })
+        : view.getByText(
+            source === "drawer" ? "下载原件" : "下载此版本",
+            buttonText,
+          ),
+    );
     expect(await view.findByText("文件原件不存在")).toBeInTheDocument();
     const downloads = requests.filter((r) =>
       r.url.pathname.endsWith("/download"),
@@ -814,11 +822,9 @@ it.each(["create", "version"] as const)(
   "blocks empty and oversized files before %s upload",
   async (target) => {
     const requests = show(true);
-    const title = await screen.findByRole("button", { name: item.title });
+    const title = await screen.findByText(item.title, buttonText);
     fireEvent.click(
-      target === "create"
-        ? screen.getByRole("button", { name: /上传文件/ })
-        : title,
+      target === "create" ? screen.getByText("上传文件", buttonText) : title,
     );
     if (target === "version") await screen.findByText("版本记录");
     const dialog = await screen.findByRole("dialog");
@@ -835,7 +841,9 @@ it.each(["create", "version"] as const)(
       ).toBeInTheDocument();
       if (target === "create")
         expect(
-          within(dialog).getByRole("button", { name: /^上\s*传$/ }),
+          within(dialog)
+            .getByText(/^上\s*传$/, buttonText)
+            .closest("button")!,
         ).toBeDisabled();
       expect(
         requests.filter((request) => request.method === "POST"),
@@ -847,7 +855,9 @@ it.each(["create", "version"] as const)(
       target: { files: [allowed] },
     });
     if (target === "create") {
-      const submit = within(dialog).getByRole("button", { name: /^上\s*传$/ });
+      const submit = within(dialog)
+        .getByText(/^上\s*传$/, buttonText)
+        .closest("button")!;
       await waitFor(() => expect(submit).toBeEnabled());
       fireEvent.click(submit);
     }
@@ -860,13 +870,13 @@ it.each(["create", "version"] as const)(
 );
 it("filters by category and searches titles or filenames on the server", async () => {
   const requests = show(false);
-  await screen.findByRole("button", { name: item.title });
+  await screen.findByText(item.title, buttonText);
   fireEvent.click(screen.getByText("我的资料"));
   await waitFor(() =>
     expect(requests.at(-1)?.url.searchParams.get("scope")).toBe("PERSONAL"),
   );
   await waitFor(() =>
-    expect(screen.queryByRole("button", { name: item.title })).toBeNull(),
+    expect(screen.queryByText(item.title, buttonText)).toBeNull(),
   );
   const search = screen.getByLabelText("搜索文件");
   fireEvent.change(search, { target: { value: "报价" } });
@@ -879,30 +889,23 @@ it.each([true, false])(
   "offers valid upload scopes and company controls for admin=%s",
   async (admin) => {
     show(admin);
-    await screen.findByRole("button", { name: item.title });
-    fireEvent.click(screen.getByRole("button", { name: /上传文件/ }));
+    await screen.findByText(item.title, buttonText);
+    fireEvent.click(screen.getByText("上传文件", buttonText));
     const modal = within(await screen.findByRole("dialog"));
-    expect(modal.getByRole("radio", { name: "公司资料" })).toBeInTheDocument();
-    expect(modal.getByRole("radio", { name: "我的资料" })).toBeInTheDocument();
-    expect(Boolean(modal.queryByRole("radio", { name: "业务表资料" }))).toBe(
-      admin,
+    const radio = { selector: 'input[type="radio"]' };
+    const company = modal.getByLabelText("公司资料", radio);
+    expect(modal.getByLabelText("我的资料", radio)).toBeInTheDocument();
+    expect(Boolean(modal.queryByLabelText("业务表资料", radio))).toBe(admin);
+    expect(modal.queryByLabelText("记录附件", radio)).toBeNull();
+    fireEvent.click(company);
+    expect(Boolean(modal.queryByLabelText("立即发布", radio))).toBe(admin);
+    fireEvent.click(
+      modal.getByLabelText(/close|关闭/i, { selector: "button" }),
     );
-    expect(modal.queryByRole("radio", { name: "记录附件" })).toBeNull();
-    fireEvent.click(modal.getByRole("radio", { name: "公司资料" }));
-    expect(Boolean(modal.queryByRole("radio", { name: "立即发布" }))).toBe(
-      admin,
-    );
-    fireEvent.click(modal.getByRole("button", { name: /close|关闭/i }));
-    fireEvent.click(screen.getByRole("button", { name: item.title }));
+    fireEvent.click(screen.getByText(item.title, buttonText));
     await screen.findByText("版本记录");
-    expect(Boolean(screen.queryByRole("button", { name: /^发\s*布$/ }))).toBe(
-      admin,
-    );
-    expect(Boolean(screen.queryByRole("button", { name: /^撤\s*回$/ }))).toBe(
-      admin,
-    );
-    expect(Boolean(screen.queryByRole("button", { name: /上传新版本/ }))).toBe(
-      admin,
-    );
+    expect(Boolean(screen.queryByText(/^发\s*布$/, buttonText))).toBe(admin);
+    expect(Boolean(screen.queryByText(/^撤\s*回$/, buttonText))).toBe(admin);
+    expect(Boolean(screen.queryByText("上传新版本", buttonText))).toBe(admin);
   },
 );
