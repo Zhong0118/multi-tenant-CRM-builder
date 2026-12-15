@@ -3,6 +3,7 @@ import type { TenantContext } from '../../../common/tenancy/tenant-context';
 import type {
   AiProvider,
   AiProviderEvent,
+  KnowledgeInput,
   SalesDailyInput,
 } from '../ai-provider';
 import type { FilterProviderInput } from '../filter-generation';
@@ -44,6 +45,15 @@ export class MeteredFakeProvider extends FakeAiProvider {
   ) {
     return this.generate(actor, 'import_assist', input, signal, () =>
       super.generateImportAssist(input, actor, signal),
+    );
+  }
+  override generateKnowledge(input: KnowledgeInput) {
+    return this.generate(
+      input.actor,
+      'assistant',
+      { question: input.question, sentences: input.sentences },
+      input.signal,
+      () => super.generateKnowledge(input),
     );
   }
   override generateSalesDaily(input: SalesDailyInput) {

@@ -6,10 +6,12 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -37,13 +39,23 @@ import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { MAX_WORKSPACE_FILE_BYTES } from '../attachments/attachment-policy';
 import { sendAttachment } from '../attachments/attachment-download';
 import { FilesService, type Upload } from './files.service';
+import { SemanticAccessService } from './semantic-access';
+import { FileSemanticService } from './file-semantic.service';
 import {
   DownloadQueryDto,
   FileDetailDto,
   FileItemDto,
   FileQueryDto,
+  FileTextDto,
+  FileTextQueryDto,
+  FileVersionDto,
   FilesPageDto,
+  FileSemanticAccessDto,
+  FileSemanticModelDto,
+  FileSemanticQueryDto,
+  FileSemanticStatusDto,
   PublishDto,
+  SetKnowledgeDto,
   UploadFileDto,
 } from './files.dto';
 
@@ -77,11 +89,70 @@ const upload = FileInterceptor('file', {
 @UseGuards(SessionAuthGuard, WorkspaceGuard)
 @UseFilters(FilesAccessFilter)
 export class FilesController {
-  constructor(private readonly files: FilesService) {}
+  constructor(
+    private readonly files: FilesService,
+    private readonly semantic: FileSemanticService,
+    private readonly semanticAccess: SemanticAccessService,
+  ) {}
   @Get()
+  @Header('Cache-Control', 'private, no-store')
   @ApiOkResponse({ type: FilesPageDto })
   list(@CurrentTenant() context: TenantContext, @Query() query: FileQueryDto) {
-    return this.files.list(context, query);
+    return this.semantic.list(context, query);
+  }
+  @Put('semantic-access')
+  @HttpCode(204)
+  @ApiNoContentResponse()
+  setSemanticAccess(
+    @CurrentTenant() ctx: TenantContext,
+    @Body() body: FileSemanticAccessDto,
+    @Req() r: FileRequest,
+  ) {
+    return this.semanticAccess.set(ctx, body, meta(r));
+  }
+  @Post('semantic-search')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: FilesPageDto })
+  searchSemantic(
+    @CurrentTenant() ctx: TenantContext,
+    @Body() body: FileSemanticQueryDto,
+  ) {
+    return this.semantic.search(ctx, body);
+  }
+  @Get(':id/versions/:versionId/knowledge/semantic')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: FileSemanticStatusDto })
+  semanticStatus(
+    @CurrentTenant() ctx: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+  ) {
+    return this.semantic.status(ctx, id, versionId);
+  }
+  @Post(':id/versions/:versionId/knowledge/semantic')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: FileSemanticStatusDto })
+  buildSemantic(
+    @CurrentTenant() ctx: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Body() body: FileSemanticModelDto,
+    @Req() r: FileRequest,
+  ) {
+    return this.semantic.build(ctx, id, versionId, body.modelKey, meta(r));
+  }
+  @Delete(':id/versions/:versionId/knowledge/semantic')
+  @HttpCode(204)
+  @ApiNoContentResponse()
+  removeSemantic(
+    @CurrentTenant() ctx: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Req() r: FileRequest,
+  ) {
+    return this.semantic.remove(ctx, id, versionId, meta(r));
   }
   @Post()
   @UseInterceptors(upload)
@@ -109,6 +180,7 @@ export class FilesController {
     return this.files.upload(context, file, meta(r), { create });
   }
   @Get(':id')
+  @Header('Cache-Control', 'private, no-store')
   @ApiOkResponse({ type: FileDetailDto })
   detail(
     @CurrentTenant() context: TenantContext,
@@ -138,6 +210,74 @@ export class FilesController {
     @Req() r: FileRequest,
   ) {
     return this.files.upload(context, file, meta(r), { id });
+  }
+  @Get(':id/versions/:versionId/text')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: FileTextDto })
+  text(
+    @CurrentTenant() context: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Query() query: FileTextQueryDto,
+  ) {
+    return this.files.text(context, id, versionId, query.library);
+  }
+  @Put(':id/versions/:versionId/knowledge')
+  @HttpCode(204)
+  @ApiNoContentResponse()
+  addToLibrary(
+    @CurrentTenant() context: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Body() body: SetKnowledgeDto,
+    @Req() r: FileRequest,
+  ) {
+    return this.files.manageKnowledge(
+      context,
+      id,
+      versionId,
+      { category: body.category },
+      meta(r),
+    );
+  }
+  @Put(':id/versions/:versionId/knowledge/index')
+  @HttpCode(204)
+  @ApiNoContentResponse()
+  indexLibraryVersion(
+    @CurrentTenant() context: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Req() r: FileRequest,
+  ) {
+    return this.files.manageKnowledge(context, id, versionId, 'index', meta(r));
+  }
+  @Delete(':id/versions/:versionId/knowledge')
+  @HttpCode(204)
+  @ApiNoContentResponse()
+  removeFromLibrary(
+    @CurrentTenant() context: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Req() r: FileRequest,
+  ) {
+    return this.files.manageKnowledge(
+      context,
+      id,
+      versionId,
+      { category: null },
+      meta(r),
+    );
+  }
+  @Post(':id/versions/:versionId/parse')
+  @HttpCode(200)
+  @ApiOkResponse({ type: FileVersionDto })
+  parse(
+    @CurrentTenant() context: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Req() r: FileRequest,
+  ) {
+    return this.files.parse(context, id, versionId, meta(r));
   }
   @Post(':id/versions/:versionId/publish')
   @HttpCode(200)
@@ -171,7 +311,12 @@ export class FilesController {
     @Query() query: DownloadQueryDto,
     @Res() res: Response,
   ) {
-    const item = await this.files.download(context, id, query.versionId);
+    const item = await this.files.download(
+      context,
+      id,
+      query.versionId,
+      query.library,
+    );
     sendAttachment(res, item.filename, Buffer.from(item.content!));
   }
   @Delete(':id')

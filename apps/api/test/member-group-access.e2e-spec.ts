@@ -1465,6 +1465,16 @@ describe('GROUP read boundaries over HTTP', () => {
     };
     const service = h.app.get(RecordsService);
     const aggregate = createAggregateRecordsTool(service, context);
+    const groupList = createAggregateRecordsTool(service, context, {
+      objectCode: 'leads',
+      appliedList: {
+        scope: 'group',
+        filterRule: { version: 1, match: 'all', conditions: [] },
+      },
+    });
+    const groupCount = () =>
+      groupList.execute({ objectCode: 'leads', aggregation: 'COUNT' }, 'group');
+    await expect(groupCount()).resolves.toMatchObject({ value: '3' });
     const search = createSearchRecordsTool(service, context);
     const detail = createGetRecordTool(service, context);
     expect(
@@ -1534,6 +1544,14 @@ describe('GROUP read boundaries over HTTP', () => {
     expect((await evaluate()).widgets).toMatchObject([
       { id: 'team-count', state: 'READY', data: { value: 2 } },
     ]);
+    await expect(groupCount()).resolves.toMatchObject({ value: '2' });
+    await h.adminDatabase.memberGroup.update({
+      where: { id: groupId },
+      data: { leaderMemberId: null },
+    });
+    await expect(groupCount()).rejects.toMatchObject({
+      code: 'OBJECT_ACTION_FORBIDDEN',
+    });
   });
 
   it('filters assigned follow-ups and notification counts by live group owners', async () => {

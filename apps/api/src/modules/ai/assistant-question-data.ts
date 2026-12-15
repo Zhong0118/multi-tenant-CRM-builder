@@ -150,6 +150,7 @@ export async function readPage(
   return {
     objectCode: resolved.schema.object.code,
     objectName: resolved.schema.object.name,
+    ...(!target && hint.appliedList ? { appliedList: hint.appliedList } : {}),
     ...(target
       ? { recordId: target.record.id, recordTitle: target.title }
       : {}),

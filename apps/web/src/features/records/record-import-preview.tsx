@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { Alert, Button } from "antd";
+import { useMemo, type ReactNode } from "react";
 
 import {
   selectOptions,
@@ -8,6 +9,7 @@ import type { DynamicFieldMember } from "./dynamic-field";
 import type { ParsedCsv } from "./record-csv";
 import { displayValue } from "./record-display-value";
 import type { PlannedImportRow } from "./record-import-groups";
+import { SKIP } from "./record-import-mapping";
 import styles from "./record-import.module.css";
 
 const CONVERTED = new Set([
@@ -19,6 +21,62 @@ const CONVERTED = new Set([
   "MULTI_SELECT",
   "BOOLEAN",
 ]);
+
+// Skipped columns never reach row validation. Count only cells in the rows
+// that would actually be written, including rows outside the preview.
+export function SkippedColumns({
+  parsed,
+  mapping,
+  readyNumbers,
+}: {
+  parsed: ParsedCsv;
+  mapping: string[];
+  readyNumbers: ReadonlySet<number>;
+}) {
+  const skipped = useMemo(() => {
+    const columns = mapping.flatMap((key, index) =>
+      key === SKIP ? [{ index, count: 0 }] : [],
+    );
+    if (!columns.length) return [];
+    parsed.rows.forEach((row, i) => {
+      if (!readyNumbers.has(parsed.rowNumbers?.[i] ?? i + 2)) return;
+      for (const column of columns) {
+        if (row[column.index]?.trim()) column.count++;
+      }
+    });
+    return columns.filter((column) => column.count);
+  }, [parsed, mapping, readyNumbers]);
+  if (!skipped.length) return null;
+  const total = skipped.reduce((sum, column) => sum + column.count, 0);
+  const labels = skipped
+    .slice(0, 3)
+    .map(
+      ({ index, count }) =>
+        `${parsed.headers[index] || `第 ${index + 1} 列`}（${count} 格）`,
+    );
+  return (
+    <Alert
+      type="warning"
+      showIcon
+      title={`${skipped.length} 列中的 ${total} 个非空单元格不会导入`}
+      description={`${labels.join("、")}${skipped.length > labels.length ? "等" : ""}。确认无需导入这些列后即可继续。`}
+      action={
+        <Button
+          size="small"
+          onClick={() => {
+            const input = document.getElementById(
+              `import-map-${skipped[0].index}`,
+            );
+            input?.scrollIntoView?.({ block: "center" });
+            input?.focus();
+          }}
+        >
+          核对跳过的列
+        </Button>
+      }
+    />
+  );
+}
 
 /**
  * The first rows as they will be stored, with the file's own text under any

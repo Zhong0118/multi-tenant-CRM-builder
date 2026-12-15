@@ -1,3 +1,4 @@
+import { ModelConnectionError } from './model-transport';
 import { estimateRequestInput, outputLimit, ModelMeter } from './model-meter';
 import type { TenantContext } from '../../../common/tenancy/tenant-context';
 import type { AiLedgerService } from './ai-ledger.service';
@@ -146,6 +147,53 @@ it('reserves with the original allocation and price, before sending', async () =
     limited.begin('{"input":"hi"}', new AbortController().signal),
   ).rejects.toMatchObject({ code: 'AI_MODEL_CONTEXT_EXCEEDED' });
   expect(ledger.reserve).toHaveBeenCalledTimes(1);
+});
+
+it('settles blocked endpoints and DNS failures once as unsent', async () => {
+  const { meter, ledger } = fixture();
+  const network = jest.spyOn(globalThis, 'fetch');
+  for (const code of ['NON_PUBLIC_ENDPOINT', 'DNS_FAILED']) {
+    network.mockRejectedValueOnce(
+      new TypeError('fetch failed', { cause: new ModelConnectionError(code) }),
+    );
+  }
+  try {
+    for (const host of ['198.18.0.1', 'blocked.invalid', 'missing.invalid']) {
+      await expect(
+        meter.fetch(`https://${host}/`, { method: 'POST', body: '{}' }),
+      ).rejects.toThrow();
+      await meter.finish('failed');
+    }
+    expect(network).toHaveBeenCalledTimes(2);
+    expect(ledger.settle.mock.calls.map(([, call]) => call.status)).toEqual([
+      'unsent',
+      'unsent',
+      'unsent',
+    ]);
+  } finally {
+    network.mockRestore();
+  }
+});
+
+it('keeps failed accounting for denied redirects and ambiguous network errors', async () => {
+  const { meter, ledger } = fixture();
+  const network = jest
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(null, { status: 307 }))
+    .mockRejectedValueOnce(new TypeError('fetch failed'));
+  try {
+    for (let i = 0; i < 2; i++) {
+      await expect(
+        meter.fetch('https://example.com/', { method: 'POST', body: '{}' }),
+      ).rejects.toThrow();
+    }
+    expect(ledger.settle.mock.calls.map(([, call]) => call.status)).toEqual([
+      'failed',
+      'failed',
+    ]);
+  } finally {
+    network.mockRestore();
+  }
 });
 
 it('releases a failed physical HTTP attempt before the SDK retries', async () => {

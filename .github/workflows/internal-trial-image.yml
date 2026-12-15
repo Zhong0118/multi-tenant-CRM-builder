@@ -7,6 +7,10 @@ on:
         description: HTTPS origin used by the test browser
         required: true
         default: https://localhost:3444
+      pgvector:
+        description: Package the optional pgvector-enabled PostgreSQL 18 image
+        type: boolean
+        default: false
   pull_request:
     branches: [main]
     paths: [.github/workflows/internal-trial-image.yml]
@@ -32,11 +36,18 @@ jobs:
           --label org.opencontainers.image.revision="$RELEASE_ID"
           -t "crm-app:$RELEASE_ID" .
       - name: Package images for a server without Docker Hub access
+        env:
+          WITH_PGVECTOR: ${{ inputs.pgvector || false }}
         run: |
           docker pull postgres:18-alpine
+          database_image=postgres:18-alpine
+          if [[ "$WITH_PGVECTOR" == true ]]; then
+            database_image=crm-postgres:18-alpine-pgvector-1.0.0
+            docker build -t "$database_image" -f infrastructure/postgres/Dockerfile.pgvector infrastructure/postgres
+          fi
           docker pull redis:7.4-alpine
           docker pull caddy:2.10-alpine
-          docker save "crm-app:$RELEASE_ID" postgres:18-alpine redis:7.4-alpine caddy:2.10-alpine | zstd -T0 -3 -o crm-images.tar.zst
+          docker save "crm-app:$RELEASE_ID" "$database_image" redis:7.4-alpine caddy:2.10-alpine | zstd -T0 -3 -o crm-images.tar.zst
           sha256sum crm-images.tar.zst > crm-images.tar.zst.sha256
           printf '%s\n' "$RELEASE_ID" > release-id.txt
       - uses: actions/upload-artifact@v4

@@ -865,7 +865,14 @@ export class AiProposalService {
     );
     if (
       resolved.schema.publication.id !== row.expectedPublicationId ||
-      record.version !== row.expectedVersion
+      (record.version !== row.expectedVersion &&
+        !(await this.operations.siblingWroteVersion(
+          tx,
+          row,
+          candidate.objectCode,
+          record.id,
+          record.version,
+        )))
     )
       throw new ApiException('RECORD_VERSION_CONFLICT', 409);
     const meta = {
@@ -882,7 +889,7 @@ export class AiProposalService {
           context,
           recordId: candidate.recordId,
           input: {
-            version: row.expectedVersion,
+            version: record.version,
             values: candidate.values,
           },
           meta,
@@ -966,6 +973,13 @@ export class AiProposalService {
       }
       throw error;
     }
+    // A note can renew a pool lease and an update can trigger automations.
+    // Read the resulting version while the target is still locked.
+    const after = await tx.record.findUniqueOrThrow({
+      where: { tenantId_id: { tenantId: context.tenantId, id: record.id } },
+      select: { version: true },
+    });
+    result = { ...result, recordVersion: after.version };
     await this.operations.markExecuted(
       tx,
       context,

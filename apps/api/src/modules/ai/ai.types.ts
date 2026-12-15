@@ -23,6 +23,7 @@ export interface ConversationMessageQuery {
 }
 
 export interface BeginTurnInput {
+  knowledgeTurn?: boolean;
   protectedHistory?: boolean;
   conversationId?: string;
   content: string;
@@ -54,6 +55,7 @@ export interface ConversationListPage {
 }
 
 export interface PublicAiMessage {
+  knowledge?: import('./dto/knowledge.dto').KnowledgeResultDto;
   id: string;
   conversationId: string;
   turnId: string;

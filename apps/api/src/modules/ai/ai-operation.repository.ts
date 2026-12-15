@@ -218,6 +218,16 @@ function toView(
           ];
         })
       : [];
+  let result = recordReadable && followUpReadable ? row.resultJson : null;
+  if (
+    result &&
+    typeof result === 'object' &&
+    !Array.isArray(result) &&
+    'recordVersion' in result
+  ) {
+    result = { ...result };
+    delete result.recordVersion;
+  }
   return {
     proposalId: row.id,
     ...(recordReadable &&
@@ -235,7 +245,7 @@ function toView(
     expiresAt: row.expiresAt.toISOString(),
     status: row.status,
     failureCode: row.failureCode,
-    result: recordReadable && followUpReadable ? row.resultJson : null,
+    result,
     auditId: row.auditId,
   };
 }
@@ -552,6 +562,57 @@ export class AiOperationRepository {
         where: { ...ownedWhere(context), turnId, id: { in: ids } },
       }),
     );
+  }
+
+  async siblingWroteVersion(
+    tx: Tx,
+    row: AiOperationRow,
+    objectCode: string,
+    recordId: string,
+    version: number,
+  ): Promise<boolean> {
+    if (
+      row.expectedVersion === null ||
+      version <= row.expectedVersion ||
+      (!row.draftId && (!row.conversationId || !row.turnId))
+    )
+      return false;
+    const siblings = await tx.aiOperation.findMany({
+      where: {
+        tenantId: row.tenantId,
+        requestedByMemberId: row.requestedByMemberId,
+        confirmedByMemberId: row.requestedByMemberId,
+        conversationId: row.conversationId,
+        turnId: row.turnId,
+        draftId: row.draftId,
+        expectedPublicationId: row.expectedPublicationId,
+        expectedVersion: row.expectedVersion,
+        status: 'EXECUTED',
+      },
+      select: { operationType: true, resultJson: true },
+    });
+    let matched = false;
+    for (const { operationType, resultJson: result } of siblings) {
+      if (
+        !result ||
+        typeof result !== 'object' ||
+        Array.isArray(result) ||
+        result.objectCode !== objectCode ||
+        typeof result.recordId !== 'string' ||
+        result.recordId.toLowerCase() !== recordId.toLowerCase()
+      )
+        continue;
+      // Field edits for one record are merged at preview. A second update
+      // could overwrite an earlier reviewed value, even after an intervening note.
+      if (
+        row.operationType === 'UPDATE_RECORD' &&
+        operationType === 'UPDATE_RECORD'
+      )
+        return false;
+      // Older results have no post-command version. Never guess it.
+      if (result.recordVersion === version) matched = true;
+    }
+    return matched;
   }
 
   findFailedInConversation(

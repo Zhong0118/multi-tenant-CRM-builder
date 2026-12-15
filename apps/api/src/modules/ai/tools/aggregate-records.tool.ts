@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import type { AssistantPageHint } from '@crm/contracts';
+import { listScope } from './list-scope';
 import { FILTER_FORMAT } from './search-records.tool';
 
 import type { TenantContext } from '../../../common/tenancy/tenant-context';
@@ -23,6 +25,7 @@ export const aggregateRecordsInput = z
 export function createAggregateRecordsTool(
   records: RecordsService,
   context: TenantContext,
+  page?: AssistantPageHint,
 ): AiProviderTool {
   return {
     name: 'aggregate_records',
@@ -32,8 +35,9 @@ export function createAggregateRecordsTool(
     inputSchema: aggregateRecordsInput,
     async execute(input) {
       const parsed = aggregateRecordsInput.parse(input);
+      const within = listScope(page, parsed);
       return records.aggregate(context, parsed.objectCode, {
-        ...(parsed.viewId ? { viewId: parsed.viewId } : {}),
+        ...(within && { within }),
         filters: parsed.filters,
         aggregation: parsed.aggregation,
         valueFieldKey: parsed.valueFieldKey,

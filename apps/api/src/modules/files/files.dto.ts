@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsIn,
   IsInt,
   IsISO8601,
@@ -9,12 +10,15 @@ import {
   IsUUID,
   Max,
   MaxLength,
+  Matches,
   Min,
   MinLength,
 } from 'class-validator';
 
 export const scopes = ['COMPANY', 'OBJECT', 'PERSONAL', 'RECORD'] as const;
 export type Scope = (typeof scopes)[number];
+const libraries = ['COMPANY', 'PERSONAL'] as const;
+export type Library = (typeof libraries)[number];
 const statuses = ['DRAFT', 'PUBLISHED', 'WITHDRAWN'] as const;
 const parseStatuses = [
   'PENDING',
@@ -23,7 +27,18 @@ const parseStatuses = [
   'READY',
   'FAILED',
 ] as const;
-export class FileQueryDto {
+export class FileTextQueryDto {
+  @ApiPropertyOptional({ enum: libraries })
+  @IsOptional()
+  @IsIn(libraries)
+  library?: Library;
+}
+export class FileQueryDto extends FileTextQueryDto {
+  @ApiPropertyOptional({ maxLength: 40 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  category?: string;
   @ApiPropertyOptional({ enum: ['ALL', ...scopes], default: 'ALL' })
   @IsOptional()
   @IsIn(['ALL', ...scopes])
@@ -52,7 +67,7 @@ export class FileQueryDto {
   @Max(100)
   limit = 20;
 }
-export class DownloadQueryDto {
+export class DownloadQueryDto extends FileTextQueryDto {
   @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional()
   @IsUUID()
@@ -88,6 +103,20 @@ export class PublishDto {
   @IsISO8601({ strict: true })
   effectiveUntil?: string;
 }
+export class SetKnowledgeDto {
+  @ApiProperty({ maxLength: 40 })
+  @IsString()
+  @MaxLength(40)
+  @Matches(/^[^\p{Cc}]*$/u)
+  category!: string;
+}
+export class FileKnowledgeDto {
+  @ApiProperty({ enum: libraries }) library!: Library;
+  @ApiProperty({ type: String, nullable: true }) category!: string | null;
+  @ApiPropertyOptional({ description: '已收录版本是否支持分词检索和原文定位' })
+  indexed?: boolean;
+  @ApiProperty() canManage!: boolean;
+}
 export class FileVersionDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() filename!: string;
@@ -96,12 +125,30 @@ export class FileVersionDto {
   @ApiProperty({ enum: statuses }) status!: (typeof statuses)[number];
   @ApiProperty({ enum: parseStatuses })
   parseStatus!: (typeof parseStatuses)[number];
+  @ApiProperty({ type: String, nullable: true }) parseError!: string | null;
+  @ApiPropertyOptional({ type: FileKnowledgeDto, nullable: true })
+  knowledge?: FileKnowledgeDto | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   effectiveFrom!: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   effectiveUntil!: string | null;
 }
+export class FileSearchHitDto {
+  @ApiProperty({ description: '原文起始位置，按 Unicode 码点从 0 计数' })
+  start!: number;
+  @ApiProperty({ description: '原文结束位置，不含该码点' }) end!: number;
+  @ApiProperty({ minimum: 1 }) page!: number;
+  @ApiProperty({ minimum: 1 }) paragraph!: number;
+  @ApiProperty({ type: String, nullable: true }) heading!: string | null;
+  @ApiProperty({ type: [String] }) terms!: string[];
+}
 export class FileItemDto extends FileVersionDto {
+  @ApiPropertyOptional({ enum: ['keyword', 'semantic', 'both'] })
+  matchSource?: 'keyword' | 'semantic' | 'both';
+  @ApiPropertyOptional({ type: FileSearchHitDto, nullable: true })
+  searchHit?: FileSearchHitDto | null;
+  @ApiProperty({ format: 'uuid' }) versionId!: string;
+  @ApiProperty({ type: String, nullable: true }) excerpt!: string | null;
   @ApiProperty({ enum: scopes }) scope!: Scope;
   @ApiProperty() title!: string;
   @ApiProperty({ type: String, nullable: true }) objectCode!: string | null;
@@ -112,10 +159,60 @@ export class FileItemDto extends FileVersionDto {
   @ApiProperty() canManage!: boolean;
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }
+export class FileTextDto {
+  @ApiProperty({ description: '纯文本，PDF 页间以换页符分隔' })
+  text!: string;
+}
 export class FileDetailDto extends FileItemDto {
   @ApiProperty({ type: [FileVersionDto] }) versions!: FileVersionDto[];
 }
+export class FileSemanticModelDto {
+  @ApiProperty()
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/)
+  modelKey!: string;
+}
+export class FileSemanticAccessDto extends FileSemanticModelDto {
+  @ApiProperty() @IsBoolean() enabled!: boolean;
+}
+export class FileSemanticConfigDto extends FileSemanticAccessDto {
+  @ApiProperty() model!: string;
+  @ApiProperty() provider!: string;
+  @ApiProperty() canIndex!: boolean;
+}
+export class FileSemanticStatusDto {
+  @ApiPropertyOptional({ type: FileSemanticConfigDto })
+  config?: FileSemanticConfigDto;
+  @ApiProperty() total!: number;
+  @ApiProperty() completed!: number;
+  @ApiProperty() hasVectors!: boolean;
+  @ApiProperty() busy!: boolean;
+}
+export class FileSemanticQueryDto extends FileSemanticModelDto {
+  @ApiPropertyOptional({ enum: ['semantic', 'hybrid'] })
+  @IsOptional()
+  @IsIn(['semantic', 'hybrid'])
+  mode?: 'semantic' | 'hybrid';
+  @ApiProperty({ enum: libraries }) @IsIn(libraries) library!: Library;
+  @ApiPropertyOptional({ maxLength: 40 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  category?: string;
+  @ApiProperty({ maxLength: 180 })
+  @IsString()
+  @MaxLength(180)
+  @Matches(/\S/u)
+  q!: string;
+}
 export class FilesPageDto {
+  @ApiPropertyOptional({ type: FileSemanticConfigDto })
+  semantic?: FileSemanticConfigDto;
+  @ApiPropertyOptional({ enum: ['semantic', 'hybrid', 'keyword'] })
+  semanticMode?: 'semantic' | 'hybrid' | 'keyword';
+  @ApiPropertyOptional() semanticReason?: string;
+  @ApiProperty() textEnabled!: boolean;
+  @ApiPropertyOptional({ type: [String] }) categories?: string[];
   @ApiProperty({ type: [FileItemDto] }) items!: FileItemDto[];
   @ApiProperty() total!: number;
   @ApiProperty() page!: number;

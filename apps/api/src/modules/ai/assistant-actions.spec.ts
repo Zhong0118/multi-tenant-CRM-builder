@@ -3,6 +3,7 @@ import { createSearchRecordsTool } from './tools/search-records.tool';
 import { AssistantActionsService } from './assistant-actions';
 
 describe('assistant action routing', () => {
+  const signal = new AbortController().signal;
   const actor = { tenantId: 't', memberId: 'm' } as never;
   const drafts = { create: jest.fn().mockResolvedValue({ id: 'draft' }) };
   const filters = {
@@ -19,6 +20,7 @@ describe('assistant action routing', () => {
       'turn',
       '预算还没批',
       undefined,
+      signal,
     );
     expect(tools.map((t) => t.name)).toEqual(['draft_communication']);
     await expect(
@@ -29,10 +31,16 @@ describe('assistant action routing', () => {
       kind: 'communication',
       draftId: 'draft',
     });
-    expect(drafts.create).toHaveBeenCalledWith(actor, 'customers', 'r', {
-      requestId: 'turn',
-      text: '预算还没批',
-    });
+    expect(drafts.create).toHaveBeenCalledWith(
+      actor,
+      'customers',
+      'r',
+      {
+        requestId: 'turn',
+        text: '预算还没批',
+      },
+      signal,
+    );
   });
   it('offers neutral routing instructions and forwards the original request on a custom table', async () => {
     const request = '找金额超过 10 万的商机';
@@ -42,6 +50,7 @@ describe('assistant action routing', () => {
       'turn',
       request,
       undefined,
+      signal,
     );
     const search = createSearchRecordsTool({} as never, actor);
     for (const instructions of [
@@ -59,6 +68,7 @@ describe('assistant action routing', () => {
       actor,
       'opportunities',
       expect.objectContaining({ text: request }),
+      signal,
     );
   });
   it('gives list filters the current draft, without changing it', async () => {
@@ -69,6 +79,7 @@ describe('assistant action routing', () => {
       'turn',
       '找客户',
       { ...currentRule, conditions: [] },
+      signal,
     );
     expect(tools.map((t) => t.name)).toEqual(['preview_filter']);
     expect(await tools[0].execute({ text: '找客户' }, 'call')).toMatchObject({

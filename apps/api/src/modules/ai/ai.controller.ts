@@ -47,7 +47,12 @@ import {
   AiMessagePageDto,
   RenameAiConversationDto,
 } from './dto/ai-conversation.dto';
-import { assistantTurnOpenApi, parseAssistantTurn } from './dto/ai-turn.dto';
+import {
+  assistantTurnOpenApi,
+  parseAssistantTurn,
+  parseAssistantRetry,
+  retryOpenApi,
+} from './dto/ai-turn.dto';
 import { AssistantQuestionsService } from './assistant-questions.service';
 
 @Controller('workspaces/:tenantCode/ai')
@@ -73,6 +78,7 @@ export class AiController {
   }
 
   @Get('conversations/:id/messages')
+  @Header('Cache-Control', 'no-store')
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiOkResponse({ type: AiMessagePageDto })
   listMessages(
@@ -142,6 +148,13 @@ export class AiController {
   }
 
   @Post('turns/:turnId/retry')
+  @ApiBody({
+    required: false,
+    schema: retryOpenApi as Extract<
+      Parameters<typeof ApiBody>[0],
+      { schema: unknown }
+    >['schema'],
+  })
   @HttpCode(200)
   @ApiProduces('text/event-stream')
   @ApiParam({ name: 'turnId', format: 'uuid' })
@@ -151,6 +164,7 @@ export class AiController {
     @Param('turnId', ParseUUIDPipe) turnId: string,
     @Req() request: Request,
     @Res() response: Response,
+    @Body() dto?: unknown,
   ) {
     void request;
     const abort = this.bindAbort(response);
@@ -158,6 +172,7 @@ export class AiController {
       context,
       turnId,
       abort.signal,
+      parseAssistantRetry(dto),
     );
     await this.writeSse(response, events);
   }

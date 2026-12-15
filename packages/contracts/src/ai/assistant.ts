@@ -1,11 +1,16 @@
 import type { WritingDraft, WritingOptions } from "./sales-drafts.js";
 import type { FilterPreview, FilterRule } from "../records/index.js";
 import type { AiProposalView } from "./stream.js";
+import type { components } from "../generated/openapi.js";
 
 export interface AssistantPageHint {
   objectCode: string;
   recordId?: string;
   viewId?: string;
+  /** Only for a customized list. A saved view alone is resolved by the server. */
+  appliedList?: components["schemas"]["RecordViewQueryOptionsDto"] & {
+    filterRule: FilterRule;
+  };
 }
 export type AssistantQuestionStatus =
   "OPEN" | "ANSWERED" | "CANCELLED" | "SUPERSEDED" | "EXPIRED";

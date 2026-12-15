@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ConfigProvider } from "antd";
 import {
   fireEvent,
   render,
@@ -102,7 +103,9 @@ function show(
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <PlatformModelSettings />
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <PlatformModelSettings />
+      </ConfigProvider>
     </QueryClientProvider>,
   );
   return send;
@@ -305,6 +308,7 @@ describe("平台模型设置", () => {
     const reindex = await modal.findByRole("checkbox", {
       name: /已有资料需要重新建立索引/,
     });
+    expect(modal.getByText(/知识库仅支持 1024 维向量/)).toBeVisible();
     const confirm = modal.getByRole("button", { name: "确认更换" });
     expect(confirm).toBeDisabled();
     fireEvent.click(reindex);

@@ -29,8 +29,9 @@ it("requires an explicit click, displays the impact on required cells and undoes
     );
   }
   render(<Panel />);
+  expect(screen.getByText("56 个待对照，涉及 56 行")).toBeInTheDocument();
   fireEvent.click(screen.getByText("取值对照 · 57 个不同值"));
-  expect(await screen.findByText(/涉及 56 行/)).toHaveTextContent("必填");
+  expect(await screen.findByText(/此字段必填/)).toHaveTextContent("涉及 56 行");
   fireEvent.click(
     screen.getByRole("button", { name: "其余 56 个值都不对应（这些格留空）" }),
   );

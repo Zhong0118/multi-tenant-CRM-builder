@@ -244,9 +244,18 @@ describe("RecordImportDrawer", () => {
     expect(call.mock.calls[0][2]).not.toHaveProperty("candidates");
     await screen.findByText("1 行 · 2 列");
     expect(screen.getByRole("button", { name: "检查数据" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "检查数据" }));
+    const checked = await screen.findByLabelText("检查结果");
+    expect(checked).toHaveTextContent("1 列中的 1 个非空单元格不会导入");
+    expect(checked).toHaveTextContent("客户状态");
+    fireEvent.click(
+      within(checked).getByRole("button", { name: "核对跳过的列" }),
+    );
+    expect(screen.getByLabelText("映射 客户状态")).toHaveFocus();
     fireEvent.click(screen.getByRole("button", { name: /采\s*用/ }));
     fireEvent.click(screen.getByRole("button", { name: "检查数据" }));
     await screen.findByRole("button", { name: "确认导入 1 行" });
+    expect(screen.queryByText(/非空单元格不会导入/)).not.toBeInTheDocument();
     expect(api.importRows).toHaveBeenCalledWith(
       "northwind",
       "customers",

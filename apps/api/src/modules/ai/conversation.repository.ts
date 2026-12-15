@@ -6,6 +6,7 @@ import type { Prisma } from '@crm/database';
 import { ApiException } from '../../common/errors/api.exception';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { DatabaseContextRunner } from '../../infrastructure/database/context-runner';
+import { knowledgeHistory, knowledgeLabels } from './knowledge-evidence';
 import {
   AiOperationRepository,
   groupProposalBatches,
@@ -464,9 +465,31 @@ export class ConversationRepository {
         ),
       );
       const batches = groupProposalBatches(operations);
+      const knowledge = await knowledgeHistory(
+        tx,
+        context,
+        chronological.flatMap((row) => {
+          const usage = row.providerUsage;
+          if (row.role !== 'ASSISTANT' || !isKnowledgeTurn(usage)) return [];
+          // Only replay coordinates through live file permissions. The tenant
+          // revision still guards cached CRM content, tools and batch totals.
+          return [
+            {
+              id: row.id,
+              value: row.status === 'COMPLETED' ? usage.knowledge : null,
+            },
+          ];
+        }),
+      );
       return {
         items: chronological.map((row) => {
           const message = toPublicMessage(row, authorizationRevision);
+          const result = knowledge.get(row.id);
+          if (result) {
+            message.knowledge = result;
+            if (row.status === 'COMPLETED')
+              message.content = knowledgeLabels[result.status];
+          }
           const batch =
             row.role === 'ASSISTANT' ? batches.get(row.turnId) : undefined;
           if (!batch) return message;
@@ -580,6 +603,9 @@ export class ConversationRepository {
           role: 'USER',
           status: 'COMPLETED',
           content: input.content,
+          ...(input.knowledgeTurn
+            ? { providerUsage: { knowledgeTurn: true } }
+            : {}),
           completedAt: now,
         },
       });
@@ -595,7 +621,7 @@ export class ConversationRepository {
           sourceSummary: emptyJsonArray(),
           providerUsage: withProviderAttempts(
             usageWithAuthorization(
-              {},
+              input.knowledgeTurn ? { knowledgeTurn: true } : {},
               (
                 await currentAuthorizationState(
                   tx,
@@ -638,6 +664,8 @@ export class ConversationRepository {
       if (!assistant) {
         throw new ApiException('AI_TURN_NOT_FOUND', 404);
       }
+      if (isKnowledgeTurn(assistant.providerUsage))
+        throw new ApiException('AI_TURN_NOT_RETRYABLE', 409);
       const partialFailure =
         assistant.status === 'COMPLETED' &&
         Array.isArray(assistant.toolSummary) &&
@@ -819,9 +847,20 @@ export class ConversationRepository {
           (row) => authorizationRevisionOf(row.providerUsage) !== undefined,
         ),
       );
-      return [...rows].reverse().map((row) => toPublicMessage(row, revision));
+      // Knowledge consent covers only the confirmed question and passages.
+      // Ordinary tool-enabled turns never inherit either side of this exchange.
+      return [...rows]
+        .reverse()
+        .filter((row) => !isKnowledgeTurn(row.providerUsage))
+        .map((row) => toPublicMessage(row, revision));
     });
   }
+}
+
+function isKnowledgeTurn(
+  value: unknown,
+): value is { knowledgeTurn: true; knowledge?: unknown } {
+  return isPlainObject(value) && value.knowledgeTurn === true;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

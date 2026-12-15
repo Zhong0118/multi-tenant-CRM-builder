@@ -74,6 +74,7 @@ beforeEach(() => {
   mocks.getProposal.mockReset();
   mocks.rename.mockReset();
   mocks.remove.mockReset();
+  mocks.streamTurn.mockReset();
   mocks.streamTurn.mockImplementation(async function* () {
     yield {
       event: "conversation.ready",
@@ -104,6 +105,35 @@ function renderPage(client?: QueryClient) {
 }
 
 describe("AiAssistantPage", () => {
+  it("hides previously cited text throughout a failing history recheck", async () => {
+    mocks.conversation = "c1";
+    mocks.listMessages.mockResolvedValueOnce({
+      items: [{
+        id: "m", role: "ASSISTANT", status: "COMPLETED", turnId: "t",
+        conversationId: "c1", createdAt: "2026-12-14", content: "答案在此",
+        toolSummary: [], sourceSummary: [],
+        knowledge: {
+          status: "supported",
+          citations: [{
+            library: "COMPANY", title: "内部制度", versionNumber: 1,
+            filename: "policy.md", text: "已授权片段", hit: { paragraph: 1 },
+          }],
+        },
+      }],
+    });
+    const { client } = renderPage();
+    await screen.findByText("已授权片段");
+    let deny!: () => void;
+    mocks.listMessages.mockImplementationOnce(
+      () => new Promise((_, reject) => { deny = () => reject(new Error("revoked")); }),
+    );
+    const recheck = client.invalidateQueries({ queryKey: ["ai", "northwind", "c1"] });
+    await waitFor(() => expect(screen.queryByText("已授权片段")).toBeNull());
+    await act(async () => { deny(); await recheck; });
+    expect(screen.queryByText(/内部制度/)).toBeNull();
+    expect(screen.queryByText("已授权片段")).toBeNull();
+  });
+
   it("keeps a draft but blocks sending and quick prompts until the company quota recovers", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const caps: Capabilities = { features: ["assistant"], disabled: false, allocation: "shared", restoresAt: "2026-11-30T16:00:00Z", notice: null, percent: null, remainingTokens: null };
@@ -1670,6 +1700,49 @@ it("previews clarification choices without applying a list filter", async () => 
   fireEvent.click(await screen.findByRole("button", { name: "我负责的" }));
   expect(mocks.replace).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "在表格中应用" })).toBeEnabled();
+});
+
+it("shows the list count locally and keeps an unsaved filter separate from the applied query", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const hint = {
+    objectCode: "customers",
+    appliedList: {
+      search: "续约",
+      scope: "mine" as const,
+      filterRule: { version: 1 as const, match: "all" as const, conditions: [] },
+    },
+  };
+  const filterDraft = {
+    version: 1 as const,
+    match: "any" as const,
+    conditions: [{ fieldKey: "name", operator: "contains" as const, value: "待确认" }],
+  };
+  const select = vi.fn();
+  render(
+    <QueryClientProvider client={client}>
+      <AiAssistantPage
+        tenantCode="northwind"
+        memberId="sales"
+        businessObjects={[]}
+        panel={{
+          page: { hint, label: "客户 · 我的记录", filterDraft },
+          listTotal: 0,
+          select,
+          close: vi.fn(),
+        }}
+      />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByText("客户 · 我的记录 · 0 条")).toBeVisible();
+  expect(mocks.streamTurn).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "统计金额" } });
+  fireEvent.click(screen.getByRole("button", { name: "发送" }));
+  expect(mocks.streamTurn).toHaveBeenCalledWith(
+    "northwind",
+    { conversationId: undefined, content: "统计金额", context: hint, filterDraft },
+    expect.any(AbortSignal),
+  );
+  await waitFor(() => expect(select).toHaveBeenCalledWith("c1"));
 });
 
 it("removes both the current record and its prompt shortcuts before the next send", async () => {

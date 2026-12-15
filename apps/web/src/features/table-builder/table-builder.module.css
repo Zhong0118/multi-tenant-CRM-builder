@@ -424,13 +424,39 @@ details.section ul {
   font-size: 12px;
 }
 
-/* Employee access per table: the choice, the recommendation, then what
-   changes, quietly. */
+/* Show the affected tables and the exact scope before a batch choice. */
+.accessSummary,
+.accessLink,
+.batch {
+  font-size: 13px;
+  line-height: 20px;
+}
+.section:has(.presetsTitle) {
+  scroll-margin-top: calc(var(--header-height) + 12px);
+}
+.accessLink {
+  color: var(--color-warning);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.batch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--bg-surface-subtle);
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
+}
 .preset {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   padding-top: 12px;
   border-top: 1px solid var(--border-hairline);
+  overflow-wrap: anywhere;
 }
 .preset select {
   max-width: 420px;

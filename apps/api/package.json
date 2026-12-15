@@ -15,6 +15,7 @@
     "start:prod": "node dist/main",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\"",
     "eval:import-assist": "node test/evals/import-assist/run.cjs",
+    "eval:knowledge": "ts-node --transpile-only test/evals/knowledge/run.ts",
     "eval:sales-daily": "ts-node --transpile-only test/evals/sales-daily/run.ts",
     "eval:table-builder": "ts-node --transpile-only test/evals/table-builder/run.ts",
     "eval:table-builder:test": "node --require ts-node/register/transpile-only --test test/evals/table-builder/*.test.ts",

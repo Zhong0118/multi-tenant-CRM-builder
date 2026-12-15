@@ -47,6 +47,8 @@ services:
       MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
       AVATARS_STORAGE_DIR: /var/lib/crm/avatars
       ATTACHMENTS_STORAGE_DIR: /var/lib/crm/attachments
+      FILE_TEXT_ENABLED: ${FILE_TEXT_ENABLED:-true}
+      FILE_VECTOR_ENABLED: ${FILE_VECTOR_ENABLED:-false}
     networks:
       edge:
         ipv4_address: 172.30.26.3
@@ -82,7 +84,7 @@ services:
       postgres: { condition: service_healthy }
     restart: "no"
   provision:
-    image: postgres:18-alpine
+    image: ${CRM_POSTGRES_IMAGE:-postgres:18-alpine}
     profiles: [maintenance]
     entrypoint: ["sh", "/provision/provision-runtime-role.sh"]
     environment:
@@ -99,7 +101,7 @@ services:
       postgres: { condition: service_healthy }
     restart: "no"
   postgres:
-    image: postgres:18-alpine
+    image: ${CRM_POSTGRES_IMAGE:-postgres:18-alpine}
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}

@@ -705,7 +705,22 @@ export function RecordList({
           description={schema.object.description}
           extra={
             <>
-              <ListAssistantButton key={recordQuerySearch(route, queryDefaults)} tenantCode={tenantCode} memberId={currentMemberId} objectCode={objectCode} objectName={schema.object.name} view={activeView} ready={viewReady} filter={filterProps} />
+              <ListAssistantButton
+                key={recordQuerySearch(route, queryDefaults)}
+                tenantCode={tenantCode}
+                memberId={currentMemberId}
+                objectCode={objectCode}
+                objectName={schema.object.name}
+                view={activeView}
+                ready={viewReady && records.isSuccess}
+                listTotal={page.total}
+                appliedList={
+                  cleanView
+                    ? undefined
+                    : { ...draft.queryOptions, filterRule: activeRule }
+                }
+                filter={filterProps}
+              />
               {overflowItems.length > 0 && (
                 <Dropdown
                   trigger={["click"]}

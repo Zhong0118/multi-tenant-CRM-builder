@@ -584,6 +584,158 @@ describe('isolated AI proposal atomic confirmation', () => {
     ).toBe(0);
   });
 
+  it('applies mixed selections to the same record across overlapping retries and detects later external edits', async () => {
+    const turnId = await turn();
+    const target = { objectCode: 'leads', recordId: fixture.ownedRecord.id };
+    const note = {
+      ...target,
+      operationType: 'ADD_ACTIVITY_NOTE',
+      content: '客户回电',
+    };
+    const otherTurn = await service.preview(
+      context,
+      await turn(),
+      note,
+      'write',
+    );
+    const batch = await service.completeWithBatch(
+      context,
+      turnId,
+      [
+        {
+          ...target,
+          operationType: 'UPDATE_RECORD',
+          values: { name: '新名称' },
+        },
+        {
+          ...target,
+          operationType: 'CREATE_FOLLOW_UP',
+          title: '联系客户',
+          dueAt: '2027-01-06T01:00:00Z',
+        },
+        note,
+        { ...note, content: '后续备注' },
+        // Even a legacy batch with two edits must not overwrite reviewed values.
+        {
+          ...target,
+          operationType: 'UPDATE_RECORD',
+          values: { name: '旧预览' },
+        },
+      ],
+      'write',
+      { status: 'COMPLETED', content: '' },
+      async () => {},
+    );
+    const [update, followUp, firstNote, lastNote, staleUpdate] =
+      batch.items.map(({ proposalId }) => ({
+        proposalId,
+        idempotencyKey: randomUUID(),
+      }));
+    const confirm = (items: (typeof update)[]) =>
+      service.confirmBatch(context, turnId, items, meta);
+    expect((await confirm([update])).items[0].status).toBe('EXECUTED');
+    const [left, right] = await Promise.all([
+      confirm([update, followUp, firstNote]),
+      confirm([firstNote, followUp]),
+    ]);
+    expect(left.items.map((item) => item.status)).toEqual([
+      'EXECUTED',
+      'EXECUTED',
+      'EXECUTED',
+    ]);
+    expect(right.items.map((item) => item.status)).toEqual([
+      'EXECUTED',
+      'EXECUTED',
+    ]);
+    expect((await confirm([staleUpdate])).items[0].status).toBe('CONFLICTED');
+    const writes = await harness.adminDatabase.aiOperation.findMany({
+      where: { tenantId: context.tenantId, turnId, status: 'EXECUTED' },
+      select: { auditId: true },
+    });
+    expect(writes).toHaveLength(3);
+    expect(
+      new Set(writes.map(({ auditId }) => auditId).filter(Boolean)).size,
+    ).toBe(3);
+    expect(
+      (await service.confirm(context, otherTurn.proposalId, randomUUID(), meta))
+        .status,
+    ).toBe('CONFLICTED');
+    await harness.adminDatabase.record.update({
+      where: { id: target.recordId },
+      data: { version: { increment: 1 } },
+    });
+    expect((await confirm([lastNote])).items[0].status).toBe('CONFLICTED');
+    expect(
+      await harness.adminDatabase.recordFollowUp.count({
+        where: { recordId: target.recordId },
+      }),
+    ).toBe(1);
+    expect(
+      await harness.adminDatabase.recordActivity.count({
+        where: { recordId: target.recordId },
+      }),
+    ).toBe(1);
+    expect(
+      await harness.adminDatabase.record.findUniqueOrThrow({
+        where: { id: target.recordId },
+      }),
+    ).toMatchObject({
+      title: '新名称',
+      version: fixture.ownedRecord.version + 2,
+    });
+  });
+
+  it('confirms an update after a sibling note renews the record ownership lease', async () => {
+    const target = { objectCode: 'leads', recordId: fixture.ownedRecord.id };
+    await harness.adminDatabase.objectDefinition.update({
+      where: { id: fixture.object.id },
+      data: { poolEnabled: true, poolLifecycleEnabled: true },
+    });
+    await harness.adminDatabase.record.update({
+      where: { id: target.recordId },
+      data: {
+        poolStage: 'FOLLOWING',
+        ownershipExpiresAt: new Date(Date.now() + 86400000),
+      },
+    });
+    const turnId = await turn();
+    const batch = await service.completeWithBatch(
+      context,
+      turnId,
+      [
+        { ...target, operationType: 'ADD_ACTIVITY_NOTE', content: '客户回电' },
+        {
+          ...target,
+          operationType: 'UPDATE_RECORD',
+          values: { name: '新名称' },
+        },
+      ],
+      'write',
+      { status: 'COMPLETED', content: '' },
+      () => Promise.resolve(),
+    );
+    const items = batch.items.map(({ proposalId }) => ({
+      proposalId,
+      idempotencyKey: randomUUID(),
+    }));
+    const result = await service.confirmBatch(context, turnId, items, meta);
+    expect(result.items.map((item) => item.status)).toEqual([
+      'EXECUTED',
+      'EXECUTED',
+    ]);
+    expect((await service.get(context, items[1].proposalId)).result).toEqual(
+      target,
+    );
+    expect(
+      await harness.adminDatabase.record.findUniqueOrThrow({
+        where: { id: target.recordId },
+      }),
+    ).toMatchObject({
+      title: '新名称',
+      version: fixture.ownedRecord.version + 2,
+    });
+  });
+
   it('confirms edited selections once, leaving an unchecked target and the conflicted target untouched', async () => {
     const begun = await conversations.beginTurn(context, {
       content: '各新增一条跟进',

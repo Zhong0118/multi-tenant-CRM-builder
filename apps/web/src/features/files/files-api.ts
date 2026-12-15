@@ -1,16 +1,24 @@
+import { skipToken } from "@tanstack/react-query";
 import type { components } from "@crm/contracts";
 import { browserApiOrigin } from "@/lib/api/api-origin";
 import { toApiError } from "@/lib/api/api-error";
 
 type Schemas = components["schemas"];
 export type FileItem = Schemas["FileItemDto"];
+export type FileSearchHit = NonNullable<FileItem["searchHit"]>;
 export type FileDetail = Schemas["FileDetailDto"];
+export type FileText = Schemas["FileTextDto"];
+export type FileVersion = Schemas["FileVersionDto"];
+export type Library = NonNullable<FileVersion["knowledge"]>["library"];
 export type FilePage = Schemas["FilesPageDto"];
+export type SemanticConfig = Schemas["FileSemanticConfigDto"];
+export type SemanticMode = NonNullable<Schemas["FileSemanticQueryDto"]["mode"]>;
+export type SemanticStatus = Schemas["FileSemanticStatusDto"];
 export type Scope = FileItem["scope"];
 export const scopeLabel = {
   COMPANY: "公司资料",
   OBJECT: "业务表资料",
-  RECORD: "客户附件",
+  RECORD: "记录附件",
   PERSONAL: "我的资料",
 } satisfies Record<Scope, string>;
 export const statusLabel = {
@@ -29,19 +37,65 @@ export const accept = ".pdf,.png,.jpg,.jpeg,.txt,.md,.csv,.docx,.xlsx";
 export type ObjectOption = { code: string; name: string };
 export const filesUrl = (tenant: string) =>
   `${browserApiOrigin()}/api/v1/workspaces/${encodeURIComponent(tenant)}/files`;
+
+// Access to versions, search excerpts and record attachments can change independently.
+export const fileQueryOptions = {
+  gcTime: 0,
+  staleTime: 0,
+  refetchOnWindowFocus: "always",
+  retry: false,
+} as const;
+
+export function fileTextQuery(
+  key: string[],
+  base: string,
+  id: string,
+  versionId?: string,
+  library?: Library,
+) {
+  return {
+    ...fileQueryOptions,
+    queryKey: [...key, "text", id, versionId, library],
+    queryFn: versionId
+      ? ({ signal }: { signal: AbortSignal }) =>
+          fetchFiles<FileText>(
+            `${base}/${id}/versions/${versionId}/text` +
+              (library ? "?library=" + library : ""),
+            signal,
+          ).catch(unavailableOnRevocation)
+      : skipToken,
+  } as const;
+}
 export async function fileRequest(url: string, init?: RequestInit) {
   const response = await fetch(url, { ...init, credentials: "include" });
-  if (!response.ok)
-    throw new Error(
-      toApiError(await response.json().catch(() => null), response.status)
-        .message,
+  if (!response.ok) {
+    const error = toApiError(
+      await response.json().catch(() => null),
+      response.status,
     );
+    throw Object.assign(new Error(error.message), { status: response.status });
+  }
   return response;
 }
-export async function fetchFiles<T extends FileDetail | FilePage>(
-  url: string,
-): Promise<T> {
-  return (await fileRequest(url)).json() as Promise<T>;
+export function fileAccessLost(error: unknown) {
+  return (
+    error instanceof Error &&
+    "status" in error &&
+    [401, 403, 404].includes(Number(error.status))
+  );
+}
+// On failed refetch React Query keeps the previous data. A permission loss
+// must replace cached content, even while a list or drawer is still mounted.
+export function unavailableOnRevocation(error: unknown) {
+  if (fileAccessLost(error)) return null;
+  throw error;
+}
+export async function fetchFiles<
+  T extends FileDetail | FilePage | FileText | SemanticStatus,
+>(url: string, signal: AbortSignal): Promise<T> {
+  return (
+    await fileRequest(url, { signal, cache: "no-store" })
+  ).json() as Promise<T>;
 }
 export async function downloadFile(url: string, filename: string) {
   const response = await fileRequest(url);

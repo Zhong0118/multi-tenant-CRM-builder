@@ -148,6 +148,7 @@ export interface RecordListQuery {
   page: number;
   limit: number;
   search?: string;
+  additionalSearch?: string;
   searchFieldKeys: string[];
   ownerMemberId?: RecordOwnerFilter | null;
   filters: RecordListFilter[];
@@ -162,6 +163,7 @@ export type RecordReadPredicate = Pick<
   | 'filters'
   | 'followUpOwnerMemberId'
   | 'search'
+  | 'additionalSearch'
   | 'searchFieldKeys'
   | 'inPublicPool'
   | 'poolStage'
@@ -171,6 +173,7 @@ export type RecordReadPredicate = Pick<
 export interface RecordAggregateQuery extends Pick<
   RecordReadPredicate,
   | 'search'
+  | 'additionalSearch'
   | 'inPublicPool'
   | 'poolStage'
   | 'poolQuality'
@@ -1349,8 +1352,9 @@ function listWhereSql(
     parts.push(Prisma.sql`r.pool_stage = ${query.poolStage}`);
   if (query.poolQuality)
     parts.push(Prisma.sql`r.pool_quality = ${query.poolQuality}`);
-  if (query.search) {
-    const pattern = '%' + escapeLikeText(query.search) + '%';
+  for (const search of [query.search, query.additionalSearch]) {
+    if (!search) continue;
+    const pattern = '%' + escapeLikeText(search) + '%';
     const fields = [
       Prisma.sql`r.title`,
       ...query.searchFieldKeys.map((key) => Prisma.sql`(r.data ->> ${key})`),

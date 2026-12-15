@@ -25,6 +25,7 @@ import type {
   AiPublicStreamEvent,
   AiSourceSummary,
   AiStreamTurnInput,
+  AiTurnPage,
   AiToolSummary,
 } from "./ai-types";
 
@@ -65,6 +66,7 @@ export const aiApi = {
   ): Promise<AiMessagePage> {
     const page = await dataOrThrow(
       await browserApiClient.GET(MESSAGES, {
+        cache: "no-store",
         params: {
           path: { tenantCode, id: conversationId },
           query: before ? { before } : {},
@@ -183,10 +185,11 @@ export const aiApi = {
     tenantCode: string,
     turnId: string,
     signal: AbortSignal,
+    page?: AiTurnPage,
   ): AsyncIterable<AiPublicStreamEvent> {
     return readSse(
       `${browserApiOrigin()}/api/v1/workspaces/${encodeURIComponent(tenantCode)}/ai/turns/${encodeURIComponent(turnId)}/retry`,
-      { method: "POST", signal },
+      { method: "POST", signal, ...(page && { body: JSON.stringify(page) }) },
     );
   },
 };
@@ -200,6 +203,7 @@ function presentMessage(item: {
   content: string;
   toolSummary: unknown[];
   sourceSummary: unknown[];
+  knowledge?: AiMessage["knowledge"];
   proposal?: unknown;
   batch?: unknown;
   questions?: unknown;

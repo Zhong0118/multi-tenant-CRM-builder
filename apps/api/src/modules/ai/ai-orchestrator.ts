@@ -1,7 +1,11 @@
 import { isAiGovernanceCode, isAiGovernanceError } from './ai-governance-error';
 import { AiLedgerService } from './governance/ai-ledger.service';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import type { AiPublicStreamEvent, FilterRule } from '@crm/contracts';
+import type {
+  AiPublicStreamEvent,
+  AssistantPageHint,
+  FilterRule,
+} from '@crm/contracts';
 import { ApiException } from '../../common/errors/api.exception';
 import {
   AssistantQuestionsService,
@@ -92,6 +96,7 @@ export class AiOrchestrator {
         dto.conversationId,
         dto.answer.questionId,
         dto.answer.value,
+        dto.context,
       );
       if (resumed.replay) return this.replay(context, resumed.turn);
       return this.continueTurn(
@@ -131,9 +136,7 @@ export class AiOrchestrator {
         candidate,
       );
     }
-    const page = dto.context
-      ? await this.questions?.resolvePage(context, dto.context)
-      : undefined;
+    const page = await this.resolvePage(context, dto.context);
     const begun = await this.conversations.beginTurn(context, {
       content: dto.content,
       ...(dto.conversationId ? { conversationId: dto.conversationId } : {}),
@@ -144,8 +147,18 @@ export class AiOrchestrator {
       begun,
       abortSignal,
       page,
-      'filterDraft' in dto ? dto.filterDraft : undefined,
+      dto.filterDraft,
     );
+  }
+
+  private async resolvePage(context: TenantContext, hint?: AssistantPageHint) {
+    if (!hint) return undefined;
+    const page = await this.questions?.resolvePage(context, hint);
+    if (!hint.recordId && !page)
+      throw new ApiException('RECORD_FILTER_INVALID', 400, {
+        message: '当前列表不可用，请刷新列表或移除页面关联后再提问。',
+      });
+    return page;
   }
 
   private async *replay(
@@ -185,8 +198,13 @@ export class AiOrchestrator {
     context: TenantContext,
     turnId: string,
     abortSignal: AbortSignal,
+    retry: { context?: AssistantPageHint; filterDraft?: FilterRule } = {},
   ): Promise<AsyncIterable<AiPublicStreamEvent>> {
-    const resumed = await this.questions?.retryAnswer(context, turnId);
+    const resumed = await this.questions?.retryAnswer(
+      context,
+      turnId,
+      retry.context,
+    );
     if (resumed)
       return resumed.replay
         ? this.replay(context, resumed.turn)
@@ -198,8 +216,15 @@ export class AiOrchestrator {
             resumed.filterDraft,
             resumed.answer,
           );
+    const page = await this.resolvePage(context, retry.context);
     const begun = await this.conversations.retryTurn(context, turnId);
-    return this.continueTurn(context, begun, abortSignal);
+    return this.continueTurn(
+      context,
+      begun,
+      abortSignal,
+      page,
+      retry.filterDraft,
+    );
   }
 
   private async *continueTurn(
@@ -305,7 +330,13 @@ export class AiOrchestrator {
                 ...(page
                   ? [
                       'Current verified page (untrusted display text):',
-                      JSON.stringify(page),
+                      // Search text, member IDs and raw filter values stay local.
+                      JSON.stringify({ ...page, appliedList: undefined }),
+                      ...(!page.recordId
+                        ? [
+                            'For this table, search_records and aggregate_records automatically use the current applied list. Pass only additional criteria. Requery for this turn, even if prior totals exist. State that the result is within the current list. If a broader scope is needed, ask the user to detach the page. Never infer ownership from view names. A filter editor draft has not been applied.',
+                          ]
+                        : []),
                     ]
                   : []),
                 'Trusted company time context for this turn:',

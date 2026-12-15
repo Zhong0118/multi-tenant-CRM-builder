@@ -48,7 +48,58 @@
 | files → attachments | 公司资料按版本和生效范围选择，个人文件仅本人，表和记录附件另查实时授权。元数据与磁盘原件都要恢复。历史数据库原件与磁盘文件可同时存在 |
 | AI、电话与通知 | AI 在功能开关、用量和用户权限下生成候选，确认前重验并复用领域命令。电话接口校验绑定、套餐和号码字段，回调单独认证并按已有呼叫核对。通知按收件人查询，跳转时重验目标。测试使用假供应商或受控回调，不能代替外部送达、计费和可用性验收 |
 
+列表助手在提问和重试时使用 `context.viewId` 标识保存视图，手动改变条件后用 `context.appliedList` 表达已生效的完整条件。`filterDraft` 仅供预览。服务端在租户事务内重新核对视图、字段和成员权限。[搜索与聚合工具](../apps/api/src/modules/ai/tools/list-scope.ts)将同表的模型条件与列表条件交给[记录查询](../apps/api/src/modules/records/record-list-query.ts)分别编译，取交集。模型不能替换关联的视图。客户端传入的页面信息不授予权限。
+
+AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.service.ts)在持有记录锁的事务内回读命令执行后的版本，连同审计 ID 写入操作结果。版本与预览不同时，[操作仓储](../apps/api/src/modules/ai/ai-operation.repository.ts)只接受同租户、同成员、同一轮提议或同一份草稿、同表同记录、相同发布和初始版本的已成功项所记录的确切版本。每条记录的字段修改在预览时合并，第二次字段修改不能继承前一次的版本。旧操作缺少版本证据时仍判冲突。内部版本不返回客户端。
+
+[模型计量](../apps/api/src/modules/ai/governance/model-meter.ts)按单次请求预留额度。[传输层](../apps/api/src/modules/ai/governance/model-transport.ts)在发送前拒绝地址、拦截非公网解析结果或无法完成 DNS 解析时，账本保留 `unsent` 记录，释放预留，公司和员工的用量均不增加。上游拒绝、重定向或无法确认是否已送达的网络故障保留原结算规则，缺少回执时可能按预留量估算。[本地诊断](guides/local-development.md#模型域名预检)不需要密钥。
+
 表内的测试短名对应 [API E2E](../apps/api/test/)。RLS、触发器、并发和不可变性另见[数据库集成](../packages/database/test/integration/)。
+
+### 文件正文与版本
+
+[正文提取](../apps/api/src/modules/attachments/file-text.ts)在上传事务前执行。TXT 和 Markdown 只按 UTF-8 文本解码，PDF 由本机 Poppler 的 `pdftotext` 通过标准输入输出读取。每个 API 进程至多同时运行 2 个 PDF 读取进程，单次限时 5 秒，最多 200 页和 1 MiB 正文。繁忙或失败时保留原件和可读的失败原因。解析期间不占用文件或记录锁。
+
+[迁移 0071](../packages/database/prisma/migrations/0071_file_text/migration.sql)将正文与原件或其存储键放在同一版本行或记录附件行，沿用租户 RLS。上传与删除同时写入或清空派生文本。旧文件按需解析，重试在取原件前和提交前核对权限、版本和记录归属，已成功版本不重复写入。手动解析的审计记录包含版本 ID 和状态，不保存正文。
+
+「全部文件」的[搜索](../apps/api/src/modules/files/file-visibility.ts)按可见版本查找字面子串，命中时最多返回 260 字符。打开正文时重新核对版本，响应禁止缓存。知识库另有关键词索引和可选的语义索引。目前不提供 OCR。停用方法见[部署手册](deployment/internal-trial-runbook.md#文件解析)。
+
+### 知识库引用
+
+[迁移 0072](../packages/database/prisma/migrations/0072_file_knowledge/migration.sql)增加 `file_knowledge_entries`。一条收录只关联一个文件版本或记录附件，保存分类和归属。公司库共享当前生效的公司版本，私人引用按租户和用户隔离。复合外键约束租户与来源，唯一键防止重复收录。受限角色的 RLS 只允许本人读写私人引用，写公司库还要有当前公司的有效管理员身份。
+
+[可见性查询](../apps/api/src/modules/files/file-visibility.ts)在同一查询中检查来源、当前版本和收录范围，再计算分类、命中数和片段。公司库始终使用生效版本，即使管理员在文件中心能看到较新的草稿。资料失效或撤权后隐藏引用，来源版本的读取权恢复时才可能重新可见。搜索、正文和下载由服务端分别核验，客户端按工作区、成员、版本和知识库区分查询，失权后清除缓存。已打开页面在重新获取数据时更新，没有权限变更推送。
+
+[收录命令](../apps/api/src/modules/files/files.service.ts)在租户事务内锁定成员和文件或记录，根据来源决定写入公司库或个人库。重复设置同一分类不会追加审计。个人引用沿用私人文件的审计隔离。普通助手工具无权主动读取知识库，独立的[问答入口](#带出处的知识库问答)只使用用户确认过的资料。
+
+### 知识库检索
+
+首次收录时，[切块器](../apps/api/src/modules/files/document-chunks.ts)按 PDF 页、Markdown 标题和中文章、节、条组织正文。短段可合并，长段优先按句拆分，保留少量重叠。页和块起始段落从 1 开始，原文位置采用整个已解析版本的 Unicode 码点半开区间 `[start, end)`，含换页符。[阅读器](../apps/web/src/features/files/file-reader.tsx)再换算为当前页的 JavaScript 下标。
+
+[迁移 0073](../packages/database/prisma/migrations/0073_file_search_chunks/migration.sql)为同一租户的每个版本或记录附件存一套块位置、标题和词频。无整段正文副本。受限角色启用强制 RLS，个人文件另限本人。授权读取后在事务外[分词](../apps/api/src/modules/files/lexical-index.ts)，写入前加锁复查来源和管理资格，索引与收录一起提交。多个私人引用可复用同一份业务资料索引。移出、换版和撤权后，旧块不再参与该用户的查询。删除原件时同步清理索引。
+
+中文分词使用 Node 24 内置的 `Intl.Segmenter`，保留带分隔符的编号。词频使用 PostgreSQL [JSONB 与 GIN](https://www.postgresql.org/docs/18/datatype-json.html#JSON-INDEXING) 存取。查询最多取 32 个不同词，无需单独的检索服务。[检索查询](../apps/api/src/modules/files/knowledge-search.ts)在授权版本和当前分类内统计块数、平均长度及各词的文档频率，按块计算 [BM25](https://www.elastic.co/docs/reference/elasticsearch/index-settings/similarity)（`k1=1.2`，`b=0.75`）。每个文件只取最高分块，完整字面匹配优先，再按分值、更新时间和 ID 排序后分页。含数字且由短横线、斜线或下划线分隔的首个编号须完整匹配，其他词参与排序。
+
+精确子串仍需读取候选正文，语料统计也随授权范围增长。大租户启用前需实测耗时、索引体积和备份增长。旧资料可[按版本补建](guides/local-development.md#收录与查找条款)。
+
+### 可选语义检索
+
+[0074](../packages/database/prisma/migrations/0074_embedding_governance/migration.sql)增加两个按输入计费的套餐项，保留既有套餐和文字生成预算。普通安装无需扩展。[可选 SQL](../scripts/deployment/enable-file-vectors.sql)在装有 pgvector 的实例建立公司授权、收录索引和 1,024 维向量三张表，全部强制 RLS。公司授权绑定模型修订、分配版本、切块和输入规则。每份索引绑定收录 ID，私人引用各自授权和删除。
+
+1. [索引命令](../apps/api/src/modules/files/file-semantic.service.ts)重查管理权、当前版本、公司授权和套餐。用户确认后，每批最多取 10 个缺失片段，在事务内领取两分钟租约。请求在事务外执行，发送前及落库前重新核验资料和授权。重复请求不能同时领取同一批，过期响应不能写回。按版本全部完成才参与搜索，完成后删除该引用旧模型的索引。
+2. [向量服务](../apps/api/src/modules/ai/governance/knowledge-embedding.service.ts)复查平台分配和授权，按企业及个人额度预留并结算。[模型运行模块](../apps/api/src/modules/ai/governance/model-runtime.ts)创建客户端，使用计量通道发送单批请求并校验响应。向量须按输入顺序返回、每行 1,024 维、有限且非零。索引与查询分别记录用量。明文和密钥不进入审计。移出知识库级联删除该引用的索引，删除原件级联清除对应向量。暂停授权保留已建索引。
+3. [独立检索](../apps/api/src/modules/files/vector-search.ts)复用原有文件可见性。发送问题前检查当前库和分类中是否有可查索引。返回后重新计算授权来源，按余弦距离取每份资料最相近的片段，再返回前 20 份。结果表示相似度排序，尚无经实测标定的相关性阈值。模型不可用、无可用索引或超额时按同一权限范围回退到关键词检索。普通 GET、切换标签和重获焦点均不触发模型。
+4. **混合检索**复用同一个 POST，显式传 `mode: "hybrid"`，省略时兼容原有的仅语义查询。发出请求前在完整输入中识别编号，包括粘贴文件名和第 32 个词后的编号。符合上文编号格式的日期也会触发精确查找，这条路径仅在本地执行关键词检索。其他问题只需为检索词生成一次向量。
+
+两路排名在同一条 SQL 中共享权限、库、分类和有效版本。未建向量的资料仍能通过关键词命中。每个收录只返回一次，完整字面命中优先，其余用加权[倒数排名融合](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/reciprocal-rank-fusion)。排名从 1 开始，得分为 `1/(1+关键词排名) + 2/(1+语义排名)`，语义只取前 5 份，缺席的一项计 0。返回前 20 份和命中方式。完整正文命中直接定位原文，否则取名次较高的片段，同名次优先关键词。语义片段不高亮无关词。当前权重基于[小样本对照](ai-roadmap.md#4d-本地检索对照)，分数不能表示答案可信度。
+
+### 带出处的知识库问答
+
+- **授权**　[迁移 0075](../packages/database/prisma/migrations/0075_knowledge_answer_access/migration.sql)增加强制 RLS 的 `file_answer_access`，默认无授权。[公司授权](../apps/api/src/modules/ai/knowledge-access.ts)需租户管理员确认，独立于向量开关。平台文字模型绑定供应商、修订、分配版本和模型名，环境模型绑定供应商、模型名和服务地址。暂停再开启产生新授权 ID。审计 `file.answer_access` 仅记录开关和模型标识。
+- **取证**　[预览与确认](../apps/api/src/modules/ai/knowledge-answer.service.ts)分两次 POST。预览默认复用关键词检索，显式选择混合时单独核对向量授权并按原规则计费。服务端按[当前可读范围](../apps/api/src/modules/files/knowledge-passages.ts)提取命中分块。10 分钟的确认凭据绑定成员、问题、文字模型授权、收录、版本、位置和原文摘要。确认时只接受坐标与凭据，不接受客户端提交的正文。发给文字模型前、回复后再次核对模型、公司授权和所选资料。
+- **回答**　[受限选句](../apps/api/src/modules/ai/knowledge-evidence.ts)使用 `assistant` 套餐、预留与结算。独立结构化请求仅携带问题与带序号的原句，无历史消息、业务记录或可调用工具。忽略明显要求改写规则的指令句，模型只返回状态和句子编号。服务端拒绝越界、重复、无证据或单边冲突，把有效索引映射回原句并按纯文本展示。模型仍可能选错句或遗漏条件，重要判断需核对完整原文。
+- **会话**　[会话仓库](../apps/api/src/modules/ai/conversation.repository.ts)保留用户输入的问题。助手消息只存状态说明、引用坐标与摘要，不另存标题、片段正文或模型自由文本。普通对话上下文排除知识问答双方消息，失败后不能走普通重试。
+- **历史引用**　普通 CRM 回答、工具摘要和批次汇总仍受租户授权版本保护。已完成的知识回答由[原文核验](../apps/api/src/modules/ai/knowledge-evidence.ts)按库批量读取当前成员可见的版本，逐条回答核对收录标识、摘要和句子范围。任一引用失效即隐藏该回答的整组依据。单独一次转交不会清空其他回答，权利恢复后原收录仍有效才可重现。移出再收录会生成新标识。点击来源时文件阅读接口再次核验。暂停文字模型授权只阻止新请求，仍可按原件权限阅读已有引用。
 
 ## 维护入口
 

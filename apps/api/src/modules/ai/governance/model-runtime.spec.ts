@@ -472,6 +472,47 @@ it.each([
   },
 );
 
+it.each([
+  ['deepseek-flash', 'https://api.deepseek.com', true],
+  ['deepseek-flash', 'https://other.example', false],
+  ['trial', 'https://api.deepseek.com', false],
+] as const)(
+  'keeps the table blueprint schema and reasoning policy for %s at %s',
+  async (modelKey, baseURL, disableThinking) => {
+    const send = mockUpstream(() => new Response(null, { status: 400 }));
+    const provider = new VercelOpenAiProvider({
+      apiKey: 'fixture',
+      modelKey,
+      baseURL,
+      protocol: 'responses',
+    });
+    await expect(
+      provider.generateTableBlueprint(
+        {
+          mode: 'create',
+          description: '客户和合同',
+          answers: [],
+          existing: [],
+          mayAsk: true,
+        },
+        new AbortController().signal,
+      ),
+    ).rejects.toBeDefined();
+    expect(send).toHaveBeenCalledTimes(1);
+    const body = readBody(send.mock.calls[0][1]);
+    expect(body).toMatchObject({
+      store: false,
+      max_output_tokens: 16000,
+      text: {
+        format: { type: 'json_schema', name: 'table_blueprint', strict: true },
+      },
+    });
+    if (disableThinking)
+      expect(body).toHaveProperty('reasoning.effort', 'none');
+    else expect(body).not.toHaveProperty('reasoning');
+  },
+);
+
 it('disables reasoning for every DeepSeek Responses import request', async () => {
   const send = mockUpstream(() => new Response(null, { status: 400 }));
   const provider = new VercelOpenAiProvider({

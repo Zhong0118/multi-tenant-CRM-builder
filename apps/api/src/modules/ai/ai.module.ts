@@ -26,6 +26,10 @@ import { MembershipsModule } from '../memberships/memberships.module';
 import { ObjectsModule } from '../objects/objects.module';
 import { RecordsModule } from '../records/records.module';
 import { AiController } from './ai.controller';
+import { FilesModule } from '../files/files.module';
+import { KnowledgeAccessService } from './knowledge-access';
+import { KnowledgeAnswerService } from './knowledge-answer.service';
+import { KnowledgeController } from './knowledge.controller';
 import { AiOperationRepository } from './ai-operation.repository';
 import { AiProposalService } from './ai-proposal.service';
 import { AuditModule } from '../audit/audit.module';
@@ -45,6 +49,7 @@ import { AiToolRegistry } from './tool-registry';
     ObjectsModule,
     RecordsModule,
     FollowUpsModule,
+    FilesModule,
   ],
   controllers: [
     DailyBriefController,
@@ -53,6 +58,7 @@ import { AiToolRegistry } from './tool-registry';
     FilterPreviewController,
     ImportAssistController,
     AiController,
+    KnowledgeController,
     AiBatchController,
     CommunicationDraftsController,
   ],
@@ -67,6 +73,8 @@ import { AiToolRegistry } from './tool-registry';
     CommunicationDraftGenerator,
     ConversationRepository,
     ConversationService,
+    KnowledgeAccessService,
+    KnowledgeAnswerService,
     AiOperationRepository,
     AiProposalService,
     AiOrchestrator,

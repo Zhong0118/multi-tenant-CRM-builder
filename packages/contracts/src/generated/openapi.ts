@@ -1364,6 +1364,54 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/ai/knowledge": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["KnowledgeController_config"];
+    put: operations["KnowledgeController_set"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/ai/knowledge/answers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["KnowledgeController_answer"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/ai/knowledge/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["KnowledgeController_preview"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/ai/operations": {
     parameters: {
       query?: never;
@@ -1972,6 +2020,70 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/knowledge": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations["FilesController_addToLibrary"];
+    post?: never;
+    delete: operations["FilesController_removeFromLibrary"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/knowledge/index": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations["FilesController_indexLibraryVersion"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/knowledge/semantic": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["FilesController_semanticStatus"];
+    put?: never;
+    post: operations["FilesController_buildSemantic"];
+    delete: operations["FilesController_removeSemantic"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/parse": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["FilesController_parse"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/publish": {
     parameters: {
       query?: never;
@@ -1988,6 +2100,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/text": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["FilesController_text"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/withdraw": {
     parameters: {
       query?: never;
@@ -1998,6 +2126,38 @@ export interface paths {
     get?: never;
     put?: never;
     post: operations["FilesController_withdraw"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/files/semantic-access": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations["FilesController_setSemanticAccess"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/files/semantic-search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["FilesController_searchSemantic"];
     delete?: never;
     options?: never;
     head?: never;
@@ -3462,6 +3622,7 @@ export interface components {
       durationMs?: number;
       errorCode?: string | null;
       id: string;
+      knowledge?: components["schemas"]["KnowledgeResultDto"];
       proposal?: components["schemas"]["AiProposalResponseDto"] | null;
       questions?: {
         answer?: {
@@ -4701,11 +4862,16 @@ export interface components {
       effectiveFrom: string | null;
       /** Format: date-time */
       effectiveUntil: string | null;
+      excerpt: string | null;
       filename: string;
       /** Format: uuid */
       id: string;
+      knowledge?: components["schemas"]["FileKnowledgeDto"] | null;
+      /** @enum {string} */
+      matchSource?: "keyword" | "semantic" | "both";
       objectCode: string | null;
       objectName: string | null;
+      parseError: string | null;
       /** @enum {string} */
       parseStatus:
         "PENDING" | "UNSUPPORTED" | "PROCESSING" | "READY" | "FAILED";
@@ -4714,11 +4880,14 @@ export interface components {
       recordTitle: string | null;
       /** @enum {string} */
       scope: "COMPANY" | "OBJECT" | "PERSONAL" | "RECORD";
+      searchHit?: components["schemas"]["FileSearchHitDto"] | null;
       /** @enum {string} */
       status: "DRAFT" | "PUBLISHED" | "WITHDRAWN";
       title: string;
       /** Format: date-time */
       updatedAt: string;
+      /** Format: uuid */
+      versionId: string;
       versionNumber: number;
       versions: components["schemas"]["FileVersionDto"][];
     };
@@ -4729,11 +4898,16 @@ export interface components {
       effectiveFrom: string | null;
       /** Format: date-time */
       effectiveUntil: string | null;
+      excerpt: string | null;
       filename: string;
       /** Format: uuid */
       id: string;
+      knowledge?: components["schemas"]["FileKnowledgeDto"] | null;
+      /** @enum {string} */
+      matchSource?: "keyword" | "semantic" | "both";
       objectCode: string | null;
       objectName: string | null;
+      parseError: string | null;
       /** @enum {string} */
       parseStatus:
         "PENDING" | "UNSUPPORTED" | "PROCESSING" | "READY" | "FAILED";
@@ -4742,18 +4916,79 @@ export interface components {
       recordTitle: string | null;
       /** @enum {string} */
       scope: "COMPANY" | "OBJECT" | "PERSONAL" | "RECORD";
+      searchHit?: components["schemas"]["FileSearchHitDto"] | null;
       /** @enum {string} */
       status: "DRAFT" | "PUBLISHED" | "WITHDRAWN";
       title: string;
       /** Format: date-time */
       updatedAt: string;
+      /** Format: uuid */
+      versionId: string;
       versionNumber: number;
     };
+    FileKnowledgeDto: {
+      canManage: boolean;
+      category: string | null;
+      /** @description 已收录版本是否支持分词检索和原文定位 */
+      indexed?: boolean;
+      /** @enum {string} */
+      library: "COMPANY" | "PERSONAL";
+    };
+    FileSearchHitDto: {
+      /** @description 原文结束位置，不含该码点 */
+      end: number;
+      heading: string | null;
+      page: number;
+      paragraph: number;
+      /** @description 原文起始位置，按 Unicode 码点从 0 计数 */
+      start: number;
+      terms: string[];
+    };
+    FileSemanticAccessDto: {
+      enabled: boolean;
+      modelKey: string;
+    };
+    FileSemanticConfigDto: {
+      canIndex: boolean;
+      enabled: boolean;
+      model: string;
+      modelKey: string;
+      provider: string;
+    };
+    FileSemanticModelDto: {
+      modelKey: string;
+    };
+    FileSemanticQueryDto: {
+      category?: string;
+      /** @enum {string} */
+      library: "COMPANY" | "PERSONAL";
+      /** @enum {string} */
+      mode?: "semantic" | "hybrid";
+      modelKey: string;
+      q: string;
+    };
+    FileSemanticStatusDto: {
+      busy: boolean;
+      completed: number;
+      config?: components["schemas"]["FileSemanticConfigDto"];
+      hasVectors: boolean;
+      total: number;
+    };
     FilesPageDto: {
+      categories?: string[];
       items: components["schemas"]["FileItemDto"][];
       limit: number;
       page: number;
+      semantic?: components["schemas"]["FileSemanticConfigDto"];
+      /** @enum {string} */
+      semanticMode?: "semantic" | "hybrid" | "keyword";
+      semanticReason?: string;
+      textEnabled: boolean;
       total: number;
+    };
+    FileTextDto: {
+      /** @description 纯文本，PDF 页间以换页符分隔 */
+      text: string;
     };
     FileVersionDto: {
       byteSize: number;
@@ -4764,6 +4999,8 @@ export interface components {
       filename: string;
       /** Format: uuid */
       id: string;
+      knowledge?: components["schemas"]["FileKnowledgeDto"] | null;
+      parseError: string | null;
       /** @enum {string} */
       parseStatus:
         "PENDING" | "UNSUPPORTED" | "PROCESSING" | "READY" | "FAILED";
@@ -4972,6 +5209,79 @@ export interface components {
     };
     JobTitleDto: {
       jobTitle: string;
+    };
+    KnowledgeAnswerDto: {
+      /** Format: uuid */
+      conversationId?: string;
+      /** @enum {string} */
+      library: "COMPANY" | "PERSONAL";
+      modelKey: string;
+      passages: components["schemas"]["KnowledgeSelectionDto"][];
+      q: string;
+    };
+    KnowledgeCitationDto: {
+      /** Format: uuid */
+      fileId: string;
+      filename: string;
+      hit: components["schemas"]["FileSearchHitDto"];
+      /** @enum {string} */
+      library: "COMPANY" | "PERSONAL";
+      text: string;
+      title: string;
+      /** Format: uuid */
+      versionId: string;
+      versionNumber: number;
+    };
+    KnowledgeConfigDto: {
+      canManage: boolean;
+      enabled: boolean;
+      model?: string;
+      modelKey?: string;
+      provider?: string;
+    };
+    KnowledgePassageDto: {
+      /** Format: uuid */
+      fileId: string;
+      filename: string;
+      hit: components["schemas"]["FileSearchHitDto"];
+      /** @enum {string} */
+      library: "COMPANY" | "PERSONAL";
+      text: string;
+      title: string;
+      token: string;
+      /** Format: uuid */
+      versionId: string;
+      versionNumber: number;
+    };
+    KnowledgePreviewDto: {
+      items: components["schemas"]["KnowledgePassageDto"][];
+      reason?: string;
+    };
+    KnowledgePreviewQueryDto: {
+      embeddingKey?: string;
+      /** @enum {string} */
+      library: "COMPANY" | "PERSONAL";
+      modelKey: string;
+      q: string;
+    };
+    KnowledgeResultDto: {
+      citations: components["schemas"]["KnowledgeCitationDto"][];
+      /** @enum {string} */
+      status: "supported" | "conflict" | "insufficient" | "unavailable";
+    };
+    KnowledgeSelectionDto: {
+      /** Format: uuid */
+      fileId: string;
+      start: number;
+      token: string;
+      /** Format: uuid */
+      versionId: string;
+    };
+    KnowledgeTurnDto: {
+      /** Format: uuid */
+      conversationId: string;
+      /** Format: uuid */
+      turnId: string;
     };
     LoginDto: {
       deviceKey: string;
@@ -6089,6 +6399,9 @@ export interface components {
       lastUsedAt?: string;
       /** Format: date-time */
       revokedAt?: string;
+    };
+    SetKnowledgeDto: {
+      category: string;
     };
     TableBlueprint: {
       assumptions: string[];
@@ -7925,6 +8238,8 @@ export interface operations {
                 | "writing"
                 | "daily_report"
                 | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index"
               )[];
               month: string & string;
               name: string;
@@ -8477,6 +8792,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             /** Format: uuid */
             id: string;
@@ -8511,6 +8828,8 @@ export interface operations {
             | "writing"
             | "daily_report"
             | "import_assist"
+            | "knowledge_search"
+            | "knowledge_index"
           )[];
           /** @description Exact token count in decimal notation */
           monthlyTokens: string;
@@ -8538,6 +8857,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             /** Format: uuid */
             id: string;
@@ -8580,6 +8901,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             /** Format: uuid */
             id: string;
@@ -8646,6 +8969,8 @@ export interface operations {
             | "writing"
             | "daily_report"
             | "import_assist"
+            | "knowledge_search"
+            | "knowledge_index"
           )[];
           /** @description Exact token count in decimal notation */
           monthlyTokens: string;
@@ -8675,6 +9000,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             /** Format: uuid */
             id: string;
@@ -8711,6 +9038,8 @@ export interface operations {
             | "writing"
             | "daily_report"
             | "import_assist"
+            | "knowledge_search"
+            | "knowledge_index"
           )[];
           /** @description Exact token count in decimal notation */
           monthlyTokens: string;
@@ -8739,6 +9068,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             version: number;
           };
@@ -8781,7 +9112,9 @@ export interface operations {
                 | "daily_brief"
                 | "writing"
                 | "daily_report"
-                | "import_assist";
+                | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index";
               label: string;
               outputLimit: number | null;
               purpose: string;
@@ -8797,6 +9130,8 @@ export interface operations {
                 | "writing"
                 | "daily_report"
                 | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index"
                 | null;
             }[];
             configured: boolean;
@@ -9441,7 +9776,9 @@ export interface operations {
                 | "daily_brief"
                 | "writing"
                 | "daily_report"
-                | "import_assist";
+                | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index";
               label: string;
               outputLimit: number | null;
               purpose: string;
@@ -9457,6 +9794,8 @@ export interface operations {
                 | "writing"
                 | "daily_report"
                 | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index"
                 | null;
             }[];
             code: string;
@@ -9480,6 +9819,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             month: string & string;
             name: string;
@@ -9520,7 +9861,9 @@ export interface operations {
                 | "daily_brief"
                 | "writing"
                 | "daily_report"
-                | "import_assist";
+                | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index";
               /** @description Exact token count in decimal notation */
               inputTokens: string;
               /** @description Exact token count in decimal notation */
@@ -9578,6 +9921,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             month: string & string;
             name: string;
@@ -9638,6 +9983,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             confirmation: string;
             name: string;
@@ -9653,6 +10000,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             /** @description Exact token count in decimal notation */
             totalTokens: string;
@@ -10019,6 +10368,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             /** @enum {string|null} */
             notice: "company_warning" | "company_exhausted" | "personal" | null;
@@ -10173,6 +10524,100 @@ export interface operations {
       };
     };
   };
+  KnowledgeController_config: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KnowledgeConfigDto"];
+        };
+      };
+    };
+  };
+  KnowledgeController_set: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FileSemanticAccessDto"];
+      };
+    };
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  KnowledgeController_answer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["KnowledgeAnswerDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KnowledgeTurnDto"];
+        };
+      };
+    };
+  };
+  KnowledgeController_preview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["KnowledgePreviewQueryDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KnowledgePreviewDto"];
+        };
+      };
+    };
+  };
   WorkspaceAiAdminController_operations: {
     parameters: {
       query?: {
@@ -10186,7 +10631,9 @@ export interface operations {
           | "daily_brief"
           | "writing"
           | "daily_report"
-          | "import_assist";
+          | "import_assist"
+          | "knowledge_search"
+          | "knowledge_index";
         from?: string;
         limit?: number;
         memberId?: string;
@@ -10224,7 +10671,9 @@ export interface operations {
                 | "daily_brief"
                 | "writing"
                 | "daily_report"
-                | "import_assist";
+                | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index";
               /** Format: uuid */
               id: string;
               /** Format: uuid */
@@ -10272,7 +10721,9 @@ export interface operations {
               | "daily_brief"
               | "writing"
               | "daily_report"
-              | "import_assist";
+              | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index";
             /** Format: uuid */
             id: string;
             items: {
@@ -10404,7 +10855,9 @@ export interface operations {
                 | "daily_brief"
                 | "writing"
                 | "daily_report"
-                | "import_assist";
+                | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index";
               label: string;
               outputLimit: number | null;
               purpose: string;
@@ -10420,6 +10873,8 @@ export interface operations {
                 | "writing"
                 | "daily_report"
                 | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index"
                 | null;
             }[];
             code: string;
@@ -10436,6 +10891,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             month: string & string;
             name: string;
@@ -10510,7 +10967,9 @@ export interface operations {
                 | "daily_brief"
                 | "writing"
                 | "daily_report"
-                | "import_assist";
+                | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index";
               label: string;
               outputLimit: number | null;
               purpose: string;
@@ -10526,6 +10985,8 @@ export interface operations {
                 | "writing"
                 | "daily_report"
                 | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index"
                 | null;
             }[];
             code: string;
@@ -10542,6 +11003,8 @@ export interface operations {
               | "writing"
               | "daily_report"
               | "import_assist"
+              | "knowledge_search"
+              | "knowledge_index"
             )[];
             month: string & string;
             name: string;
@@ -10809,6 +11272,25 @@ export interface operations {
           | {
               content: string;
               context?: {
+                appliedList?: {
+                  filterRule: {
+                    [key: string]: unknown;
+                  };
+                  ownerMemberId?: string | "unassigned";
+                  /** @enum {string} */
+                  poolQuality?: "INVALID" | "DUPLICATE" | "LOST";
+                  /** @enum {string} */
+                  poolStage?:
+                    | "LEAD_POOL"
+                    | "CUSTOMER_POOL"
+                    | "PENDING_CONTACT"
+                    | "FOLLOWING"
+                    | "PROTECTED"
+                    | "LEGACY";
+                  /** @enum {string} */
+                  scope?: "mine" | "pool" | "group" | "all";
+                  search?: string;
+                };
                 objectCode: string;
                 /** Format: uuid */
                 recordId?: string;
@@ -10854,6 +11336,25 @@ export interface operations {
                     };
               };
               context?: {
+                appliedList?: {
+                  filterRule: {
+                    [key: string]: unknown;
+                  };
+                  ownerMemberId?: string | "unassigned";
+                  /** @enum {string} */
+                  poolQuality?: "INVALID" | "DUPLICATE" | "LOST";
+                  /** @enum {string} */
+                  poolStage?:
+                    | "LEAD_POOL"
+                    | "CUSTOMER_POOL"
+                    | "PENDING_CONTACT"
+                    | "FOLLOWING"
+                    | "PROTECTED"
+                    | "LEGACY";
+                  /** @enum {string} */
+                  scope?: "mine" | "pool" | "group" | "all";
+                  search?: string;
+                };
                 objectCode: string;
                 /** Format: uuid */
                 recordId?: string;
@@ -10911,7 +11412,39 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": {
+          context?: {
+            appliedList?: {
+              filterRule: {
+                [key: string]: unknown;
+              };
+              ownerMemberId?: string | "unassigned";
+              /** @enum {string} */
+              poolQuality?: "INVALID" | "DUPLICATE" | "LOST";
+              /** @enum {string} */
+              poolStage?:
+                | "LEAD_POOL"
+                | "CUSTOMER_POOL"
+                | "PENDING_CONTACT"
+                | "FOLLOWING"
+                | "PROTECTED"
+                | "LEGACY";
+              /** @enum {string} */
+              scope?: "mine" | "pool" | "group" | "all";
+              search?: string;
+            };
+            objectCode: string;
+            /** Format: uuid */
+            recordId?: string;
+            /** Format: uuid */
+            viewId?: string;
+          };
+          filterDraft?: unknown;
+        };
+      };
+    };
     responses: {
       /** @description AI turn retry SSE stream */
       200: {
@@ -10956,7 +11489,9 @@ export interface operations {
                 | "daily_brief"
                 | "writing"
                 | "daily_report"
-                | "import_assist";
+                | "import_assist"
+                | "knowledge_search"
+                | "knowledge_index";
               /** @description Exact token count in decimal notation */
               inputTokens: string;
               /** @description Exact token count in decimal notation */
@@ -11579,6 +12114,8 @@ export interface operations {
   FilesController_list: {
     parameters: {
       query?: {
+        category?: string;
+        library?: "COMPANY" | "PERSONAL";
         limit?: number;
         objectCode?: string;
         page?: number;
@@ -11682,6 +12219,7 @@ export interface operations {
   FilesController_download: {
     parameters: {
       query?: {
+        library?: "COMPANY" | "PERSONAL";
         versionId?: string;
       };
       header?: never;
@@ -11732,6 +12270,167 @@ export interface operations {
       };
     };
   };
+  FilesController_addToLibrary: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetKnowledgeDto"];
+      };
+    };
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  FilesController_removeFromLibrary: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  FilesController_indexLibraryVersion: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  FilesController_semanticStatus: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileSemanticStatusDto"];
+        };
+      };
+    };
+  };
+  FilesController_buildSemantic: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FileSemanticModelDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileSemanticStatusDto"];
+        };
+      };
+    };
+  };
+  FilesController_removeSemantic: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  FilesController_parse: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileVersionDto"];
+        };
+      };
+    };
+  };
   FilesController_publish: {
     parameters: {
       query?: never;
@@ -11759,6 +12458,31 @@ export interface operations {
       };
     };
   };
+  FilesController_text: {
+    parameters: {
+      query?: {
+        library?: "COMPANY" | "PERSONAL";
+      };
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileTextDto"];
+        };
+      };
+    };
+  };
   FilesController_withdraw: {
     parameters: {
       query?: never;
@@ -11778,6 +12502,54 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["FileItemDto"];
+        };
+      };
+    };
+  };
+  FilesController_setSemanticAccess: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FileSemanticAccessDto"];
+      };
+    };
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  FilesController_searchSemantic: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FileSemanticQueryDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FilesPageDto"];
         };
       };
     };

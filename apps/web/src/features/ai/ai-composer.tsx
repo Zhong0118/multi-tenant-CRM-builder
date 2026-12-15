@@ -3,7 +3,7 @@
 import { FeatureGate, CurrentQuotaNotice, AccessReason } from "@/features/ai-governance/access";
 import { Button, Input } from "antd";
 import type { TextAreaRef } from "antd/es/input/TextArea";
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import styles from "./ai-assistant.module.css";
 import type { AiTurnPhase } from "./ai-types";
@@ -15,6 +15,7 @@ export function AiComposer({
   onSend,
   onStop,
   inputRef,
+  actions,
   disabled = false,
 }: {
   value: string;
@@ -24,6 +25,7 @@ export function AiComposer({
   onStop: () => void;
   disabled?: boolean;
   inputRef?: RefObject<TextAreaRef | null>;
+  actions?: ReactNode;
 }) {
   const generating = phase === "SENDING" || phase === "STREAMING";
   return (
@@ -52,7 +54,7 @@ export function AiComposer({
           }}
         />
         <div className={styles.composerBar}>
-          <div className={styles.composerMeta} />
+          <div className={styles.composerMeta}>{actions}</div>
           <div className={styles.composerActions}>
             {generating ? (
               <Button aria-label="停止" onClick={onStop}>

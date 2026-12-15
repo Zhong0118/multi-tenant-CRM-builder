@@ -82,11 +82,33 @@ export const featureCatalog = [
     outputLimit: 4000,
     released: true,
   },
+  {
+    key: 'knowledge_search',
+    label: '知识库语义检索',
+    purpose: 'embedding',
+    group: '知识库',
+    requires: null,
+    outputLimit: 0,
+    released: true,
+  },
+  {
+    key: 'knowledge_index',
+    label: '知识库向量索引',
+    purpose: 'embedding',
+    group: '知识库',
+    requires: 'knowledge_search',
+    outputLimit: 0,
+    released: true,
+  },
 ] as const;
 export type FeatureKey = (typeof featureCatalog)[number]['key'];
 export type MeteredKey = Exclude<
   (typeof featureCatalog)[number],
   { outputLimit: null }
+>['key'];
+export type EmbeddingFeature = Extract<
+  (typeof featureCatalog)[number],
+  { purpose: 'embedding' }
 >['key'];
 export const featureKeys = featureCatalog.map((f) => f.key);
 export const generationLimits = Object.fromEntries(

@@ -67,13 +67,12 @@ export function TableBuilder({
   const employeePresets = Object.fromEntries(
     (blueprint?.tables ?? []).map((t) => [
       t.id,
-      presetOverrides[t.id] ?? "CLOSED",
+      Object.hasOwn(presetOverrides, t.id) ? presetOverrides[t.id] : "CLOSED",
     ]),
   );
   const opensAccess = Object.values(employeePresets).some(
     (preset) => preset !== "CLOSED",
   );
-  const hasClosedTable = Object.values(employeePresets).includes("CLOSED");
   const [batchChoices, setBatchChoices] = useState<
     {
       table: TablePlan;
@@ -614,8 +613,8 @@ export function TableBuilder({
                   <Issues
                     items={issues.filter(
                       (i) =>
-                        (i.code !== "EMPLOYEE_ACCESS_UNCONFIGURED" ||
-                          hasClosedTable) &&
+                        (i.blocking ||
+                          i.code !== "EMPLOYEE_ACCESS_UNCONFIGURED") &&
                         (!i.tableId ||
                           !blueprint.tables.some((t) => t.id === i.tableId)),
                     )}
@@ -636,10 +635,17 @@ export function TableBuilder({
                     <EmployeePresets
                       tables={blueprint.tables}
                       selections={employeePresets}
-                      onSelect={(id, preset) =>
+                      batchTables={blueprint.tables.filter(
+                        (t) =>
+                          !Object.hasOwn(presetOverrides, t.id) &&
+                          t.employeeIntent.every(
+                            (intent) => intent.recommendation === "CREATE_OWN",
+                          ),
+                      )}
+                      onSelect={(ids, preset) =>
                         setPresetOverrides((values) => ({
                           ...values,
-                          [id]: preset,
+                          ...Object.fromEntries(ids.map((id) => [id, preset])),
                         }))
                       }
                     />
@@ -707,6 +713,16 @@ export function TableBuilder({
                             ? "等待重新校验"
                             : blockingSummary(issues, blueprint?.tables)}
                       </span>
+                      {!draft &&
+                        !blocked &&
+                        Object.values(employeePresets).includes("CLOSED") && (
+                          <a
+                            className={styles.accessLink}
+                            href="#employee-presets"
+                          >
+                            整组暂不能发布，检查员工权限
+                          </a>
+                        )}
                       <Button
                         disabled={!description.trim() || checking}
                         onClick={() => setRegenerate(true)}

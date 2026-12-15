@@ -246,6 +246,10 @@ export function userErrorMessage(code?: string | null, detail?: string): string 
       return "AI 暂时没有响应，请重试";
     case "AI_PROVIDER_UNAVAILABLE":
       return "AI 服务暂时不可用，请稍后重试";
+    case "RECORD_FILTER_INVALID":
+      return "列表条件不可用，请刷新列表或移除页面关联后再提问";
+    case "AI_TURN_NOT_RETRYABLE":
+      return "这条消息已无法重试，请核对当前页面后重新提问";
     case "WORKSPACE_FORBIDDEN":
     case "AI_CONVERSATION_NOT_FOUND":
       return "你的访问权限发生变化，请重新提问";

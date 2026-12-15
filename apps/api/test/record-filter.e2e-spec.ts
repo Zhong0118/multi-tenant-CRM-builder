@@ -1,4 +1,7 @@
 import type { Prisma } from '@crm/database';
+import { AiOrchestrator } from '../src/modules/ai/ai-orchestrator';
+import { MeteredFakeProvider } from '../src/modules/ai/providers/metered-fake.provider';
+import { AiToolRegistry } from '../src/modules/ai/tool-registry';
 import type {
   PublishedObjectSchema,
   PublishedFieldType,
@@ -56,6 +59,7 @@ describe('Published record filters against PostgreSQL', () => {
           },
         });
       const id = randomUUID();
+      schema.employeeAccess.fields.amount = 'HIDDEN';
       schema.publication = {
         ...schema.publication,
         id,
@@ -191,6 +195,140 @@ describe('Published record filters against PostgreSQL', () => {
         });
         expect(csv.rowCount).toBe(expected.length);
       }
+
+      // Exercise the assistant pipeline using real tenant queries. Only tool
+      // selection is scripted, and the model omits every page constraint.
+      const appliedList = {
+        search: '线索',
+        filterRule: {
+          version: 1 as const,
+          match: 'any' as const,
+          conditions: [
+            { fieldKey: 'stage', operator: 'in' as const, value: ['a'] },
+            { fieldKey: 'stage', operator: 'in' as const, value: ['b'] },
+          ],
+        },
+      };
+      const filters = { stage: ['b'] };
+      const expected = await service.list(actor, 'leads', {
+        search: appliedList.search,
+        filters: JSON.stringify(appliedList.filterRule),
+        sort: 'updatedAt',
+        direction: 'desc',
+        page: 1,
+        limit: 10,
+      });
+      expect(expected.total).toBe(2);
+      const answers: unknown[] = [];
+      const provider = jest
+        .spyOn(MeteredFakeProvider.prototype, 'streamTurn')
+        .mockImplementationOnce(async function* () {
+          yield await Promise.resolve({
+            type: 'FAILED' as const,
+            code: 'AI_PROVIDER_TIMEOUT',
+          });
+        })
+        .mockImplementationOnce(async function* ({ tools }) {
+          const aggregate = tools.find((t) => t.name === 'aggregate_records')!;
+          const search = tools.find((t) => t.name === 'search_records')!;
+          const base = { objectCode: 'leads' };
+          answers.push(
+            await aggregate.execute({ ...base, aggregation: 'COUNT' }, 'count'),
+          );
+          answers.push(
+            await aggregate.execute(
+              { ...base, aggregation: 'SUM', valueFieldKey: 'amount' },
+              'sum',
+            ),
+          );
+          answers.push(
+            await aggregate.execute(
+              { ...base, aggregation: 'SUM', valueFieldKey: 'amount', filters },
+              'part',
+            ),
+          );
+          answers.push(
+            await search.execute({ ...base, filters, query: '他人' }, 'detail'),
+          );
+          answers.push(
+            await search.execute({ ...base, query: '流程' }, 'outside'),
+          );
+          yield { type: 'TEXT_DELTA', text: '核对完毕' };
+          yield { type: 'COMPLETED' };
+        });
+      try {
+        const assistant = harness.app.get(AiOrchestrator);
+        const scope = {
+          context: { objectCode: 'leads', appliedList },
+          filterDraft: {
+            version: 1 as const,
+            match: 'all' as const,
+            conditions: [],
+          },
+        };
+        const first = await assistant.streamTurn(
+          actor,
+          { content: '统计当前列表', ...scope },
+          new AbortController().signal,
+        );
+        let turnId = '';
+        for await (const event of first) {
+          if (event.event === 'turn.failed') turnId = event.data.turnId;
+        }
+        expect(turnId).toBeTruthy();
+        await expect(
+          assistant.retryTurn(actor, turnId, new AbortController().signal, {
+            context: { objectCode: 'leads', viewId: randomUUID() },
+          }),
+        ).rejects.toMatchObject({ code: 'RECORD_FILTER_INVALID' });
+        const stream = await assistant.retryTurn(
+          actor,
+          turnId,
+          new AbortController().signal,
+          scope,
+        );
+        const events = [];
+        for await (const event of stream) events.push(event.event);
+        expect(events).toContain('turn.completed');
+        for (const [request] of provider.mock.calls)
+          expect(request.system).not.toContain('"search":"线索"');
+        expect(answers).toMatchObject([
+          { value: String(expected.total) },
+          { value: '18014398509481986.03' },
+          { value: '9007199254740993.02' },
+          { total: 1, items: [{ id: b }] },
+          { total: 0, items: [] },
+        ]);
+      } finally {
+        provider.mockRestore();
+      }
+      const employee = {
+        ...actor,
+        role: 'EMPLOYEE' as const,
+        userId: f.employee.userId,
+        memberId: f.employee.memberId,
+      };
+      const employeeTools = harness.app.get(AiToolRegistry).forActor(
+        employee,
+        {},
+        {
+          objectCode: 'leads',
+          objectName: '线索',
+          appliedList: {
+            scope: 'mine',
+            filterRule: { version: 1, match: 'all', conditions: [] },
+          },
+        },
+      );
+      const sum = employeeTools.find((t) => t.name === 'aggregate_records')!;
+      const request = {
+        objectCode: 'leads',
+        aggregation: 'SUM',
+        valueFieldKey: 'amount',
+      };
+      await expect(sum.execute(request, 'hidden')).resolves.toMatchObject({
+        unavailable: true,
+      });
     } finally {
       await closeCriticalHarness(harness);
     }

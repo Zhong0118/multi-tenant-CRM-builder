@@ -9,6 +9,7 @@
 | 新页面如何沿用现有布局与反馈 | [设计索引及现行交互约定](docs/design/README.md) |
 | 怎样配置模板、组员列、导入导出、经营指标与目标 | [操作指南](docs/guides/) |
 | 怎样部署、检查、备份与恢复 | [数据库和文件恢复演练](docs/deployment/internal-trial-runbook.md#backup-and-restore-drill)、[部署脚本](scripts/deployment/)。单独的数据库备份不含磁盘原件和头像 |
+| 接下来怎样完善现有 AI、文件检索和电话 | [分阶段开发计划与验收条件](docs/ai-roadmap.md) |
 | 哪些结论有版本和验收范围 | [本轮计划](docs/audits/product-renewal/plan.md)、[复核基线](docs/audits/product-renewal/baseline.md)、[历次验收](docs/audits/) |
 
 ## 本地验证

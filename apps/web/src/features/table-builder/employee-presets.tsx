@@ -26,10 +26,29 @@ function describe(preset: TableEmployeePreset) {
 }
 
 /** What employees get once applied; the parts that open up are tinted. */
-function Effect({ preset }: { preset: TableEmployeePreset }) {
+function Effect({
+  table,
+  preset,
+}: {
+  table: TablePlan;
+  preset: TableEmployeePreset;
+}) {
+  const id = `preset-effect-${table.id}`;
+  if (preset === "CLOSED") {
+    const title = table.fields.find((f) => f.id === table.titleFieldId)?.label;
+    const required = table.fields.filter(
+      (f) => f.required && f.id !== table.titleFieldId,
+    ).length;
+    return (
+      <p id={id} className={styles.effect}>
+        员工无法访问 · 标题字段{title && `「${title}」`}
+        {required > 0 && `及另外 ${required} 个必填字段`}对员工隐藏，暂不能发布
+      </p>
+    );
+  }
   const before = describe("CLOSED");
   return (
-    <p className={styles.effect}>
+    <p id={id} className={styles.effect}>
       应用后 ·{" "}
       {describe(preset).map((part, i) => (
         <span key={i} data-changed={part !== before[i] || undefined}>
@@ -44,14 +63,22 @@ function Effect({ preset }: { preset: TableEmployeePreset }) {
 export function EmployeePresets({
   tables,
   selections,
+  batchTables,
   onSelect,
 }: {
   tables: TablePlan[];
   selections: Record<string, TableEmployeePreset>;
-  onSelect: (id: string, preset: TableEmployeePreset) => void;
+  batchTables: TablePlan[];
+  onSelect: (ids: string[], preset: TableEmployeePreset) => void;
 }) {
+  const closed = tables.filter((t) => selections[t.id] === "CLOSED").length;
   return (
-    <section className={styles.section} aria-label="确认员工权限">
+    <section
+      className={styles.section}
+      id="employee-presets"
+      tabIndex={-1}
+      aria-label="确认员工权限"
+    >
       <h2 className={styles.presetsTitle}>
         确认员工权限
         <Tooltip title="所选权限随草稿保存，发布后生效。所有预设均关闭删除、导入和导出。">
@@ -64,6 +91,30 @@ export function EmployeePresets({
           </button>
         </Tooltip>
       </h2>
+      <p aria-live="polite" className={styles.accessSummary}>
+        {closed
+          ? `${closed} 张表暂不开放，可先保存草稿。整组发布前需在此选择权限，或稍后在各表配置标题和必填字段权限。`
+          : "权限随草稿保存，整组检查并确认发布后生效。"}
+      </p>
+      {batchTables.length > 1 && (
+        <div className={styles.batch}>
+          <div id="batch-access">
+            <strong>{batchTables.map((t) => t.name).join("、")}</strong>
+            <p>{describe("CREATE_OWN").join(" · ")}</p>
+          </div>
+          <Button
+            aria-describedby="batch-access"
+            onClick={() =>
+              onSelect(
+                batchTables.map((t) => t.id),
+                "CREATE_OWN",
+              )
+            }
+          >
+            将这 {batchTables.length} 张表设为仅本人
+          </Button>
+        </div>
+      )}
       {tables.map((table) => {
         const recommendations = [
           ...new Set(table.employeeIntent.map((i) => i.recommendation)),
@@ -97,9 +148,10 @@ export function EmployeePresets({
             </span>
             <select
               id={`preset-${table.id}`}
+              aria-describedby={`preset-effect-${table.id}`}
               value={preset}
               onChange={(e) =>
-                onSelect(table.id, e.target.value as TableEmployeePreset)
+                onSelect([table.id], e.target.value as TableEmployeePreset)
               }
             >
               {TABLE_EMPLOYEE_PRESETS.map((key) => (
@@ -114,11 +166,11 @@ export function EmployeePresets({
             {recommendation &&
               recommendation !== "CLOSED" &&
               recommendation !== preset && (
-                <Button onClick={() => onSelect(table.id, recommendation)}>
+                <Button onClick={() => onSelect([table.id], recommendation)}>
                   采用推荐 · {names[recommendation]}
                 </Button>
               )}
-            <Effect preset={preset} />
+            <Effect table={table} preset={preset} />
           </div>
         );
       })}

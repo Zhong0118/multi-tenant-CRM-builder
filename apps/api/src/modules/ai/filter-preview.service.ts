@@ -1,3 +1,4 @@
+import { generateWithDeadline } from './provider-deadline';
 import { AiLedgerService } from './governance/ai-ledger.service';
 import { isAiGovernanceError } from './ai-governance-error';
 import {
@@ -182,6 +183,7 @@ export class FilterPreviewService {
     actor: TenantContext,
     code: string,
     req: FilterPreviewRequest,
+    signal?: AbortSignal,
   ): Promise<FilterPreview> {
     const initial = await this.objects.resolveRuntimeSchema(actor, code);
     const idByHandle = new Map<string, string>();
@@ -310,16 +312,20 @@ export class FilterPreviewService {
         throw new ApiException('AI_PROVIDER_UNAVAILABLE', 503);
       if (Buffer.byteLength(JSON.stringify(input)) > 81920)
         throw new ApiException('AI_TOOL_PAYLOAD_LIMIT', 400);
-      const signal = AbortSignal.timeout(45000);
       let output: unknown;
       try {
-        output = await provider.generateFilter(input, signal, actor);
-      } catch (error) {
-        if (isAiGovernanceError(error)) throw error;
-        throw new ApiException(
-          signal.aborted ? 'AI_PROVIDER_TIMEOUT' : 'AI_PROVIDER_UNAVAILABLE',
-          signal.aborted ? 504 : 503,
+        output = await generateWithDeadline(45000, signal, (abort) =>
+          provider.generateFilter!(input, abort, actor),
         );
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (
+          isAiGovernanceError(error) ||
+          (error instanceof ApiException &&
+            error.code === 'AI_PROVIDER_TIMEOUT')
+        )
+          throw error;
+        throw new ApiException('AI_PROVIDER_UNAVAILABLE', 503);
       }
       const wire = filterWireSchema.safeParse(output);
       if (!wire.success || !wire.data.rules.length) return unavailable;

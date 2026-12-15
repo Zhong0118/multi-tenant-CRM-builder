@@ -1,4 +1,6 @@
 import request from 'supertest';
+import { AiToolRegistry } from '../src/modules/ai/tool-registry';
+import { AssistantQuestionsService } from '../src/modules/ai/assistant-questions.service';
 import { RecordsService } from '../src/modules/records/records.service';
 import type { RecordPageResponseDto } from '../src/modules/records/dto';
 import type {
@@ -228,6 +230,62 @@ describe('record views in the active workspace', () => {
       `${records}?viewId=${view(mineView).id}`,
     ).expect(200);
     expect((adminResult.body as RecordPageResponseDto).total).toBe(0);
+    // A model may omit the current view, or add a criterion to it.
+    const actor = {
+      tenantId: fixture.tenantA.id,
+      tenantCode: fixture.tenantA.code,
+      role: 'TENANT_ADMIN' as const,
+      memberId: fixture.admin.memberId,
+      userId: fixture.admin.userId,
+    };
+    const page = await harness.app
+      .get(AssistantQuestionsService)
+      .resolvePage(actor, {
+        objectCode: fixture.object.code,
+        viewId: view(mineView).id,
+      });
+    expect(page).toBeDefined();
+    const tools = harness.app.get(AiToolRegistry).forActor(actor, {}, page);
+    const count = tools.find((t) => t.name === 'aggregate_records')!;
+    const search = tools.find((t) => t.name === 'search_records')!;
+    const input = { objectCode: fixture.object.code };
+    await expect(
+      count.execute({ ...input, aggregation: 'COUNT' }, 'count'),
+    ).resolves.toMatchObject({ value: '0' });
+    await expect(search.execute(input, 'page')).resolves.toMatchObject({
+      total: 0,
+      items: [],
+    });
+    const other = view(
+      await post(fixture.admin.cookie, {
+        name: '按名称搜索',
+        scope: 'PERSONAL',
+        queryOptions: { search: '线索' },
+      }).expect(201),
+    );
+    const otherList = { ...input, viewId: other.id, aggregation: 'COUNT' };
+    await expect(count.execute(otherList, 'switch')).resolves.toMatchObject({
+      unavailable: true,
+    });
+    const unbound = harness.app
+      .get(AiToolRegistry)
+      .forActor(actor)
+      .find((t) => t.name === 'aggregate_records')!;
+    await expect(unbound.execute(otherList, 'all')).resolves.toMatchObject({
+      value: '3',
+    });
+    await expect(
+      unbound.execute({ ...otherList, filters: mine }, 'narrow'),
+    ).resolves.toMatchObject({ value: '0' });
+    await request(harness.app.getHttpServer())
+      .delete(`${path}/${view(mineView).id}`)
+      .set('Origin', origin)
+      .set('Cookie', fixture.admin.cookie)
+      .send({ expectedRevision: 1 })
+      .expect(204);
+    await expect(search.execute(input, 'archived')).resolves.toMatchObject({
+      unavailable: true,
+    });
     const base = { name: '草稿', scope: 'PERSONAL' };
     for (const invalid of [
       { columnWidths: { name: 10 } },

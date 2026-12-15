@@ -1,0 +1,23 @@
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.actions > span,
+.filename {
+  overflow-wrap: anywhere;
+}
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin: 16px 0;
+}
+.hint {
+  margin-top: 6px;
+  color: var(--text-secondary);
+}

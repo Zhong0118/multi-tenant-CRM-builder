@@ -61,7 +61,7 @@ export function CallDialog({
       footer={null}
       onCancel={onClose}
       destroyOnHidden
-      maskClosable={false}
+      mask={{ closable: false }}
     >
       {target ? (
         <CallPanel

@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AiProposalResponseDto } from './ai-proposal.dto';
+import { KnowledgeResultDto } from './knowledge.dto';
 import { Type } from 'class-transformer';
 import {
   IsInt,
@@ -61,6 +62,8 @@ export class AiConversationResponseDto {
 }
 
 export class AiMessageResponseDto {
+  @ApiPropertyOptional({ type: KnowledgeResultDto })
+  knowledge?: KnowledgeResultDto;
   @ApiProperty() id!: string;
   @ApiProperty() conversationId!: string;
   @ApiProperty() turnId!: string;

@@ -284,6 +284,9 @@
           "id": {
             "type": "string"
           },
+          "knowledge": {
+            "$ref": "#/components/schemas/KnowledgeResultDto"
+          },
           "proposal": {
             "allOf": [
               {
@@ -4106,6 +4109,10 @@
             "nullable": true,
             "type": "string"
           },
+          "excerpt": {
+            "nullable": true,
+            "type": "string"
+          },
           "filename": {
             "type": "string"
           },
@@ -4113,11 +4120,28 @@
             "format": "uuid",
             "type": "string"
           },
+          "knowledge": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FileKnowledgeDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
+          "matchSource": {
+            "enum": ["keyword", "semantic", "both"],
+            "type": "string"
+          },
           "objectCode": {
             "nullable": true,
             "type": "string"
           },
           "objectName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "parseError": {
             "nullable": true,
             "type": "string"
           },
@@ -4138,6 +4162,15 @@
             "enum": ["COMPANY", "OBJECT", "PERSONAL", "RECORD"],
             "type": "string"
           },
+          "searchHit": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FileSearchHitDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
           "status": {
             "enum": ["DRAFT", "PUBLISHED", "WITHDRAWN"],
             "type": "string"
@@ -4147,6 +4180,10 @@
           },
           "updatedAt": {
             "format": "date-time",
+            "type": "string"
+          },
+          "versionId": {
+            "format": "uuid",
             "type": "string"
           },
           "versionNumber": {
@@ -4166,8 +4203,11 @@
           "versionNumber",
           "status",
           "parseStatus",
+          "parseError",
           "effectiveFrom",
           "effectiveUntil",
+          "versionId",
+          "excerpt",
           "scope",
           "title",
           "objectCode",
@@ -4198,6 +4238,10 @@
             "nullable": true,
             "type": "string"
           },
+          "excerpt": {
+            "nullable": true,
+            "type": "string"
+          },
           "filename": {
             "type": "string"
           },
@@ -4205,11 +4249,28 @@
             "format": "uuid",
             "type": "string"
           },
+          "knowledge": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FileKnowledgeDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
+          "matchSource": {
+            "enum": ["keyword", "semantic", "both"],
+            "type": "string"
+          },
           "objectCode": {
             "nullable": true,
             "type": "string"
           },
           "objectName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "parseError": {
             "nullable": true,
             "type": "string"
           },
@@ -4230,6 +4291,15 @@
             "enum": ["COMPANY", "OBJECT", "PERSONAL", "RECORD"],
             "type": "string"
           },
+          "searchHit": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FileSearchHitDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
           "status": {
             "enum": ["DRAFT", "PUBLISHED", "WITHDRAWN"],
             "type": "string"
@@ -4239,6 +4309,10 @@
           },
           "updatedAt": {
             "format": "date-time",
+            "type": "string"
+          },
+          "versionId": {
+            "format": "uuid",
             "type": "string"
           },
           "versionNumber": {
@@ -4252,8 +4326,11 @@
           "versionNumber",
           "status",
           "parseStatus",
+          "parseError",
           "effectiveFrom",
           "effectiveUntil",
+          "versionId",
+          "excerpt",
           "scope",
           "title",
           "objectCode",
@@ -4263,6 +4340,157 @@
           "canManage",
           "updatedAt"
         ],
+        "type": "object"
+      },
+      "FileKnowledgeDto": {
+        "properties": {
+          "canManage": {
+            "type": "boolean"
+          },
+          "category": {
+            "nullable": true,
+            "type": "string"
+          },
+          "indexed": {
+            "description": "已收录版本是否支持分词检索和原文定位",
+            "type": "boolean"
+          },
+          "library": {
+            "enum": ["COMPANY", "PERSONAL"],
+            "type": "string"
+          }
+        },
+        "required": ["library", "category", "canManage"],
+        "type": "object"
+      },
+      "FileSearchHitDto": {
+        "properties": {
+          "end": {
+            "description": "原文结束位置，不含该码点",
+            "type": "number"
+          },
+          "heading": {
+            "nullable": true,
+            "type": "string"
+          },
+          "page": {
+            "minimum": 1,
+            "type": "number"
+          },
+          "paragraph": {
+            "minimum": 1,
+            "type": "number"
+          },
+          "start": {
+            "description": "原文起始位置，按 Unicode 码点从 0 计数",
+            "type": "number"
+          },
+          "terms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["start", "end", "page", "paragraph", "heading", "terms"],
+        "type": "object"
+      },
+      "FileSemanticAccessDto": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "modelKey": {
+            "type": "string"
+          }
+        },
+        "required": ["modelKey", "enabled"],
+        "type": "object"
+      },
+      "FileSemanticConfigDto": {
+        "properties": {
+          "canIndex": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "model": {
+            "type": "string"
+          },
+          "modelKey": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": ["modelKey", "enabled", "model", "provider", "canIndex"],
+        "type": "object"
+      },
+      "FileSemanticModelDto": {
+        "properties": {
+          "modelKey": {
+            "type": "string"
+          }
+        },
+        "required": ["modelKey"],
+        "type": "object"
+      },
+      "FileSemanticQueryDto": {
+        "properties": {
+          "category": {
+            "maxLength": 40,
+            "type": "string"
+          },
+          "library": {
+            "enum": ["COMPANY", "PERSONAL"],
+            "type": "string"
+          },
+          "mode": {
+            "enum": ["semantic", "hybrid"],
+            "type": "string"
+          },
+          "modelKey": {
+            "type": "string"
+          },
+          "q": {
+            "maxLength": 180,
+            "type": "string"
+          }
+        },
+        "required": ["modelKey", "library", "q"],
+        "type": "object"
+      },
+      "FileSemanticStatusDto": {
+        "properties": {
+          "busy": {
+            "type": "boolean"
+          },
+          "completed": {
+            "type": "number"
+          },
+          "config": {
+            "$ref": "#/components/schemas/FileSemanticConfigDto"
+          },
+          "hasVectors": {
+            "type": "boolean"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": ["total", "completed", "hasVectors", "busy"],
+        "type": "object"
+      },
+      "FileTextDto": {
+        "properties": {
+          "text": {
+            "description": "纯文本，PDF 页间以换页符分隔",
+            "type": "string"
+          }
+        },
+        "required": ["text"],
         "type": "object"
       },
       "FileVersionDto": {
@@ -4287,6 +4515,19 @@
             "format": "uuid",
             "type": "string"
           },
+          "knowledge": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FileKnowledgeDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
+          },
+          "parseError": {
+            "nullable": true,
+            "type": "string"
+          },
           "parseStatus": {
             "enum": ["PENDING", "UNSUPPORTED", "PROCESSING", "READY", "FAILED"],
             "type": "string"
@@ -4306,6 +4547,7 @@
           "versionNumber",
           "status",
           "parseStatus",
+          "parseError",
           "effectiveFrom",
           "effectiveUntil"
         ],
@@ -4313,6 +4555,12 @@
       },
       "FilesPageDto": {
         "properties": {
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/FileItemDto"
@@ -4325,11 +4573,24 @@
           "page": {
             "type": "number"
           },
+          "semantic": {
+            "$ref": "#/components/schemas/FileSemanticConfigDto"
+          },
+          "semanticMode": {
+            "enum": ["semantic", "hybrid", "keyword"],
+            "type": "string"
+          },
+          "semanticReason": {
+            "type": "string"
+          },
+          "textEnabled": {
+            "type": "boolean"
+          },
           "total": {
             "type": "number"
           }
         },
-        "required": ["items", "total", "page", "limit"],
+        "required": ["textEnabled", "items", "total", "page", "limit"],
         "type": "object"
       },
       "FilterPreviewBody": {
@@ -4883,6 +5144,230 @@
           }
         },
         "required": ["jobTitle"],
+        "type": "object"
+      },
+      "KnowledgeAnswerDto": {
+        "properties": {
+          "conversationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "library": {
+            "enum": ["COMPANY", "PERSONAL"],
+            "type": "string"
+          },
+          "modelKey": {
+            "type": "string"
+          },
+          "passages": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeSelectionDto"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "type": "array"
+          },
+          "q": {
+            "maxLength": 180,
+            "type": "string"
+          }
+        },
+        "required": ["modelKey", "library", "q", "passages"],
+        "type": "object"
+      },
+      "KnowledgeCitationDto": {
+        "properties": {
+          "fileId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "hit": {
+            "$ref": "#/components/schemas/FileSearchHitDto"
+          },
+          "library": {
+            "enum": ["COMPANY", "PERSONAL"],
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "versionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "versionNumber": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "fileId",
+          "versionId",
+          "versionNumber",
+          "title",
+          "filename",
+          "library",
+          "hit",
+          "text"
+        ],
+        "type": "object"
+      },
+      "KnowledgeConfigDto": {
+        "properties": {
+          "canManage": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "model": {
+            "type": "string"
+          },
+          "modelKey": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": ["enabled", "canManage"],
+        "type": "object"
+      },
+      "KnowledgePassageDto": {
+        "properties": {
+          "fileId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "hit": {
+            "$ref": "#/components/schemas/FileSearchHitDto"
+          },
+          "library": {
+            "enum": ["COMPANY", "PERSONAL"],
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "versionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "versionNumber": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "fileId",
+          "versionId",
+          "versionNumber",
+          "title",
+          "filename",
+          "library",
+          "hit",
+          "text",
+          "token"
+        ],
+        "type": "object"
+      },
+      "KnowledgePreviewDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgePassageDto"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": ["items"],
+        "type": "object"
+      },
+      "KnowledgePreviewQueryDto": {
+        "properties": {
+          "embeddingKey": {
+            "type": "string"
+          },
+          "library": {
+            "enum": ["COMPANY", "PERSONAL"],
+            "type": "string"
+          },
+          "modelKey": {
+            "type": "string"
+          },
+          "q": {
+            "maxLength": 180,
+            "type": "string"
+          }
+        },
+        "required": ["modelKey", "library", "q"],
+        "type": "object"
+      },
+      "KnowledgeResultDto": {
+        "properties": {
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeCitationDto"
+            },
+            "type": "array"
+          },
+          "status": {
+            "enum": ["supported", "conflict", "insufficient", "unavailable"],
+            "type": "string"
+          }
+        },
+        "required": ["status", "citations"],
+        "type": "object"
+      },
+      "KnowledgeSelectionDto": {
+        "properties": {
+          "fileId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "start": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "token": {
+            "type": "string"
+          },
+          "versionId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["fileId", "versionId", "start", "token"],
+        "type": "object"
+      },
+      "KnowledgeTurnDto": {
+        "properties": {
+          "conversationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "turnId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["conversationId", "turnId"],
         "type": "object"
       },
       "LoginDto": {
@@ -8238,6 +8723,16 @@
           }
         },
         "required": ["id", "expiresAt", "isCurrent", "createdAt"],
+        "type": "object"
+      },
+      "SetKnowledgeDto": {
+        "properties": {
+          "category": {
+            "maxLength": 40,
+            "type": "string"
+          }
+        },
+        "required": ["category"],
         "type": "object"
       },
       "TableBlueprint": {
@@ -12762,7 +13257,9 @@
                                 "daily_brief",
                                 "writing",
                                 "daily_report",
-                                "import_assist"
+                                "import_assist",
+                                "knowledge_search",
+                                "knowledge_index"
                               ],
                               "type": "string"
                             },
@@ -14335,7 +14832,9 @@
                             "daily_brief",
                             "writing",
                             "daily_report",
-                            "import_assist"
+                            "import_assist",
+                            "knowledge_search",
+                            "knowledge_index"
                           ],
                           "type": "string"
                         },
@@ -14417,7 +14916,9 @@
                         "daily_brief",
                         "writing",
                         "daily_report",
-                        "import_assist"
+                        "import_assist",
+                        "knowledge_search",
+                        "knowledge_index"
                       ],
                       "type": "string"
                     },
@@ -14477,7 +14978,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -14631,7 +15134,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -14723,7 +15228,9 @@
                         "daily_brief",
                         "writing",
                         "daily_report",
-                        "import_assist"
+                        "import_assist",
+                        "knowledge_search",
+                        "knowledge_index"
                       ],
                       "type": "string"
                     },
@@ -14790,7 +15297,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -14880,7 +15389,9 @@
                         "daily_brief",
                         "writing",
                         "daily_report",
-                        "import_assist"
+                        "import_assist",
+                        "knowledge_search",
+                        "knowledge_index"
                       ],
                       "type": "string"
                     },
@@ -14943,7 +15454,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -15033,7 +15546,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "type": "string"
                           },
@@ -15062,7 +15577,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "nullable": true,
                             "type": "string"
@@ -16314,7 +16831,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "type": "string"
                           },
@@ -16343,7 +16862,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "nullable": true,
                             "type": "string"
@@ -16413,7 +16934,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -16539,7 +17062,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "type": "string"
                           },
@@ -16694,7 +17219,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -16862,7 +17389,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -16892,7 +17421,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -17487,7 +18018,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -17822,6 +18355,159 @@
         "tags": ["sales-drafts"]
       }
     },
+    "/api/v1/workspaces/{tenantCode}/ai/knowledge": {
+      "get": {
+        "operationId": "KnowledgeController_config",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeConfigDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["ai"]
+      },
+      "put": {
+        "operationId": "KnowledgeController_set",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileSemanticAccessDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["ai"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/ai/knowledge/answers": {
+      "post": {
+        "operationId": "KnowledgeController_answer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeAnswerDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeTurnDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["ai"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/ai/knowledge/preview": {
+      "post": {
+        "operationId": "KnowledgeController_preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgePreviewQueryDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgePreviewDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["ai"]
+      }
+    },
     "/api/v1/workspaces/{tenantCode}/ai/operations": {
       "get": {
         "operationId": "WorkspaceAiAdminController_operations",
@@ -17892,7 +18578,9 @@
                 "daily_brief",
                 "writing",
                 "daily_report",
-                "import_assist"
+                "import_assist",
+                "knowledge_search",
+                "knowledge_index"
               ],
               "type": "string"
             }
@@ -17965,7 +18653,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "type": "string"
                           },
@@ -18077,7 +18767,9 @@
                         "daily_brief",
                         "writing",
                         "daily_report",
-                        "import_assist"
+                        "import_assist",
+                        "knowledge_search",
+                        "knowledge_index"
                       ],
                       "type": "string"
                     },
@@ -18374,7 +19066,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "type": "string"
                           },
@@ -18403,7 +19097,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "nullable": true,
                             "type": "string"
@@ -18444,7 +19140,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -18662,7 +19360,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "type": "string"
                           },
@@ -18691,7 +19391,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "nullable": true,
                             "type": "string"
@@ -18732,7 +19434,9 @@
                           "daily_brief",
                           "writing",
                           "daily_report",
-                          "import_assist"
+                          "import_assist",
+                          "knowledge_search",
+                          "knowledge_index"
                         ],
                         "type": "string"
                       },
@@ -19481,6 +20185,53 @@
                       "context": {
                         "additionalProperties": false,
                         "properties": {
+                          "appliedList": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "filterRule": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              },
+                              "ownerMemberId": {
+                                "anyOf": [
+                                  {
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "enum": ["unassigned"],
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "poolQuality": {
+                                "enum": ["INVALID", "DUPLICATE", "LOST"],
+                                "type": "string"
+                              },
+                              "poolStage": {
+                                "enum": [
+                                  "LEAD_POOL",
+                                  "CUSTOMER_POOL",
+                                  "PENDING_CONTACT",
+                                  "FOLLOWING",
+                                  "PROTECTED",
+                                  "LEGACY"
+                                ],
+                                "type": "string"
+                              },
+                              "scope": {
+                                "enum": ["mine", "pool", "group", "all"],
+                                "type": "string"
+                              },
+                              "search": {
+                                "maxLength": 300,
+                                "type": "string"
+                              }
+                            },
+                            "required": ["filterRule"],
+                            "type": "object"
+                          },
                           "objectCode": {
                             "maxLength": 64,
                             "pattern": "\\S",
@@ -19612,6 +20363,53 @@
                       "context": {
                         "additionalProperties": false,
                         "properties": {
+                          "appliedList": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "filterRule": {
+                                "additionalProperties": {},
+                                "type": "object"
+                              },
+                              "ownerMemberId": {
+                                "anyOf": [
+                                  {
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "enum": ["unassigned"],
+                                    "type": "string"
+                                  }
+                                ]
+                              },
+                              "poolQuality": {
+                                "enum": ["INVALID", "DUPLICATE", "LOST"],
+                                "type": "string"
+                              },
+                              "poolStage": {
+                                "enum": [
+                                  "LEAD_POOL",
+                                  "CUSTOMER_POOL",
+                                  "PENDING_CONTACT",
+                                  "FOLLOWING",
+                                  "PROTECTED",
+                                  "LEGACY"
+                                ],
+                                "type": "string"
+                              },
+                              "scope": {
+                                "enum": ["mine", "pool", "group", "all"],
+                                "type": "string"
+                              },
+                              "search": {
+                                "maxLength": 300,
+                                "type": "string"
+                              }
+                            },
+                            "required": ["filterRule"],
+                            "type": "object"
+                          },
                           "objectCode": {
                             "maxLength": 64,
                             "pattern": "\\S",
@@ -19733,6 +20531,89 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "context": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "appliedList": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "filterRule": {
+                            "additionalProperties": {},
+                            "type": "object"
+                          },
+                          "ownerMemberId": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
+                              {
+                                "enum": ["unassigned"],
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "poolQuality": {
+                            "enum": ["INVALID", "DUPLICATE", "LOST"],
+                            "type": "string"
+                          },
+                          "poolStage": {
+                            "enum": [
+                              "LEAD_POOL",
+                              "CUSTOMER_POOL",
+                              "PENDING_CONTACT",
+                              "FOLLOWING",
+                              "PROTECTED",
+                              "LEGACY"
+                            ],
+                            "type": "string"
+                          },
+                          "scope": {
+                            "enum": ["mine", "pool", "group", "all"],
+                            "type": "string"
+                          },
+                          "search": {
+                            "maxLength": 300,
+                            "type": "string"
+                          }
+                        },
+                        "required": ["filterRule"],
+                        "type": "object"
+                      },
+                      "objectCode": {
+                        "maxLength": 64,
+                        "pattern": "\\S",
+                        "type": "string"
+                      },
+                      "recordId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      "viewId": {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      }
+                    },
+                    "required": ["objectCode"],
+                    "type": "object"
+                  },
+                  "filterDraft": {}
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
             "description": "AI turn retry SSE stream"
@@ -19795,7 +20676,9 @@
                               "daily_brief",
                               "writing",
                               "daily_report",
-                              "import_assist"
+                              "import_assist",
+                              "knowledge_search",
+                              "knowledge_index"
                             ],
                             "type": "string"
                           },
@@ -21152,6 +22035,24 @@
         "parameters": [
           {
             "in": "query",
+            "name": "library",
+            "required": false,
+            "schema": {
+              "enum": ["COMPANY", "PERSONAL"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "scope",
             "required": false,
             "schema": {
@@ -21290,6 +22191,85 @@
         "tags": ["files"]
       }
     },
+    "/api/v1/workspaces/{tenantCode}/files/semantic-access": {
+      "put": {
+        "operationId": "FilesController_setSemanticAccess",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileSemanticAccessDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/files/semantic-search": {
+      "post": {
+        "operationId": "FilesController_searchSemantic",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileSemanticQueryDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesPageDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
     "/api/v1/workspaces/{tenantCode}/files/{id}": {
       "delete": {
         "operationId": "FilesController_remove",
@@ -21372,6 +22352,15 @@
             "name": "id",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "library",
+            "required": false,
+            "schema": {
+              "enum": ["COMPANY", "PERSONAL"],
               "type": "string"
             }
           },
@@ -21472,6 +22461,335 @@
         "tags": ["files"]
       }
     },
+    "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/knowledge": {
+      "delete": {
+        "operationId": "FilesController_removeFromLibrary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      },
+      "put": {
+        "operationId": "FilesController_addToLibrary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetKnowledgeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/knowledge/index": {
+      "put": {
+        "operationId": "FilesController_indexLibraryVersion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/knowledge/semantic": {
+      "delete": {
+        "operationId": "FilesController_removeSemantic",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      },
+      "get": {
+        "operationId": "FilesController_semanticStatus",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSemanticStatusDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      },
+      "post": {
+        "operationId": "FilesController_buildSemantic",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileSemanticModelDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSemanticStatusDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/parse": {
+      "post": {
+        "operationId": "FilesController_parse",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileVersionDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
     "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/publish": {
       "post": {
         "operationId": "FilesController_publish",
@@ -21517,6 +22835,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FileItemDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/text": {
+      "get": {
+        "operationId": "FilesController_text",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "library",
+            "required": false,
+            "schema": {
+              "enum": ["COMPANY", "PERSONAL"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileTextDto"
                 }
               }
             },

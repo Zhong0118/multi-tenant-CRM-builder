@@ -38,6 +38,13 @@ count="$(psql -XwqAt "$DRILL_DATABASE_URL" -v ON_ERROR_STOP=1 -c "
   WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'")"
 [[ "$count" == 0 ]] || { echo "drill database is not empty ($count user objects)" >&2; exit 2; }
 
+# pg_dump records CREATE EXTENSION, but the server must supply its files.
+# The restore itself creates the extension in the empty target transaction.
+if pg_restore --list "$BACKUP_FILE" | grep -E '[[:space:]]EXTENSION - vector[[:space:]]*$' >/dev/null; then
+  available="$(psql -XwqAt "$DRILL_DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT default_version FROM pg_available_extensions WHERE name='vector'")"
+  [[ -n "$available" ]] || { echo 'vector backup requires a pgvector-enabled drill server. Use the source PostgreSQL image and leave the drill database empty.' >&2; exit 2; }
+fi
+
 # pg_restore cannot repair cluster-wide roles. Refuse an unusable or
 # privileged runtime login, including membership of the function owners.
 safe_roles="$(psql -XwqAt "$DRILL_DATABASE_URL" -v ON_ERROR_STOP=1 -c "

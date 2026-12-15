@@ -25,6 +25,12 @@ interface RecordPredicateInput {
   filters?: string;
 }
 
+/** An existing list can be narrowed further without replacing any of its criteria. */
+export interface RecordListScope {
+  viewId?: string;
+  applied?: RecordPredicateInput;
+}
+
 export interface RecordViewQueryInput extends RecordPredicateInput {
   viewId?: string;
   sort: string;
@@ -52,10 +58,17 @@ export async function resolveRecordReadPredicate(
   context: TenantContext,
   resolved: ResolvedObjectSchema,
   store: RecordsStore,
-  input: RecordPredicateInput,
+  request: RecordPredicateInput,
   now: Date,
   timeZone?: string | null,
+  within?: RecordListScope,
 ): Promise<RecordReadPredicate> {
+  // Recheck access even if the user has customized the base view.
+  const view = within?.viewId
+    ? await resolveStoredViewInput(store, resolved, within.viewId)
+    : undefined;
+  const base = within?.applied ?? view;
+  const input = base ?? request;
   const scope = poolQueryScope(input.poolStage, input.scope);
   const ownerMemberId = await resolveListOwner(
     context,
@@ -64,23 +77,39 @@ export async function resolveRecordReadPredicate(
     input.ownerMemberId,
     scope,
   );
+  const filters = await parseListFilters(
+    input.filters,
+    resolved,
+    context,
+    store,
+    now,
+    timeZone,
+  );
+  if (base && request.filters) {
+    // Compile independently so an OR group on either side stays grouped.
+    filters.push(
+      ...(await parseListFilters(
+        request.filters,
+        resolved,
+        context,
+        store,
+        now,
+        timeZone,
+      )),
+    );
+  }
   return {
     objectId: resolved.schema.object.id,
     followUpOwnerMemberId: recordOwnerFilter(resolved.access, context.memberId),
     ownerMemberId,
     search: input.search?.trim() || undefined,
+    ...(base &&
+      request.search?.trim() && { additionalSearch: request.search.trim() }),
     searchFieldKeys: searchableFieldKeys(resolved),
     inPublicPool: scope === 'pool' ? true : undefined,
     poolStage: input.poolStage,
     poolQuality: input.poolQuality,
-    filters: await parseListFilters(
-      input.filters,
-      resolved,
-      context,
-      store,
-      now,
-      timeZone,
-    ),
+    filters,
   };
 }
 

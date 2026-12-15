@@ -34,10 +34,8 @@ export function AiEmptyState({
             "总结某条记录的最近活动",
           ];
   return (
-    // Suggested questions as a plain list under the question, aligned with
-    // the conversation column — not a centred icon over a grid of chips.
     <div className={styles.empty}>
-      <h2>有什么可以帮你查的？</h2>
+      <h2>快捷提问</h2>
       <div className={styles.promptGrid}>
         {prompts.map((prompt) => (
           <button

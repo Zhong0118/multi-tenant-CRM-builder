@@ -26,6 +26,12 @@ describe('model endpoints', () => {
       answers,
     );
     expect(resolve).toHaveBeenCalledTimes(1);
+    resolve.mockRejectedValueOnce(new Error('lookup failed'));
+    await expect(
+      resolvePublicAddresses('example.test', resolve),
+    ).rejects.toMatchObject({
+      code: 'DNS_FAILED',
+    });
     for (const address of [
       '10.0.0.1',
       '100.64.0.1',

@@ -734,10 +734,20 @@ test("the feature catalog keeps existing plans and rejects duplicate, unknown or
     admin,
     "SELECT key,released FROM ai_feature_catalog ORDER BY position",
   );
-  assert.equal(rows.length, 9);
-  assert.deepEqual(rows.at(-1), { key: "import_assist", released: true });
-  const plans = await q(admin, "SELECT features FROM ai_plans WHERE id = $1::uuid", planId);
+  assert.equal(rows.length, 11);
+  assert.deepEqual(rows.slice(8), [
+    { key: "import_assist", released: true },
+    { key: "knowledge_search", released: true },
+    { key: "knowledge_index", released: true },
+  ]);
+  const plans = await q(
+    admin,
+    "SELECT features FROM ai_plans WHERE id = $1::uuid",
+    planId,
+  );
   assert.equal(plans[0].features.includes("import_assist"), false);
+  assert.equal(plans[0].features.includes("knowledge_search"), false);
+  assert.equal(plans[0].features.includes("knowledge_index"), false);
   assert.deepEqual(
     rows.filter((r) => !r.released).map((r) => r.key),
     [],
@@ -746,6 +756,7 @@ test("the feature catalog keeps existing plans and rejects duplicate, unknown or
     "ARRAY['assistant','assistant']",
     "ARRAY['unknown']",
     "ARRAY['write_proposal']",
+    "ARRAY['knowledge_index']",
     "ARRAY[NULL]::text[]",
   ]) {
     await assert.rejects(
@@ -756,6 +767,68 @@ test("the feature catalog keeps existing plans and rejects duplicate, unknown or
         ),
       ),
     );
+  }
+});
+
+test("embedding calls share the tenant budget and keep input-only usage per feature", async () => {
+  await clearUsage();
+  await setCap(100);
+  const spend = (member, feature, id) =>
+    as(member, (tx) =>
+      q(
+        tx,
+        "SELECT code FROM ai_reserve_snapshot_call($1::uuid,$2::uuid,$3::uuid,'vector',$4,'example','trial',50::bigint,0::bigint,now()+interval '1 minute',$5::jsonb)",
+        a.id,
+        member.id,
+        id,
+        feature,
+        JSON.stringify({ configSource: "test", purpose: "embedding" }),
+      ),
+    );
+  const features = ["knowledge_search", "knowledge_index"];
+  assert.deepEqual(await spend(staff, features[0], randomUUID()), [
+    { code: "AI_FEATURE_NOT_INCLUDED" },
+  ]);
+  const set = (add) =>
+    asPlatform((tx) =>
+      tx.$executeRawUnsafe(
+        "UPDATE ai_plans SET features=$1::text[] WHERE id=$2::uuid",
+        add,
+        planId,
+      ),
+    );
+  const [{ features: previous }] = await q(
+    admin,
+    "SELECT features FROM ai_plans WHERE id=$1::uuid",
+    planId,
+  );
+  await set([...previous, ...features]);
+  try {
+    for (const [index, feature] of features.entries()) {
+      const member = index === 0 ? staff : lead;
+      const id = randomUUID();
+      assert.deepEqual(await spend(member, feature, id), [{ code: null }]);
+      await settle(member, id, "success", 50, 0);
+    }
+    assert.deepEqual(await spend(staff, features[0], randomUUID()), [
+      { code: "AI_TENANT_QUOTA_EXHAUSTED" },
+    ]);
+    const rows = await q(
+      admin,
+      "SELECT feature,input_tokens,output_tokens FROM ai_daily_usage WHERE tenant_id=$1::uuid ORDER BY feature",
+      a.id,
+    );
+    assert.deepEqual(
+      rows,
+      features.toSorted().map((feature) => ({
+        feature,
+        input_tokens: 50n,
+        output_tokens: 0n,
+      })),
+    );
+    assert.equal((await month()).reserved_tokens, 0n);
+  } finally {
+    await set(previous);
   }
 });
 

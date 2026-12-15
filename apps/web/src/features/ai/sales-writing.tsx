@@ -14,6 +14,7 @@ import {
 } from "./sales-draft-api";
 import { AiBadge } from "@/components/ai/ai-badge";
 import { GenerationWait } from "./generation-wait";
+import { WritingReference } from "./writing-reference";
 import styles from "./sales-writing.module.css";
 const defaults: WritingOptions = {
   kind: "message",
@@ -47,6 +48,7 @@ export function SalesWriting({
   tenantCode,
   objectCode,
   recordId,
+  lookup,
   initial,
   initialOptions = defaults,
   load = writingDraft,
@@ -54,6 +56,11 @@ export function SalesWriting({
   tenantCode: string;
   objectCode: string;
   recordId: string;
+  lookup?: {
+    memberId: string;
+    conversationId?: string;
+    select: (id: string) => void;
+  };
   initial?: LiveWriting;
   initialOptions?: WritingOptions;
   load?: typeof writingDraft;
@@ -218,6 +225,14 @@ export function SalesWriting({
           }
         />
       </label>
+      {lookup && (
+        <WritingReference
+          key={recordId}
+          tenantCode={tenantCode}
+          disabled={busy}
+          {...lookup}
+        />
+      )}
       <Space wrap>
         <Button
           type={draft ? "default" : "primary"}
@@ -310,7 +325,7 @@ export function SalesWriting({
         }}
         closable={!saving}
         keyboard={!saving}
-        maskClosable={!saving}
+        mask={{ closable: !saving }}
       >
         {log && draft && (
           <RecordActivityTimeline

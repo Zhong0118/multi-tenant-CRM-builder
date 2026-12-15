@@ -1,0 +1,15 @@
+FROM postgres:18-alpine AS build
+WORKDIR /tmp/pgvector
+# Use the same PGXS headers as the server. Alpine's GCC 15 lacks FLT16_MAX
+# on ARM64, so use pgvector's portable half conversion and avoid -march=native.
+RUN apk add --no-cache curl gcc make musl-dev \
+    && curl -fsSL --retry 3 https://codeload.github.com/pgvector/pgvector/tar.gz/refs/tags/v1.0.0 -o vector.tar.gz \
+    && echo '4c51677b5620bce4544f06b34e354805ce05662be58927ae6119ce54c4d15952  vector.tar.gz' | sha256sum -c - \
+    && tar xzf vector.tar.gz --strip-components=1 \
+    && make -j2 with_llvm=no OPTFLAGS=-U__FLT16_MAX__ \
+    && make with_llvm=no OPTFLAGS=-U__FLT16_MAX__ install DESTDIR=/stage \
+    && install -Dm644 LICENSE /stage/usr/local/share/licenses/pgvector/LICENSE
+
+FROM postgres:18-alpine
+# Install extension files only. Restore targets must start with an empty DB.
+COPY --from=build /stage/usr/local/ /usr/local/
