@@ -55,6 +55,24 @@ pnpm --filter @crm/api eval:knowledge "$work/vectors.json"
 
 停用问答可在「查知识库」中暂停文字模型授权。原件撤回、换版、移出库或阅读权变化后，重开会话时会重新核验，失效的回答不再展示原句。平台和公司管理员不能凭管理身份打开员工的私人会话。
 
+### 模型域名预检
+
+关键词预览成功、确认回答后返回 502 时，先区分本地连接失败和供应商返回的 HTTP 错误。在 API 所在的网络环境中，从仓库根目录执行以下检查。将最后一个参数换成实际模型域名，只填主机名。这条命令只做 DNS 解析和公网地址校验，不加载模型配置，也不提交问答。
+
+```sh
+cd apps/api && node -r ts-node/register/transpile-only -e '
+  const { resolvePublicAddresses } = require("./src/modules/ai/governance/model-transport")
+  resolvePublicAddresses(process.argv[1]).then(
+    rows => console.log("公网地址校验通过", rows.length),
+    err => { console.error(err.code); process.exitCode = 1 }
+  )
+' api.deepseek.com
+```
+
+- `DNS_FAILED` 表示解析失败。检查 API 所在主机或容器的解析服务。
+- `NON_PUBLIC_ENDPOINT` 表示缺少可用地址，或结果中含非公网地址。若代理的 Fake-IP 模式返回 `198.18.0.0/15` 中的地址，在获准的开发环境中让该域名返回真实公网地址，再运行预检。不要放开保留网段、固定 CDN 地址或关闭 TLS 校验。
+- 预检通过仅说明地址符合要求。再核对 TLS 连接和供应商 HTTP 状态。关键词选段后回答使用文字模型，不需要配置向量模型。
+
 ## 第一次启动
 
 ```bash

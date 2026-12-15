@@ -3,7 +3,7 @@ import { ApiException } from '../../../common/errors/api.exception';
 import { requestExecution } from '../../../common/security/request-id.middleware';
 import type { TenantContext } from '../../../common/tenancy/tenant-context';
 import type { CallRateLimiter } from '../../../infrastructure/rate-limit/rate-limiter';
-import { modelFetch } from './model-transport';
+import { isUnsentModelRequest, modelFetch } from './model-transport';
 import type { AiLedgerService, CallSnapshot } from './ai-ledger.service';
 
 import {
@@ -166,7 +166,9 @@ export class ModelMeter {
       if (!response.ok) await this.finish('failed');
       return response;
     } catch (error) {
-      await this.finish(failureStatus(signal));
+      await this.finish(
+        isUnsentModelRequest(error) ? 'unsent' : failureStatus(signal),
+      );
       throw error;
     }
   };

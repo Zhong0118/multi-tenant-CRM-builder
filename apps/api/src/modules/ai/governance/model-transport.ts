@@ -13,6 +13,21 @@ export class ModelConnectionError extends Error {
   }
 }
 
+// Node fetch wraps lookup failures in a TypeError. Only our own checks before
+// dispatch prove that no request reached the provider.
+export function isUnsentModelRequest(error: unknown): boolean {
+  const cause =
+    error && typeof error === 'object' && 'cause' in error
+      ? error.cause
+      : error;
+  return (
+    cause instanceof ModelConnectionError &&
+    ['INVALID_ENDPOINT', 'NON_PUBLIC_ENDPOINT', 'DNS_FAILED'].includes(
+      cause.code,
+    )
+  );
+}
+
 function publicAddress(address: string) {
   if (!isIP(address) || address.includes('%')) return false;
   const ip = ipaddr.parse(address);
@@ -56,7 +71,12 @@ export async function resolvePublicAddresses(
     options: { all: true },
   ) => Promise<LookupAddress[]> = lookup,
 ) {
-  const answers = await resolver(host, { all: true });
+  let answers: LookupAddress[];
+  try {
+    answers = await resolver(host, { all: true });
+  } catch {
+    throw new ModelConnectionError('DNS_FAILED');
+  }
   if (!answers.length || answers.some((a) => !publicAddress(a.address)))
     throw new ModelConnectionError('NON_PUBLIC_ENDPOINT');
   return answers;

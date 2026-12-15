@@ -52,6 +52,8 @@
 
 AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.service.ts)在持有记录锁的事务内回读命令执行后的版本，连同审计 ID 写入操作结果。版本与预览不同时，[操作仓储](../apps/api/src/modules/ai/ai-operation.repository.ts)只接受同租户、同成员、同一轮提议或同一份草稿、同表同记录、相同发布和初始版本的已成功项所记录的确切版本。每条记录的字段修改在预览时合并，第二次字段修改不能继承前一次的版本。旧操作缺少版本证据时仍判冲突。内部版本不返回客户端。
 
+[模型计量](../apps/api/src/modules/ai/governance/model-meter.ts)按单次请求预留额度。[传输层](../apps/api/src/modules/ai/governance/model-transport.ts)在发送前拒绝地址、拦截非公网解析结果或无法完成 DNS 解析时，账本保留 `unsent` 记录，释放预留，公司和员工的用量均不增加。上游拒绝、重定向或无法确认是否已送达的网络故障保留原结算规则，缺少回执时可能按预留量估算。[本地诊断](guides/local-development.md#模型域名预检)不需要密钥。
+
 表内的测试短名对应 [API E2E](../apps/api/test/)。RLS、触发器、并发和不可变性另见[数据库集成](../packages/database/test/integration/)。
 
 ### 文件正文与版本
