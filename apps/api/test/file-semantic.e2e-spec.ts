@@ -220,6 +220,79 @@ suite('permission-scoped semantic file retrieval', () => {
     expect(network).toHaveBeenCalledTimes(calls);
   });
 
+  it('requires new consent and a full rebuild after a same-dimension model change', async () => {
+    const network = fakeModel();
+    const category = 'Model change';
+    const hybrid = async (modelKey: string) =>
+      (
+        await call(f.employee, 'post', '/semantic-search')
+          .send({
+            library: 'COMPANY',
+            category,
+            q: '退钱',
+            mode: 'hybrid',
+            modelKey,
+          })
+          .expect(200)
+      ).body as FilesPageDto;
+    const { modelKey: old } = (await config(f.admin))!;
+    await setting(old).expect(204);
+    const { file, path } = await add(
+      Array.from({ length: 11 }, (_, i) => '## 条款' + i + '\n退款审批').join(
+        '\n',
+      ),
+      false,
+      category,
+    );
+    const previous = (await status(path)).config!.modelKey;
+    await build(path, previous).expect(200);
+    await build(path, previous).expect(200);
+    const match = {
+      semanticMode: 'hybrid',
+      items: [{ id: file.id, matchSource: 'semantic' }],
+    };
+    expect(await hybrid(old)).toMatchObject(match);
+    network.mockClear();
+
+    jest
+      .spyOn(h.app.get(ModelConfigurationStore), 'resolve')
+      .mockResolvedValue({
+        ...model,
+        model: 'replacement',
+        revisionId: randomUUID(),
+        assignmentVersion: 2,
+      });
+    const current = (await config(f.admin))!;
+    expect(current.enabled).toBe(false);
+    expect(current.modelKey).not.toBe(old);
+    expect(await config(f.employee)).toBeUndefined();
+    await setting(old).expect(409);
+    await setting(current.modelKey).expect(204);
+    await build(path, previous).expect(409);
+    const fresh = await status(path);
+    expect(fresh).toMatchObject({ total: 11, completed: 0, hasVectors: true });
+    const fallback = { semanticMode: 'keyword', total: 0 };
+    expect(await hybrid(current.modelKey)).toMatchObject(fallback);
+    expect(network).not.toHaveBeenCalled();
+
+    const key = fresh.config!.modelKey;
+    expect((await build(path, key).expect(200)).body).toMatchObject({
+      completed: 10,
+    });
+    expect(await hybrid(current.modelKey)).toMatchObject(fallback);
+    expect(network).toHaveBeenCalledTimes(1);
+    expect((await build(path, key).expect(200)).body).toMatchObject({
+      completed: 11,
+    });
+    expect(await hybrid(old)).toMatchObject(fallback);
+    expect(await hybrid(current.modelKey)).toMatchObject(match);
+    expect(network).toHaveBeenCalledTimes(3);
+    expect(
+      await h.adminDatabase.$queryRaw`SELECT model_key, count(*)::int AS chunks
+        FROM file_vectors WHERE source_id=${file.versionId}::uuid GROUP BY model_key`,
+    ).toEqual([{ model_key: current.modelKey, chunks: 11 }]);
+  });
+
   it('fuses authorized sources once, keeps lexical-only files and skips model calls for identifiers', async () => {
     const network = fakeModel();
     const { modelKey } = (await config(f.admin))!;
