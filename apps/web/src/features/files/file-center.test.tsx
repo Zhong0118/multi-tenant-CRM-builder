@@ -318,6 +318,40 @@ it("confirms hybrid search once and distinguishes the source of each match", asy
   });
 });
 
+it("shows the confirmed hybrid query and restores the earlier keyword list on return", async () => {
+  const number = "HT-2026-0038";
+  const requests = show(false, (url) => {
+    if (url.pathname.endsWith("/semantic-search"))
+      return Response.json({ semanticMode: "hybrid", items: [], total: 0 });
+    if (url.searchParams.has("library")) {
+      const items = url.searchParams.get("q") === number ? [ready] : [];
+      return Response.json({ semantic: model, items, total: items.length });
+    }
+  });
+  fireEvent.click(screen.getByText("公司知识库"));
+  await screen.findByText("语义检索");
+  const input = screen.getByLabelText("搜索知识库");
+  fireEvent.change(input, { target: { value: number } });
+  fireEvent.keyDown(input, { key: "Enter", code: "Enter", keyCode: 13 });
+  await screen.findByText(ready.title);
+  fireEvent.click(screen.getByText("语义检索"));
+  expect(screen.getByLabelText("语义检索内容")).toHaveValue(number);
+  fireEvent.change(screen.getByLabelText("语义检索内容"), {
+    target: { value: "退款流程" },
+  });
+  fireEvent.click(screen.getByText("确认检索"));
+  await screen.findByText("混合检索 · 退款流程");
+  expect(input).toHaveValue("退款流程");
+  fireEvent.change(input, { target: { value: number } });
+  expect(input).toHaveValue(number);
+  fireEvent.change(input, { target: { value: "" } });
+  expect(input).toHaveValue("");
+  fireEvent.click(screen.getByText("返回列表"));
+  expect(input).toHaveValue(number);
+  expect(screen.getByText(ready.title)).toBeVisible();
+  expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
+});
+
 it("binds company permission to the displayed model and labels keyword fallback", async () => {
   let enabled = false;
   const requests = show(true, (url) => {

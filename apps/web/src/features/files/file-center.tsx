@@ -91,7 +91,7 @@ function MemberFiles({
   const [library, setLibrary] = useState<Library>(),
     [category, setCategory] = useState<string>(),
     [scope, setScope] = useState<Scope | "ALL">("ALL"),
-    [search, setSearch] = useState(""),
+    [draft, setDraft] = useState<string>(),
     [q, setQuery] = useState(""),
     [page, setPage] = useState(1),
     [limit, setLimit] = useState(20);
@@ -144,6 +144,9 @@ function MemberFiles({
     setSelected(undefined);
   }
   const data = semantic?.page ?? list;
+  // Keep the last keyword list intact while a confirmed result is open.
+  // An empty draft means the user cleared the field while editing.
+  const search = draft ?? semantic?.q ?? q;
   // Retain only an id. A change of scope or revalidation must drop old text.
   const preview =
     wide && showPreview && data?.items.length
@@ -218,7 +221,7 @@ function MemberFiles({
     setScope(source);
     setCategory(undefined);
     setQuery("");
-    setSearch("");
+    setDraft(undefined);
     setPage(1);
     setSelected(undefined);
     download.reset();
@@ -302,7 +305,7 @@ function MemberFiles({
               className={styles.search}
               aria-label={library ? "搜索知识库" : "搜索文件"}
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => setDraft(event.target.value)}
               allowClear
               maxLength={180}
               placeholder={
@@ -315,6 +318,7 @@ function MemberFiles({
               onSearch={(value) => {
                 setPreviewId(undefined);
                 setResult(undefined);
+                setDraft(undefined);
                 setQuery(value.trim());
                 setPage(1);
               }}
@@ -355,7 +359,7 @@ function MemberFiles({
                       type="link"
                       size="small"
                       onClick={() => {
-                        setSearch(semantic.q);
+                        setDraft(undefined);
                         setQuery(semantic.q);
                         setPage(1);
                         setResult(undefined);
@@ -373,6 +377,7 @@ function MemberFiles({
               size="small"
               onClick={() => {
                 setPreviewId(undefined);
+                setDraft(undefined);
                 setResult(undefined);
               }}
             >
@@ -516,13 +521,14 @@ function MemberFiles({
                       base={base}
                       library={library}
                       category={category}
-                      search={semantic && search === q ? semantic.q : search}
+                      search={search}
                       admin={admin}
                       refresh={() =>
                         void client.resetQueries({ queryKey: key })
                       }
                       onResult={(page, q) => {
                         setPreviewId(undefined);
+                        setDraft(undefined);
                         setResult({ page, q, updatedAt: query.dataUpdatedAt });
                       }}
                     />
