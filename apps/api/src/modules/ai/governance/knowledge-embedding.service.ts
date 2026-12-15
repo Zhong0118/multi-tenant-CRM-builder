@@ -95,28 +95,14 @@ export class KnowledgeEmbeddingService {
     };
     let inputTokens: number | undefined;
     try {
-      const { modelClient, normalizeModelBaseURL, embeddingDimensions } =
-        runtime();
-      const client = modelClient(
-        { ...s, baseURL: normalizeModelBaseURL(s.baseURL) },
-        meter.fetch,
+      const result = await runtime().embedKnowledgeBatch(
+        s,
+        meter,
+        inputs,
+        signal,
       );
-      // One physical request, no SDK retries or automatic batch splitting.
-      const result = await client.embeddingModel(s.model).doEmbed({
-        values: inputs,
-        abortSignal: signal,
-      });
-      const tokens = result.usage?.tokens;
-      if (tokens !== undefined && Number.isSafeInteger(tokens) && tokens >= 0)
-        inputTokens = tokens;
-      if (
-        embeddingDimensions(
-          result.embeddings,
-          result.response?.body,
-          inputs.length,
-        ) !== dimensions
-      )
-        throw unavailable();
+      inputTokens = result.inputTokens;
+      if (result.dimensions !== dimensions) throw unavailable();
       await meter.finish('success', { inputTokens, outputTokens: 0 });
       return result.embeddings;
     } catch (error) {

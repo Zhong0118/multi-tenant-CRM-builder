@@ -9,9 +9,9 @@ import {
   normalizeModelBaseURL,
 } from './model-transport';
 import { modelVisionFixture } from './model-vision-fixture';
-import { failureStatus, type Usage } from './model-meter';
+import { failureStatus, type ModelMeter, type Usage } from './model-meter';
 
-export { modelClient, ModelConnectionError, normalizeModelBaseURL };
+export { ModelConnectionError, normalizeModelBaseURL };
 export { MODEL_TEST_SUITE_VERSION } from './model-admin.contract';
 export type ModelPurpose = 'text' | 'vision' | 'embedding';
 export interface RuntimeModelSnapshot {
@@ -105,7 +105,7 @@ export interface ModelTestResult {
 
 // The SDK returns vectors in response order. Verify their original indexes
 // before associating any vector with a source. pgvector stores float32.
-export function embeddingDimensions(
+function embeddingDimensions(
   vectors: number[][],
   body: unknown,
   count: number,
@@ -128,6 +128,36 @@ export function embeddingDimensions(
   )
     return null;
   return width;
+}
+
+export async function embedKnowledgeBatch(
+  config: RuntimeModelSnapshot,
+  meter: ModelMeter,
+  inputs: string[],
+  signal: AbortSignal,
+) {
+  const client = modelClient(
+    { ...config, baseURL: normalizeModelBaseURL(config.baseURL) },
+    meter.fetch,
+  );
+  // One physical request, no SDK retries or automatic batch splitting.
+  const result = await client.embeddingModel(config.model).doEmbed({
+    values: inputs,
+    abortSignal: signal,
+  });
+  const tokens = result.usage?.tokens;
+  return {
+    embeddings: result.embeddings,
+    dimensions: embeddingDimensions(
+      result.embeddings,
+      result.response?.body,
+      inputs.length,
+    ),
+    inputTokens:
+      tokens !== undefined && Number.isSafeInteger(tokens) && tokens >= 0
+        ? tokens
+        : undefined,
+  };
 }
 
 export async function testModel(
