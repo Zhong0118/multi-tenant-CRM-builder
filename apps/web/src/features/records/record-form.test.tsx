@@ -131,6 +131,53 @@ const conflict = {
 };
 
 describe("Attachment fields", () => {
+  it("keeps the editor open through a pending update and its staged upload", async () => {
+    const testSchema = schema();
+    testSchema.fields.push({
+      ...testSchema.fields[0],
+      id: "f-cover",
+      fieldKey: "cover",
+      label: "封面",
+      type: "ATTACHMENT",
+      required: false,
+      config: { display: "image", maxFiles: 1 },
+    });
+    const update = Promise.withResolvers<typeof savedRecord>();
+    const upload = Promise.withResolvers<Response>();
+    const post = vi.fn().mockReturnValue(upload.promise);
+    const onSaved = vi.fn();
+    vi.stubGlobal("fetch", post);
+    try {
+      renderForm(
+        <RecordForm
+          tenantCode="northwind"
+          schema={testSchema}
+          record={savedRecord}
+          api={recordApi({ update: () => update.promise })}
+          onSaved={onSaved}
+          onCancel={vi.fn()}
+        />,
+      );
+      fireEvent.change(screen.getByLabelText("客户名称"), {
+        target: { value: "百杰出版" },
+      });
+      fireEvent.change(screen.getByLabelText("选择封面文件"), {
+        target: { files: [new File(["x"], "cover.jpg")] },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
+      const cancel = screen.getByRole("button", { name: /^取\s*消$/ });
+      await waitFor(() => expect(cancel).toBeDisabled());
+      expect(post).not.toHaveBeenCalled();
+      update.resolve(savedRecord);
+      await waitFor(() => expect(post).toHaveBeenCalledOnce());
+      expect(cancel).toBeDisabled();
+      upload.resolve(new Response(null, { status: 201 }));
+      await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("does not patch ordinary values for an attachment-only edit", async () => {
     const testSchema = schema();
     testSchema.fields = [

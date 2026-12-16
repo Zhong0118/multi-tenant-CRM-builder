@@ -176,7 +176,10 @@ export function RecordForm({
       owner: record?.ownerMemberId ?? undefined,
     }),
   );
-  // A save already on its way is not "unsaved": cancelling then just closes.
+  // An ordinary update can finish after its editor closes. Creation navigates
+  // on success, and staged files need this form for upload and retry.
+  const cancelDisabled =
+    uploads.isPending || (save.isPending && (!record || pending.length > 0));
   const valuesChanged = JSON.stringify({ values, owner }) !== pristine;
   const dirty =
     !committed && !save.isPending && (pending.length > 0 || valuesChanged);
@@ -359,10 +362,7 @@ export function RecordForm({
             {mode === "CREATE" ? "创建记录" : "保存修改"}
           </Button>
           {onCancel ? (
-            <Button
-              disabled={uploads.isPending || save.isPending}
-              onClick={cancel}
-            >
+            <Button disabled={cancelDisabled} onClick={cancel}>
               取消
             </Button>
           ) : null}
