@@ -148,3 +148,122 @@ it("opens the selected image on demand and navigates entries across pages", asyn
   );
   expect(screen.getByLabelText("预览 B.jpg")).toHaveFocus();
 });
+
+it("moves only ordinary attachments, including legacy images without thumbnails", async () => {
+  const ordinary = { ...image("legacy"), fieldId: null, isImage: false };
+  const request = vi
+    .spyOn(files, "fileRequest")
+    .mockImplementation(async (_, init) =>
+      init?.method === "PUT"
+        ? Response.json(image("legacy"))
+        : Response.json([
+            ordinary,
+            { ...ordinary, id: "pdf", filename: "notes.pdf" },
+            image("classified"),
+          ]),
+    );
+  const invalidate = mount({ canManageRecord: true });
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText("从已有文件选择 · 一期 · 封面"));
+  const candidate = await screen.findByText("legacy.jpg");
+  expect(screen.queryByText("notes.pdf")).not.toBeInTheDocument();
+  expect(screen.queryByText("classified.jpg")).not.toBeInTheDocument();
+  const confirm = screen.getByRole("button", { name: "确认归类" });
+  expect(confirm).toBeDisabled();
+  fireEvent.click(candidate);
+  fireEvent.click(confirm);
+  await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(3));
+  expect(request).toHaveBeenCalledWith(
+    `${base}/legacy/field`,
+    expect.objectContaining({
+      method: "PUT",
+      body: JSON.stringify({ fieldId: "cover" }),
+    }),
+  );
+});
+
+it("lets a field-only editor explicitly share the selected version and requires reselection on change", async () => {
+  let versionId = "v1";
+  const request = vi.fn(async (_: string, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      versionId = "v2";
+      return Response.json(
+        {
+          code: "FILE_NOT_FOUND",
+          message: "资料不存在或无权查看",
+          requestId: "req_test",
+          status: 404,
+        },
+        { status: 404 },
+      );
+    }
+    return Response.json({
+      items: [
+        {
+          id: "asset",
+          filename: "demo.png",
+          title: "样刊",
+          scope: "PERSONAL",
+          canManage: true,
+          byteSize: 420,
+          versionId,
+          versionNumber: versionId === "v1" ? 1 : 2,
+        },
+        {
+          id: "record",
+          scope: "RECORD",
+          canManage: true,
+          filename: "other-record.png",
+          versionId: "other",
+        },
+      ],
+      total: 1,
+      page: 1,
+      limit: 6,
+    });
+  });
+  vi.stubGlobal("fetch", request);
+  mount({ items: [image("A")], canManageRecord: false });
+  fireEvent.click(screen.getByLabelText("管理一期 · 封面，共 1 个附件"));
+  fireEvent.click(screen.getByText("选择已有"));
+  const item = await screen.findByText("demo.png");
+  expect(screen.queryByText("本记录普通附件")).not.toBeInTheDocument();
+  expect(screen.queryByText("other-record.png")).not.toBeInTheDocument();
+  const params = new URL(request.mock.calls[0][0], "http://localhost")
+    .searchParams;
+  expect(params.get("imagesOnly")).toBe("true");
+  expect(params.get("copyToRecord")).toBe("true");
+  const confirm = screen.getByRole("button", { name: "确认共享副本" });
+  expect(confirm).toBeDisabled();
+  fireEvent.click(item);
+  expect(request).toHaveBeenCalledTimes(1);
+  fireEvent.click(confirm);
+  await screen.findByText(/我的资料 · V2/);
+  await screen.findByText("资料不存在或无权查看");
+  expect(confirm).toBeDisabled();
+  expect(request).toHaveBeenCalledWith(
+    `${files.filesUrl("demo")}/asset/copy-to-record`,
+    expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({
+        objectCode: "issues",
+        recordId: "first",
+        fieldId: "cover",
+        versionId: "v1",
+        confirmShare: true,
+      }),
+    }),
+  );
+});
+
+it("keeps document download independent of preview without offering writes for a read-only file", () => {
+  const download = vi.spyOn(files, "downloadFile").mockResolvedValue(undefined);
+  mount({
+    items: [{ ...image("deck"), filename: "季度计划.pptx", isImage: false }],
+    canEdit: false,
+  });
+  expect(screen.getByLabelText("预览 季度计划.pptx")).toBeEnabled();
+  expect(screen.queryByLabelText(/从已有文件选择/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText("下载原件 季度计划.pptx"));
+  expect(download).toHaveBeenCalledWith(`${base}/deck`, "季度计划.pptx");
+});

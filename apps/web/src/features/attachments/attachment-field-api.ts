@@ -1,7 +1,12 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { components } from "@crm/contracts";
 import { browserApiOrigin } from "@/lib/api/api-origin";
-import { fileRequest, uploadBody } from "@/features/files/files-api";
+import {
+  accept,
+  fileRequest,
+  filesUrl,
+  uploadBody,
+} from "@/features/files/files-api";
 
 export type AttachmentItem = components["schemas"]["AttachmentDto"];
 
@@ -46,7 +51,43 @@ export function refreshAttachments(
 }
 
 export const imageFormats = ".png,.jpg,.jpeg,.webp";
-export const fileFormats = imageFormats + ",.pdf,.txt,.md,.csv,.docx,.xlsx";
+export const fileFormats = accept;
+
+// Attachments uploaded before thumbnail support are validated on assignment.
+export function isImageCandidate(item: AttachmentItem) {
+  return (
+    item.isImage ||
+    imageFormats
+      .split(",")
+      .some((ext) => item.filename.toLowerCase().endsWith(ext))
+  );
+}
+
+export function assignRecordAttachment(
+  base: string,
+  attachmentId: string,
+  fieldId: string,
+) {
+  return fileRequest(`${base}/${attachmentId}/field`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      fieldId,
+    } satisfies components["schemas"]["AttachmentFieldDto"]),
+  });
+}
+
+export function copyToRecord(
+  tenantCode: string,
+  fileId: string,
+  input: components["schemas"]["CopyToRecordDto"],
+) {
+  return fileRequest(`${filesUrl(tenantCode)}/${fileId}/copy-to-record`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
 
 export function validateFieldFiles(
   files: File[],

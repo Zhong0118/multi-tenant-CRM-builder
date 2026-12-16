@@ -41,3 +41,15 @@
   padding: 0;
   text-align: left;
 }
+.actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-1);
+}
+.target {
+  width: 100%;
+}
+.source {
+  overflow-wrap: anywhere;
+}

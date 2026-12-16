@@ -6,6 +6,7 @@ import {
   DownloadOutlined,
   EllipsisOutlined,
   FileOutlined,
+  FolderOpenOutlined,
   HolderOutlined,
   LoadingOutlined,
   PlusOutlined,
@@ -13,9 +14,11 @@ import {
   UploadOutlined,
 } from "@ant-design/icons";
 import { useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Modal, Popconfirm } from "antd";
+import { Alert, Button, Modal, Popconfirm, Space } from "antd";
 import { useRef, useState } from "react";
 import { OVERLAY_SIZE } from "@/components/feedback/overlay-size";
+import { DocumentPreview, canPreviewDocument } from "../files/document-preview";
+import { AttachmentSourcePicker } from "./attachment-source-picker";
 import { downloadFile, fileRequest } from "@/features/files/files-api";
 import {
   type AttachmentItem,
@@ -43,6 +46,7 @@ interface FieldCellProps {
   field: { id: string; fieldKey: string; label: string; config?: unknown };
   items: AttachmentItem[];
   canEdit: boolean;
+  canManageRecord?: boolean;
   browse?: ImageBrowse;
 }
 
@@ -54,6 +58,7 @@ export function AttachmentFieldCell({
   field,
   items,
   canEdit,
+  canManageRecord = false,
   browse,
 }: FieldCellProps) {
   const config = field.config as
@@ -68,8 +73,11 @@ export function AttachmentFieldCell({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [manage, setManage] = useState(false);
+  const [selecting, setSelecting] = useState(false);
   const [activeId, setActiveId] = useState<string>();
   const opener = useRef<HTMLButtonElement | null>(null);
+  const previewDocument =
+    activeId && items.find((item) => item.id === activeId && !item.isImage);
   const images = items.filter((item) => item.isImage);
   const thumbnails =
     pictures && items.slice(0, 2).every((item) => item.isImage);
@@ -114,8 +122,13 @@ export function AttachmentFieldCell({
     void change(() => reorderFieldFiles(base, field.id, items, from, to));
   }
 
+  function closePreview() {
+    setActiveId(undefined);
+    opener.current?.focus({ preventScroll: true });
+  }
+
   function fileButton(item: AttachmentItem, iconOnly: boolean) {
-    const preview = item.isImage;
+    const preview = item.isImage || canPreviewDocument(item.filename);
     const title = `${preview ? "预览" : "下载"} ${item.filename}`;
     return (
       <button
@@ -130,7 +143,7 @@ export function AttachmentFieldCell({
           setActiveId(item.id);
         }}
       >
-        {preview ? (
+        {item.isImage ? (
           <AttachmentThumbnail src={`${base}/${item.id}/thumbnail`} />
         ) : (
           <FileOutlined />
@@ -171,6 +184,20 @@ export function AttachmentFieldCell({
       {!!items.length ? (
         <>
           {visible.map((item) => fileButton(item, thumbnails))}
+          {!canEdit &&
+            !extra &&
+            !items[0].isImage &&
+            canPreviewDocument(items[0].filename) && (
+              <button
+                type="button"
+                className={styles.edit}
+                title="下载原件"
+                aria-label={`下载原件 ${items[0].filename}`}
+                onClick={() => download(items[0])}
+              >
+                <DownloadOutlined />
+              </button>
+            )}
           {(extra > 0 || canEdit) && (
             <button
               type="button"
@@ -193,16 +220,28 @@ export function AttachmentFieldCell({
           )}
         </>
       ) : canEdit ? (
-        <button
-          type="button"
-          className={styles.add}
-          title={`上传${field.label}`}
-          aria-label={`上传${label}`}
-          disabled={busy}
-          onClick={() => pick()}
-        >
-          {busy ? <LoadingOutlined /> : <PlusOutlined />}
-        </button>
+        <>
+          <button
+            type="button"
+            className={styles.add}
+            title={`上传${field.label}`}
+            aria-label={`上传${label}`}
+            disabled={busy}
+            onClick={() => pick()}
+          >
+            {busy ? <LoadingOutlined /> : <PlusOutlined />}
+          </button>
+          <button
+            type="button"
+            className={styles.edit}
+            title="从已有文件选择"
+            aria-label={`从已有文件选择 · ${label}`}
+            disabled={busy}
+            onClick={() => setSelecting(true)}
+          >
+            <FolderOpenOutlined />
+          </button>
+        </>
       ) : (
         <span className={styles.empty}>—</span>
       )}
@@ -219,14 +258,24 @@ export function AttachmentFieldCell({
               {items.length} / {limit} {pictures ? "张图片" : "个文件"}
             </span>
             {canEdit && items.length < limit && (
-              <Button
-                size="small"
-                icon={<UploadOutlined />}
-                disabled={busy}
-                onClick={() => pick()}
-              >
-                添加{pictures ? "图片" : "文件"}
-              </Button>
+              <Space wrap size={4}>
+                <Button
+                  size="small"
+                  icon={<FolderOpenOutlined />}
+                  disabled={busy}
+                  onClick={() => setSelecting(true)}
+                >
+                  选择已有
+                </Button>
+                <Button
+                  size="small"
+                  icon={<UploadOutlined />}
+                  disabled={busy}
+                  onClick={() => pick()}
+                >
+                  添加{pictures ? "图片" : "文件"}
+                </Button>
+              </Space>
             )}
           </div>
           {error && <Alert type="error" title={error} role="alert" />}
@@ -328,7 +377,7 @@ export function AttachmentFieldCell({
                       />
                       <Popconfirm
                         title="删除这个附件？"
-                        description={item.filename}
+                        description={`${item.filename} 将从本记录移除。如为副本，文件中心的原件不受影响。`}
                         okText="删除"
                         okButtonProps={{ danger: true }}
                         cancelText="取消"
@@ -360,11 +409,30 @@ export function AttachmentFieldCell({
             <div className={styles.hint}>
               {pictures
                 ? "支持 JPG、PNG、WebP 静态图片。"
-                : "支持图片、PDF、TXT、MD、CSV、DOCX、XLSX。"}
+                : "支持图片、PDF、TXT、MD、CSV、DOCX、PPTX、XLSX。"}
               单个不超过 5 MB，每条记录共用 10 个附件、25 MB 额度。
             </div>
           )}
         </Modal>
+      )}
+      {selecting && canEdit && items.length < limit && (
+        <AttachmentSourcePicker
+          tenantCode={tenantCode}
+          objectCode={objectCode}
+          recordId={recordId}
+          fieldId={field.id}
+          label={label}
+          pictures={pictures}
+          canManageRecord={canManageRecord}
+          onClose={() => setSelecting(false)}
+        />
+      )}
+      {previewDocument && canPreviewDocument(previewDocument.filename) && (
+        <DocumentPreview
+          url={`${base}/${previewDocument.id}`}
+          filename={previewDocument.filename}
+          onClose={closePreview}
+        />
       )}
       {activeId && images.some((item) => item.id === activeId) && (
         <AttachmentImagePreview
@@ -372,10 +440,7 @@ export function AttachmentFieldCell({
           initialIndex={images.findIndex((item) => item.id === activeId)}
           label={field.label}
           browse={browse}
-          onClose={() => {
-            setActiveId(undefined);
-            opener.current?.focus({ preventScroll: true });
-          }}
+          onClose={closePreview}
         />
       )}
     </div>
