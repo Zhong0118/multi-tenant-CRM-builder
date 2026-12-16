@@ -134,6 +134,7 @@ export interface RecordApi {
     tenantCode: string,
     objectCode: string,
     query: RecordListQuery,
+    signal?: AbortSignal,
   ): Promise<RecordPage>;
   create(
     tenantCode: string,
@@ -200,9 +201,10 @@ const BATCH_PATH = `${RECORDS_PATH}/batch` as const;
 const IMPORT_PATH = `${RECORDS_PATH}/import` as const;
 
 export const recordApi: RecordApi = {
-  async list(tenantCode, objectCode, query) {
+  async list(tenantCode, objectCode, query, signal) {
     return dataOrThrow(
       await browserApiClient.GET(RECORDS_PATH, {
+        ...(signal && { signal }),
         params: {
           path: { tenantCode, objectCode },
           query: recordRequestParameters(query),
