@@ -37,11 +37,13 @@ import { WorkspaceGuard } from '../../common/tenancy/workspace.guard';
 import { CurrentTenant } from '../../common/tenancy/tenant-context.decorator';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { MAX_WORKSPACE_FILE_BYTES } from '../attachments/attachment-policy';
+import { AttachmentDto } from '../attachments/attachments.dto';
 import { sendAttachment } from '../attachments/attachment-download';
 import { FilesService, type Upload } from './files.service';
 import { SemanticAccessService } from './semantic-access';
 import { FileSemanticService } from './file-semantic.service';
 import {
+  CopyToRecordDto,
   DownloadQueryDto,
   FileDetailDto,
   FileItemDto,
@@ -187,6 +189,17 @@ export class FilesController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.files.detail(context, id);
+  }
+  @Post(':id/copy-to-record')
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiCreatedResponse({ type: AttachmentDto })
+  copyToRecord(
+    @CurrentTenant() context: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: CopyToRecordDto,
+    @Req() r: FileRequest,
+  ) {
+    return this.files.copyToRecord(context, id, body, meta(r));
   }
   @Post(':id/versions')
   @UseInterceptors(

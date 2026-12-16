@@ -1,4 +1,7 @@
 import request from 'supertest';
+import sharp from 'sharp';
+import type { AttachmentDto } from '../src/modules/attachments/attachments.dto';
+import type { ObjectDraftResponseDto } from '../src/modules/objects/dto/object.dto';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -801,6 +804,177 @@ describe('workspace files', () => {
     expect(
       await db.$queryRaw`SELECT id FROM workspace_files WHERE tenant_id=${tenantA.id}::uuid`,
     ).toEqual([]);
+  });
+  it('classifies ordinary files and copies confirmed versions under live column rights', async () => {
+    process.env.ATTACHMENTS_STORAGE_DIR = disk;
+    const { admin, employee, tenantA } = f;
+    const objectCode = 'journals';
+    const definitions = base() + '/object-definitions';
+    const { object } = (
+      await call('post', admin, definitions)
+        .send({
+          code: objectCode,
+          name: '样刊',
+          titleFieldKey: 'name',
+          initialFields: [
+            { fieldKey: 'name', label: '刊名', type: 'TEXT', required: true },
+          ],
+        })
+        .expect(201)
+    ).body as ObjectDraftResponseDto;
+    const def = definitions + '/' + object.id;
+    const draft = (
+      await call('post', admin, def + '/fields')
+        .send({
+          expectedVersion: object.version,
+          fieldKey: 'docs',
+          label: '资料',
+          type: 'ATTACHMENT',
+          required: false,
+          config: { display: 'file', maxFiles: 2 },
+        })
+        .expect(201)
+    ).body as ObjectDraftResponseDto;
+    const fieldId = draft.fields.find((x) => x.fieldKey === 'docs')!.id;
+    const granted = (
+      await call('put', admin, def + '/permissions')
+        .send({
+          expectedVersion: draft.object.version,
+          canCreate: true,
+          canRead: true,
+          canUpdate: true,
+          canDelete: false,
+          readScope: 'OWN',
+          updateScope: 'OWN',
+          fields: { name: 'EDIT', docs: 'EDIT' },
+        })
+        .expect(200)
+    ).body as ObjectDraftResponseDto;
+    await call('post', admin, def + '/publications')
+      .send({ expectedVersion: granted.object.version })
+      .expect(201);
+    const records = base() + '/objects/' + objectCode + '/records';
+    const { id: recordId } = (
+      await call('post', employee, records)
+        .send({ values: { name: '样刊' } })
+        .expect(201)
+    ).body as { id: string };
+    const path = records + '/' + recordId + '/attachments';
+    const ordinary = (
+      await call('post', employee, path)
+        .attach('file', Buffer.from('private-note'), 'note.txt')
+        .expect(201)
+    ).body as AttachmentDto;
+    const version = center() + '/' + ordinary.id + '/versions/' + ordinary.id;
+    await collect(employee, version, '收藏').expect(204);
+    const move = (actor: CriticalActor, id: string) =>
+      call('put', actor, path + '/' + id + '/field').send({ fieldId });
+    const image = await sharp({
+      create: { width: 2, height: 2, channels: 3, background: '#126a66' },
+    })
+      .png()
+      .toBuffer();
+    const { id: cover } = (
+      await call('post', employee, path)
+        .attach('file', image, 'cover.png')
+        .expect(201)
+    ).body as AttachmentDto;
+    await h.adminDatabase
+      .$executeRaw`UPDATE record_attachments SET thumbnail=NULL WHERE id=${cover}::uuid`;
+    expect((await move(employee, cover).expect(200)).body).toMatchObject({
+      id: cover,
+      fieldId,
+      isImage: true,
+    });
+    await move(employee, cover).expect(409);
+    await call('get', employee, path + '/' + cover + '/thumbnail').expect(200);
+    const note = (await upload(employee, 'PERSONAL').expect(201))
+      .body as FileItemDto;
+    const published = (
+      await upload(admin, 'COMPANY', { status: 'PUBLISHED' }).expect(201)
+    ).body as FileItemDto;
+    const draftVersion = (
+      await call('post', admin, center() + '/' + published.id + '/versions')
+        .attach('file', Buffer.from('draft'), 'draft.txt')
+        .expect(201)
+    ).body as FileItemDto;
+    const picker = '?copyToRecord=true&scope=ALL&limit=6';
+    expect(await page(employee, picker)).toMatchObject({
+      total: 1,
+      items: [{ id: note.id }],
+    });
+    expect(await page(employee, picker + '&imagesOnly=true')).toMatchObject({
+      total: 0,
+    });
+    expect(await page(admin, picker)).toMatchObject({
+      total: 1,
+      items: [{ versionId: published.versionId }],
+    });
+    const copy = (
+      actor: CriticalActor,
+      { id, versionId }: Pick<FileItemDto, 'id' | 'versionId'>,
+      confirmShare = true,
+    ) =>
+      call('post', actor, center() + '/' + id + '/copy-to-record').send({
+        objectCode,
+        recordId,
+        fieldId,
+        versionId,
+        confirmShare,
+      });
+    await copy(employee, note, false).expect(400);
+    await copy(admin, note).expect(404);
+    await copy(employee, published).expect(404);
+    await copy(admin, draftVersion).expect(404);
+    await copy(employee, { id: ordinary.id, versionId: ordinary.id }).expect(
+      404,
+    );
+    const { id } = (await copy(employee, note).expect(201))
+      .body as AttachmentDto;
+    expect(id).not.toBe(note.id);
+    const audit = await h.adminDatabase.auditLog.findFirstOrThrow({
+      where: { resourceId: id, action: 'attachment.copied' },
+    });
+    expect(audit.after).toMatchObject({
+      recordId,
+      fieldId,
+      sourceFileId: note.id,
+      sourceVersionId: note.versionId,
+    });
+    await move(employee, ordinary.id).expect(400);
+    await call('delete', employee, path + '/' + id).expect(204);
+    expect(
+      (
+        await call(
+          'get',
+          employee,
+          center() + '/' + note.id + '/download',
+        ).expect(200)
+      ).body,
+    ).toEqual(Buffer.from('first'));
+    await h.adminDatabase.memberFieldPermission.create({
+      data: {
+        tenantId: tenantA.id,
+        objectId: object.id,
+        memberId: employee.memberId,
+        fieldId,
+        access: 'HIDDEN',
+      },
+    });
+    await move(employee, ordinary.id).expect(404);
+    await copy(employee, note).expect(404);
+    await move(admin, ordinary.id).expect(200);
+    expect(await page(employee, personal + '&q=private-note')).toMatchObject(
+      emptyLibrary,
+    );
+    await call('get', employee, version + '/text').expect(404);
+    await call('get', employee, path + '/' + cover + '/thumbnail').expect(404);
+    await call(
+      'get',
+      employee,
+      center() + '/' + ordinary.id + '/download',
+    ).expect(404);
+    await call('get', admin, path + '/' + ordinary.id).expect(200);
   });
   it('rolls back both staged content and metadata when an upload transaction fails', async () => {
     process.env.ATTACHMENTS_STORAGE_DIR = disk;

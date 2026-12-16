@@ -31,9 +31,9 @@ export function validateAttachment(
   if (
     !content.length ||
     content.length > limit ||
-    !/\.(pdf|png|jpe?g|webp|txt|md|csv|docx|xlsx)$/i.test(name)
+    !/\.(pdf|png|jpe?g|webp|txt|md|csv|docx|xlsx|pptx)$/i.test(name)
   )
     throw new ApiException('VALIDATION_FAILED', 400, {
-      message: `支持 PDF、图片、TXT、MD、CSV、DOCX、XLSX，单个文件不超过 ${limit / 1024 / 1024} MB，不能上传空文件。`,
+      message: `支持 PDF、图片、TXT、MD、CSV、DOCX、XLSX、PPTX，单个文件不超过 ${limit / 1024 / 1024} MB，不能上传空文件。`,
     });
 }

@@ -36,6 +36,7 @@ import { AttachmentsService } from './attachments.service';
 import {
   AttachmentDto,
   AttachmentUploadQuery,
+  AttachmentFieldDto,
   AttachmentOrderDto,
 } from './attachments.dto';
 import { MAX_ATTACHMENT_BYTES } from './attachment-policy';
@@ -105,6 +106,22 @@ export class AttachmentsController {
     @Req() req: Request & { requestId?: string },
   ) {
     return this.service.order(c, code, r, body, {
+      requestId: req.requestId ?? 'unknown',
+      ip: req.ip,
+    });
+  }
+  @Put(':id/field')
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiOkResponse({ type: AttachmentDto })
+  classify(
+    @CurrentTenant() c: TenantContext,
+    @Param('objectCode') code: string,
+    @Param('recordId', ParseUUIDPipe) r: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: AttachmentFieldDto,
+    @Req() req: Request & { requestId?: string },
+  ) {
+    return this.service.classify(c, code, r, id, body.fieldId, {
       requestId: req.requestId ?? 'unknown',
       ip: req.ip,
     });

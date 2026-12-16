@@ -21,6 +21,7 @@ import {
   attachmentStoragePath,
   writeAttachmentFile,
 } from './attachment-storage';
+import { validateAttachment } from './attachment-policy';
 import { attachmentThumbnail } from './attachment-thumbnail';
 import type {
   AttachmentOrderDto,
@@ -41,6 +42,11 @@ export interface AttachmentRow {
   isImage: boolean;
   content?: Buffer;
   storageKey?: string;
+}
+export interface CopySource {
+  fileId: string;
+  versionId: string;
+  recheck: (tx: Prisma.TransactionClient) => Promise<void>;
 }
 export interface AttachmentMeta {
   requestId: string;
@@ -87,8 +93,8 @@ export class AttachmentsRepository {
     // changes must still wait for the current read to complete.
     const actors = await tx.$queryRaw<
       Array<{ role: string }>
-    >`SELECT m.role FROM tenant_members m JOIN users u ON u.id=m.user_id WHERE m.tenant_id=${c.tenantId}::uuid AND m.id=${c.memberId}::uuid AND m.status='ACTIVE' AND u.status='ACTIVE'
-      ${write ? Prisma.sql`FOR NO KEY UPDATE OF m` : Prisma.sql`FOR SHARE OF m`}`;
+    >`SELECT m.role FROM tenant_members m JOIN users u ON u.id=m.user_id JOIN tenants t ON t.id=m.tenant_id WHERE m.tenant_id=${c.tenantId}::uuid AND m.id=${c.memberId}::uuid AND m.user_id=${c.userId}::uuid AND m.status='ACTIVE' AND u.status='ACTIVE' AND t.status='ACTIVE'
+      ${write ? Prisma.sql`FOR NO KEY UPDATE OF m, u` : Prisma.sql`FOR SHARE OF m`}`;
     if (!actors.length || actors[0].role !== c.role)
       throw new ApiException('WORKSPACE_FORBIDDEN', 403);
     const [record] = await tx.$queryRaw<
@@ -142,6 +148,102 @@ export class AttachmentsRepository {
         AND (field_id IS NULL OR field_id=ANY(${visibleIds}::uuid[])) ORDER BY position,created_at DESC,id LIMIT 10`;
     });
   }
+  private async placement(
+    tx: Prisma.TransactionClient,
+    c: TenantContext,
+    s: AttachmentScope,
+    { fieldId, replaceId }: AttachmentUploadQuery,
+    addedBytes: number,
+    isImage: boolean,
+    ordinaryId?: string,
+  ) {
+    const access = await this.lock(tx, c, s, true);
+    if (ordinaryId) access.writable(null);
+    const field = access.writable(fieldId ?? null);
+    if (field?.config.display === 'image' && !isImage)
+      throw new ApiException('VALIDATION_FAILED', 400, {
+        message: '这个字段仅支持 JPEG、PNG 或 WebP 图片。',
+      });
+    const items = await tx.$queryRaw<StoredAttachment[]>`
+        SELECT id,field_id AS "fieldId",byte_size AS "byteSize",storage_key AS "storageKey",position
+        FROM record_attachments WHERE tenant_id=${c.tenantId}::uuid AND record_id=${s.recordId}::uuid AND deleted_at IS NULL FOR UPDATE`;
+    if (
+      ordinaryId &&
+      !items.some((item) => item.id === ordinaryId && item.fieldId === null)
+    )
+      throw staleCell();
+    const cell = items.filter((item) => item.fieldId === fieldId);
+    const previous = cell.find((item) => item.id === replaceId);
+    if (replaceId && !previous) throw staleCell();
+    if (
+      field &&
+      !previous &&
+      cell.length >= Number(field.config.maxFiles ?? 10)
+    )
+      throw new ApiException('VALIDATION_FAILED', 400, {
+        message: '已达到此字段的附件数量上限，请选择已有附件进行替换。',
+      });
+    const bytes =
+      items.reduce((size, item) => size + item.byteSize, 0) -
+      (previous?.byteSize ?? 0);
+    if (
+      (!previous && !ordinaryId && items.length >= 10) ||
+      bytes + addedBytes > 25 * 1024 * 1024
+    )
+      throw new ApiException('VALIDATION_FAILED', 400, {
+        message: '每条记录最多 10 个附件，总计不超过 25 MB。',
+      });
+    const position =
+      previous?.position ??
+      (field ? Math.max(0, ...cell.map((item) => item.position)) + 1 : 0);
+    return { field, previous, position };
+  }
+  async classify(
+    c: TenantContext,
+    s: AttachmentScope,
+    id: string,
+    fieldId: string,
+    meta: AttachmentMeta,
+  ) {
+    // The original is immutable under its id. Decode legacy images outside
+    // the write lock, then re-check ownership, ordinary status and quota.
+    const original = await this.download(c, s, id);
+    if (original.fieldId) throw staleCell();
+    const content = Buffer.from(original.content!);
+    validateAttachment(original.filename, content);
+    const thumbnail = original.isImage
+      ? null
+      : await attachmentThumbnail(original.filename, content);
+    return this.runner.withTenant(c, async (tx) => {
+      const { position } = await this.placement(
+        tx,
+        c,
+        s,
+        { fieldId },
+        0,
+        original.isImage || !!thumbnail,
+        id,
+      );
+      const [row] = await tx.$queryRaw<AttachmentRow[]>`
+        UPDATE record_attachments
+        SET object_id=${s.objectId}::uuid,field_id=${fieldId}::uuid,position=${position},thumbnail=COALESCE(thumbnail,${thumbnail}::bytea)
+        WHERE tenant_id=${c.tenantId}::uuid AND record_id=${s.recordId}::uuid AND id=${id}::uuid AND field_id IS NULL AND deleted_at IS NULL
+        RETURNING id,filename,byte_size AS "byteSize",created_at AS "createdAt",field_id AS "fieldId",thumbnail IS NOT NULL AS "isImage"`;
+      if (!row) throw staleCell();
+      await this.audit.append(tx, {
+        tenantId: c.tenantId,
+        actorId: c.userId,
+        actorType: 'USER',
+        action: 'attachment.classified',
+        resourceType: 'record_attachment',
+        resourceId: id,
+        before: { fieldId: null },
+        after: { recordId: s.recordId, fieldId },
+        ...meta,
+      });
+      return row;
+    });
+  }
   async create(
     c: TenantContext,
     s: AttachmentScope,
@@ -149,6 +251,7 @@ export class AttachmentsRepository {
     content: Buffer,
     meta: AttachmentMeta,
     { fieldId, replaceId }: AttachmentUploadQuery = {},
+    source?: CopySource,
   ) {
     if (replaceId && !fieldId)
       throw new ApiException('VALIDATION_FAILED', 400, {
@@ -160,39 +263,17 @@ export class AttachmentsRepository {
     const thumbnail = await attachmentThumbnail(filename, content);
     const parsed = await extractFileText(filename, content);
     const work = this.runner.withTenant(c, async (tx) => {
-      const access = await this.lock(tx, c, s, true);
-      const field = access.writable(fieldId ?? null);
-      if (field?.config.display === 'image' && !thumbnail)
-        throw new ApiException('VALIDATION_FAILED', 400, {
-          message: '这个字段仅支持 JPEG、PNG 或 WebP 图片。',
-        });
-      const items = await tx.$queryRaw<StoredAttachment[]>`
-        SELECT id,field_id AS "fieldId",byte_size AS "byteSize",storage_key AS "storageKey",position
-        FROM record_attachments WHERE tenant_id=${c.tenantId}::uuid AND record_id=${s.recordId}::uuid AND deleted_at IS NULL FOR UPDATE`;
-      const cell = items.filter((item) => item.fieldId === fieldId);
-      const previous = cell.find((item) => item.id === replaceId);
-      if (replaceId && !previous) throw staleCell();
-      if (
-        field &&
-        !previous &&
-        cell.length >= Number(field.config.maxFiles ?? 10)
-      )
-        throw new ApiException('VALIDATION_FAILED', 400, {
-          message: '已达到此字段的附件数量上限，请选择已有附件进行替换。',
-        });
-      const bytes =
-        items.reduce((size, item) => size + item.byteSize, 0) -
-        (previous?.byteSize ?? 0);
-      if (
-        (!previous && items.length >= 10) ||
-        bytes + content.length > 25 * 1024 * 1024
-      )
-        throw new ApiException('VALIDATION_FAILED', 400, {
-          message: '每条记录最多 10 个附件，总计不超过 25 MB。',
-        });
-      const position =
-        previous?.position ??
-        (field ? Math.max(0, ...cell.map((item) => item.position)) + 1 : 0);
+      const { field, previous, position } = await this.placement(
+        tx,
+        c,
+        s,
+        { fieldId, replaceId },
+        content.length,
+        !!thumbnail,
+      );
+      // Parsing happens outside the write transaction. Lock and check the
+      // selected source again before persisting any new bytes.
+      await source?.recheck(tx);
       if (root) await writeAttachmentFile(root, key!, content);
       // A fresh id prevents stale previews and knowledge entries from silently
       // changing document. Keep the old file until commit succeeds.
@@ -205,7 +286,11 @@ export class AttachmentsRepository {
         tenantId: c.tenantId,
         actorId: c.userId,
         actorType: 'USER',
-        action: previous ? 'attachment.replaced' : 'attachment.created',
+        action: source
+          ? 'attachment.copied'
+          : previous
+            ? 'attachment.replaced'
+            : 'attachment.created',
         resourceType: 'record_attachment',
         resourceId: id,
         ...(previous ? { before: { attachmentId: previous.id } } : {}),
@@ -213,6 +298,9 @@ export class AttachmentsRepository {
           recordId: s.recordId,
           filename,
           byteSize: content.length,
+          ...(source
+            ? { sourceFileId: source.fileId, sourceVersionId: source.versionId }
+            : {}),
           fieldId: fieldId ?? null,
         },
         ...meta,

@@ -9,6 +9,7 @@ import { PublishedObjectService } from '../objects/published-object.service';
 import {
   AttachmentsRepository,
   type AttachmentMeta,
+  type CopySource,
 } from './attachments.repository';
 import { attachmentFilename, validateAttachment } from './attachment-policy';
 @Injectable()
@@ -54,6 +55,41 @@ export class AttachmentsService {
     const name = attachmentFilename(file.originalname);
     validateAttachment(name, file.buffer);
     return this.repository.create(c, scope, name, file.buffer, meta, query);
+  }
+  async classify(
+    c: TenantContext,
+    code: string,
+    r: string,
+    id: string,
+    fieldId: string,
+    meta: AttachmentMeta,
+  ) {
+    return this.repository.classify(
+      c,
+      await this.scope(c, code, r, true),
+      id,
+      fieldId,
+      meta,
+    );
+  }
+  async copyFromFile(
+    c: TenantContext,
+    target: { objectCode: string; recordId: string; fieldId: string },
+    file: { filename: string; content: Buffer },
+    source: CopySource,
+    meta: AttachmentMeta,
+  ) {
+    validateAttachment(file.filename, file.content);
+    const scope = await this.scope(c, target.objectCode, target.recordId, true);
+    return this.repository.create(
+      c,
+      scope,
+      file.filename,
+      file.content,
+      meta,
+      { fieldId: target.fieldId },
+      source,
+    );
   }
   async order(
     c: TenantContext,

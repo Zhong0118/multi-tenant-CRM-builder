@@ -30,11 +30,13 @@ export class AttachmentUploadQuery {
   replaceId?: string;
 }
 
-export class AttachmentOrderDto {
+export class AttachmentFieldDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
   fieldId!: string;
+}
 
+export class AttachmentOrderDto extends AttachmentFieldDto {
   @ApiProperty({
     type: 'array',
     items: { type: 'string', format: 'uuid' },

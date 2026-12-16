@@ -195,6 +195,41 @@ describe('AttachmentsRepository', () => {
     });
   });
 
+  it('rechecks the selected source in the write transaction before storing a copy', async () => {
+    await withStorage(async (root) => {
+      const fake = transactionFor({});
+      const repository = new AttachmentsRepository(
+        fake.runner as never,
+        fake.audit as never,
+      );
+      jest
+        .mocked(resolveReadableObjectByIdInTransaction)
+        .mockResolvedValueOnce({
+          schema: { fields: [field] },
+          access: {
+            readScope: 'ALL',
+            updateScope: 'ALL',
+            fields: { proof: 'EDIT' },
+          },
+        } as never);
+      const recheck = jest.fn().mockRejectedValue(new Error('version revoked'));
+      await expect(
+        repository.create(
+          context,
+          scope,
+          'proof.txt',
+          Buffer.from('copy'),
+          meta,
+          { fieldId },
+          { fileId: attachmentId, versionId: peerId, recheck },
+        ),
+      ).rejects.toThrow('version revoked');
+      expect(recheck).toHaveBeenCalledWith(fake.tx);
+      expect(fake.audit.append).not.toHaveBeenCalled();
+      await expect(readdir(root)).resolves.toEqual([]);
+    });
+  });
+
   it('applies live peer field overrides without granting access to other attachments', async () => {
     const fake = transactionFor({ peer: true, attachment: { fieldId } });
     const repository = new AttachmentsRepository(

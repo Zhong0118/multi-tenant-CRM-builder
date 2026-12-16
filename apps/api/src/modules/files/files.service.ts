@@ -33,6 +33,7 @@ import {
 import {
   FileQueryDto,
   type FileItemDto,
+  type CopyToRecordDto,
   type FileVersionDto,
   type Library,
   type UploadFileDto,
@@ -99,8 +100,13 @@ export class FilesService {
       return work(tx, entry.id, knowledge.library);
     });
   }
-  private async item(tx: Tx, context: TenantContext, id: string) {
-    const [item] = (await filePage(tx, context, new FileQueryDto(), id)).items;
+  private async item(
+    tx: Tx,
+    context: TenantContext,
+    id: string,
+    query = new FileQueryDto(),
+  ) {
+    const [item] = (await filePage(tx, context, query, id)).items;
     if (!item) throw missing();
     return item;
   }
@@ -109,6 +115,7 @@ export class FilesService {
     context: TenantContext,
     id: string,
     lock: 'read' | 'write',
+    query?: FileQueryDto,
   ) {
     // Publishing, replacement and deletion take the same file lock. Its selected
     // version and version history therefore describe one file state.
@@ -116,7 +123,7 @@ export class FilesService {
       WHERE id=${id}::uuid AND tenant_id=${context.tenantId}::uuid AND deleted_at IS NULL
         AND (scope <> 'PERSONAL' OR owner_member_id=${context.memberId}::uuid)
       ${lock === 'write' ? Prisma.sql`FOR UPDATE` : Prisma.sql`FOR SHARE`}`);
-    return this.item(tx, context, id);
+    return this.item(tx, context, id, query);
   }
   private async managed(tx: Tx, context: TenantContext, id: string) {
     const item = await this.lockedItem(tx, context, id, 'write');
@@ -522,6 +529,37 @@ export class FilesService {
       return this.item(tx, context, id);
     });
   }
+  async copyToRecord(
+    context: TenantContext,
+    id: string,
+    target: CopyToRecordDto,
+    meta: AttachmentMeta,
+  ) {
+    if (target.confirmShare !== true)
+      throw invalid('请确认按目标字段权限共享文件副本');
+    const { versionId } = target;
+    const source = async (tx: Tx) => {
+      const query = new FileQueryDto();
+      query.copyToRecord = 'true';
+      const item = await this.lockedItem(tx, context, id, 'read', query);
+      if (item.versionId !== versionId) throw missing();
+      return item;
+    };
+    const original = await this.readOriginal(context, id, versionId, source);
+    return this.attachments.copyFromFile(
+      context,
+      target,
+      { filename: original.filename, content: original.content! },
+      {
+        fileId: id,
+        versionId,
+        recheck: async (tx) => {
+          await source(tx);
+        },
+      },
+      meta,
+    );
+  }
   async download(
     context: TenantContext,
     id: string,
@@ -529,20 +567,21 @@ export class FilesService {
     library?: Library,
   ) {
     if (library && !versionId) throw invalid('请选择知识库中的文件版本');
+    return this.readOriginal(context, id, versionId, async (tx) =>
+      library && versionId
+        ? (await this.textVersion(tx, context, id, versionId, 'read', library))
+            .item
+        : this.lockedItem(tx, context, id, 'read'),
+    );
+  }
+  private async readOriginal(
+    context: TenantContext,
+    id: string,
+    versionId: string | undefined,
+    authorize: (tx: Tx) => Promise<FileItemDto>,
+  ) {
     const result = await this.run(context, async (tx) => {
-      const item =
-        library && versionId
-          ? (
-              await this.textVersion(
-                tx,
-                context,
-                id,
-                versionId,
-                'read',
-                library,
-              )
-            ).item
-          : await this.lockedItem(tx, context, id, 'read');
+      const item = await authorize(tx);
       if (item.scope === 'RECORD') {
         if (versionId && versionId !== id) throw missing();
         return { record: item } as const;
