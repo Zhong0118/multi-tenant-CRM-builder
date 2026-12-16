@@ -70,6 +70,8 @@ export async function workbook(bytes: Uint8Array) {
     cellHTML: false,
     cellFormula: false,
   });
+  // A small shared-string table may expand into many copies on postMessage.
+  let textLength = 0;
   const sheets = book.SheetNames.slice(0, maxSheets).map((name) => {
     const ws = book.Sheets[name];
     const rows: string[][] = [];
@@ -81,7 +83,10 @@ export async function workbook(bytes: Uint8Array) {
         const row: string[] = [];
         for (let c = 0; c <= Math.min(e.c, maxColumns - 1); c++) {
           const cell = ws[utils.encode_cell({ r, c })];
-          row.push(cell ? utils.format_cell(cell) : "");
+          const text = cell ? utils.format_cell(cell) : "";
+          textLength += text.length;
+          if (textLength > 2_000_000) throw new Error("工作簿内容过大");
+          row.push(text);
         }
         rows.push(row);
       }

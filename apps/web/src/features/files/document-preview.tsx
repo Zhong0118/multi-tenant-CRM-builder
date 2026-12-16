@@ -62,7 +62,8 @@ async function load(
   if ("sheets" in parsed) return parsed;
   const { renderOffice } = await import("./office-preview");
   signal.throwIfAborted();
-  return { html: await renderOffice(parsed.bytes, format as "docx" | "pptx") };
+  if (format !== "docx" && format !== "pptx") throw new Error();
+  return { html: await renderOffice(parsed.bytes, format) };
 }
 
 function SheetViewer({ sheets, moreSheets }: Workbook) {

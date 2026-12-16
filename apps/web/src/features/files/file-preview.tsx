@@ -85,7 +85,7 @@ export function FilePreview({
             ? parseLabel[item.parseStatus] + "。"
             : ""}
           {item.status !== "WITHDRAWN" && canPreviewDocument(item.filename)
-            ? "可预览原件，正文搜索依赖文件解析。"
+            ? "可查看原件，暂不支持搜索文件正文。"
             : "暂无正文预览，可下载原件查看。"}
         </p>
       ) : text.isError ? (

@@ -12,6 +12,9 @@ async function word(bytes: Uint8Array, root: HTMLElement) {
     .docx-wrapper { padding: 0; background: none; gap: 12px }
     .docx-wrapper > section.docx { max-width: 100%; margin: 0; box-shadow: none;
       outline: 1px solid #e4e4e7; overflow-x: auto }
+    .docx-wrapper > section.docx:not([style*="padding"]) {
+      padding: 48px 56px; width: 820px; box-sizing: border-box;
+    }
     .docx img { max-width: 100%; object-fit: contain }
     @media (max-width: 800px) {
       .docx-wrapper > section.docx { padding: 24px 16px !important; min-height: 0 !important }
