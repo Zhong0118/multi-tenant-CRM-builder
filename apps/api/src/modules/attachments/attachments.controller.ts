@@ -3,6 +3,9 @@ import {
   Controller,
   Get,
   Post,
+  Body,
+  Put,
+  Query,
   Delete,
   Param,
   ParseUUIDPipe,
@@ -30,7 +33,11 @@ import { WorkspaceGuard } from '../../common/tenancy/workspace.guard';
 import { CurrentTenant } from '../../common/tenancy/tenant-context.decorator';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { AttachmentsService } from './attachments.service';
-import { AttachmentDto } from './attachments.dto';
+import {
+  AttachmentDto,
+  AttachmentUploadQuery,
+  AttachmentOrderDto,
+} from './attachments.dto';
 import { MAX_ATTACHMENT_BYTES } from './attachment-policy';
 @Controller(
   'workspaces/:tenantCode/objects/:objectCode/records/:recordId/attachments',
@@ -71,13 +78,54 @@ export class AttachmentsController {
     @CurrentTenant() c: TenantContext,
     @Param('objectCode') code: string,
     @Param('recordId', ParseUUIDPipe) r: string,
+    @Query() query: AttachmentUploadQuery,
     @UploadedFile() file: { originalname: string; buffer: Buffer } | undefined,
     @Req() req: Request & { requestId?: string },
   ) {
-    return this.service.upload(c, code, r, file, {
+    return this.service.upload(
+      c,
+      code,
+      r,
+      file,
+      {
+        requestId: req.requestId ?? 'unknown',
+        ip: req.ip,
+      },
+      query,
+    );
+  }
+  @Put('order')
+  @HttpCode(204)
+  @ApiNoContentResponse()
+  order(
+    @CurrentTenant() c: TenantContext,
+    @Param('objectCode') code: string,
+    @Param('recordId', ParseUUIDPipe) r: string,
+    @Body() body: AttachmentOrderDto,
+    @Req() req: Request & { requestId?: string },
+  ) {
+    return this.service.order(c, code, r, body, {
       requestId: req.requestId ?? 'unknown',
       ip: req.ip,
     });
+  }
+  @Get(':id/thumbnail')
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiOkResponse({
+    content: { 'image/webp': { schema: { type: 'string', format: 'binary' } } },
+  })
+  async thumbnail(
+    @CurrentTenant() c: TenantContext,
+    @Param('objectCode') code: string,
+    @Param('recordId', ParseUUIDPipe) r: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() res: Response,
+  ) {
+    const bytes = await this.service.thumbnail(c, code, r, id);
+    res.setHeader('Content-Type', 'image/webp');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(Buffer.from(bytes));
   }
   @Get(':id')
   @ApiParam({ name: 'id', format: 'uuid' })

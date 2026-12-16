@@ -1,7 +1,8 @@
 jest.mock('../objects/published-object-transaction', () => ({
-  resolveReadableObjectByIdInTransaction: jest
-    .fn()
-    .mockResolvedValue({ access: { readScope: 'ALL', updateScope: 'ALL' } }),
+  resolveReadableObjectByIdInTransaction: jest.fn().mockResolvedValue({
+    schema: { fields: [] },
+    access: { readScope: 'ALL', updateScope: 'ALL', fields: {} },
+  }),
 }));
 jest.mock('../objects/object-configuration-lock', () => ({
   lockRuntimeObjectConfiguration: jest.fn().mockResolvedValue(undefined),
@@ -17,6 +18,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { resolveReadableObjectByIdInTransaction } from '../objects/published-object-transaction';
 import { AttachmentsRepository } from './attachments.repository';
 import {
   attachmentStorageKey,
@@ -31,6 +33,14 @@ const objectId = '0198ad18-a74d-7b69-b81a-49a74f9a3e10';
 const recordId = '0198ad18-a74d-7b69-b81a-49a74f9a3e11';
 const attachmentId = '0198ad18-a74d-7b69-b81a-49a74f9a3e12';
 
+const fieldId = '0198ad18-a74d-7b69-b81a-49a74f9a3e13';
+const peerId = '0198ad18-a74d-7b69-b81a-49a74f9a3e14';
+const field = {
+  id: fieldId,
+  type: 'ATTACHMENT',
+  fieldKey: 'proof',
+  config: { maxFiles: 1 },
+};
 const context: TenantContext = {
   userId,
   tenantId,
@@ -46,7 +56,8 @@ function sqlText(strings: TemplateStringsArray | readonly string[]) {
 }
 
 function transactionFor(options: {
-  attachment?: { storageKey?: string; content?: Buffer };
+  attachment?: { storageKey?: string; content?: Buffer; fieldId?: string };
+  peer?: boolean;
   commitError?: Error;
   auditError?: Error;
   executeCount?: number;
@@ -57,14 +68,20 @@ function transactionFor(options: {
       const sql = sqlText(strings);
       if (sql.includes('FROM tenant_members'))
         return Promise.resolve([
-          { role: options.pool ? 'EMPLOYEE' : 'TENANT_ADMIN' },
+          { role: options.pool || options.peer ? 'EMPLOYEE' : 'TENANT_ADMIN' },
         ]);
       if (sql.includes('FROM records'))
         return Promise.resolve([
-          { id: recordId, inPublicPool: options.pool ?? false },
+          {
+            id: recordId,
+            ownerMemberId: options.peer ? peerId : memberId,
+            inPublicPool: options.pool ?? false,
+          },
         ]);
-      if (sql.includes('count(*)'))
-        return Promise.resolve([{ count: 0, bytes: 0 }]);
+      if (sql.includes('SELECT id FROM record_attachments'))
+        return Promise.resolve(
+          options.attachment ? [{ id: attachmentId }] : [],
+        );
       if (sql.includes('INSERT INTO record_attachments'))
         return Promise.resolve([
           {
@@ -83,6 +100,8 @@ function transactionFor(options: {
                   filename: 'note.txt',
                   byteSize: 6,
                   createdAt: new Date(),
+                  fieldId: options.attachment.fieldId ?? null,
+                  position: 1,
                   content: options.attachment.content,
                   storageKey: options.attachment.storageKey,
                 },
@@ -129,6 +148,113 @@ async function withStorage<T>(callback: (root: string) => Promise<T>) {
 }
 
 describe('AttachmentsRepository', () => {
+  it('requires the current cell id for replacement and leaves the old file intact on rollback', async () => {
+    await withStorage(async (root) => {
+      const storageKey = attachmentStorageKey(tenantId, attachmentId);
+      await mkdir(join(root, tenantId));
+      await writeFile(attachmentStoragePath(root, storageKey), 'original');
+      const fake = transactionFor({
+        attachment: { fieldId, storageKey },
+        commitError: new Error('rollback'),
+      });
+      const repository = new AttachmentsRepository(
+        fake.runner as never,
+        fake.audit as never,
+      );
+      const upload = (replaceId?: string) => {
+        jest
+          .mocked(resolveReadableObjectByIdInTransaction)
+          .mockResolvedValueOnce({
+            schema: { fields: [field] },
+            access: {
+              readScope: 'ALL',
+              updateScope: 'ALL',
+              fields: { proof: 'EDIT' },
+            },
+          } as never);
+        return repository.create(
+          context,
+          scope,
+          'proof.txt',
+          Buffer.from('next'),
+          meta,
+          { fieldId, replaceId },
+        );
+      };
+      await expect(upload()).rejects.toMatchObject({ status: 400 });
+      await expect(upload(peerId)).rejects.toMatchObject({ status: 409 });
+      expect(fake.tx.$executeRaw).not.toHaveBeenCalled();
+      await expect(upload(attachmentId)).rejects.toThrow('rollback');
+      expect(fake.audit.append).toHaveBeenCalledWith(
+        fake.tx,
+        expect.objectContaining({ action: 'attachment.replaced' }),
+      );
+      await expect(readdir(join(root, tenantId))).resolves.toEqual([
+        attachmentId,
+      ]);
+    });
+  });
+
+  it('applies live peer field overrides without granting access to other attachments', async () => {
+    const fake = transactionFor({ peer: true, attachment: { fieldId } });
+    const repository = new AttachmentsRepository(
+      fake.runner as never,
+      fake.audit as never,
+    );
+    const employee = { ...context, role: 'EMPLOYEE' } as const;
+    const grant = (right: string) =>
+      jest
+        .mocked(resolveReadableObjectByIdInTransaction)
+        .mockResolvedValueOnce({
+          schema: { fields: [field] },
+          access: {
+            readScope: 'GROUP',
+            updateScope: 'OWN',
+            memberId,
+            groupOwnerMemberIds: [memberId, peerId],
+            fields: { proof: 'EDIT' },
+            groupFieldAccess: { proof: right },
+          },
+        } as never);
+    for (const right of ['HIDDEN', 'READ_ONLY', 'CREATE_ONLY']) {
+      grant(right);
+      await expect(
+        repository.remove(employee, scope, attachmentId, meta),
+      ).rejects.toMatchObject({ status: right === 'HIDDEN' ? 404 : 403 });
+    }
+    grant('EDIT');
+    await expect(
+      repository.create(
+        employee,
+        scope,
+        'other.txt',
+        Buffer.from('file'),
+        meta,
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+    grant('EDIT');
+    await expect(
+      repository.order(
+        employee,
+        scope,
+        { fieldId, ids: [attachmentId, peerId] },
+        meta,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(fake.tx.$executeRaw).not.toHaveBeenCalled();
+    grant('EDIT');
+    await repository.order(
+      employee,
+      scope,
+      { fieldId, ids: [attachmentId] },
+      meta,
+    );
+    expect(fake.audit.append).toHaveBeenCalledWith(
+      fake.tx,
+      expect.objectContaining({ action: 'attachment.reordered' }),
+    );
+  });
+
   it('prevents uploads by employees until the pool record is claimed', async () => {
     const fake = transactionFor({ pool: true });
     const repository = new AttachmentsRepository(
