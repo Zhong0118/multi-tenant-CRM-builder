@@ -4,6 +4,7 @@ import {
   FileImageOutlined,
   FileMarkdownOutlined,
   FilePdfOutlined,
+  FilePptOutlined,
   FileTextOutlined,
   FileWordOutlined,
 } from "@ant-design/icons";
@@ -45,7 +46,9 @@ function FileIcon({ filename }: { filename: string }) {
           ? FileMarkdownOutlined
           : name.endsWith(".docx")
             ? FileWordOutlined
-            : FileTextOutlined;
+            : name.endsWith(".pptx")
+              ? FilePptOutlined
+              : FileTextOutlined;
   return <Icon aria-hidden className={styles.fileIcon} />;
 }
 

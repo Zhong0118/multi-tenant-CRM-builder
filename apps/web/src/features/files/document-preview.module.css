@@ -1,0 +1,117 @@
+.title {
+  margin-right: 36px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.container {
+  display: flex;
+  flex-direction: column;
+  height: min(74dvh, 980px);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+}
+.center {
+  margin: auto;
+  padding: var(--space-4);
+  color: var(--text-secondary);
+}
+.container iframe {
+  border: 0;
+  width: 100%;
+  height: 100%;
+}
+.footer,
+.tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+.footer {
+  padding-top: var(--space-3);
+}
+.tools {
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-default);
+  flex-wrap: wrap;
+}
+.tools :global(.ant-select) {
+  min-width: 120px;
+  max-width: 100%;
+}
+.grid,
+.text,
+.pdf {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.pdf {
+  padding: var(--space-2);
+}
+.pdf canvas {
+  display: block;
+  width: min(100%, 840px);
+  margin: 0 auto;
+  border: 1px solid var(--border-default);
+}
+.text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: var(--space-4);
+  line-height: 1.8;
+  background: var(--bg-surface);
+  flex: 1;
+}
+.grid table {
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 100%;
+  background: var(--bg-surface);
+}
+.grid th,
+.grid td {
+  text-align: left;
+  max-width: 340px;
+  min-width: 100px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 6px 10px;
+  border-right: 1px solid var(--border-hairline);
+  border-bottom: 1px solid var(--border-hairline);
+}
+.grid th {
+  text-align: center;
+  min-width: 42px;
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+}
+.grid thead th {
+  position: sticky;
+  top: 0;
+}
+.grid tbody tr:first-child {
+  font-weight: 600;
+}
+.grid tbody tr:hover {
+  background: var(--color-primary-soft);
+}
+@media (max-width: 560px) {
+  .container {
+    height: 66dvh;
+  }
+  .footer {
+    font-size: var(--font-size-xs);
+  }
+  .pdf {
+    padding: 0;
+  }
+}

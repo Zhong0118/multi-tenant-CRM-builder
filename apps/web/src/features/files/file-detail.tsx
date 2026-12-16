@@ -21,6 +21,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
+import { PreviewButton } from "./document-preview";
 import { FileReader } from "./file-reader";
 import { VersionKnowledge } from "./version-knowledge";
 import { SemanticIndex } from "./semantic-index";
@@ -32,6 +33,7 @@ import {
   fileQueryOptions,
   fileRequest,
   fileTextQuery,
+  fileDownloadUrl,
   parseLabel,
   scopeLabel,
   statusLabel,
@@ -87,12 +89,7 @@ export function FileDrawer({
     }: {
       filename: string;
       versionId: string;
-    }) =>
-      downloadFile(
-        `${url}/download?versionId=${versionId}` +
-          (library ? "&library=" + library : ""),
-        filename,
-      ),
+    }) => downloadFile(fileDownloadUrl(base, id, versionId, library), filename),
   });
   const accessLost = fileAccessLost(download.error);
   const query = useQuery({
@@ -174,17 +171,31 @@ export function FileDrawer({
     );
   }
   const downloadButton = file && (
-    <Button
-      onClick={() =>
-        download.mutate({
-          filename: version?.filename ?? file.filename,
-          versionId: version?.id ?? file.versionId,
-        })
-      }
-      icon={<DownloadOutlined aria-hidden="true" />}
-    >
-      {version ? `下载 V${version.versionNumber} 原件` : "下载原件"}
-    </Button>
+    <>
+      {(version?.status ?? file.status) !== "WITHDRAWN" && (
+        <PreviewButton
+          key={version?.id ?? file.versionId}
+          url={fileDownloadUrl(
+            base,
+            id,
+            version?.id ?? file.versionId,
+            library,
+          )}
+          filename={version?.filename ?? file.filename}
+        />
+      )}
+      <Button
+        onClick={() =>
+          download.mutate({
+            filename: version?.filename ?? file.filename,
+            versionId: version?.id ?? file.versionId,
+          })
+        }
+        icon={<DownloadOutlined aria-hidden="true" />}
+      >
+        {version ? `下载 V${version.versionNumber} 原件` : "下载原件"}
+      </Button>
+    </>
   );
   const reader = version && text.data && (
     <FileReader
@@ -398,6 +409,13 @@ export function FileDrawer({
                               ? "重新解析"
                               : "解析正文"}
                           </Button>
+                        )}
+                      {v.status !== "WITHDRAWN" &&
+                        v.id !== (version?.id ?? file.versionId) && (
+                          <PreviewButton
+                            url={fileDownloadUrl(base, id, v.id)}
+                            filename={v.filename}
+                          />
                         )}
                       <Button
                         type="link"
