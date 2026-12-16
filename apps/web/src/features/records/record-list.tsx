@@ -460,6 +460,12 @@ export function RecordList({
         field={field}
         items={attachments(row)}
         canEdit={grant === "EDIT" && editableRecord(row)}
+        canManageRecord={canEditRecord(
+          schema,
+          row,
+          currentMemberId,
+          canFilterByOwner,
+        )}
         browse={{
           page: page.page,
           lastPage: Math.ceil(page.total / page.limit),

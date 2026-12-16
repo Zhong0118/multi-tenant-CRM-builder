@@ -142,7 +142,7 @@ button.thumbnail {
 .actions {
   flex: none;
 }
-.preview :global(.ant-image-preview-mask) {
+.preview:global(.ant-image-preview) :global(.ant-image-preview-mask) {
   background: rgb(12 14 17 / 90%);
 }
 .preview :global(.ant-image-preview-body) {
@@ -151,7 +151,13 @@ button.thumbnail {
 .previewHeader {
   position: absolute;
   z-index: 1;
-  top: var(--space-4);
+  top: var(--space-3);
+  color: white;
+  background: rgb(12 14 17 / 85%);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  width: fit-content;
+  max-width: calc(100vw - 96px);
   left: var(--space-6);
   right: 64px;
   gap: var(--space-3);
@@ -221,7 +227,7 @@ button.thumbnail {
   .previewHeader > * {
     max-width: 100%;
   }
-  .preview :global(.ant-image-preview-img) {
+  .preview:global(.ant-image-preview) :global(.ant-image-preview-img) {
     max-height: 60%;
   }
   .strip button {

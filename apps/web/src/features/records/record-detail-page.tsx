@@ -500,6 +500,7 @@ export function RecordDetailPage({
           field={field}
           items={items}
           canEdit={canEdit && field.access === "EDIT"}
+          canManageRecord={canOperate}
         />
       );
     }
