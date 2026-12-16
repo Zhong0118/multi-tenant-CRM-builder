@@ -254,6 +254,10 @@ class MemoryPublishedRepository implements PublishedObjectRepository {
 }
 
 class MemoryRecordsStore implements RecordsStore {
+  fieldAttachments() {
+    return Promise.resolve([]);
+  }
+
   resolveRecordView: RecordsStore['resolveRecordView'] = jest.fn();
   resolveCurrentObject(
     previous: import('../objects/published-object.service').ResolvedObjectSchema,

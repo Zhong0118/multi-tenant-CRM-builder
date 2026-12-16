@@ -103,7 +103,9 @@ export class AutomationsService {
         input.rules,
         draft.object.code,
         draft.fields
-          .filter((field) => field.status === 'ACTIVE')
+          .filter(
+            (field) => field.status === 'ACTIVE' && field.type !== 'ATTACHMENT',
+          )
           .map((field) => field.fieldKey),
       );
       draft.actionTargets = await store.findActionTargetObjects(
@@ -157,7 +159,9 @@ export class AutomationsService {
         const [rule] = validateAutomationRules(
           [input.rule],
           draft.object.code,
-          session.resolved.schema.fields.map((field) => field.fieldKey),
+          session.resolved.schema.fields
+            .filter((field) => field.type !== 'ATTACHMENT')
+            .map((field) => field.fieldKey),
         );
         return previewAutomation(session, rule, input.inputs, 'ADMIN_DRAFT');
       },

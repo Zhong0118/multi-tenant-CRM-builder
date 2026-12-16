@@ -28,6 +28,7 @@ const BY_TYPE: Record<string, ColumnBounds> = {
   MULTI_SELECT: { width: 200, min: 120, max: 480 },
   MEMBER: { width: 148, min: 112, max: 280 },
   BOOLEAN: { width: 88, min: 64, max: 160 },
+  ATTACHMENT: { width: 184, min: 112, max: 420 },
 };
 
 const FALLBACK: ColumnBounds = { width: 160, min: 80, max: 560 };
@@ -50,8 +51,14 @@ export const TITLE_COLUMN_BOUNDS: ColumnBounds = {
 export function fieldColumnBounds(
   type: FieldType,
   isTitle: boolean,
+  config?: PublishedFieldView["config"],
 ): ColumnBounds {
   if (isTitle) return TITLE_COLUMN_BOUNDS;
+  if (type === "ATTACHMENT" && config?.display === "image") {
+    return config.maxFiles === 1
+      ? { width: 94, min: 80, max: 240 }
+      : { width: 138, min: 120, max: 420 };
+  }
   return BY_TYPE[type] ?? FALLBACK;
 }
 

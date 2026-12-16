@@ -68,9 +68,11 @@ export function visibleFields(
 export function queryFields(
   schema: Pick<RuntimeObjectSchema, "fields" | "queryFieldKeys">,
 ): PublishedFieldView[] {
-  return schema.queryFieldKeys === undefined
-    ? schema.fields.filter((field) => field.access !== "HIDDEN")
-    : schema.fields.filter((field) =>
-        schema.queryFieldKeys!.includes(field.fieldKey),
-      );
+  return schema.fields.filter(
+    (field) =>
+      field.type !== "ATTACHMENT" &&
+      (schema.queryFieldKeys === undefined
+        ? field.access !== "HIDDEN"
+        : schema.queryFieldKeys.includes(field.fieldKey)),
+  );
 }

@@ -6,7 +6,13 @@ import {
 } from '../record-ownership';
 import { FIELD_KEY_REFERENCE_PATTERN } from '../../objects/object-code';
 import { Transform, Type } from 'class-transformer';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  ApiExtraModels,
+  ApiProperty,
+  ApiPropertyOptional,
+  getSchemaPath,
+} from '@nestjs/swagger';
+import { AttachmentDto } from '../../attachments/attachments.dto';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -193,7 +199,17 @@ export class DeleteRecordDto {
   version!: number;
 }
 
+@ApiExtraModels(AttachmentDto)
 export class RecordResponseDto {
+  @ApiPropertyOptional({
+    type: 'object',
+    additionalProperties: {
+      type: 'array',
+      items: { $ref: getSchemaPath(AttachmentDto) },
+    },
+  })
+  attachmentFields?: Record<string, AttachmentDto[]>;
+
   @ApiPropertyOptional({
     type: () => RecordActivityResponseDto,
     nullable: true,

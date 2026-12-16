@@ -53,6 +53,7 @@ export const PUBLISHED_FIELD_TYPES = [
   "MULTI_SELECT",
   "MEMBER",
   "BOOLEAN",
+  "ATTACHMENT",
 ] as const satisfies readonly PublishedFieldType[];
 
 /**
@@ -86,6 +87,8 @@ export interface FieldValidationView {
 }
 
 export interface FieldConfigView {
+  display?: "image" | "file";
+  maxFiles?: number;
   dateInterpretation?: boolean;
   options?: SelectOptionConfig[];
   help?: string;
@@ -258,6 +261,7 @@ export const FIELD_TYPE_LABELS: Record<PublishedFieldType, string> = {
   MULTI_SELECT: "多选",
   MEMBER: "成员",
   BOOLEAN: "是否",
+  ATTACHMENT: "附件",
 };
 
 export const FIELD_ACCESS_LABELS: Record<PublishedFieldAccess, string> = {
@@ -266,6 +270,12 @@ export const FIELD_ACCESS_LABELS: Record<PublishedFieldAccess, string> = {
   READ_ONLY: "只读",
   HIDDEN: "隐藏",
 };
+
+export function fieldAccessOptions(type: PublishedFieldType) {
+  return FIELD_ACCESS.filter(
+    (access) => type !== "ATTACHMENT" || access !== "CREATE_ONLY",
+  ).map((access) => ({ value: access, label: FIELD_ACCESS_LABELS[access] }));
+}
 
 export const DATA_SCOPE_LABELS: Record<PublishedDataScope, string> = {
   ALL: "全部记录",

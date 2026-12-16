@@ -668,7 +668,7 @@ function targetSchema(
       id: `target-field-${spec.fieldKey}`,
       fieldKey: spec.fieldKey,
       label: spec.fieldKey,
-      type: spec.type as PublishedFieldType,
+      type: spec.type,
       required: spec.required ?? false,
       defaultValue: spec.defaultValue ?? null,
       validation: {},

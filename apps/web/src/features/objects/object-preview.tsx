@@ -100,7 +100,9 @@ export function ObjectPreview({
                   </span>
                 ) : (
                   <span className={styles.previewFieldControl}>
-                    {fieldTypeLabel(field.type)}
+                    {field.type === "ATTACHMENT"
+                      ? `${field.config.display === "image" ? "缩略图" : "文件名"} · 每格最多 ${field.config.maxFiles ?? 10} 个`
+                      : fieldTypeLabel(field.type)}
                   </span>
                 )}
               </div>

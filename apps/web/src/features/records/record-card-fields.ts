@@ -27,7 +27,7 @@ export function recordCardFields(
         field.fieldKey !== schema.object.titleFieldKey &&
         field.fieldKey !== status?.fieldKey,
     )
-    .slice(0, 3);
+    .filter((field, index) => index < 3 || field.type === "ATTACHMENT");
 
   return { status, extras };
 }

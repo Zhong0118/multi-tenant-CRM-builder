@@ -11,6 +11,7 @@ import {
   HolderOutlined,
   MailOutlined,
   NumberOutlined,
+  PaperClipOutlined,
   PhoneOutlined,
   UnorderedListOutlined,
   UserOutlined,
@@ -60,6 +61,7 @@ const TYPE_ICONS: Record<PublishedFieldType, ComponentType<{ "aria-hidden"?: boo
   SINGLE_SELECT: DownCircleOutlined,
   MULTI_SELECT: UnorderedListOutlined,
   PHONE: PhoneOutlined,
+  ATTACHMENT: PaperClipOutlined,
   EMAIL: MailOutlined,
   MEMBER: UserOutlined,
 };

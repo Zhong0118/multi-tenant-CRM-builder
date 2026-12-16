@@ -7,6 +7,7 @@ import {
   isSearchableFieldType,
   isSortableFieldType,
   isSystemRecordSortField,
+  validAttachmentLimits,
   type PublishedField,
   type PublishedObjectSchema,
 } from './object-schema';
@@ -135,6 +136,17 @@ export function analyzeObjectConfiguration(
       });
     }
 
+    if (
+      field.type === 'ATTACHMENT' &&
+      (field.required ||
+        input.employeeAccess?.fields[field.fieldKey] === 'CREATE_ONLY')
+    ) {
+      blocking.push({
+        code: 'ATTACHMENT_FIELD_ACCESS_INVALID',
+        message: `「${field.label}」在记录保存后上传，不能设为必填或仅新建时可填写。`,
+        fieldKey: field.fieldKey,
+      });
+    }
     const validationInvalid = hasInvalidValidation(field);
     if (validationInvalid) {
       blocking.push({
@@ -328,7 +340,7 @@ export function compileObjectConfiguration(
 
 function toPublishedField(field: PublicationDraftField): PublishedField {
   if (!isPublishedFieldType(field.type)) {
-    throw new Error(`Unsupported published field type: ${field.type}`);
+    throw new Error(`Unsupported published field type: ${String(field.type)}`);
   }
 
   return {
@@ -406,6 +418,11 @@ export function dropIncompatibleSettings(field: PublicationDraftField): void {
     field.config = { ...field.config };
     delete field.config.dateInterpretation;
   }
+  if (field.type !== 'ATTACHMENT' && isPlainRecord(field.config)) {
+    field.config = { ...field.config };
+    delete field.config.display;
+    delete field.config.maxFiles;
+  }
   if (!hasValidDefault(field)) field.defaultValue = null;
 }
 
@@ -415,6 +432,7 @@ function hasValidDefault(field: PublicationDraftField): boolean {
     return true;
   }
   try {
+    if (field.type === 'ATTACHMENT') return false;
     normalizeStaticFieldValue(toPublishedField(field), field.defaultValue);
     return true;
   } catch {
@@ -506,6 +524,16 @@ function hasInvalidValidation(field: PublicationDraftField): boolean {
 function hasInvalidConfig(field: PublicationDraftField): boolean {
   if (!isPlainRecord(field.config)) return true;
   const config = field.config;
+  if (field.type === 'ATTACHMENT') {
+    return (
+      !validAttachmentLimits(config) ||
+      !isOptionalDisplayText(config.help) ||
+      !isOptionalDisplayText(config.placeholder) ||
+      Object.keys(config).some(
+        (key) => !['display', 'maxFiles', 'help', 'placeholder'].includes(key),
+      )
+    );
+  }
   if (
     Object.keys(config).some(
       (key) =>

@@ -371,9 +371,12 @@ export function BulkMemberAccess({
                         options={[
                           { value: "KEEP", label: "不修改" },
                           { value: "INHERIT", label: "恢复为员工默认" },
-                          ...Object.entries(FIELD_ACCESS_LABELS).map(
-                            ([value, label]) => ({ value, label }),
-                          ),
+                          ...Object.entries(FIELD_ACCESS_LABELS)
+                            .filter(
+                              ([value]) =>
+                                !field.isAttachment || value !== "CREATE_ONLY",
+                            )
+                            .map(([value, label]) => ({ value, label })),
                         ]}
                         onChange={(value: FieldChange | "KEEP") =>
                           setFields((current) => {

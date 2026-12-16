@@ -613,15 +613,60 @@
             "format": "date-time",
             "type": "string"
           },
+          "fieldId": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
           "filename": {
             "type": "string"
           },
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "isImage": {
+            "type": "boolean"
           }
         },
-        "required": ["id", "filename", "byteSize", "createdAt"],
+        "required": [
+          "id",
+          "filename",
+          "byteSize",
+          "createdAt",
+          "fieldId",
+          "isImage"
+        ],
+        "type": "object"
+      },
+      "AttachmentFieldDto": {
+        "properties": {
+          "fieldId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["fieldId"],
+        "type": "object"
+      },
+      "AttachmentOrderDto": {
+        "properties": {
+          "fieldId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        "required": ["fieldId", "ids"],
         "type": "object"
       },
       "AuthenticatedResponseDto": {
@@ -2169,6 +2214,37 @@
         "required": ["items"],
         "type": "object"
       },
+      "CopyToRecordDto": {
+        "properties": {
+          "confirmShare": {
+            "description": "须确认生成按目标字段权限共享的独立副本",
+            "type": "boolean"
+          },
+          "fieldId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "objectCode": {
+            "type": "string"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "versionId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "objectCode",
+          "recordId",
+          "fieldId",
+          "versionId",
+          "confirmShare"
+        ],
+        "type": "object"
+      },
       "CorrectFirstAdminPhoneDto": {
         "properties": {
           "firstAdminPhone": {
@@ -2287,7 +2363,8 @@
               "SINGLE_SELECT",
               "MULTI_SELECT",
               "MEMBER",
-              "BOOLEAN"
+              "BOOLEAN",
+              "ATTACHMENT"
             ],
             "type": "string"
           },
@@ -3394,7 +3471,8 @@
               "SINGLE_SELECT",
               "MULTI_SELECT",
               "MEMBER",
-              "BOOLEAN"
+              "BOOLEAN",
+              "ATTACHMENT"
             ],
             "type": "string"
           },
@@ -4028,9 +4106,20 @@
             "description": "仅 TEXT 支持：保留原文，按日期排序和筛选；两位年份表示 2000–2099。",
             "type": "boolean"
           },
+          "display": {
+            "description": "附件展示方式，默认 file。图片仅允许 PNG、JPEG、WebP，文件沿用记录附件格式。",
+            "enum": ["image", "file"],
+            "type": "string"
+          },
           "help": {
             "maxLength": 1000,
             "type": "string"
+          },
+          "maxFiles": {
+            "description": "每条记录在该附件列最多可上传的文件数，默认 10。",
+            "maximum": 10,
+            "minimum": 1,
+            "type": "number"
           },
           "options": {
             "items": {
@@ -5488,6 +5577,9 @@
             "enum": ["EDIT", "CREATE_ONLY", "READ_ONLY", "HIDDEN"],
             "type": "string"
           },
+          "isAttachment": {
+            "type": "boolean"
+          },
           "isSystem": {
             "type": "boolean"
           },
@@ -5974,7 +6066,8 @@
               "SINGLE_SELECT",
               "MULTI_SELECT",
               "MEMBER",
-              "BOOLEAN"
+              "BOOLEAN",
+              "ATTACHMENT"
             ],
             "nullable": true,
             "type": "string"
@@ -6002,7 +6095,8 @@
               "SINGLE_SELECT",
               "MULTI_SELECT",
               "MEMBER",
-              "BOOLEAN"
+              "BOOLEAN",
+              "ATTACHMENT"
             ],
             "type": "string"
           },
@@ -7302,7 +7396,8 @@
               "SINGLE_SELECT",
               "MULTI_SELECT",
               "MEMBER",
-              "BOOLEAN"
+              "BOOLEAN",
+              "ATTACHMENT"
             ],
             "type": "string"
           },
@@ -7762,6 +7857,15 @@
       },
       "RecordResponseDto": {
         "properties": {
+          "attachmentFields": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/AttachmentDto"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
           "canEditFields": {
             "type": "boolean"
           },
@@ -10294,7 +10398,8 @@
               "SINGLE_SELECT",
               "MULTI_SELECT",
               "MEMBER",
-              "BOOLEAN"
+              "BOOLEAN",
+              "ATTACHMENT"
             ],
             "type": "string"
           },
@@ -10377,7 +10482,8 @@
               "SINGLE_SELECT",
               "MULTI_SELECT",
               "MEMBER",
-              "BOOLEAN"
+              "BOOLEAN",
+              "ATTACHMENT"
             ],
             "nullable": true,
             "type": "string"
@@ -10405,7 +10511,8 @@
               "SINGLE_SELECT",
               "MULTI_SELECT",
               "MEMBER",
-              "BOOLEAN"
+              "BOOLEAN",
+              "ATTACHMENT"
             ],
             "type": "string"
           },
@@ -11274,7 +11381,8 @@
               "SINGLE_SELECT",
               "MULTI_SELECT",
               "MEMBER",
-              "BOOLEAN"
+              "BOOLEAN",
+              "ATTACHMENT"
             ],
             "type": "string"
           },
@@ -22043,6 +22151,26 @@
             }
           },
           {
+            "description": "只返回可复制到记录的当前资料版本",
+            "in": "query",
+            "name": "copyToRecord",
+            "required": false,
+            "schema": {
+              "enum": ["true"],
+              "type": "string"
+            }
+          },
+          {
+            "description": "仅列出 JPEG、PNG、WebP 图片文件",
+            "in": "query",
+            "name": "imagesOnly",
+            "required": false,
+            "schema": {
+              "enum": ["true"],
+              "type": "string"
+            }
+          },
+          {
             "in": "query",
             "name": "category",
             "required": false,
@@ -22329,6 +22457,58 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FileDetailDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/files/{id}/copy-to-record": {
+      "post": {
+        "operationId": "FilesController_copyToRecord",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyToRecordDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentDto"
                 }
               }
             },
@@ -27239,6 +27419,24 @@
             }
           },
           {
+            "in": "query",
+            "name": "fieldId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "replaceId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
             "in": "path",
             "name": "tenantCode",
             "required": true,
@@ -27273,6 +27471,59 @@
                 }
               }
             },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["attachments"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/records/{recordId}/attachments/order": {
+      "put": {
+        "operationId": "AttachmentsController_order",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "objectCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recordId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachmentOrderDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
             "description": ""
           }
         },
@@ -27377,6 +27628,135 @@
           "200": {
             "content": {
               "application/json": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["attachments"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/records/{recordId}/attachments/{id}/field": {
+      "put": {
+        "operationId": "AttachmentsController_classify",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "objectCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recordId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachmentFieldDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["attachments"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/records/{recordId}/attachments/{id}/thumbnail": {
+      "get": {
+        "operationId": "AttachmentsController_thumbnail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "objectCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recordId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/webp": {
                 "schema": {
                   "format": "binary",
                   "type": "string"

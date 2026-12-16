@@ -55,6 +55,7 @@ interface RecordListTableProps {
   onCommunicate: (row: RecordSummary) => void;
   onActivity: (row: RecordSummary) => void;
   rowMenu: (row: RecordSummary) => ReactNode;
+  attachmentCell: (row: RecordSummary, field: PublishedFieldView) => ReactNode;
   nextContact: (value?: string | null) => ReactNode;
   /** The phone button for a dialable number, or nothing. */
   callAction?: (row: RecordSummary, field: PublishedFieldView) => ReactNode;
@@ -79,6 +80,7 @@ export function RecordListTable({
   onCommunicate,
   onActivity,
   rowMenu,
+  attachmentCell,
   nextContact,
   callAction,
 }: RecordListTableProps) {
@@ -111,6 +113,7 @@ export function RecordListTable({
     columnBounds[field.fieldKey] = fieldColumnBounds(
       field.type,
       field.fieldKey === schema.object.titleFieldKey,
+      field.config,
     );
   }
   const columnWidth = (key: string) => {
@@ -165,6 +168,8 @@ export function RecordListTable({
             </a>
             {communicationButton(row)}
           </div>
+        ) : field.type === "ATTACHMENT" ? (
+          attachmentCell(row, field)
         ) : (
           <div className={rl.boundedCell}>
             <RecordCellValue

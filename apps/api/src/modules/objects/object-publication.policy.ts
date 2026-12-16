@@ -21,7 +21,7 @@ import {
 import { validateWorkflowDraft } from '../workflows/workflow-draft.policy';
 import type { WorkflowDraft } from '../workflows/workflow.types';
 
-export type DraftFieldType = PublishedField['type'] | 'ATTACHMENT';
+export type DraftFieldType = PublishedField['type'];
 
 export interface PublicationDraftField {
   id: string;
@@ -212,7 +212,7 @@ function analyzeWorkflowPublication(
   if (!workflow?.isEnabled) return [];
 
   const knownFieldKeys = input.fields
-    .filter((field) => field.status === 'ACTIVE')
+    .filter((field) => field.status === 'ACTIVE' && field.type !== 'ATTACHMENT')
     .map((field) => field.fieldKey);
   const fieldAccess = input.employeeAccess?.fields ?? {};
   let normalized;
@@ -306,7 +306,9 @@ function toActionPublicationSchema(
 ): ActionPublicationSchema {
   return {
     fields: input.fields.flatMap((field) =>
-      field.status === 'ACTIVE' && isPublishedFieldType(field.type)
+      field.status === 'ACTIVE' &&
+      field.type !== 'ATTACHMENT' &&
+      isPublishedFieldType(field.type)
         ? [
             {
               fieldKey: field.fieldKey,
@@ -330,7 +332,9 @@ function compilePublishedWorkflow(
   if (!workflow?.isEnabled) return undefined;
   const normalized = validateWorkflowDraft(workflow, {
     knownFieldKeys: input.fields
-      .filter((field) => field.status === 'ACTIVE')
+      .filter(
+        (field) => field.status === 'ACTIVE' && field.type !== 'ATTACHMENT',
+      )
       .map((field) => field.fieldKey),
   });
   if (!normalized.initialStateKey) {

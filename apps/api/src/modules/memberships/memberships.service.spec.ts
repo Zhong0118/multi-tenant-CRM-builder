@@ -517,6 +517,24 @@ describe('company name editing', () => {
 });
 
 describe('bulk member field access', () => {
+  it('rejects a create-only member override on an attachment before writing', async () => {
+    const { service, store } = serviceFor();
+    store.objectAccess[0].fields[0].isAttachment = true;
+    await expect(
+      service.bulkMemberAccess(
+        admin,
+        'object-leads',
+        {
+          memberIds: [store.targetMember.id],
+          fields: [{ fieldId: 'field-secret', access: 'CREATE_ONLY' }],
+        },
+        { requestId: 'bulk' },
+      ),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(store.objectAccess[0].fields[0].override).toBeNull();
+    expect(store.audits).toHaveLength(0);
+  });
+
   it('changes only selected fields, preserves object access, and audits before/after', async () => {
     const { service, store } = serviceFor();
     const apply = (access: MemberFieldAccessChange['access']) =>

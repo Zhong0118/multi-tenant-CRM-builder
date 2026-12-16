@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Form, Modal, Select, Space } from "antd";
 import { useEffect, useState } from "react";
 
@@ -11,6 +11,16 @@ import type {
 } from "@/features/objects/object-types";
 import { toApiError } from "@/lib/api/api-error";
 
+import {
+  AttachmentFormField,
+  type PendingFile,
+} from "../attachments/attachment-form-field";
+import {
+  type AttachmentItem,
+  attachmentUrl,
+  refreshAttachments,
+  uploadFieldFiles,
+} from "../attachments/attachment-field-api";
 import { DynamicField, type DynamicFieldMember } from "./dynamic-field";
 import { recordApi as defaultRecordApi, type RecordApi } from "./record-api";
 
@@ -22,6 +32,7 @@ export interface RecordFormProps {
   tenantCode: string;
   schema: RuntimeObjectSchema;
   record?: RecordSummary;
+  attachments?: AttachmentItem[];
   members?: DynamicFieldMember[];
   canChooseOwner?: boolean;
   api?: RecordApi;
@@ -45,6 +56,7 @@ export function RecordForm({
   tenantCode,
   schema,
   record,
+  attachments,
   members = [],
   canChooseOwner = false,
   api = defaultRecordApi,
@@ -53,10 +65,17 @@ export function RecordForm({
   ownerHint,
   onDirtyChange,
 }: RecordFormProps) {
+  const client = useQueryClient();
+  const [pending, setPending] = useState<PendingFile[]>([]);
+  const [partial, setPartial] = useState<{
+    saved: RecordSummary;
+    error: string;
+  }>();
   const fields = recordFields(schema, record);
   const editable = fields.filter(
     (field) =>
-      field.access === "EDIT" || (!record && field.access === "CREATE_ONLY"),
+      field.type !== "ATTACHMENT" &&
+      (field.access === "EDIT" || (!record && field.access === "CREATE_ONLY")),
   );
   const [values, setValues] = useState<Record<string, unknown>>(() =>
     initialValues(schema, record),
@@ -75,6 +94,35 @@ export function RecordForm({
     ? schema.actions.canUpdate && (record.canEditFields ?? true)
     : schema.actions.canCreate;
 
+  async function finish(saved: RecordSummary) {
+    setPartial(undefined);
+    try {
+      await onSaved(saved);
+    } catch {
+      setRefreshWarning(true);
+    }
+  }
+  const uploads = useMutation({
+    mutationFn: async (saved: RecordSummary) => {
+      const base = attachmentUrl(tenantCode, objectCode, saved.id);
+      for (const entry of pending) {
+        await uploadFieldFiles(
+          base,
+          entry.fieldId,
+          [entry.file],
+          entry.formats,
+          1,
+          entry.replaceId,
+        );
+        setPending((current) => current.filter((item) => item !== entry));
+      }
+    },
+    onSuccess: (_, saved) => finish(saved),
+    onError: (error, saved) => setPartial({ saved, error: error.message }),
+    onSettled: (_result, _error, saved) =>
+      refreshAttachments(client, tenantCode, objectCode, saved.id),
+  });
+
   const save = useMutation({
     mutationFn: () =>
       record
@@ -91,11 +139,8 @@ export function RecordForm({
       setCommitted(true);
       setSummary(undefined);
       setConflicted(false);
-      try {
-        await onSaved(saved);
-      } catch {
-        setRefreshWarning(true);
-      }
+      if (pending.length) uploads.mutate(saved);
+      else await finish(saved);
     },
     onError: (caught) => {
       const apiError = toApiError(caught);
@@ -131,11 +176,13 @@ export function RecordForm({
       owner: record?.ownerMemberId ?? undefined,
     }),
   );
-  // A save already on its way is not "unsaved": cancelling then just closes.
+  // An ordinary update can finish after its editor closes. Creation navigates
+  // on success, and staged files need this form for upload and retry.
+  const cancelDisabled =
+    uploads.isPending || (save.isPending && (!record || pending.length > 0));
+  const valuesChanged = JSON.stringify({ values, owner }) !== pristine;
   const dirty =
-    !committed &&
-    !save.isPending &&
-    JSON.stringify({ values, owner }) !== pristine;
+    !committed && !save.isPending && (pending.length > 0 || valuesChanged);
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -189,6 +236,13 @@ export function RecordForm({
     }
     setFieldErrors({});
     setSummary(undefined);
+    // A teammate may be allowed to edit only this column. Don't send an
+    // empty JSON patch or advance the record version for a file-only edit.
+    if (record && pending.length && !valuesChanged) {
+      setCommitted(true);
+      uploads.mutate(record);
+      return;
+    }
     save.mutate();
   }
 
@@ -218,20 +272,43 @@ export function RecordForm({
 
       <Form component={false} layout="vertical">
         <div className={styles.formGrid}>
-          {fields.map((field) => (
-            <DynamicField
-              mode={mode}
-              key={field.id}
-              field={field}
-              value={values[field.fieldKey] ?? null}
-              members={members}
-              error={fieldErrors[field.fieldKey]}
-              disabled={!canSave || save.isPending || committed}
-              onChange={(next) =>
-                setValues((current) => ({ ...current, [field.fieldKey]: next }))
-              }
-            />
-          ))}
+          {fields.map((field) =>
+            field.type === "ATTACHMENT" ? (
+              <AttachmentFormField
+                key={field.id}
+                field={field}
+                items={
+                  attachments?.filter((item) => item.fieldId === field.id) ??
+                  record?.attachmentFields?.[field.fieldKey] ??
+                  []
+                }
+                pending={pending}
+                onChange={setPending}
+                disabled={
+                  !canSave ||
+                  save.isPending ||
+                  committed ||
+                  !schema.actions.canUpdate
+                }
+              />
+            ) : (
+              <DynamicField
+                mode={mode}
+                key={field.id}
+                field={field}
+                value={values[field.fieldKey] ?? null}
+                members={members}
+                error={fieldErrors[field.fieldKey]}
+                disabled={!canSave || save.isPending || committed}
+                onChange={(next) =>
+                  setValues((current) => ({
+                    ...current,
+                    [field.fieldKey]: next,
+                  }))
+                }
+              />
+            ),
+          )}
 
           {canChooseOwner ? (
             <Form.Item label="负责人" htmlFor="record-owner" extra={ownerHint}>
@@ -251,17 +328,46 @@ export function RecordForm({
         </div>
       </Form>
 
-      <Space>
-        <Button
-          type="primary"
-          loading={save.isPending}
-          disabled={!canSave || committed}
-          onClick={submit}
-        >
-          {mode === "CREATE" ? "创建记录" : "保存修改"}
-        </Button>
-        {onCancel ? <Button onClick={cancel}>取消</Button> : null}
-      </Space>
+      {partial ? (
+        <Alert
+          type="warning"
+          showIcon
+          title="记录已保存，仍有附件未上传"
+          description={partial.error}
+          action={
+            <Space>
+              <Button
+                loading={uploads.isPending}
+                onClick={() => uploads.mutate(partial.saved)}
+              >
+                重试剩余附件
+              </Button>
+              <Button
+                disabled={uploads.isPending}
+                onClick={() => void finish(partial.saved)}
+              >
+                查看已保存的记录
+              </Button>
+            </Space>
+          }
+        />
+      ) : (
+        <Space>
+          <Button
+            type="primary"
+            loading={save.isPending || uploads.isPending}
+            disabled={!canSave || committed}
+            onClick={submit}
+          >
+            {mode === "CREATE" ? "创建记录" : "保存修改"}
+          </Button>
+          {onCancel ? (
+            <Button disabled={cancelDisabled} onClick={cancel}>
+              取消
+            </Button>
+          ) : null}
+        </Space>
+      )}
       {modalHolder}
     </div>
   );

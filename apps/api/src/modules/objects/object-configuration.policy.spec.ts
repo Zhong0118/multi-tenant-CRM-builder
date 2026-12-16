@@ -63,6 +63,41 @@ function validObjectConfiguration(): ObjectConfigurationDraft {
 }
 
 describe('object configuration policy', () => {
+  it('allows attachment columns but blocks scalar settings and create-only access', () => {
+    const input = validObjectConfiguration();
+    const field = input.fields[1];
+    field.type = 'ATTACHMENT';
+    field.config = { display: 'image', maxFiles: 1 };
+    expect(analyzeObjectConfiguration(input).blocking).toEqual([]);
+
+    field.required = true;
+    field.defaultValue = 'a.png';
+    field.config.maxFiles = 12;
+    input.defaultView!.searchFieldKeys = [field.fieldKey];
+    input.defaultView!.sort.field = field.fieldKey;
+    expect(
+      analyzeObjectConfiguration(input).blocking.map((issue) => issue.code),
+    ).toEqual(
+      expect.arrayContaining([
+        'ATTACHMENT_FIELD_ACCESS_INVALID',
+        'FIELD_CONFIG_INVALID',
+        'DEFAULT_VIEW_SORT_INVALID',
+        'SEARCH_FIELD_TYPE_UNSUPPORTED',
+      ]),
+    );
+    field.required = false;
+    field.config = {};
+    input.employeeAccess!.fields[field.fieldKey] = 'CREATE_ONLY';
+    expect(
+      analyzeObjectConfiguration(input).blocking.map((issue) => issue.code),
+    ).toEqual(
+      expect.arrayContaining([
+        'ATTACHMENT_FIELD_ACCESS_INVALID',
+        'FIELD_DEFAULT_VALUE_INVALID',
+      ]),
+    );
+  });
+
   it('publishes a sortable business field and TEXT date interpretation unchanged', () => {
     const input = validObjectConfiguration();
     input.defaultView!.sort.field = 'name';

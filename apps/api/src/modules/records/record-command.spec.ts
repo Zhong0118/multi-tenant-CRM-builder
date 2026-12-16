@@ -217,6 +217,10 @@ interface PatchIntentInput {
  * workflow state and `version + 1` for the final source patch.
  */
 class MemoryStore implements RecordsStore {
+  fieldAttachments() {
+    return Promise.resolve([]);
+  }
+
   resolveRecordView: RecordsStore['resolveRecordView'] = jest.fn();
   resolveCurrentObject(
     previous: import('../objects/published-object.service').ResolvedObjectSchema,

@@ -142,7 +142,9 @@ export function toObjectDraftResponse(draft: ObjectDraft): ObjectDraftResponse {
         publishedType:
           field.publishedType ?? publishedTypes.get(field.fieldKey) ?? null,
         employeeAccess:
-          fieldAccess[field.fieldKey] ?? field.storedEmployeeAccess ?? 'EDIT',
+          fieldAccess[field.fieldKey] ??
+          field.storedEmployeeAccess ??
+          (field.type === 'ATTACHMENT' ? 'HIDDEN' : 'EDIT'),
       })),
     defaultView: draft.defaultView
       ? {

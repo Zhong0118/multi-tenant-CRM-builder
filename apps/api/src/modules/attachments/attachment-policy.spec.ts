@@ -18,8 +18,15 @@ describe('attachment boundary', () => {
       ['a.txt', 0],
       ['a.pdf', 5242881],
       ['a.exe', 20],
+      ['macro.pptm', 20],
     ] as const)
       expect(() => validateAttachment(name, Buffer.alloc(size))).toThrow();
+  });
+  it('accepts .pptx as a download without enabling document text extraction', () => {
+    expect(() =>
+      validateAttachment('slides.PPTX', Buffer.from('deck')),
+    ).not.toThrow();
+    expect(initialParseStatus('slides.PPTX')).toBe('UNSUPPORTED');
   });
   it('accepts Markdown record attachments', () =>
     expect(() =>

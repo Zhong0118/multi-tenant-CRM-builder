@@ -73,20 +73,12 @@ export async function validateRecordMutation(input: {
     );
 
     if (wasSubmitted) {
-      const submittedValue = input.submitted[field.fieldKey];
-      if (submittedValue === null) {
-        if (field.required) {
-          throw new RecordValueError('FIELD_REQUIRED', field.fieldKey);
-        }
-        values[field.fieldKey] = null;
-      } else {
-        values[field.fieldKey] = await normalizeValue(
-          field,
-          submittedValue,
-          input.memberExists,
-          input.mode === 'UPDATE' ? input.current?.[field.fieldKey] : undefined,
-        );
-      }
+      values[field.fieldKey] = await normalizeValue(
+        field,
+        input.submitted[field.fieldKey],
+        input.memberExists,
+        input.mode === 'UPDATE' ? input.current?.[field.fieldKey] : undefined,
+      );
       continue;
     }
 
@@ -132,6 +124,7 @@ export function projectVisibleValues(
     schema.fields.flatMap((field) => {
       const fieldAccess = access.fields[field.fieldKey] ?? 'HIDDEN';
       if (
+        field.type === 'ATTACHMENT' ||
         fieldAccess === 'HIDDEN' ||
         !Object.prototype.hasOwnProperty.call(values, field.fieldKey)
       ) {
@@ -227,7 +220,11 @@ async function normalizeValue(
   stored?: unknown,
 ): Promise<unknown> {
   const normalized = normalizeStaticFieldValue(field, value, stored);
-  if (field.type === 'MEMBER' && !(await memberExists(normalized as string))) {
+  if (
+    normalized !== null &&
+    field.type === 'MEMBER' &&
+    !(await memberExists(normalized as string))
+  ) {
     invalid(field);
   }
   return normalized;
@@ -247,6 +244,8 @@ export function normalizeStaticFieldValue(
   value: unknown,
   stored?: unknown,
 ): unknown {
+  // Only the attachment endpoint can bind a file, including for imports and actions.
+  if (field.type === 'ATTACHMENT') invalid(field);
   if (value === null) {
     if (field.required)
       throw new RecordValueError('FIELD_REQUIRED', field.fieldKey);

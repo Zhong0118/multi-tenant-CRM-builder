@@ -1,4 +1,7 @@
-import { recordOwnerFilter } from '../objects/record-read-scope';
+import type {
+  AttachmentUploadQuery,
+  AttachmentOrderDto,
+} from './attachments.dto';
 import { Injectable } from '@nestjs/common';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { ApiException } from '../../common/errors/api.exception';
@@ -6,6 +9,7 @@ import { PublishedObjectService } from '../objects/published-object.service';
 import {
   AttachmentsRepository,
   type AttachmentMeta,
+  type CopySource,
 } from './attachments.repository';
 import { attachmentFilename, validateAttachment } from './attachment-policy';
 @Injectable()
@@ -30,7 +34,6 @@ export class AttachmentsService {
     return {
       objectId: schema.object.id,
       recordId,
-      ownerId: recordOwnerFilter(access, c.memberId, write),
     };
   }
   async list(c: TenantContext, code: string, r: string) {
@@ -42,6 +45,7 @@ export class AttachmentsService {
     r: string,
     file: { originalname: string; buffer: Buffer } | undefined,
     meta: AttachmentMeta,
+    query: AttachmentUploadQuery = {},
   ) {
     const scope = await this.scope(c, code, r, true);
     if (!file)
@@ -50,7 +54,59 @@ export class AttachmentsService {
       });
     const name = attachmentFilename(file.originalname);
     validateAttachment(name, file.buffer);
-    return this.repository.create(c, scope, name, file.buffer, meta);
+    return this.repository.create(c, scope, name, file.buffer, meta, query);
+  }
+  async classify(
+    c: TenantContext,
+    code: string,
+    r: string,
+    id: string,
+    fieldId: string,
+    meta: AttachmentMeta,
+  ) {
+    return this.repository.classify(
+      c,
+      await this.scope(c, code, r, true),
+      id,
+      fieldId,
+      meta,
+    );
+  }
+  async copyFromFile(
+    c: TenantContext,
+    target: { objectCode: string; recordId: string; fieldId: string },
+    file: { filename: string; content: Buffer },
+    source: CopySource,
+    meta: AttachmentMeta,
+  ) {
+    validateAttachment(file.filename, file.content);
+    const scope = await this.scope(c, target.objectCode, target.recordId, true);
+    return this.repository.create(
+      c,
+      scope,
+      file.filename,
+      file.content,
+      meta,
+      { fieldId: target.fieldId },
+      source,
+    );
+  }
+  async order(
+    c: TenantContext,
+    code: string,
+    r: string,
+    body: AttachmentOrderDto,
+    meta: AttachmentMeta,
+  ) {
+    return this.repository.order(
+      c,
+      await this.scope(c, code, r, true),
+      body,
+      meta,
+    );
+  }
+  async thumbnail(c: TenantContext, code: string, r: string, id: string) {
+    return this.repository.thumbnail(c, await this.scope(c, code, r), id);
   }
   async download(c: TenantContext, code: string, r: string, id: string) {
     return this.repository.download(c, await this.scope(c, code, r), id);

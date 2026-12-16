@@ -1,3 +1,4 @@
+import type { AttachmentDto } from '../attachments/attachments.dto';
 import { escapeLikeText } from '../../infrastructure/database/like-pattern';
 import { recordDateExpression, recordDatePredicate } from './record-date-query';
 import {
@@ -238,7 +239,17 @@ export interface ImportDuplicateQuery {
   }>;
 }
 
+export type FieldAttachment = Omit<AttachmentDto, 'createdAt' | 'fieldId'> & {
+  recordId: string;
+  fieldId: string;
+  createdAt: Date;
+};
+
 export interface RecordsStore {
+  fieldAttachments(
+    recordIds: string[],
+    fieldIds: string[],
+  ): Promise<FieldAttachment[]>;
   getTenantTimezone?(): Promise<string | null>;
   resolveRecordView(
     resolved: ResolvedObjectSchema,
@@ -1053,6 +1064,20 @@ class PrismaRecordsStore implements RecordsStore {
       limit: query.limit,
       total,
     };
+  }
+
+  fieldAttachments(
+    recordIds: string[],
+    fieldIds: string[],
+  ): Promise<FieldAttachment[]> {
+    // One metadata query per page. Neither originals nor thumbnails travel in list JSON.
+    return this.transaction.$queryRaw<FieldAttachment[]>`
+      SELECT id, record_id AS "recordId", field_id AS "fieldId", filename,
+        byte_size AS "byteSize", created_at AS "createdAt", thumbnail IS NOT NULL AS "isImage"
+      FROM record_attachments
+      WHERE tenant_id=${this.context.tenantId}::uuid AND deleted_at IS NULL
+        AND record_id = ANY(${recordIds}::uuid[]) AND field_id = ANY(${fieldIds}::uuid[])
+      ORDER BY record_id, field_id, position, created_at DESC, id`;
   }
 
   async latestActivities(

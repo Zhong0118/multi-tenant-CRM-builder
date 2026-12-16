@@ -37,7 +37,12 @@ import { StatusTag } from "@/components/workbench/status-tag";
 import { toApiError } from "@/lib/api/api-error";
 
 import { FieldEditorPanel } from "./field-editor-panel";
-import { fieldSavePayload, type FieldDraftValues } from "./field-editor-form";
+import {
+  AttachmentSettings,
+  fieldSavePayload,
+  type AttachmentSettingsValue,
+  type FieldDraftValues,
+} from "./field-editor-form";
 import type {
   ConfigurableFieldView,
   ConfigurableObjectView,
@@ -51,6 +56,7 @@ import {
   DATA_SCOPE_LABELS,
   defaultSelectOptionColor,
   FIELD_KEY_PATTERN,
+  fieldAccessOptions,
   FIELD_ACCESS_LABELS,
   FIELD_TYPE_LABELS,
   isSearchableFieldType,
@@ -315,12 +321,7 @@ export function ObjectDesigner({
   });
 
   const createField = useMutation({
-    mutationFn: (input: {
-      fieldKey: string;
-      label: string;
-      type: PublishedFieldType;
-      required: boolean;
-    }) =>
+    mutationFn: (input: NewField) =>
       api.createField(tenantCode, objectId, {
         expectedVersion: draft.object.version,
         fieldKey: input.fieldKey,
@@ -343,7 +344,7 @@ export function ObjectDesigner({
                   },
                 ],
               }
-            : {},
+            : input.attachment ?? {},
         isSystem: false,
       }),
     onSuccess: (next, input) => {
@@ -1195,6 +1196,14 @@ function objectStatusDescription(draft: ObjectDraft): string {
   return "已发布：员工正在使用当前版本。";
 }
 
+interface NewField {
+  fieldKey: string;
+  label: string;
+  type: PublishedFieldType;
+  required: boolean;
+  attachment?: AttachmentSettingsValue;
+}
+
 function FieldCreatorModal({
   firstField,
   saving,
@@ -1204,17 +1213,16 @@ function FieldCreatorModal({
   firstField: boolean;
   saving: boolean;
   onCancel: () => void;
-  onCreate: (input: {
-    fieldKey: string;
-    label: string;
-    type: PublishedFieldType;
-    required: boolean;
-  }) => void;
+  onCreate: (input: NewField) => void;
 }) {
   const [label, setLabel] = useState("");
   const [fieldKey, setFieldKey] = useState(firstField ? "name" : "");
   const [type, setType] = useState<PublishedFieldType>("TEXT");
   const [required, setRequired] = useState(firstField);
+  const [attachment, setAttachment] = useState<AttachmentSettingsValue>({
+    display: "file",
+    maxFiles: 10,
+  });
   const valid =
     label.trim().length > 0 && FIELD_KEY_PATTERN.test(fieldKey.trim());
 
@@ -1233,7 +1241,8 @@ function FieldCreatorModal({
           label: label.trim(),
           fieldKey: fieldKey.trim(),
           type,
-          required,
+          required: type !== "ATTACHMENT" && required,
+          ...(type === "ATTACHMENT" ? { attachment } : {}),
         })
       }
     >
@@ -1282,24 +1291,35 @@ function FieldCreatorModal({
         <Form.Item label="字段类型" htmlFor="create-field-type">
           <Select
             id="create-field-type"
+            virtual={false}
             value={type}
             onChange={setType}
             options={PUBLISHED_FIELD_TYPES.map((fieldType) => ({
               value: fieldType,
               label: FIELD_TYPE_LABELS[fieldType],
+              disabled: firstField && fieldType === "ATTACHMENT",
             }))}
           />
         </Form.Item>
-        <Form.Item label="是否必填" htmlFor="create-field-required">
-          <div className={styles.requiredControl}>
-            <Switch
-              id="create-field-required"
-              checked={required}
-              onChange={setRequired}
-            />
-            <span>{required ? "必须填写" : "可以留空"}</span>
-          </div>
-        </Form.Item>
+        {type === "ATTACHMENT" ? (
+          <>
+            <AttachmentSettings {...attachment} onChange={setAttachment} />
+            <Typography.Text type="secondary">
+              附件列会加入已有默认视图，初始对员工隐藏。创建后可设置员工访问权限。
+            </Typography.Text>
+          </>
+        ) : (
+          <Form.Item label="是否必填" htmlFor="create-field-required">
+            <div className={styles.requiredControl}>
+              <Switch
+                id="create-field-required"
+                checked={required}
+                onChange={setRequired}
+              />
+              <span>{required ? "必须填写" : "可以留空"}</span>
+            </div>
+          </Form.Item>
+        )}
       </Form>
     </Modal>
   );
@@ -1993,17 +2013,7 @@ function PermissionsSection({
                             [field.fieldKey]: value as PublishedFieldAccess,
                           }))
                         }
-                        options={(
-                          [
-                            "EDIT",
-                            "CREATE_ONLY",
-                            "READ_ONLY",
-                            "HIDDEN",
-                          ] as const
-                        ).map((access) => ({
-                          value: access,
-                          label: FIELD_ACCESS_LABELS[access],
-                        }))}
+                        options={fieldAccessOptions(field.type)}
                       />
                       {marker(liveText, savedText, FIELD_ACCESS_LABELS[edited])}
                     </span>

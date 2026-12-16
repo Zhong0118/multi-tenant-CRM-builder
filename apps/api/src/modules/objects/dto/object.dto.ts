@@ -234,6 +234,26 @@ export class SelectOptionDto {
 
 export class FieldConfigDto {
   @ApiPropertyOptional({
+    enum: ['image', 'file'],
+    description:
+      '附件展示方式，默认 file。图片仅允许 PNG、JPEG、WebP，文件沿用记录附件格式。',
+  })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsIn(['image', 'file'])
+  display?: 'image' | 'file';
+
+  @ApiPropertyOptional({
+    minimum: 1,
+    maximum: 10,
+    description: '每条记录在该附件列最多可上传的文件数，默认 10。',
+  })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  maxFiles?: number;
+
+  @ApiPropertyOptional({
     type: Boolean,
     description:
       '仅 TEXT 支持：保留原文，按日期排序和筛选；两位年份表示 2000–2099。',
@@ -341,7 +361,7 @@ export class CreateFieldDefinitionDto extends ExpectedVersionDto {
 }
 
 const INITIAL_FIELD_TYPES = PUBLISHED_FIELD_TYPES.filter(
-  (type) => type !== 'MEMBER',
+  (type) => type !== 'MEMBER' && type !== 'ATTACHMENT',
 );
 
 export class InitialFieldDefinitionDto extends OmitType(
@@ -573,11 +593,6 @@ export class PublishedObjectSchemaResponseDto {
   ownerMembers?: RecordOwnerMemberResponseDto[];
 }
 
-/**
- * Object draft responses for the tenant-admin designer. `ATTACHMENT` exists in
- * the database enum but no route accepts it in this slice, so the response
- * enum stays the supported field types.
- */
 export class ObjectDraftObjectResponseDto {
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() code!: string;

@@ -9,7 +9,10 @@ import {
   recordOwnerFilter,
   recordOwnerIds,
 } from '../objects/record-read-scope';
-import { PARSEABLE_FILENAME_PATTERN } from '../attachments/attachment-policy';
+import {
+  MAX_ATTACHMENT_BYTES,
+  PARSEABLE_FILENAME_PATTERN,
+} from '../attachments/attachment-policy';
 import { fileTextEnabled } from '../attachments/file-text';
 import { canReadPublicPool } from '../records/record-list-query';
 import type { FileItemDto, FileQueryDto } from './files.dto';
@@ -22,6 +25,17 @@ export async function objectGrants(tx: Tx, context: TenantContext) {
     const resolved = resolvePublishedObjectRecord(object, context.role);
     const { access, schema } = resolved;
     if (!isReadable(schema, access)) return [];
+    // Personal knowledge references follow current field permissions, including
+    // the separate column policy on a teammate's records.
+    const fields = schema.fields.filter((field) => field.type === 'ATTACHMENT');
+    const permissions = (rights: typeof access.fields) =>
+      Object.fromEntries(
+        fields.flatMap(({ id, fieldKey }) =>
+          Object.hasOwn(rights, fieldKey) && rights[fieldKey] !== 'HIDDEN'
+            ? [[id, rights[fieldKey]]]
+            : [],
+        ),
+      );
     return [
       {
         id: object.id,
@@ -33,6 +47,12 @@ export async function objectGrants(tx: Tx, context: TenantContext) {
         ),
         writable: access.canUpdate && access.updateScope !== 'NONE',
         pool: canReadPublicPool(resolved),
+        own: permissions(access.fields),
+        peer:
+          access.readScope === 'GROUP' && access.groupFieldAccess
+            ? permissions(access.groupFieldAccess)
+            : null,
+        editFields: access.canUpdate,
       },
     ];
   });
@@ -40,11 +60,12 @@ export async function objectGrants(tx: Tx, context: TenantContext) {
 
 // A newer activated release retires its predecessor. Withdrawing or expiring it
 // does not silently republish history. A cancelled future release never takes over.
-const activePublication = Prisma.sql`(v.status = 'PUBLISHED' AND (v.effective_until IS NULL OR v.effective_until > now())
+// Check at statement start, including after waiting on a publishing or record lock.
+const activePublication = Prisma.sql`(v.status = 'PUBLISHED' AND (v.effective_until IS NULL OR v.effective_until > statement_timestamp())
         AND v.id = (
           SELECT h.id FROM workspace_file_versions h
           WHERE h.tenant_id = f.tenant_id AND h.file_id = f.id AND h.deleted_at IS NULL
-            AND h.published_at IS NOT NULL AND greatest(h.effective_from, h.published_at) <= now()
+            AND h.published_at IS NOT NULL AND greatest(h.effective_from, h.published_at) <= statement_timestamp()
             AND (h.effective_until IS NULL OR h.effective_until > greatest(h.effective_from, h.published_at))
             AND (h.withdrawn_at IS NULL OR h.withdrawn_at >= greatest(h.effective_from, h.published_at))
           ORDER BY h.version_number DESC LIMIT 1
@@ -102,6 +123,8 @@ export async function fileVisibility(
   entryMode?: 'semantic' | 'hybrid' | 'passage',
 ) {
   const admin = context.role === 'TENANT_ADMIN';
+  const copy = query.copyToRecord === 'true';
+  const canManage = Prisma.sql`(${admin} OR f.scope='PERSONAL')`;
   const companyLibrary = query.library === 'COMPANY';
   const grants =
     companyLibrary || query.scope === 'PERSONAL' || query.scope === 'COMPANY'
@@ -123,24 +146,32 @@ export async function fileVisibility(
         : keyword && fileTextEnabled()
           ? Prisma.sql`substring(${column} FROM nullif(strpos(lower(${column}), lower(${keyword})), 0) - 40 FOR 260)`
           : Prisma.sql`NULL::text`;
+  const peer = Prisma.sql`(g.peer IS NOT NULL AND NOT r.in_public_pool AND r.owner_member_id IS NOT NULL AND r.owner_member_id <> ${context.memberId}::uuid)`;
+  const fieldAccess = Prisma.sql`(CASE WHEN ${peer} THEN g.peer ELSE g.own END ->> a.field_id::text)`;
   const visible = Prisma.sql`
     WITH grants AS (
       SELECT * FROM jsonb_to_recordset(${JSON.stringify(grants)}::jsonb)
-        AS g(id uuid, code text, name text, owners uuid[], writers uuid[], writable boolean, pool boolean)
+        AS g(id uuid, code text, name text, owners uuid[], writers uuid[], writable boolean, pool boolean, own jsonb, peer jsonb, "editFields" boolean)
     ), visible AS (
       SELECT f.id, f.scope, f.title, ${versionFields(context)}, v.id AS "versionId",
         CASE WHEN v.status <> 'WITHDRAWN' AND v.parse_status='READY'
           THEN ${excerpt(Prisma.sql`v.extracted_text`)} END AS ${entryMode || ranked ? Prisma.sql`literal_at` : Prisma.sql`excerpt`},
         ${entryMode ? Prisma.sql`k.id AS entry_id,` : Prisma.empty}
         g.code AS "objectCode", g.name AS "objectName", NULL::uuid AS "recordId", NULL::text AS "recordTitle",
-        (${admin} OR f.scope = 'PERSONAL') AS "canManage",
+        ${canManage} AS "canManage",
         greatest(v.created_at, v.published_at, v.withdrawn_at) AS "updatedAt"
       FROM workspace_files f
       LEFT JOIN grants g ON g.id = f.object_id
       CROSS JOIN LATERAL (
         SELECT v.* FROM workspace_file_versions v
         WHERE v.file_id = f.id AND v.tenant_id = f.tenant_id AND v.deleted_at IS NULL
-          AND ${companyLibrary ? activePublication : visibleVersion(context)}
+          AND ${
+            copy
+              ? Prisma.sql`CASE WHEN f.scope='COMPANY' THEN ${activePublication} ELSE v.status='PUBLISHED' AND v.id=f.current_version_id END`
+              : companyLibrary
+                ? activePublication
+                : visibleVersion(context)
+          }
         ORDER BY (NOT ${admin} AND v.status = 'PUBLISHED') DESC, v.version_number DESC LIMIT 1
       ) v
       ${versionEntry(context)}
@@ -148,6 +179,7 @@ export async function fileVisibility(
         ${query.library ? Prisma.sql`AND k.id IS NOT NULL AND (f.scope='COMPANY')=${companyLibrary}` : Prisma.empty}
         AND (f.scope = 'COMPANY' OR (f.scope = 'PERSONAL' AND f.owner_member_id = ${context.memberId}::uuid)
              OR (f.scope = 'OBJECT' AND g.id IS NOT NULL))
+        ${copy ? Prisma.sql`AND ${canManage} AND v.byte_size <= ${MAX_ATTACHMENT_BYTES}` : Prisma.empty}
         ${id ? Prisma.sql`AND f.id = ${id}::uuid` : Prisma.empty}
 
       UNION ALL
@@ -157,7 +189,10 @@ export async function fileVisibility(
         ${knowledge(context, true)}, a.id, CASE WHEN a.parse_status='READY' THEN ${excerpt(Prisma.sql`a.extracted_text`)} END,
         ${entryMode ? Prisma.sql`k.id,` : Prisma.empty}
         g.code, g.name, r.id, r.title,
-        (g.writable AND (g.writers IS NULL OR r.owner_member_id = ANY(g.writers)) AND (NOT r.in_public_pool OR ${admin})),
+        ((NOT r.in_public_pool OR ${admin}) AND
+          (a.field_id IS NULL OR ${fieldAccess}='EDIT') AND
+          ((g.writable AND (g.writers IS NULL OR r.owner_member_id = ANY(g.writers)))
+            OR (a.field_id IS NOT NULL AND g."editFields" AND ${peer}))),
         a.created_at
       FROM record_attachments a
       JOIN records r ON r.id = a.record_id AND r.tenant_id = a.tenant_id
@@ -167,11 +202,14 @@ export async function fileVisibility(
         AND k.owner_user_id=${context.userId}::uuid
       WHERE a.tenant_id = ${context.tenantId}::uuid AND a.deleted_at IS NULL AND r.deleted_at IS NULL
         ${query.library ? Prisma.sql`AND k.id IS NOT NULL` : Prisma.empty}
+        AND (a.field_id IS NULL OR ((NOT r.in_public_pool OR ${admin}) AND ${fieldAccess} IS NOT NULL))
         AND (g.owners IS NULL OR r.owner_member_id = ANY(g.owners) OR (g.pool AND r.in_public_pool))
+        ${copy ? Prisma.sql`AND FALSE` : Prisma.empty}
         ${id ? Prisma.sql`AND a.id = ${id}::uuid` : Prisma.empty}
     ), scoped AS (
       SELECT * FROM visible WHERE TRUE
         ${query.library ? Prisma.sql`AND knowledge->>'library'=${query.library} AND knowledge->>'category' IS NOT NULL` : Prisma.empty}
+        ${query.imagesOnly ? Prisma.sql`AND filename ~* '[.](png|jpe?g|webp)$'` : Prisma.empty}
         ${query.scope === 'ALL' ? Prisma.empty : Prisma.sql`AND scope = ${query.scope}`}
         ${query.objectCode ? Prisma.sql`AND "objectCode" = ${query.objectCode}` : Prisma.empty}
     )`;

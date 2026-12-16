@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  Equals,
   IsBoolean,
   IsIn,
   IsInt,
@@ -34,6 +35,20 @@ export class FileTextQueryDto {
   library?: Library;
 }
 export class FileQueryDto extends FileTextQueryDto {
+  @ApiPropertyOptional({
+    enum: ['true'],
+    description: '只返回可复制到记录的当前资料版本',
+  })
+  @IsOptional()
+  @Equals('true')
+  copyToRecord?: 'true';
+  @ApiPropertyOptional({
+    enum: ['true'],
+    description: '仅列出 JPEG、PNG、WebP 图片文件',
+  })
+  @IsOptional()
+  @Equals('true')
+  imagesOnly?: 'true';
   @ApiPropertyOptional({ maxLength: 40 })
   @IsOptional()
   @IsString()
@@ -92,6 +107,28 @@ export class UploadFileDto {
   @IsOptional()
   @IsIn(['DRAFT', 'PUBLISHED'])
   status?: 'DRAFT' | 'PUBLISHED';
+}
+export class CopyToRecordDto {
+  @ApiProperty()
+  @IsString()
+  @Matches(/\S/u)
+  @MaxLength(100)
+  objectCode!: string;
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  recordId!: string;
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  fieldId!: string;
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  versionId!: string;
+  @ApiProperty({
+    type: Boolean,
+    description: '须确认生成按目标字段权限共享的独立副本',
+  })
+  @Equals(true)
+  confirmShare!: boolean;
 }
 export class PublishDto {
   @ApiPropertyOptional({ type: String, format: 'date-time' })

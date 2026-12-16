@@ -1,5 +1,7 @@
 "use client";
 
+import { AttachmentFieldCell } from "@/features/attachments/attachment-field-cell";
+import { attachmentUrl } from "@/features/attachments/attachment-field-api";
 import { useAiFeature } from "@/features/ai-governance/access";
 import { DueLabel } from "@/components/workbench/due-label";
 import { useNow } from "@/lib/format/use-now";
@@ -55,6 +57,7 @@ import { ObjectIcon } from "@/components/navigation/object-icon";
 import {
   SORTABLE_FIELD_TYPES,
   selectOptions,
+  type PublishedFieldView,
   type RecordPage,
   type RecordSummary,
   type RuntimeObjectSchema,
@@ -418,6 +421,68 @@ export function RecordList({
   );
   const editableRecord = (row: RecordSummary) =>
     canEditRecordFields(schema, row, currentMemberId, canFilterByOwner);
+  function attachmentCell(row: RecordSummary, field: PublishedFieldView) {
+    const { fieldKey } = field;
+    const access = (entry: RecordSummary) =>
+      entry.inPublicPool && !canFilterByOwner
+        ? undefined
+        : recordFields(schema, entry).find((f) => f.fieldKey === fieldKey)
+            ?.access;
+    const grant = access(row);
+    if (!grant) return null;
+    const attachments = (entry: RecordSummary) =>
+      entry.attachmentFields && Object.hasOwn(entry.attachmentFields, fieldKey)
+        ? entry.attachmentFields[fieldKey]
+        : [];
+    // Look at this column only. Neighbour pages use the exact list request,
+    // including a named view, without moving the table or changing selection.
+    function images(result: RecordPage) {
+      return result.items.flatMap((entry) => {
+        const files = attachments(entry).filter((item) => item.isImage);
+        return files.length && access(entry)
+          ? [
+              {
+                id: entry.id,
+                title: entry.title,
+                base: attachmentUrl(tenantCode, objectCode, entry.id),
+                images: files,
+              },
+            ]
+          : [];
+      });
+    }
+    return (
+      <AttachmentFieldCell
+        tenantCode={tenantCode}
+        objectCode={objectCode}
+        recordId={row.id}
+        recordTitle={row.title}
+        field={field}
+        items={attachments(row)}
+        canEdit={grant === "EDIT" && editableRecord(row)}
+        canManageRecord={canEditRecord(
+          schema,
+          row,
+          currentMemberId,
+          canFilterByOwner,
+        )}
+        browse={{
+          page: page.page,
+          lastPage: Math.ceil(page.total / page.limit),
+          rows: () => images(page),
+          load: async (next, signal) =>
+            images(
+              await api.list(
+                tenantCode,
+                objectCode,
+                { ...request, page: next },
+                signal,
+              ),
+            ),
+        }}
+      />
+    );
+  }
   const selection = useRecordSelection(
     queryScope,
     page.items,
@@ -1217,16 +1282,20 @@ export function RecordList({
                         <div key={field.fieldKey}>
                           <dt>{field.label}</dt>
                           <dd>
-                            <RecordCellValue
-                              field={field}
-                              value={row.values[field.fieldKey]}
-                              members={members}
-                              density="compact"
-                              width={160}
-                              recordTitle={row.title}
-                              currentMemberId={currentMemberId}
-                              action={callAction(row, field)}
-                            />
+                            {field.type === "ATTACHMENT" ? (
+                              attachmentCell(row, field)
+                            ) : (
+                              <RecordCellValue
+                                field={field}
+                                value={row.values[field.fieldKey]}
+                                members={members}
+                                density="compact"
+                                width={160}
+                                recordTitle={row.title}
+                                currentMemberId={currentMemberId}
+                                action={callAction(row, field)}
+                              />
+                            )}
                           </dd>
                         </div>
                       ))}
@@ -1283,6 +1352,7 @@ export function RecordList({
             onCommunicate={setCommunicationRecord}
             onActivity={setActivityRecord}
             rowMenu={rowMenu}
+            attachmentCell={attachmentCell}
             nextContact={nextContact}
             callAction={callAction}
           />

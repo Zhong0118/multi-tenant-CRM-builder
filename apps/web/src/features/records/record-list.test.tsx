@@ -252,6 +252,59 @@ function renderList(
   return { ...rendered, client };
 }
 
+it("renders attachment metadata only for granted rows and keeps employee pool previews private", () => {
+  const field = {
+    ...schema.fields[0],
+    id: "cover-id",
+    fieldKey: "cover",
+    label: "封面",
+    type: "ATTACHMENT" as const,
+    config: { display: "image" as const, maxFiles: 1 },
+    required: false,
+  };
+  const items = (["EDIT", "READ_ONLY", "HIDDEN", "EDIT"] as const).map(
+    (access, index) => ({
+      ...page.items[0],
+      id: `record-${index}`,
+      title: `刊物${index}`,
+      inPublicPool: index === 3,
+      fieldAccess: { name: "EDIT" as const, cover: access },
+      attachmentFields: {
+        cover: [
+          {
+            id: `id-${index}`,
+            fieldId: field.id,
+            filename: `cover-${index}.jpg`,
+            isImage: true,
+            createdAt: page.items[0].createdAt,
+            byteSize: 1024,
+          },
+        ],
+      },
+    }),
+  );
+  renderList(vi.fn(), DEFAULT_RECORD_QUERY, {
+    schema: {
+      ...schema,
+      fields: [...schema.fields, field],
+      defaultView: {
+        ...schema.defaultView,
+        columnFieldKeys: ["name", "cover"],
+      },
+    },
+    page: { ...page, items, total: items.length },
+  });
+  expect(
+    screen.getAllByLabelText("预览 cover-0.jpg")[0].querySelector("img"),
+  ).toHaveAttribute("loading", "lazy");
+  expect(screen.getAllByLabelText("预览 cover-1.jpg").length).toBeGreaterThan(
+    0,
+  );
+  expect(screen.queryByLabelText(/cover-[23].jpg/)).not.toBeInTheDocument();
+  expect(screen.getAllByLabelText("选择封面文件")).toHaveLength(2);
+  expect(screen.queryByLabelText(/管理刊物1/)).not.toBeInTheDocument();
+});
+
 it("offers the table's call action only on dialable records outside the employee pool preview", async () => {
   const phoneRow = {
     ...page.items[0],

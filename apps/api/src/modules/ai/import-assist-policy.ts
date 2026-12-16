@@ -74,6 +74,7 @@ export function prepareImport(
       !manualImportField(resolved.schema, f.fieldKey) &&
       !f.isSystem &&
       f.type !== 'MEMBER' &&
+      f.type !== 'ATTACHMENT' &&
       allowsProposalFieldKey(f.fieldKey);
     if (!ok)
       for (const label of [f.label, f.fieldKey])

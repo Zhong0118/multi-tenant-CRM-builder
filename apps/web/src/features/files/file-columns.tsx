@@ -4,6 +4,7 @@ import {
   FileImageOutlined,
   FileMarkdownOutlined,
   FilePdfOutlined,
+  FilePptOutlined,
   FileTextOutlined,
   FileWordOutlined,
 } from "@ant-design/icons";
@@ -39,13 +40,15 @@ function FileIcon({ filename }: { filename: string }) {
     ? FilePdfOutlined
     : /\.(xlsx|csv)$/.test(name)
       ? FileExcelOutlined
-      : /\.(png|jpe?g)$/.test(name)
+      : /\.(png|jpe?g|webp)$/.test(name)
         ? FileImageOutlined
         : name.endsWith(".md")
           ? FileMarkdownOutlined
           : name.endsWith(".docx")
             ? FileWordOutlined
-            : FileTextOutlined;
+            : name.endsWith(".pptx")
+              ? FilePptOutlined
+              : FileTextOutlined;
   return <Icon aria-hidden className={styles.fileIcon} />;
 }
 

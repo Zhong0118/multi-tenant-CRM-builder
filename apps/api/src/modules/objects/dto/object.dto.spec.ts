@@ -197,20 +197,33 @@ describe('object configuration DTOs', () => {
     expect(colorError?.constraints).toHaveProperty('isIn');
   });
 
-  it('rejects field types outside the second-slice contract', async () => {
-    const dto = Object.assign(new CreateFieldDefinitionDto(), {
-      expectedVersion: 1,
-      fieldKey: 'attachment',
-      label: '附件',
-      type: 'ATTACHMENT',
-      required: false,
-      defaultValue: null,
-      validation: {},
-      config: {},
-      isSystem: false,
-    });
-    const errors = await validate(dto);
-    expect(errors.map((error) => error.property)).toContain('type');
+  it('accepts attachment fields, rejects invalid display modes, file limits and unknown types', async () => {
+    const check = (config: object, type = 'ATTACHMENT') =>
+      validate(
+        plainToInstance(CreateFieldDefinitionDto, {
+          expectedVersion: 1,
+          fieldKey: 'cover',
+          label: '封面',
+          type,
+          required: false,
+          config,
+        }),
+        { whitelist: true, forbidNonWhitelisted: true },
+      );
+    expect(await check({ display: 'image', maxFiles: 1 })).toEqual([]);
+    for (const config of [
+      { display: 'gallery' },
+      { maxFiles: 0 },
+      { maxFiles: 11 },
+      { maxFiles: 1.2 },
+    ]) {
+      expect(await check(config)).toContainEqual(
+        expect.objectContaining({ property: 'config' }),
+      );
+    }
+    expect(await check({}, 'UNKNOWN')).toContainEqual(
+      expect.objectContaining({ property: 'type' }),
+    );
   });
 
   it('never accepts employee record deletion permission', async () => {

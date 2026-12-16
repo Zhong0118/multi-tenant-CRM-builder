@@ -66,7 +66,9 @@ export class RecordsController {
     @Param('objectCode') objectCode: string,
     @Query() query: RecordListQueryDto,
   ) {
-    return this.records.list(context, objectCode, query);
+    return this.records.list(context, objectCode, query, {
+      includeAttachments: true,
+    });
   }
 
   @Get('export')
@@ -197,7 +199,9 @@ export class RecordsController {
     @Param('objectCode') objectCode: string,
     @Param('recordId') recordId: string,
   ) {
-    return this.records.detail(context, objectCode, recordId);
+    return this.records.detail(context, objectCode, recordId, {
+      includeAttachments: true,
+    });
   }
 
   @Patch(':recordId')

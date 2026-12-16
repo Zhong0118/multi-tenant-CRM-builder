@@ -33,10 +33,27 @@ export const parseLabel = {
   READY: "已解析",
   FAILED: "解析失败",
 };
-export const accept = ".pdf,.png,.jpg,.jpeg,.txt,.md,.csv,.docx,.xlsx";
+export const accept =
+  ".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.csv,.docx,.xlsx,.pptx";
 export type ObjectOption = { code: string; name: string };
 export const filesUrl = (tenant: string) =>
   `${browserApiOrigin()}/api/v1/workspaces/${encodeURIComponent(tenant)}/files`;
+
+export function fileDownloadUrl(
+  base: string,
+  id: string,
+  versionId: string,
+  library?: Library,
+) {
+  return (
+    base +
+    "/" +
+    id +
+    "/download?versionId=" +
+    versionId +
+    (library ? "&library=" + library : "")
+  );
+}
 
 // Access to versions, search excerpts and record attachments can change independently.
 export const fileQueryOptions = {

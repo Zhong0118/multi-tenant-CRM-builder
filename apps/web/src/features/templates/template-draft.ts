@@ -10,9 +10,8 @@ import type {
   PublishedFieldType,
   RecordSortDirection,
   RecordListSortField,
-  SelectOptionView,
 } from "../objects/object-types";
-import { fieldSavePayload } from "../objects/field-editor-form";
+import { fieldSavePayload, type FieldDraftValues } from "../objects/field-editor-form";
 import type {
   BusinessTemplateDetail,
   SaveTemplateDraftInput,
@@ -90,21 +89,7 @@ export type EditableTemplateFieldPatch = Partial<
   >
 >;
 
-export interface TemplateFieldEditorValues {
-  fieldKey: string;
-  label: string;
-  type: PublishedFieldType;
-  required: boolean;
-  employeeAccess: PublishedFieldAccess;
-  options: SelectOptionView[];
-  help: string;
-  dateInterpretation?: boolean;
-  minLength?: number;
-  maxLength?: number;
-  min?: number;
-  max?: number;
-  scale?: number;
-}
+export type TemplateFieldEditorValues = FieldDraftValues;
 
 export function templateDraftFromDetail(
   detail: Pick<BusinessTemplateDetail, "configuration">,

@@ -49,7 +49,7 @@ const fieldSchema = z.strictObject({
   id,
   fieldKey: assigned,
   label,
-  type: z.enum(PUBLISHED_FIELD_TYPES),
+  type: z.enum(PUBLISHED_FIELD_TYPES).exclude(['ATTACHMENT']),
   required: z.boolean(),
   reason,
   options: z

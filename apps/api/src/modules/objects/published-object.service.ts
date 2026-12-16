@@ -19,6 +19,7 @@ import {
 } from './effective-access';
 import {
   PUBLISHED_FIELD_TYPES,
+  validAttachmentLimits,
   manualImportField,
   isSortableFieldType,
   isSystemRecordSortField,
@@ -418,6 +419,19 @@ export function parsePublishedObjectSchema(
   const fieldAccess = plainObject(employeeAccess.fields);
   if (Object.keys(fieldAccess).some((fieldKey) => !fieldKeys.has(fieldKey))) {
     invalidSnapshot();
+  }
+  for (const field of fields) {
+    if (
+      field.type === 'ATTACHMENT' &&
+      (field.fieldKey === object.titleFieldKey ||
+        searchFieldKeys?.includes(field.fieldKey) ||
+        field.required ||
+        field.defaultValue !== null ||
+        !Object.hasOwn(fieldAccess, field.fieldKey) ||
+        fieldAccess[field.fieldKey] === 'CREATE_ONLY' ||
+        !validAttachmentLimits(field.config))
+    )
+      invalidSnapshot();
   }
   for (const accessValue of Object.values(fieldAccess)) {
     if (

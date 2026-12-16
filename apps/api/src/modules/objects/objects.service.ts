@@ -396,6 +396,19 @@ export class ObjectsService {
           ) {
             throw validationError('fieldKey', '字段键已被使用。');
           }
+          // The attachment creator adds a default-view column immediately.
+          // Keep that draft reference in sync while its key can still change.
+          if (draft.defaultView) {
+            draft.defaultView.columnFieldKeys =
+              draft.defaultView.columnFieldKeys.map((key) =>
+                key === field.fieldKey ? fieldKey : key,
+              );
+          }
+          if (draft.employeeAccess) {
+            const access = draft.employeeAccess.fields;
+            access[fieldKey] = access[field.fieldKey] ?? 'HIDDEN';
+            delete access[field.fieldKey];
+          }
           field.fieldKey = fieldKey;
         }
         assignFieldMutation(field, input);
@@ -977,6 +990,10 @@ export function appendField(
     isSystem: input.isSystem,
     status: 'ACTIVE',
   });
+  if (input.type === 'ATTACHMENT') {
+    draft.defaultView?.columnFieldKeys.push(fieldKey);
+    if (draft.employeeAccess) draft.employeeAccess.fields[fieldKey] = 'HIDDEN';
+  }
 }
 
 export function orderFields(draft: ObjectDraft, input: { fieldIds: string[] }) {
@@ -1054,6 +1071,18 @@ export function setEmployeeAccess(
         updateScope: ['勾选“可以修改记录”后，修改范围不能是“无权访问”。'],
       },
     });
+  if (
+    draft.fields.some(
+      (field) =>
+        field.type === 'ATTACHMENT' &&
+        input.fields[field.fieldKey] === 'CREATE_ONLY',
+    )
+  ) {
+    throw validationError(
+      'fields',
+      '附件在记录保存后上传，不能设置为仅新建时可填写。',
+    );
+  }
   draft.employeeAccess = {
     ...transferSettings(input, draft.employeeAccess),
     canCreate: input.canCreate,
