@@ -193,7 +193,7 @@ function providerInput(
 const unsupported: Record<string, string> = {
   FORMULA: '可另行选择手工录入结果。',
   COMPUTED: '可另行选择手工录入结果。',
-  ATTACHMENT: '使用记录附件区。',
+  ATTACHMENT: '建表后可在字段设计器中添加附件列。',
   FILE: '使用记录附件区。',
   RELATION: '使用记录关联。',
   REFERENCE: '使用记录关联。',
@@ -318,7 +318,7 @@ export async function generateTablePlan(
         );
         continue;
       }
-      if (!isPublishedFieldType(f.type))
+      if (!isPublishedFieldType(f.type) || f.type === 'ATTACHMENT')
         invalid(
           fieldPath + '.type',
           '未知字段类型 ' + f.type + '，请重新生成。',

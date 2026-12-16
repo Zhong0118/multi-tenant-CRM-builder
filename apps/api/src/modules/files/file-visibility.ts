@@ -22,6 +22,17 @@ export async function objectGrants(tx: Tx, context: TenantContext) {
     const resolved = resolvePublishedObjectRecord(object, context.role);
     const { access, schema } = resolved;
     if (!isReadable(schema, access)) return [];
+    // Personal knowledge references follow current field permissions, including
+    // the separate column policy on a teammate's records.
+    const fields = schema.fields.filter((field) => field.type === 'ATTACHMENT');
+    const permissions = (rights: typeof access.fields) =>
+      Object.fromEntries(
+        fields.flatMap(({ id, fieldKey }) =>
+          Object.hasOwn(rights, fieldKey) && rights[fieldKey] !== 'HIDDEN'
+            ? [[id, rights[fieldKey]]]
+            : [],
+        ),
+      );
     return [
       {
         id: object.id,
@@ -33,6 +44,12 @@ export async function objectGrants(tx: Tx, context: TenantContext) {
         ),
         writable: access.canUpdate && access.updateScope !== 'NONE',
         pool: canReadPublicPool(resolved),
+        own: permissions(access.fields),
+        peer:
+          access.readScope === 'GROUP' && access.groupFieldAccess
+            ? permissions(access.groupFieldAccess)
+            : null,
+        editFields: access.canUpdate,
       },
     ];
   });
@@ -123,10 +140,12 @@ export async function fileVisibility(
         : keyword && fileTextEnabled()
           ? Prisma.sql`substring(${column} FROM nullif(strpos(lower(${column}), lower(${keyword})), 0) - 40 FOR 260)`
           : Prisma.sql`NULL::text`;
+  const peer = Prisma.sql`(g.peer IS NOT NULL AND NOT r.in_public_pool AND r.owner_member_id IS NOT NULL AND r.owner_member_id <> ${context.memberId}::uuid)`;
+  const fieldAccess = Prisma.sql`(CASE WHEN ${peer} THEN g.peer ELSE g.own END ->> a.field_id::text)`;
   const visible = Prisma.sql`
     WITH grants AS (
       SELECT * FROM jsonb_to_recordset(${JSON.stringify(grants)}::jsonb)
-        AS g(id uuid, code text, name text, owners uuid[], writers uuid[], writable boolean, pool boolean)
+        AS g(id uuid, code text, name text, owners uuid[], writers uuid[], writable boolean, pool boolean, own jsonb, peer jsonb, "editFields" boolean)
     ), visible AS (
       SELECT f.id, f.scope, f.title, ${versionFields(context)}, v.id AS "versionId",
         CASE WHEN v.status <> 'WITHDRAWN' AND v.parse_status='READY'
@@ -157,7 +176,10 @@ export async function fileVisibility(
         ${knowledge(context, true)}, a.id, CASE WHEN a.parse_status='READY' THEN ${excerpt(Prisma.sql`a.extracted_text`)} END,
         ${entryMode ? Prisma.sql`k.id,` : Prisma.empty}
         g.code, g.name, r.id, r.title,
-        (g.writable AND (g.writers IS NULL OR r.owner_member_id = ANY(g.writers)) AND (NOT r.in_public_pool OR ${admin})),
+        ((NOT r.in_public_pool OR ${admin}) AND
+          (a.field_id IS NULL OR ${fieldAccess}='EDIT') AND
+          ((g.writable AND (g.writers IS NULL OR r.owner_member_id = ANY(g.writers)))
+            OR (a.field_id IS NOT NULL AND g."editFields" AND ${peer}))),
         a.created_at
       FROM record_attachments a
       JOIN records r ON r.id = a.record_id AND r.tenant_id = a.tenant_id
@@ -167,6 +189,7 @@ export async function fileVisibility(
         AND k.owner_user_id=${context.userId}::uuid
       WHERE a.tenant_id = ${context.tenantId}::uuid AND a.deleted_at IS NULL AND r.deleted_at IS NULL
         ${query.library ? Prisma.sql`AND k.id IS NOT NULL` : Prisma.empty}
+        AND (a.field_id IS NULL OR ((NOT r.in_public_pool OR ${admin}) AND ${fieldAccess} IS NOT NULL))
         AND (g.owners IS NULL OR r.owner_member_id = ANY(g.owners) OR (g.pool AND r.in_public_pool))
         ${id ? Prisma.sql`AND a.id = ${id}::uuid` : Prisma.empty}
     ), scoped AS (

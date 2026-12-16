@@ -220,6 +220,10 @@ function resolved(
  * prove the engine never writes it (§14) and never moves `version`.
  */
 class MemoryStore implements RecordsStore {
+  fieldAttachments() {
+    return Promise.resolve([]);
+  }
+
   resolveRecordView: RecordsStore['resolveRecordView'] = jest.fn();
   resolveCurrentObject(
     previous: import('../objects/published-object.service').ResolvedObjectSchema,

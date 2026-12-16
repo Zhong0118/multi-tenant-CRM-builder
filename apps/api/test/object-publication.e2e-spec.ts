@@ -1,6 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
 import type { PrismaClient } from '@crm/database';
 import request from 'supertest';
+import sharp from 'sharp';
+import type { AttachmentDto } from '../src/modules/attachments/attachments.dto';
 import type { App } from 'supertest/types';
 
 import { createHttpTestApp } from './helpers/http-app';
@@ -98,6 +100,194 @@ describe('Object publication chain (e2e)', () => {
     await cleanup(adminDatabase);
     await app?.close();
     await adminDatabase?.$disconnect();
+  });
+
+  it('publishes attachment columns, binds files to rows and enforces revocation at every read', async () => {
+    const { adminCookie, employeeCookie } = fixture;
+    const base = `/api/v1/workspaces/${tenantCode}`;
+    const api = (
+      method: 'post' | 'put' | 'get' | 'delete',
+      path: string,
+      cookie = employeeCookie,
+    ) =>
+      request(app.getHttpServer())
+        [method](base + path)
+        .set('Origin', origin)
+        .set('Cookie', cookie);
+    const { object } = (
+      await api('post', '/object-definitions', adminCookie)
+        .send({
+          code: 'journals',
+          name: '优刊',
+          titleFieldKey: 'name',
+          initialFields: [
+            {
+              fieldKey: 'name',
+              label: '期刊名称',
+              type: 'TEXT',
+              required: true,
+            },
+          ],
+        })
+        .expect(201)
+    ).body as DraftResponse;
+    const def = '/object-definitions/' + object.id;
+    let expectedVersion = object.version;
+    async function add(
+      fieldKey: string,
+      label: string,
+      display: string,
+      maxFiles: number,
+    ) {
+      const draft = (
+        await api('post', def + '/fields', adminCookie)
+          .send({
+            expectedVersion,
+            fieldKey,
+            label,
+            type: 'ATTACHMENT',
+            required: false,
+            config: { display, maxFiles },
+          })
+          .expect(201)
+      ).body as DraftResponse;
+      expectedVersion = draft.object.version;
+      return draft.fields.find((field) => field.fieldKey === fieldKey)!.id;
+    }
+    const cover = await add('cover', '封面', 'image', 1);
+    const docs = await add('docs', '投稿资料', 'file', 3);
+    async function publish(access: string) {
+      const changed = (
+        await api('put', def + '/permissions', adminCookie)
+          .send({
+            expectedVersion,
+            canCreate: true,
+            canRead: true,
+            canUpdate: true,
+            canDelete: false,
+            readScope: 'OWN',
+            updateScope: 'OWN',
+            fields: { name: 'EDIT', cover: access, docs: access },
+          })
+          .expect(200)
+      ).body as DraftResponse;
+      await api('post', def + '/publications', adminCookie)
+        .send({ expectedVersion: changed.object.version })
+        .expect(201);
+      expectedVersion = (
+        (await api('get', def, adminCookie).expect(200)).body as DraftResponse
+      ).object.version;
+    }
+    await publish('EDIT');
+    const records = '/objects/journals/records';
+    const { id } = (
+      await api('post', records)
+        .send({ values: { name: '合成样刊' } })
+        .expect(201)
+    ).body as { id: string };
+    const path = records + '/' + id,
+      attachments = path + '/attachments';
+    const image = await sharp({
+      create: { width: 300, height: 400, channels: 3, background: '#126a66' },
+    })
+      .png()
+      .toBuffer();
+    const post = (
+      fieldId: string,
+      name: string,
+      content: Buffer,
+      replaceId?: string,
+    ) =>
+      api('post', attachments)
+        .query({ fieldId, ...(replaceId ? { replaceId } : {}) })
+        .attach('file', content, name);
+    await post(cover, 'bad.png', Buffer.from('invalid')).expect(400);
+    const concurrent = await Promise.all([
+      post(cover, 'cover.png', image),
+      post(cover, 'cover.png', image),
+    ]);
+    expect(concurrent.map((r) => r.status).sort()).toEqual([201, 400]);
+    const first = concurrent.find((r) => r.status === 201)!
+      .body as AttachmentDto;
+    const thumb = await api('get', attachments + '/' + first.id + '/thumbnail')
+      .expect(200)
+      .expect('Content-Type', /image\/webp/);
+    expect((await sharp(thumb.body as Buffer).metadata()).height).toBe(160);
+    await post(cover, 'bad.md', Buffer.from('invalid'), first.id).expect(400);
+    await api('get', attachments + '/' + first.id).expect(200);
+    const next = (await post(cover, 'new.png', image, first.id).expect(201))
+      .body as AttachmentDto;
+    await post(cover, 'stale.png', image, first.id).expect(409);
+    await api('get', attachments + '/' + first.id).expect(404);
+    const ids: string[] = [];
+    for (const name of ['a.txt', 'b.md']) {
+      ids.push(
+        (
+          (
+            await post(docs, name, Buffer.from('journal-guidelines')).expect(
+              201,
+            )
+          ).body as AttachmentDto
+        ).id,
+      );
+    }
+    const order = (ids: string[]) =>
+      api('put', attachments + '/order').send({ fieldId: docs, ids });
+    await order([ids[1], next.id]).expect(409);
+    await order([ids[1], ids[0]]).expect(204);
+    const columns = {
+      cover: [expect.objectContaining({ id: next.id, isImage: true })],
+      docs: [
+        expect.objectContaining({ id: ids[1] }),
+        expect.objectContaining({ id: ids[0] }),
+      ],
+    };
+    expect((await api('get', records).expect(200)).body).toMatchObject({
+      items: [{ id, attachmentFields: columns }],
+    });
+    expect((await api('get', path).expect(200)).body).toMatchObject({
+      attachmentFields: columns,
+      values: { name: '合成样刊' },
+    });
+    for (const cover of [[next.id], null]) {
+      await api('post', records)
+        .send({ values: { name: '不能伪造', cover } })
+        .expect(400);
+    }
+    const version = `/files/${ids[0]}/versions/${ids[0]}`;
+    await api('put', version + '/knowledge')
+      .send({ category: '投稿' })
+      .expect(204);
+    const search = () =>
+      api('get', '/files?library=PERSONAL&q=journal').expect(200);
+    expect((await search()).body).toMatchObject({ total: 1 });
+    await publish('READ_ONLY');
+    await api('get', attachments + '/' + next.id + '/thumbnail').expect(200);
+    await api('delete', attachments + '/' + next.id).expect(403);
+    const files = (await api('get', '/files?scope=RECORD').expect(200))
+      .body as { total: number; items: { id: string; canManage: boolean }[] };
+    expect(files.total).toBe(3);
+    expect(files.items.find((item) => item.id === next.id)?.canManage).toBe(
+      false,
+    );
+    await publish('HIDDEN');
+    expect((await search()).body).toMatchObject({ total: 0 });
+    await api('get', version + '/text?library=PERSONAL').expect(404);
+    expect((await api('get', path).expect(200)).body).not.toHaveProperty(
+      'attachmentFields',
+    );
+    await api('get', attachments).expect(200, []);
+    for (const url of [
+      attachments + '/' + next.id,
+      attachments + '/' + next.id + '/thumbnail',
+      '/files/' + ids[0] + '/download',
+    ]) {
+      await api('get', url).expect(404);
+    }
+    expect(
+      (await api('get', '/files?scope=RECORD').expect(200)).body,
+    ).toMatchObject({ total: 0 });
+    await api('get', attachments + '/' + next.id, adminCookie).expect(200);
   });
 
   it('publishes a journal where employees submit entries and only an administrator reviews them', async () => {
@@ -614,6 +804,7 @@ async function cleanup(database: PrismaClient): Promise<void> {
   if (tenantIds.length > 0) {
     const where = { tenantId: { in: tenantIds } };
     await database.auditLog.deleteMany({ where });
+    await database.$executeRaw`DELETE FROM record_attachments WHERE tenant_id = ANY(${tenantIds}::uuid[])`;
     await database.record.deleteMany({ where });
     await database.recordCounter.deleteMany({ where });
     await database.objectDefinition.updateMany({

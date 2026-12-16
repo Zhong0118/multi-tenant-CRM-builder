@@ -56,7 +56,9 @@ export function analyzeAutomationPublication(
       input.automations,
       input.object.code,
       input.fields
-        .filter((field) => field.status === 'ACTIVE')
+        .filter(
+          (field) => field.status === 'ACTIVE' && field.type !== 'ATTACHMENT',
+        )
         .map((field) => field.fieldKey),
     );
   } catch (error) {

@@ -505,7 +505,11 @@ function employeeFieldAccess(
 function fieldMap(
   schema: ActionPublicationSchema,
 ): Map<string, ActionPublicationField> {
-  return new Map(schema.fields.map((field) => [field.fieldKey, field]));
+  return new Map(
+    schema.fields
+      .filter((field) => field.type !== 'ATTACHMENT')
+      .map((field) => [field.fieldKey, field]),
+  );
 }
 
 function isSelectFieldType(type: PublishedFieldType): boolean {

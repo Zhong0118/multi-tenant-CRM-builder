@@ -40,8 +40,9 @@ function leaves(group: FilterGroup): FilterCondition[] {
 export function queryFields(resolved: ResolvedObjectSchema) {
   return resolved.visibleSchema.fields.filter(
     (field) =>
-      resolved.visibleSchema.queryFieldKeys === undefined ||
-      resolved.visibleSchema.queryFieldKeys.includes(field.fieldKey),
+      field.type !== 'ATTACHMENT' &&
+      (resolved.visibleSchema.queryFieldKeys === undefined ||
+        resolved.visibleSchema.queryFieldKeys.includes(field.fieldKey)),
   );
 }
 

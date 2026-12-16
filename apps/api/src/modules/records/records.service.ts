@@ -2,6 +2,7 @@ import {
   recordFieldAccess,
   recordTransferActions,
 } from '../objects/effective-access';
+import type { AttachmentDto } from '../attachments/attachments.dto';
 import type { PublishedFieldAccess } from '../objects/object-schema';
 import { parseListSort, queryFields } from './record-filter';
 import {
@@ -58,6 +59,7 @@ import {
   exportFileName,
 } from './record-export';
 import type {
+  DynamicRecord,
   RecordAggregateResult,
   RecordListQuery,
   RecordsRepository,
@@ -70,7 +72,12 @@ export const RECORDS_ID_GENERATOR = Symbol('RECORDS_ID_GENERATOR');
 
 type RequestMeta = RecordRequestMeta;
 
+// Only explicit UI projections include file metadata. Internal reads (including
+// AI tools) keep the record-only payload and do not query attachments.
+type RecordProjection = { includeAttachments?: boolean };
+
 export interface RecordResponse {
+  attachmentFields?: Record<string, AttachmentDto[]>;
   latestActivity?: RecordActivityResponse | null;
   fieldAccess?: Record<string, PublishedFieldAccess>;
   canEditFields?: boolean;
@@ -198,6 +205,7 @@ export class RecordsService {
       limit: number;
       within?: RecordListScope;
     },
+    projection: RecordProjection = {},
   ): Promise<RecordPageResponse> {
     let resolved = await this.publishedObjects.resolveRuntimeSchema(
       context,
@@ -232,6 +240,9 @@ export class RecordsService {
         .filter((record) => !isPoolPreview(context, record))
         .map((record) => record.id);
       const latest = await store.latestActivities(activityRecordIds);
+      const attachments = projection.includeAttachments
+        ? await fieldAttachments(store, context, resolved, result.items)
+        : undefined;
       const activityVisible = new Set(activityRecordIds);
       let poolCounts: PoolStageCounts | undefined;
       // Pool badges deliberately span other stages. A scoped read must only return its matches.
@@ -270,6 +281,7 @@ export class RecordsService {
         ...(poolCounts ? { poolCounts } : {}),
         items: result.items.map((record) => ({
           ...projectRecord(record, resolved),
+          ...attachments?.get(record.id),
           ...(activityVisible.has(record.id)
             ? {
                 latestActivity: latest.has(record.id)
@@ -674,6 +686,7 @@ export class RecordsService {
     context: TenantContext,
     objectCode: string,
     recordId: string,
+    projection: RecordProjection = {},
   ): Promise<RecordResponse> {
     let resolved = await this.publishedObjects.resolveRuntimeSchema(
       context,
@@ -688,7 +701,13 @@ export class RecordsService {
         recordId,
         'READ',
       );
-      return projectRecord(record, resolved);
+      const attachments = projection.includeAttachments
+        ? await fieldAttachments(store, context, resolved, [record])
+        : undefined;
+      return {
+        ...projectRecord(record, resolved),
+        ...attachments?.get(record.id),
+      };
     });
   }
 
@@ -979,6 +998,60 @@ export class RecordsService {
   }
 }
 
+async function fieldAttachments(
+  store: RecordsStore,
+  context: TenantContext,
+  resolved: ResolvedObjectSchema,
+  records: DynamicRecord[],
+) {
+  const result = new Map<
+    string,
+    { attachmentFields: Record<string, AttachmentDto[]> }
+  >();
+  const keys = new Map(
+    resolved.visibleSchema.fields
+      .filter((field) => field.type === 'ATTACHMENT')
+      .map((field) => [field.id, field.fieldKey]),
+  );
+  if (!keys.size) return result;
+  const access = new Map(
+    records
+      .filter((record) => !isPoolPreview(context, record))
+      .map((record) => [record.id, recordFieldAccess(resolved.access, record)]),
+  );
+  if (!access.size) return result;
+  const rows = await store.fieldAttachments(
+    [...access.keys()],
+    [...keys.keys()],
+  );
+  for (const { recordId, createdAt, ...item } of rows) {
+    const key = keys.get(item.fieldId);
+    const rights = access.get(recordId);
+    if (
+      !key ||
+      !rights ||
+      !Object.hasOwn(rights, key) ||
+      rights[key] === 'HIDDEN'
+    )
+      continue;
+    let row = result.get(recordId);
+    if (!row) {
+      row = {
+        attachmentFields: Object.create(null) as Record<
+          string,
+          AttachmentDto[]
+        >,
+      };
+      result.set(recordId, row);
+    }
+    (row.attachmentFields[key] ??= []).push({
+      ...item,
+      createdAt: createdAt.toISOString(),
+    });
+  }
+  return result;
+}
+
 function invalidAggregate(): ApiException {
   return new ApiException('VALIDATION_FAILED', 400);
 }
@@ -1070,15 +1143,13 @@ function resolveExportFields(
   const visible = new Map(
     resolved.visibleSchema.fields.map((field) => [field.fieldKey, field]),
   );
-  const selected = (requested ?? []).flatMap((fieldKey) => {
-    const field = visible.get(fieldKey);
-    return field ? [field] : [];
+  const selected = (requested ?? []).filter((key) => visible.has(key));
+  const keys =
+    namedView || selected.length
+      ? selected
+      : resolved.visibleSchema.defaultView.columnFieldKeys;
+  return keys.flatMap((key) => {
+    const field = visible.get(key);
+    return field && field.type !== 'ATTACHMENT' ? [field] : [];
   });
-  if (namedView || selected.length > 0) return selected;
-  return resolved.visibleSchema.defaultView.columnFieldKeys.flatMap(
-    (fieldKey) => {
-      const field = visible.get(fieldKey);
-      return field ? [field] : [];
-    },
-  );
 }

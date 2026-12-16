@@ -42,7 +42,9 @@ export function createDescribeObjectTool(
           code: resolved.visibleSchema.object.code,
           name: resolved.visibleSchema.object.name,
         },
-        fields: resolved.visibleSchema.fields.map(projectVisibleField),
+        fields: resolved.visibleSchema.fields
+          .filter((field) => field.type !== 'ATTACHMENT')
+          .map(projectVisibleField),
       };
     },
   };

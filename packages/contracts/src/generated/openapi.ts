@@ -3028,6 +3028,38 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/records/{recordId}/attachments/{id}/thumbnail": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["AttachmentsController_thumbnail"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/records/{recordId}/attachments/order": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations["AttachmentsController_order"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/records/{recordId}/automations": {
     parameters: {
       query?: never;
@@ -3732,9 +3764,17 @@ export interface components {
       byteSize: number;
       /** Format: date-time */
       createdAt: string;
+      /** Format: uuid */
+      fieldId: string | null;
       filename: string;
       /** Format: uuid */
       id: string;
+      isImage: boolean;
+    };
+    AttachmentOrderDto: {
+      /** Format: uuid */
+      fieldId: string;
+      ids: string[];
     };
     AuthenticatedResponseDto: {
       /** @example true */
@@ -4257,7 +4297,8 @@ export interface components {
         | "SINGLE_SELECT"
         | "MULTI_SELECT"
         | "MEMBER"
-        | "BOOLEAN";
+        | "BOOLEAN"
+        | "ATTACHMENT";
       validation?: components["schemas"]["FieldValidationDto"];
     };
     CreateFollowUpDto: {
@@ -4628,7 +4669,8 @@ export interface components {
         | "SINGLE_SELECT"
         | "MULTI_SELECT"
         | "MEMBER"
-        | "BOOLEAN";
+        | "BOOLEAN"
+        | "ATTACHMENT";
       validation?: {
         [key: string]: unknown;
       };
@@ -4839,7 +4881,14 @@ export interface components {
     FieldConfigDto: {
       /** @description 仅 TEXT 支持：保留原文，按日期排序和筛选；两位年份表示 2000–2099。 */
       dateInterpretation?: boolean;
+      /**
+       * @description 附件展示方式，默认 file。图片仅允许 PNG、JPEG、WebP，文件沿用记录附件格式。
+       * @enum {string}
+       */
+      display?: "image" | "file";
       help?: string;
+      /** @description 每条记录在该附件列最多可上传的文件数，默认 10。 */
+      maxFiles?: number;
       options?: components["schemas"]["SelectOptionDto"][];
       placeholder?: string;
     };
@@ -5325,6 +5374,7 @@ export interface components {
       groupEffective?: "EDIT" | "CREATE_ONLY" | "READ_ONLY" | "HIDDEN";
       /** @enum {string} */
       inherited: "EDIT" | "CREATE_ONLY" | "READ_ONLY" | "HIDDEN";
+      isAttachment?: boolean;
       isSystem: boolean;
       label: string;
       /** @enum {string|null} */
@@ -5500,6 +5550,7 @@ export interface components {
         | "MULTI_SELECT"
         | "MEMBER"
         | "BOOLEAN"
+        | "ATTACHMENT"
         | null;
       required: boolean;
       sortOrder: number;
@@ -5518,7 +5569,8 @@ export interface components {
         | "SINGLE_SELECT"
         | "MULTI_SELECT"
         | "MEMBER"
-        | "BOOLEAN";
+        | "BOOLEAN"
+        | "ATTACHMENT";
       validation: {
         [key: string]: unknown;
       };
@@ -5910,7 +5962,8 @@ export interface components {
         | "SINGLE_SELECT"
         | "MULTI_SELECT"
         | "MEMBER"
-        | "BOOLEAN";
+        | "BOOLEAN"
+        | "ATTACHMENT";
       validation: {
         [key: string]: unknown;
       };
@@ -6072,6 +6125,9 @@ export interface components {
       title: string;
     };
     RecordResponseDto: {
+      attachmentFields?: {
+        [key: string]: components["schemas"]["AttachmentDto"][];
+      };
       canEditFields?: boolean;
       /** Format: date-time */
       createdAt: string;
@@ -6893,7 +6949,8 @@ export interface components {
         | "SINGLE_SELECT"
         | "MULTI_SELECT"
         | "MEMBER"
-        | "BOOLEAN";
+        | "BOOLEAN"
+        | "ATTACHMENT";
       validation: components["schemas"]["FieldValidationDto"];
     };
     TemplateFieldResponseDto: {
@@ -6929,6 +6986,7 @@ export interface components {
         | "MULTI_SELECT"
         | "MEMBER"
         | "BOOLEAN"
+        | "ATTACHMENT"
         | null;
       required: boolean;
       sortOrder: number;
@@ -6947,7 +7005,8 @@ export interface components {
         | "SINGLE_SELECT"
         | "MULTI_SELECT"
         | "MEMBER"
-        | "BOOLEAN";
+        | "BOOLEAN"
+        | "ATTACHMENT";
       validation: components["schemas"]["FieldValidationDto"];
     };
     TemplateGoalRuleDto: {
@@ -7208,7 +7267,8 @@ export interface components {
         | "SINGLE_SELECT"
         | "MULTI_SELECT"
         | "MEMBER"
-        | "BOOLEAN";
+        | "BOOLEAN"
+        | "ATTACHMENT";
       validation?: components["schemas"]["FieldValidationDto"];
     };
     UpdateFollowUpDto: {
@@ -14459,7 +14519,10 @@ export interface operations {
   };
   AttachmentsController_upload: {
     parameters: {
-      query?: never;
+      query?: {
+        fieldId?: string;
+        replaceId?: string;
+      };
       header?: never;
       path: {
         objectCode: string;
@@ -14524,6 +14587,55 @@ export interface operations {
       cookie?: never;
     };
     requestBody?: never;
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  AttachmentsController_thumbnail: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        objectCode: string;
+        recordId: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "image/webp": string;
+        };
+      };
+    };
+  };
+  AttachmentsController_order: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        objectCode: string;
+        recordId: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AttachmentOrderDto"];
+      };
+    };
     responses: {
       204: {
         headers: {

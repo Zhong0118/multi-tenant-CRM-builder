@@ -427,6 +427,7 @@ export function parsePublishedObjectSchema(
         searchFieldKeys?.includes(field.fieldKey) ||
         field.required ||
         field.defaultValue !== null ||
+        !Object.hasOwn(fieldAccess, field.fieldKey) ||
         fieldAccess[field.fieldKey] === 'CREATE_ONLY' ||
         !validAttachmentLimits(field.config))
     )

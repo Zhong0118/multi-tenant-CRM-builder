@@ -67,7 +67,10 @@ class PrismaWorkflowStore implements WorkflowStore {
         id: true,
         version: true,
         status: true,
-        fields: { select: { fieldKey: true, status: true } },
+        fields: {
+          where: { type: { not: 'ATTACHMENT' } },
+          select: { fieldKey: true, status: true },
+        },
       },
     });
     if (!object) return null;

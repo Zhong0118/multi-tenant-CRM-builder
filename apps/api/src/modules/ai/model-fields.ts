@@ -14,6 +14,7 @@ export function modelFields(
         (field) =>
           editable[field.fieldKey] === 'EDIT' &&
           !field.isSystem &&
+          field.type !== 'ATTACHMENT' &&
           allowsProposalFieldKey(field.fieldKey) &&
           !['workflowStateKey', 'workflow_state_key'].includes(field.fieldKey),
       )
