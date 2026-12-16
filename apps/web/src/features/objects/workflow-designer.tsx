@@ -191,7 +191,7 @@ function WorkflowDesignerForm({
   // pending publication freezes this draft's own ACTIVE fields, so the draft
   // type (not the published type) is what a mapping must match.
   const sourceFields = draft.fields
-    .filter((field) => field.status === "ACTIVE")
+    .filter((field) => field.status === "ACTIVE" && field.type !== "ATTACHMENT")
     .map((field) => ({
       fieldKey: field.fieldKey,
       label: field.label,

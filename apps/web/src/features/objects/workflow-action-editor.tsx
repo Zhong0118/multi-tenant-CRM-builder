@@ -105,14 +105,14 @@ export function actionTargetObjects(
       fields:
         object.object.id === current.object.id
           ? current.fields
-              .filter((field) => field.status === "ACTIVE")
+              .filter((field) => field.status === "ACTIVE" && field.type !== "ATTACHMENT")
               .map((field) => ({
                 fieldKey: field.fieldKey,
                 label: field.label,
                 type: field.type,
               }))
           : object.fields.flatMap((field) =>
-              field.publishedType === null
+              field.publishedType === null || field.publishedType === "ATTACHMENT"
                 ? []
                 : [
                     {

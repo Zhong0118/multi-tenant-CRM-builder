@@ -11,9 +11,10 @@ import {
   Typography,
 } from "antd";
 
+import { useId } from "react";
 import { OptionBadge } from "./option-badge";
 import {
-  FIELD_ACCESS_LABELS,
+  fieldAccessOptions,
   FIELD_TYPE_LABELS,
   PUBLISHED_FIELD_TYPES,
   SELECT_OPTION_COLORS,
@@ -37,6 +38,8 @@ export interface FieldDraftValues {
   options: SelectOptionView[];
   help: string;
   dateInterpretation?: boolean;
+  display?: "image" | "file";
+  maxFiles?: number;
   minLength?: number;
   maxLength?: number;
   min?: number;
@@ -104,6 +107,13 @@ export function fieldSavePayload(
   if (values.type === "TEXT" && values.dateInterpretation)
     config.dateInterpretation = true;
   else delete config.dateInterpretation;
+  if (values.type === "ATTACHMENT") {
+    config.display = values.display ?? "file";
+    config.maxFiles = values.maxFiles ?? 10;
+  } else {
+    delete config.display;
+    delete config.maxFiles;
+  }
   if (values.help.trim()) config.help = values.help.trim();
   else delete config.help;
   return { validation, config };
@@ -211,15 +221,27 @@ export function FieldEditorSections({
           <Form.Item label="数据类型" htmlFor="field-type">
             <Select
               id="field-type"
+              virtual={false}
               value={values.type}
               disabled={readOnly || typeLocked}
-              onChange={(type: PublishedFieldType) =>
-                patch(
-                  isSelectType(type) && values.options.length === 0
-                    ? { type, options: [newOption(0)] }
-                    : { type },
-                )
-              }
+              onChange={(type: PublishedFieldType) => {
+                if (type === "ATTACHMENT") {
+                  patch({
+                    type,
+                    required: false,
+                    employeeAccess:
+                      values.employeeAccess === "CREATE_ONLY"
+                        ? "READ_ONLY"
+                        : values.employeeAccess,
+                  });
+                } else {
+                  patch(
+                    isSelectType(type) && values.options.length === 0
+                      ? { type, options: [newOption(0)] }
+                      : { type },
+                  );
+                }
+              }}
               options={PUBLISHED_FIELD_TYPES.map((type) => ({
                 value: type,
                 label: FIELD_TYPE_LABELS[type],
@@ -231,6 +253,7 @@ export function FieldEditorSections({
               <Switch
                 id="field-required"
                 aria-label="必填"
+                disabled={readOnly || values.type === "ATTACHMENT"}
                 checked={values.required}
                 onChange={(required) => patch({ required })}
               />
@@ -264,9 +287,36 @@ export function FieldEditorSections({
       <section className={styles.drawerSection}>
         <DrawerSectionHeading
           number={numbered ? "03" : undefined}
-          title={SELECT_TYPES.includes(values.type) ? "选项设置" : "校验规则"}
-          description="只配置这类数据真正需要的限制。"
+          title={
+            values.type === "ATTACHMENT"
+              ? "附件设置"
+              : SELECT_TYPES.includes(values.type)
+                ? "选项设置"
+                : "校验规则"
+          }
+          description={
+            values.type === "ATTACHMENT"
+              ? "每条记录的全部附件共用 10 个、25 MB 的限额，单个文件不超过 5 MB。"
+              : "只配置这类数据真正需要的限制。"
+          }
         />
+        {values.type === "ATTACHMENT" ? (
+          <>
+            <AttachmentSettings
+              display={values.display ?? "file"}
+              maxFiles={values.maxFiles ?? 10}
+              onChange={patch}
+            />
+            {typeLocked &&
+            ((values.maxFiles ?? 10) < (field.config.maxFiles ?? 10) ||
+              (values.display === "image" &&
+                field.config.display !== "image")) ? (
+              <Typography.Text type="secondary">
+                发布后新上传的文件按新规则校验，已上传的文件会保留。
+              </Typography.Text>
+            ) : null}
+          </>
+        ) : null}
         {TEXT_TYPES.includes(values.type) ? (
           <div className={styles.formGrid}>
             <NumberField
@@ -323,7 +373,8 @@ export function FieldEditorSections({
             ) : null}
           </>
         ) : null}
-        {!TEXT_TYPES.includes(values.type) &&
+        {values.type !== "ATTACHMENT" &&
+        !TEXT_TYPES.includes(values.type) &&
         !NUMERIC_TYPES.includes(values.type) &&
         !SELECT_TYPES.includes(values.type) ? (
           <Typography.Paragraph type="secondary">
@@ -341,7 +392,11 @@ export function FieldEditorSections({
         <Form.Item
           label="员工访问级别"
           htmlFor="field-access"
-          extra="仅新建时可填写：首次保存后只读，未填写的内容也不能再补填。员工默认权限发布后生效；成员例外保存后立即生效。"
+          extra={
+            values.type === "ATTACHMENT"
+              ? "员工需同时拥有记录和附件列的编辑权限，才能上传、替换或删除文件。"
+              : "仅新建时可填写：首次保存后只读，未填写的内容也不能再补填。员工默认权限发布后生效；成员例外保存后立即生效。"
+          }
         >
           <Radio.Group
             id="field-access"
@@ -354,21 +409,72 @@ export function FieldEditorSections({
                 employeeAccess: event.target.value as PublishedFieldAccess,
               })
             }
-            options={(
-              [
-                "EDIT",
-                "CREATE_ONLY",
-                "READ_ONLY",
-                "HIDDEN",
-              ] as PublishedFieldAccess[]
-            ).map((access) => ({
-              value: access,
-              label: FIELD_ACCESS_LABELS[access],
-            }))}
+            options={fieldAccessOptions(values.type)}
           />
         </Form.Item>
       </section>
     </Form>
+  );
+}
+
+export interface AttachmentSettingsValue {
+  display: "image" | "file";
+  maxFiles: number;
+}
+
+export function AttachmentSettings({
+  display,
+  maxFiles,
+  onChange,
+}: AttachmentSettingsValue & {
+  onChange: (next: AttachmentSettingsValue) => void;
+}) {
+  const id = useId();
+  return (
+    <div className={styles.drawerFormGrid}>
+      <Form.Item
+        label="展示方式"
+        htmlFor={`${id}-display`}
+        extra={
+          display === "image"
+            ? "仅限 PNG、JPEG 和 WebP"
+            : "文件名及数量，支持图片和文档"
+        }
+      >
+        <Radio.Group
+          id={`${id}-display`}
+          aria-label="展示方式"
+          value={display}
+          optionType="button"
+          buttonStyle="solid"
+          onChange={(event) =>
+            onChange({ display: event.target.value, maxFiles })
+          }
+          options={[
+            { value: "file", label: "文件名" },
+            { value: "image", label: "缩略图" },
+          ]}
+        />
+      </Form.Item>
+      <Form.Item
+        label="每格最多上传"
+        htmlFor={`${id}-max-files`}
+        extra={
+          maxFiles === 1 ? "适合封面、主图等单个附件" : "同一格内可上传多个附件"
+        }
+      >
+        <Select
+          id={`${id}-max-files`}
+          virtual={false}
+          value={maxFiles}
+          onChange={(limit) => onChange({ display, maxFiles: limit })}
+          options={Array.from({ length: 10 }, (_, index) => ({
+            value: index + 1,
+            label: `${index + 1} 个`,
+          }))}
+        />
+      </Form.Item>
+    </div>
   );
 }
 
@@ -404,6 +510,7 @@ function fieldTypeDescription(type: PublishedFieldType): string {
     DATE: "只记录日期，不包含具体时间。",
     DATETIME: "记录精确日期和时间。",
     BOOLEAN: "用于是/否、完成/未完成等二选一状态。",
+    ATTACHMENT: "记录保存后可在表格中上传图片或文件，附件列可以留空。",
     SINGLE_SELECT: "从预设选项中选择一个值。",
     MULTI_SELECT: "可以同时选择多个预设值。",
     PHONE: "用于电话号码并按电话号码规则校验。",
@@ -583,6 +690,8 @@ export function initialValues(field: ConfigurableFieldView): FieldDraftValues {
     employeeAccess: field.employeeAccess as PublishedFieldAccess,
     options: selectOptions({ config: field.config as never }),
     dateInterpretation: field.config.dateInterpretation === true,
+    display: field.config.display ?? "file",
+    maxFiles: field.config.maxFiles ?? 10,
     help: readString(field.config as Record<string, unknown>, "help") ?? "",
     minLength: readNumber(validation, "minLength"),
     maxLength: readNumber(validation, "maxLength"),

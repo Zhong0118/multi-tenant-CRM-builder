@@ -266,7 +266,7 @@ export function ObjectFileFieldsForm({
                         value={field.type}
                         disabled={disabled || !field.included}
                         options={PUBLISHED_FIELD_TYPES.filter(
-                          (type) => type !== "MEMBER",
+                          (type) => type !== "MEMBER" && type !== "ATTACHMENT",
                         ).map((type) => ({
                           value: type,
                           label: FIELD_TYPE_LABELS[type],

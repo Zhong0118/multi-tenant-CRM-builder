@@ -84,7 +84,9 @@ export function AutomationDesigner({
             return {
               code: schema.object.code,
               name: schema.object.name,
-              fields: schema.fields,
+              fields: schema.fields.filter(
+                (field) => field.type !== "ATTACHMENT",
+              ),
             };
           }),
       );
@@ -142,7 +144,9 @@ export function AutomationDesigner({
     code: draft.object.code,
     name: draft.object.name,
     fields: draft.fields
-      .filter((field) => field.status === "ACTIVE")
+      .filter(
+        (field) => field.status === "ACTIVE" && field.type !== "ATTACHMENT",
+      )
       .map((field) => ({ ...field, config: field.config ?? {} })),
   };
   async function save(rules: AutomationRule[]) {

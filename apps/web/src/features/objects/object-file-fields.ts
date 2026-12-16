@@ -2,7 +2,10 @@ import type { ParsedCsv } from "@/lib/csv";
 import { parseImportDate } from "@/lib/import-date";
 import { TITLE_FIELD_TYPES, type PublishedFieldType } from "./object-types";
 
-export type FileFieldType = Exclude<PublishedFieldType, "MEMBER">;
+export type FileFieldType = Exclude<
+  PublishedFieldType,
+  "MEMBER" | "ATTACHMENT"
+>;
 export interface FileObjectField {
   fieldKey: string;
   sourceHeader: string;

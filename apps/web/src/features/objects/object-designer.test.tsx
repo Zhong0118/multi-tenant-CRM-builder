@@ -385,6 +385,57 @@ describe("ObjectDesigner configuration ledger", () => {
     ).toBeInTheDocument();
   });
 
+  it("creates an image column with a single upload and no create-only access", async () => {
+    const cover = field({
+      id: "field-cover",
+      fieldKey: "cover",
+      label: "封面",
+      type: "ATTACHMENT",
+      required: false,
+      publishedType: null,
+      config: { display: "image", maxFiles: 1 },
+    });
+    const api = objectApi({
+      createField: vi
+        .fn()
+        .mockResolvedValue(draft({ fields: [...draft().fields, cover] })),
+    });
+    renderDesigner(draft(), api);
+    fireEvent.click(screen.getByRole("button", { name: "新增字段" }));
+    const creator = within(await screen.findByRole("dialog"));
+    fireEvent.change(creator.getByLabelText("字段名称"), {
+      target: { value: "封面" },
+    });
+    fireEvent.change(creator.getByLabelText("字段键"), {
+      target: { value: "cover" },
+    });
+    const type = creator.getByLabelText("字段类型");
+    fireEvent.mouseDown(type);
+    fireEvent.click(screen.getByTitle("附件"));
+    fireEvent.click(creator.getByText("缩略图"));
+    fireEvent.mouseDown(creator.getByLabelText("每格最多上传"));
+    fireEvent.click(screen.getByTitle("1 个"));
+    fireEvent.click(creator.getByRole("button", { name: "创建并继续配置" }));
+
+    await waitFor(() =>
+      expect(api.createField).toHaveBeenCalledWith(
+        "northwind",
+        "object-1",
+        expect.objectContaining({
+          type: "ATTACHMENT",
+          required: false,
+          config: { display: "image", maxFiles: 1 },
+        }),
+      ),
+    );
+    const panel = within(
+      await screen.findByRole("region", { name: "配置字段：封面" }),
+    );
+    expect(panel.getByLabelText("必填")).toBeDisabled();
+    expect(panel.queryByText("仅新建时可填写")).not.toBeInTheDocument();
+    expect(panel.getByText("1 个")).toBeInTheDocument();
+  });
+
   it("edits and saves the default list view", async () => {
     const api = objectApi();
     renderDesigner(draft(), api);
