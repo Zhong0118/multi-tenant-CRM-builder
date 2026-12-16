@@ -1988,6 +1988,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/files/{id}/copy-to-record": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["FilesController_copyToRecord"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/files/{id}/download": {
     parameters: {
       query?: never;
@@ -3028,6 +3044,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/records/{recordId}/attachments/{id}/field": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations["AttachmentsController_classify"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/records/{recordId}/attachments/{id}/thumbnail": {
     parameters: {
       query?: never;
@@ -3771,6 +3803,10 @@ export interface components {
       id: string;
       isImage: boolean;
     };
+    AttachmentFieldDto: {
+      /** Format: uuid */
+      fieldId: string;
+    };
     AttachmentOrderDto: {
       /** Format: uuid */
       fieldId: string;
@@ -4237,6 +4273,17 @@ export interface components {
     };
     ConfirmCommunicationDraftDto: {
       items: components["schemas"]["DraftSelectionDto"][];
+    };
+    CopyToRecordDto: {
+      /** @description 须确认生成按目标字段权限共享的独立副本 */
+      confirmShare: boolean;
+      /** Format: uuid */
+      fieldId: string;
+      objectCode: string;
+      /** Format: uuid */
+      recordId: string;
+      /** Format: uuid */
+      versionId: string;
     };
     CorrectFirstAdminPhoneDto: {
       /** @example 13900139000 */
@@ -12175,6 +12222,10 @@ export interface operations {
     parameters: {
       query?: {
         category?: string;
+        /** @description 只返回可复制到记录的当前资料版本 */
+        copyToRecord?: "true";
+        /** @description 仅列出 JPEG、PNG、WebP 图片文件 */
+        imagesOnly?: "true";
         library?: "COMPANY" | "PERSONAL";
         limit?: number;
         objectCode?: string;
@@ -12273,6 +12324,32 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  FilesController_copyToRecord: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CopyToRecordDto"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AttachmentDto"];
+        };
       };
     };
   };
@@ -14593,6 +14670,34 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  AttachmentsController_classify: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        objectCode: string;
+        recordId: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AttachmentFieldDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AttachmentDto"];
+        };
       };
     };
   };
