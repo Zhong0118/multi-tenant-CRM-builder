@@ -130,6 +130,106 @@ const conflict = {
   status: 409,
 };
 
+describe("Attachment fields", () => {
+  it("does not patch ordinary values for an attachment-only edit", async () => {
+    const testSchema = schema();
+    testSchema.fields = [
+      { ...testSchema.fields[0], access: "READ_ONLY" },
+      {
+        ...testSchema.fields[0],
+        id: "f-cover",
+        fieldKey: "cover",
+        label: "封面",
+        type: "ATTACHMENT",
+        required: false,
+        config: { display: "image", maxFiles: 1 },
+      },
+    ];
+    const api = recordApi();
+    const onSaved = vi.fn();
+    const post = vi.fn().mockResolvedValue(new Response(null, { status: 201 }));
+    vi.stubGlobal("fetch", post);
+    try {
+      renderForm(
+        <RecordForm
+          tenantCode="northwind"
+          schema={testSchema}
+          record={savedRecord}
+          api={api}
+          onSaved={onSaved}
+        />,
+      );
+      fireEvent.change(screen.getByLabelText("选择封面文件"), {
+        target: { files: [new File(["x"], "cover.jpg")] },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
+      await waitFor(() => expect(onSaved).toHaveBeenCalledWith(savedRecord));
+      expect(api.update).not.toHaveBeenCalled();
+      expect(post).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it("keeps uploads separate from values and retries only files left after a partial failure", async () => {
+    const testSchema = schema();
+    testSchema.fields.push({
+      ...testSchema.fields[0],
+      id: "f-docs",
+      label: "投稿资料",
+      fieldKey: "docs",
+      required: false,
+      type: "ATTACHMENT",
+      config: { display: "file", maxFiles: 3 },
+    });
+    const api = recordApi();
+    const onSaved = vi.fn();
+    const post = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null, { status: 201 }));
+    vi.stubGlobal("fetch", post);
+    try {
+      renderForm(
+        <RecordForm
+          tenantCode="northwind"
+          schema={testSchema}
+          api={api}
+          onSaved={onSaved}
+        />,
+      );
+      fireEvent.change(screen.getByRole("textbox", { name: "客户名称" }), {
+        target: { value: "百杰" },
+      });
+      fireEvent.change(screen.getByLabelText("选择投稿资料文件"), {
+        target: { files: [new File(["a"], "a.md"), new File(["b"], "b.md")] },
+      });
+      expect(post).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "创建记录" }));
+      const retry = await screen.findByRole("button", { name: "重试剩余附件" });
+      expect(api.create).toHaveBeenCalledWith("northwind", "customers", {
+        values: { name: "百杰" },
+      });
+      expect(onSaved).not.toHaveBeenCalled();
+      fireEvent.click(retry);
+      await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+      expect(api.create).toHaveBeenCalledTimes(1);
+      expect(
+        post.mock.calls.map(([url, init]) => [
+          String(url).split("/records/")[1],
+          (init.body.get("file") as File).name,
+        ]),
+      ).toEqual(
+        ["a.md", "b.md", "b.md"].map((name) => [
+          "record-1/attachments?fieldId=f-docs",
+          name,
+        ]),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
 describe("RecordForm creating a record", () => {
   it("submits create-only fields on creation while keeping read-only fields locked", async () => {
     const testSchema = schema();

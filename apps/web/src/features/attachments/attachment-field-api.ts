@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import type { components } from "@crm/contracts";
 import { browserApiOrigin } from "@/lib/api/api-origin";
 import { fileRequest, uploadBody } from "@/features/files/files-api";
@@ -12,18 +13,47 @@ export function attachmentUrl(
   return `${browserApiOrigin()}/api/v1/workspaces/${encodeURIComponent(tenantCode)}/objects/${encodeURIComponent(objectCode)}/records/${encodeURIComponent(recordId)}/attachments`;
 }
 
+export function attachmentQuery(
+  tenantCode: string,
+  objectCode: string,
+  recordId: string,
+) {
+  return {
+    queryKey: ["attachments", tenantCode, objectCode, recordId],
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
+      const response = await fileRequest(
+        attachmentUrl(tenantCode, objectCode, recordId),
+        { signal, cache: "no-store" },
+      );
+      return (await response.json()) as AttachmentItem[];
+    },
+  };
+}
+
+export function refreshAttachments(
+  client: QueryClient,
+  tenantCode: string,
+  objectCode: string,
+  recordId: string,
+) {
+  return Promise.all(
+    [
+      ["workspace", tenantCode, "records", objectCode],
+      ["attachments", tenantCode, objectCode, recordId],
+      ["workspace-files", tenantCode],
+    ].map((queryKey) => client.invalidateQueries({ queryKey })),
+  );
+}
+
 export const imageFormats = ".png,.jpg,.jpeg,.webp";
 export const fileFormats = imageFormats + ",.pdf,.txt,.md,.csv,.docx,.xlsx";
 
-export async function uploadFieldFiles(
-  base: string,
-  fieldId: string,
+export function validateFieldFiles(
   files: File[],
   formats: string,
   remaining: number,
-  replaceId?: string,
 ) {
-  if (files.length > (replaceId ? 1 : remaining)) {
+  if (files.length > remaining) {
     throw new Error(`当前还可添加 ${remaining} 个附件，请重新选择。`);
   }
   for (const file of files) {
@@ -36,6 +66,17 @@ export async function uploadFieldFiles(
       throw new Error(`${file.name} 的格式不受支持。`);
     }
   }
+}
+
+export async function uploadFieldFiles(
+  base: string,
+  fieldId: string,
+  files: File[],
+  formats: string,
+  remaining: number,
+  replaceId?: string,
+) {
+  validateFieldFiles(files, formats, replaceId ? 1 : remaining);
   const params = new URLSearchParams({ fieldId });
   if (replaceId) params.set("replaceId", replaceId);
   // One atomic write per file. Stop on failure and clearly report partial completion.

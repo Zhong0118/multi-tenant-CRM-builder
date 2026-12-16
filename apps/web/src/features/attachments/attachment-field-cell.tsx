@@ -22,6 +22,7 @@ import {
   attachmentUrl,
   fileFormats,
   imageFormats,
+  refreshAttachments,
   reorderFieldFiles,
   uploadFieldFiles,
 } from "./attachment-field-api";
@@ -91,13 +92,7 @@ export function AttachmentFieldCell({
       report(error);
     } finally {
       // The server may have accepted a subset of a selection or revoked access.
-      await Promise.all(
-        [
-          ["workspace", tenantCode, "records", objectCode],
-          ["attachments", tenantCode, objectCode, recordId],
-          ["workspace-files", tenantCode],
-        ].map((queryKey) => client.invalidateQueries({ queryKey })),
-      );
+      await refreshAttachments(client, tenantCode, objectCode, recordId);
       setBusy(false);
     }
   }

@@ -7,7 +7,6 @@ import {
   RightOutlined,
 } from "@ant-design/icons";
 import {
-  skipToken,
   useIsMutating,
   useMutation,
   useQuery,
@@ -26,6 +25,8 @@ import type {
 import { toApiError } from "@/lib/api/api-error";
 import { relationRequest } from "@/lib/api/relation-request";
 
+import { attachmentQuery } from "../attachments/attachment-field-api";
+import { AttachmentFieldCell } from "@/features/attachments/attachment-field-cell";
 import { RecordAttachmentsPanel } from "@/features/attachments/record-attachments-panel";
 import { FollowUpPanel } from "@/features/follow-ups/follow-up-panel";
 import { RecordAutomationPanel } from "@/features/automations/record-automation-panel";
@@ -167,9 +168,9 @@ export function RecordDetailPage({
       ),
     enabled: false,
   });
-  const attachments = useQuery<unknown[]>({
-    queryKey: ["attachments", tenantCode, schema.object.code, record.id],
-    queryFn: skipToken,
+  const attachments = useQuery({
+    ...attachmentQuery(tenantCode, schema.object.code, record.id),
+    enabled: false,
   });
 
   // Calling: which of this record's numbers the member may dial, and the
@@ -373,6 +374,9 @@ export function RecordDetailPage({
       label: <TabLabel label="附件" count={attachments.data?.length} />,
       children: (
         <RecordAttachmentsPanel
+          recordTitle={record.title}
+          canEditFields={canEdit}
+          fields={fields.filter((field) => field.type === "ATTACHMENT")}
           tenantCode={tenantCode}
           objectCode={schema.object.code}
           recordId={record.id}
@@ -476,6 +480,29 @@ export function RecordDetailPage({
   );
 
   function renderFieldValue(field: PublishedFieldView) {
+    if (field.type === "ATTACHMENT") {
+      if (poolPreview || deleted) return "—";
+      if (attachments.isError) {
+        return (
+          <Button size="small" onClick={() => void attachments.refetch()}>
+            重新加载附件
+          </Button>
+        );
+      }
+      const items = attachments.data?.filter((item) => item.fieldId === field.id)
+        ?? record.attachmentFields?.[field.fieldKey] ?? [];
+      return (
+        <AttachmentFieldCell
+          tenantCode={tenantCode}
+          objectCode={schema.object.code}
+          recordId={record.id}
+          recordTitle={record.title}
+          field={field}
+          items={items}
+          canEdit={canEdit && field.access === "EDIT"}
+        />
+      );
+    }
     const value = displayValue(
       field,
       record.values[field.fieldKey],
@@ -651,6 +678,7 @@ export function RecordDetailPage({
                   tenantCode={tenantCode}
                   schema={schema}
                   record={editingRecord ?? record}
+                  attachments={attachments.isError ? [] : attachments.data}
                   members={members}
                   canChooseOwner={canChooseOwner}
                   api={api}

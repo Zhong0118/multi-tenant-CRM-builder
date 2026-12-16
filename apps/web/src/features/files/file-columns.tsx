@@ -39,7 +39,7 @@ function FileIcon({ filename }: { filename: string }) {
     ? FilePdfOutlined
     : /\.(xlsx|csv)$/.test(name)
       ? FileExcelOutlined
-      : /\.(png|jpe?g)$/.test(name)
+      : /\.(png|jpe?g|webp)$/.test(name)
         ? FileImageOutlined
         : name.endsWith(".md")
           ? FileMarkdownOutlined

@@ -31,6 +31,7 @@ import { initialMapping, SKIP, OWNER, APPEND } from "./record-import-mapping";
 export const importableField = (f: PublishedFieldView) =>
   !f.isSystem &&
   f.type !== "MEMBER" &&
+  f.type !== "ATTACHMENT" &&
   (f.access === "EDIT" || f.access === "CREATE_ONLY");
 export const aiImportableField = (f: PublishedFieldView) =>
   importableField(f) && !f.importManualOnly;

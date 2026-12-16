@@ -39,6 +39,7 @@ export function RecordBatchEditDrawer({
 }: RecordBatchEditDrawerProps) {
   const editable = schema.fields.filter(
     (field) =>
+      field.type !== "ATTACHMENT" &&
       schema.actions.canUpdate &&
       records.length > 0 &&
       records.every(

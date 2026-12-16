@@ -33,7 +33,7 @@ export const parseLabel = {
   READY: "已解析",
   FAILED: "解析失败",
 };
-export const accept = ".pdf,.png,.jpg,.jpeg,.txt,.md,.csv,.docx,.xlsx";
+export const accept = ".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.csv,.docx,.xlsx";
 export type ObjectOption = { code: string; name: string };
 export const filesUrl = (tenant: string) =>
   `${browserApiOrigin()}/api/v1/workspaces/${encodeURIComponent(tenant)}/files`;
