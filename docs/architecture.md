@@ -63,6 +63,9 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 - [附件接口](../apps/api/src/modules/attachments/attachments.repository.ts)在读写前复查成员、发布版本、记录范围和字段权限。图片先经 sharp 解码生成最长边 160 像素的 WebP，列表按需读取缩略图，预览才取原图，两者均要求登录且禁止缓存。原件沿用数据库或磁盘存储。部署前应用迁移，备份时同时保留数据库和文件卷。
 - 单次上传、替换、排序或删除在记录锁下完成。替换必须匹配旧附件 ID，排序必须提交当前单元格完整集合。成功替换后新文件使用新 ID，旧内容与检索块失效，磁盘旧件在提交后清理。失败时回滚文件变更并清理新写入的磁盘文件。记录表单先保存业务记录，再逐件上传，部分成功时只重试余项。
 - [文件可见范围](../apps/api/src/modules/files/file-visibility.ts)在搜索、分页和知识库召回前应用当前字段权限。已隐藏或停用字段的附件不会降级成普通附件。
+- 普通附件归类调用 `PUT …/records/{recordId}/attachments/{id}/field`。事务内要求普通附件和目标列都可写，只修改同一记录中尚未归类的附件。旧图按需补缩略图，原有私人知识库引用继续按实时权限过滤。
+- [文件中心](../apps/api/src/modules/files/files.service.ts)通过 `copyToRecord=true` 在分页前筛选可管理、符合大小限制的有效版本。复制调用 `POST …/files/{id}/copy-to-record`，必须确认共享并指定版本。写入时复查来源、成员、目标列及记录额度，沿用附件存储与失败清理。独立副本不继承知识库收录，审计保留来源文件与版本编号。
+- [原件预览](../apps/web/src/features/files/document-preview.tsx)按需请求受保护的下载接口，文件中心指定版本，知识库还要传入对应库。PDF.js 按页绘制。[Worker](../apps/web/src/features/files/preview.worker.ts) 处理 CSV、SheetJS 和 Office 包预检，超过 12 秒或关闭时终止。Office 包上限 1,500 项、单项 12 MiB、展开后总计 32 MiB，预检后重新封装。docx-preview 与 PPTXjs 在惰性文档中生成内容，移除导航并在禁止脚本和外部资源的沙箱内显示。格式和显示上限见[产品规范](product.md#预览原件)。
 
 ### 文件正文与版本
 
@@ -113,7 +116,7 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 
 | 变更 | 先改哪一层 | 一起核对 |
 | --- | --- | --- |
-| 字段类型 | [object-schema.ts](../apps/api/src/modules/objects/object-schema.ts) 的发布联合、Prisma 枚举、[值引擎](../apps/api/src/modules/records/record-value-engine.ts)穷尽分派 | 标题、默认值、过滤排序、导出与聚合、SQL、模板、编辑器、展示、旧发布读取。数据库枚举含 ATTACHMENT，当前发布类型不含它，附件走独立接口 |
+| 字段类型 | [object-schema.ts](../apps/api/src/modules/objects/object-schema.ts) 的发布联合、Prisma 枚举、[值引擎](../apps/api/src/modules/records/record-value-engine.ts)穷尽分派 | 标题、默认值、过滤排序、导出与聚合、SQL、模板、编辑器、展示、旧发布读取。发布类型包含 ATTACHMENT，元数据随记录返回，附件内容和写入走独立接口 |
 | 视图与筛选 | records 的查询条件、views 的持久化及 [contracts/records](../packages/contracts/src/records/) | 旧视图兼容、隐藏字段、跨组范围，列表与导出结果。工作台时间窗口另用 [dashboard-filter](../packages/contracts/src/dashboards/filter.cts) |
 | 指标和图表 | [工作台类型](../apps/api/src/modules/dashboards/dashboard.types.ts)、[定义校验](../apps/api/src/modules/dashboards/dashboard-definition.ts)、查询计划与执行器 | Web 的 Builder、Canvas、Inspector、Renderer 及旧发布结果。指标、状态分布、趋势、排行、清单分别验证零值、缺失、归属、时区和拒绝路径 |
 | 流转或自动化 | 动作类型、发布分析、值映射、执行器；自动化编译为动作 | Web 的流程动作编辑器和自动化编辑器保留各自输入方式。补错误回滚、重复执行、版本与审计关联测试 |
