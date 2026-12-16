@@ -161,6 +161,9 @@ export class BulkMemberAccessResponseDto {
 }
 
 export class MemberFieldAccessResponseDto {
+  @ApiPropertyOptional({ type: Boolean })
+  isAttachment?: boolean;
+
   @ApiPropertyOptional({ enum: ['EDIT', 'CREATE_ONLY', 'READ_ONLY', 'HIDDEN'] })
   groupEffective?: 'EDIT' | 'CREATE_ONLY' | 'READ_ONLY' | 'HIDDEN';
   @ApiProperty({ format: 'uuid' }) fieldId!: string;

@@ -18,6 +18,7 @@ export const PUBLISHED_FIELD_TYPES = [
   'MULTI_SELECT',
   'MEMBER',
   'BOOLEAN',
+  'ATTACHMENT',
 ] as const;
 
 export type PublishedFieldType = (typeof PUBLISHED_FIELD_TYPES)[number];
@@ -82,6 +83,20 @@ export interface PublishedField {
 export function manualImportField(schema: PublishedObjectSchema, key: string) {
   const access = schema.employeeAccess?.fields[key];
   return access === 'HIDDEN' || access === 'READ_ONLY';
+}
+
+export function validAttachmentLimits(
+  config: PublishedField['config'],
+): boolean {
+  const { display, maxFiles } = config;
+  return (
+    (display === undefined || display === 'image' || display === 'file') &&
+    (maxFiles === undefined ||
+      (typeof maxFiles === 'number' &&
+        Number.isInteger(maxFiles) &&
+        maxFiles >= 1 &&
+        maxFiles <= 10))
+  );
 }
 
 export interface PublishedObjectSchema {

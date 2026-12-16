@@ -70,6 +70,7 @@ export interface MemberObjectPolicy {
 }
 
 export interface MemberFieldAccess {
+  isAttachment?: boolean;
   groupEffective?: PublishedFieldAccess;
   fieldId: string;
   fieldKey: string;
@@ -644,6 +645,10 @@ export class MembershipsService {
           if (!field || field.isSystem)
             throw new ApiException('VALIDATION_FAILED', 400, {
               message: '请选择当前已发布的非系统字段。',
+            });
+          if (field.isAttachment && change.access === 'CREATE_ONLY')
+            throw new ApiException('VALIDATION_FAILED', 400, {
+              message: '附件在记录保存后上传，不能设置为仅新建时可填写。',
             });
         }
         targets.push({ memberId, object });

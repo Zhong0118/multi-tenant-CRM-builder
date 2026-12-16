@@ -481,6 +481,7 @@ class PrismaMembershipStore implements MembershipStore {
                 )?.access ?? null);
             return {
               fieldId: field.id,
+              ...(field.type === 'ATTACHMENT' ? { isAttachment: true } : {}),
               fieldKey: field.fieldKey,
               label: field.label,
               isSystem: field.isSystem,

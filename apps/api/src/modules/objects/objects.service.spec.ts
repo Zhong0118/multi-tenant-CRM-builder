@@ -623,6 +623,77 @@ describe('ObjectsService', () => {
     ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
   });
 
+  it('publishes an optional image column, keeping edits to the default view and locking the field type', async () => {
+    const { service } = fixture();
+    let draft = await createPublishableDraft(service);
+    const id = draft.object.id;
+    draft = await service.createField(
+      admin,
+      id,
+      {
+        expectedVersion: draft.object.version,
+        fieldKey: 'cover',
+        label: '封面',
+        type: 'ATTACHMENT',
+        required: false,
+        defaultValue: null,
+        validation: {},
+        config: { display: 'image', maxFiles: 1 },
+        isSystem: false,
+      },
+      meta,
+    );
+    expect(draft.defaultView!.columnFieldKeys).toEqual(['name', 'cover']);
+    expect(draft.employeeAccess!.fields.cover).toBe('HIDDEN');
+    draft = await service.updateDefaultView(
+      admin,
+      id,
+      {
+        expectedVersion: draft.object.version,
+        name: '全部线索',
+        columnFieldKeys: ['name'],
+        sort: { field: 'updatedAt', direction: 'desc' },
+      },
+      meta,
+    );
+    const fieldId = draft.fields[1].id;
+    draft = await service.updateField(
+      admin,
+      id,
+      fieldId,
+      {
+        expectedVersion: draft.object.version,
+        label: '主图',
+      },
+      meta,
+    );
+    await service.publish(
+      admin,
+      id,
+      { expectedVersion: draft.object.version },
+      meta,
+    );
+    draft = await service.detail(admin, id);
+    expect(draft.activeSchema!.defaultView.columnFieldKeys).toEqual(['name']);
+    expect(draft.activeSchema!.fields[1]).toMatchObject({
+      id: fieldId,
+      label: '主图',
+      config: { display: 'image', maxFiles: 1 },
+    });
+    await expect(
+      service.updateField(
+        admin,
+        id,
+        fieldId,
+        {
+          expectedVersion: draft.object.version,
+          type: 'TEXT',
+        },
+        meta,
+      ),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+
   it('locks a published field type and inactivates fields without deleting them', async () => {
     const { service } = fixture();
     let draft = await createPublishableDraft(service);
