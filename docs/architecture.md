@@ -56,6 +56,14 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 
 表内的测试短名对应 [API E2E](../apps/api/test/)。RLS、触发器、并发和不可变性另见[数据库集成](../packages/database/test/integration/)。
 
+### 记录附件字段
+
+- [迁移 0076](../packages/database/prisma/migrations/0076_attachment_fields/migration.sql) 在原附件表增加对象、字段、顺序和缩略图。联合外键约束记录与字段属于同一公司和同一张表。没有字段 ID 的历史附件沿用记录权限。新数据绑定稳定 ID，列名、行序和个人视图不影响归属。
+- [记录接口](../apps/api/src/modules/records/records.service.ts)在当前租户事务内按页批量读取元数据，根据每行的本人或组员列权限映射到 `attachmentFields`。公海员工预览不返回字段附件。普通值写入拒绝附件键，记录的 `values`、CSV 和助手记录工具不携带附件元数据。
+- [附件接口](../apps/api/src/modules/attachments/attachments.repository.ts)在读写前复查成员、发布版本、记录范围和字段权限。图片先经 sharp 解码生成最长边 160 像素的 WebP，列表按需读取缩略图，预览才取原图，两者均要求登录且禁止缓存。原件沿用数据库或磁盘存储。部署前应用迁移，备份时同时保留数据库和文件卷。
+- 单次上传、替换、排序或删除在记录锁下完成。替换必须匹配旧附件 ID，排序必须提交当前单元格完整集合。成功替换后新文件使用新 ID，旧内容与检索块失效，磁盘旧件在提交后清理。失败时回滚文件变更并清理新写入的磁盘文件。记录表单先保存业务记录，再逐件上传，部分成功时只重试余项。
+- [文件可见范围](../apps/api/src/modules/files/file-visibility.ts)在搜索、分页和知识库召回前应用当前字段权限。已隐藏或停用字段的附件不会降级成普通附件。
+
 ### 文件正文与版本
 
 [正文提取](../apps/api/src/modules/attachments/file-text.ts)在上传事务前执行。TXT 和 Markdown 只按 UTF-8 文本解码，PDF 由本机 Poppler 的 `pdftotext` 通过标准输入输出读取。每个 API 进程至多同时运行 2 个 PDF 读取进程，单次限时 5 秒，最多 200 页和 1 MiB 正文。繁忙或失败时保留原件和可读的失败原因。解析期间不占用文件或记录锁。
