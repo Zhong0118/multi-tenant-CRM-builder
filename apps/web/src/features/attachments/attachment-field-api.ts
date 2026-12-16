@@ -1,0 +1,71 @@
+import type { components } from "@crm/contracts";
+import { browserApiOrigin } from "@/lib/api/api-origin";
+import { fileRequest, uploadBody } from "@/features/files/files-api";
+
+export type AttachmentItem = components["schemas"]["AttachmentDto"];
+
+export function attachmentUrl(
+  tenantCode: string,
+  objectCode: string,
+  recordId: string,
+) {
+  return `${browserApiOrigin()}/api/v1/workspaces/${encodeURIComponent(tenantCode)}/objects/${encodeURIComponent(objectCode)}/records/${encodeURIComponent(recordId)}/attachments`;
+}
+
+export const imageFormats = ".png,.jpg,.jpeg,.webp";
+export const fileFormats = imageFormats + ",.pdf,.txt,.md,.csv,.docx,.xlsx";
+
+export async function uploadFieldFiles(
+  base: string,
+  fieldId: string,
+  files: File[],
+  formats: string,
+  remaining: number,
+  replaceId?: string,
+) {
+  if (files.length > (replaceId ? 1 : remaining)) {
+    throw new Error(`当前还可添加 ${remaining} 个附件，请重新选择。`);
+  }
+  for (const file of files) {
+    if (!file.size || file.size > 5 * 1024 * 1024) {
+      throw new Error(`${file.name} 不能为空且不能超过 5 MB。`);
+    }
+    if (
+      !formats.split(",").some((ext) => file.name.toLowerCase().endsWith(ext))
+    ) {
+      throw new Error(`${file.name} 的格式不受支持。`);
+    }
+  }
+  const params = new URLSearchParams({ fieldId });
+  if (replaceId) params.set("replaceId", replaceId);
+  // One atomic write per file. Stop on failure and clearly report partial completion.
+  for (const [index, file] of files.entries()) {
+    try {
+      await fileRequest(`${base}?${params}`, {
+        method: "POST",
+        body: uploadBody(file),
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "上传失败";
+      throw new Error(
+        `${index ? `已上传 ${index} 个，` : ""}${file.name} 上传失败，${reason}`,
+      );
+    }
+  }
+}
+
+export function reorderFieldFiles(
+  base: string,
+  fieldId: string,
+  items: AttachmentItem[],
+  from: number,
+  to: number,
+) {
+  const ids = items.map((item) => item.id);
+  ids.splice(to, 0, ...ids.splice(from, 1));
+  return fileRequest(`${base}/order`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fieldId, ids }),
+  });
+}
