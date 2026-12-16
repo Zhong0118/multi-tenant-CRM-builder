@@ -12,7 +12,7 @@
 }
 .cell {
   height: 40px;
-  max-width: 100%;
+  width: 100%;
   overflow: hidden;
 }
 .cell button,
@@ -60,6 +60,10 @@ button.thumbnail {
   color: var(--text-tertiary);
   font-size: var(--font-size-sm);
 }
+.cell .edit,
+.cell .more {
+  margin-inline-start: auto;
+}
 .cell .more {
   color: var(--color-primary);
   background: var(--color-primary-soft);
@@ -84,6 +88,13 @@ button.thumbnail {
   text-align: left;
   line-height: var(--line-height-body);
   color: var(--color-primary);
+}
+.cell .filename {
+  flex: 0 1 auto;
+}
+.cell .filename:has(~ .filename),
+.cell .filename + .filename {
+  min-width: 96px;
 }
 .filename img {
   width: 26px;

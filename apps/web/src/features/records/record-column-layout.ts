@@ -57,7 +57,7 @@ export function fieldColumnBounds(
   if (type === "ATTACHMENT" && config?.display === "image") {
     return config.maxFiles === 1
       ? { width: 94, min: 80, max: 240 }
-      : { width: 138, min: 120, max: 320 };
+      : { width: 138, min: 120, max: 420 };
   }
   return BY_TYPE[type] ?? FALLBACK;
 }

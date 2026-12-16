@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 import * as files from "@/features/files/files-api";
@@ -41,9 +47,62 @@ function mount(overrides: Partial<ComponentProps<typeof AttachmentFieldCell>>) {
   );
   return invalidate;
 }
+const originalResizeObserver = globalThis.ResizeObserver;
 afterEach(() => {
+  globalThis.ResizeObserver = originalResizeObserver;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+function resizeCell() {
+  let report: (width: number) => void;
+  globalThis.ResizeObserver = class {
+    constructor(private callback: ResizeObserverCallback) {}
+    observe(target: Element) {
+      if (target.hasAttribute("aria-busy"))
+        report = (width) =>
+          this.callback(
+            [{ target, contentRect: { width } } as ResizeObserverEntry],
+            this,
+          );
+    }
+    unobserve() {}
+    disconnect() {}
+  };
+  return (width: number) => act(() => report(width));
+}
+
+it("fits thumbnails on both widen and shrink, reserving the action button", () => {
+  const resize = resizeCell();
+  mount({ items: ["A", "B", "C", "D"].map(image) });
+  resize(100);
+  expect(screen.getByText("+2")).toBeVisible();
+  resize(170);
+  expect(screen.getByLabelText("预览 D.jpg")).toBeVisible();
+  expect(screen.getByLabelText("管理一期 · 封面，共 4 个附件")).toBeVisible();
+  expect(screen.queryByText("+2")).toBeNull();
+  resize(80);
+  expect(screen.getByText("+3")).toBeVisible();
+  expect(screen.queryByLabelText("预览 B.jpg")).toBeNull();
+});
+
+it("reveals more filenames in place and preserves read-only downloads", () => {
+  const resize = resizeCell();
+  mount({
+    canEdit: false,
+    items: ["投稿须知.pdf", "专题说明.docx"].map((filename) => ({
+      ...image(filename),
+      filename,
+      isImage: false,
+    })),
+  });
+  resize(145);
+  expect(screen.getByText("+1")).toBeVisible();
+  resize(310);
+  expect(screen.getByLabelText("预览 专题说明.docx")).toBeVisible();
+  fireEvent.click(screen.getByLabelText("查看一期 · 封面，共 2 个附件"));
+  expect(screen.getByLabelText("下载原件 专题说明.docx")).toBeEnabled();
+  expect(screen.queryByLabelText("替换 专题说明.docx")).toBeNull();
 });
 
 it("binds a replacement to its original id and refreshes all three surfaces", async () => {

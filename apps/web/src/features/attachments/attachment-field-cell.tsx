@@ -15,7 +15,7 @@ import {
 } from "@ant-design/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Modal, Popconfirm, Space } from "antd";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { OVERLAY_SIZE } from "@/components/feedback/overlay-size";
 import { DocumentPreview, canPreviewDocument } from "../files/document-preview";
 import { AttachmentSourcePicker } from "./attachment-source-picker";
@@ -79,10 +79,32 @@ export function AttachmentFieldCell({
   const previewDocument =
     activeId && items.find((item) => item.id === activeId && !item.isImage);
   const images = items.filter((item) => item.isImage);
-  const thumbnails =
-    pictures && items.slice(0, 2).every((item) => item.isImage);
-  const visible = items.slice(0, thumbnails ? 2 : 1);
-  const extra = items.length - visible.length;
+  const thumbnails = pictures && images.length === items.length;
+  const cell = useRef<HTMLDivElement>(null);
+  const [capacity, setCapacity] = useState<number>();
+  const count = items.length;
+  const needsMenu = canEdit || (!thumbnails && count > 1);
+
+  useEffect(() => {
+    if (!cell.current || count < 2) return;
+    // Observe the space inside the cell, after table padding and layout changes.
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (width <= 0) return;
+      const gap = 4;
+      const slot = (thumbnails ? 32 : 96) + gap;
+      // Read-only images need no trailing control if the entire set fits.
+      const fitsAll = !needsMenu && count * slot - gap <= width;
+      setCapacity(
+        fitsAll ? count : Math.max(1, Math.floor((width - 24) / slot)),
+      );
+    });
+    observer.observe(cell.current);
+    return () => observer.disconnect();
+  }, [count, needsMenu, thumbnails]);
+
+  const visible = items.slice(0, capacity ?? (thumbnails ? 2 : 1));
+  const extra = count - visible.length;
   const dragItem = useRef<string | null>(null);
 
   function report(error: unknown) {
@@ -154,7 +176,7 @@ export function AttachmentFieldCell({
   }
 
   return (
-    <div className={styles.cell} aria-busy={busy}>
+    <div ref={cell} className={styles.cell} aria-busy={busy}>
       {canEdit && (
         <input
           hidden
@@ -185,7 +207,7 @@ export function AttachmentFieldCell({
         <>
           {visible.map((item) => fileButton(item, thumbnails))}
           {!canEdit &&
-            !extra &&
+            count === 1 &&
             !items[0].isImage &&
             canPreviewDocument(items[0].filename) && (
               <button
@@ -198,7 +220,7 @@ export function AttachmentFieldCell({
                 <DownloadOutlined />
               </button>
             )}
-          {(extra > 0 || canEdit) && (
+          {(extra > 0 || needsMenu) && (
             <button
               type="button"
               className={extra > 0 ? styles.more : styles.edit}
