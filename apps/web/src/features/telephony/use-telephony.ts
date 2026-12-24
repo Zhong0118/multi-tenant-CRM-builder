@@ -11,7 +11,7 @@ import { telephonyApi } from "./telephony-api";
  */
 export function useTelephonyRuntime(
   tenantCode: string,
-  objectCode: string,
+  objectCode?: string,
   recordId?: string,
   { enabled = true }: { enabled?: boolean } = {},
 ) {

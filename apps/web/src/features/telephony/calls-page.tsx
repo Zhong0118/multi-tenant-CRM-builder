@@ -12,6 +12,9 @@ import { StatusTag } from "@/components/workbench/status-tag";
 import { LoadError } from "@/features/ai-governance/view-feedback";
 import { formatDateTime } from "@/features/records/record-display-value";
 
+import { PhoneOutlined } from "@ant-design/icons";
+import { useWorkspacePhone } from "./phone-workspace";
+import { useTelephonyRuntime } from "./use-telephony";
 import { RecordingLink, RecordingNote } from "./call-recording";
 import {
   CALL_STATUS,
@@ -53,6 +56,24 @@ export function CallsPage({
   memberId: string;
   isAdmin: boolean;
 }) {
+  const phone = useWorkspacePhone();
+  const runtime = useTelephonyRuntime(tenantCode);
+  const action = (call: TelephonyCall) =>
+    phone && (call.canAnnotate || isAdmin) ? (
+      <Button
+        size="small"
+        type="link"
+        onClick={() => phone.open({ resumeId: call.id })}
+      >
+        {!call.canAnnotate
+          ? "详情"
+          : call.unlinked && runtime.data?.allowManual
+            ? "关联 / 纪要"
+            : call.note
+              ? "查看纪要"
+              : "写纪要"}
+      </Button>
+    ) : null;
   const [filters, setFilters] = useState<Filters>({});
   const [page, setPage] = useState(1);
   const query: TelephonyCallQuery = {
@@ -92,6 +113,18 @@ export function CallsPage({
     <Page width="reading">
       <PageHeader
         title="通话记录"
+        extra={
+          phone &&
+          runtime.data?.allowManual && (
+            <Button
+              type="primary"
+              icon={<PhoneOutlined />}
+              onClick={() => phone.open("manual")}
+            >
+              手动拨号
+            </Button>
+          )
+        }
         count={data?.total}
         description={isAdmin ? undefined : "只显示你拨出的电话。"}
       />
@@ -175,6 +208,7 @@ export function CallsPage({
             loading={calls.isFetching && !data}
             dataSource={data?.items ?? []}
             pagination={false}
+            scroll={{ x: 940 }}
             columns={[
               {
                 title: "时间",
@@ -195,7 +229,9 @@ export function CallsPage({
                   return href ? (
                     <Link href={href}>{call.recordTitle}</Link>
                   ) : (
-                    <span className={styles.muted}>无权查看</span>
+                    <span className={styles.muted}>
+                      {call.unlinked ? "未关联记录" : "无权查看"}
+                    </span>
                   );
                 },
               },
@@ -243,6 +279,20 @@ export function CallsPage({
                 width: 84,
                 render: (_, call) => <RecordingLink call={call} />,
               },
+              {
+                title: "纪要",
+                key: "note",
+                ellipsis: true,
+                render: (_, call) => (
+                  <span title={call.note ?? undefined}>{call.note || "—"}</span>
+                ),
+              },
+              {
+                title: "操作",
+                key: "actions",
+                width: 106,
+                render: (_, call) => action(call),
+              },
             ]}
           />
           {/* On a phone, one card per call instead of a seven-column table. */}
@@ -257,7 +307,9 @@ export function CallsPage({
                         {call.recordTitle}
                       </Link>
                     ) : (
-                      <span className={styles.muted}>无权查看</span>
+                      <span className={styles.muted}>
+                        {call.unlinked ? "未关联记录" : "无权查看"}
+                      </span>
                     )}
                     <time className={styles.time} dateTime={call.createdAt}>
                       {formatDateTime(call.createdAt).slice(5)}
@@ -275,7 +327,9 @@ export function CallsPage({
                         .join(" · ")}
                     </span>
                     <RecordingLink call={call} />
+                    {action(call)}
                   </div>
+                  {call.note && <p className={styles.journal}>{call.note}</p>}
                 </li>
               );
             })}
@@ -303,6 +357,7 @@ function CallResult({ call }: { call: TelephonyCall }) {
   return (
     <span className={styles.result}>
       <StatusTag tone={status.tone}>{status.label}</StatusTag>
+      {call.manual && <span className={styles.muted}>手动</span>}
       {call.status === "FAILED" && call.failureReason ? (
         <span className={styles.muted} title={call.failureReason}>
           {call.failureReason}

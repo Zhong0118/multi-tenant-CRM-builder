@@ -37,6 +37,7 @@ const member = (overrides: Partial<TelephonyBinding>): TelephonyBinding => ({
   status: "ACTIVE",
   version: 1,
   enabled: false,
+  allowManual: false,
   phone: "",
   seatStatus: "NONE",
   seatError: null,
@@ -132,6 +133,7 @@ describe("company telephony settings", () => {
         phone: pending.phone,
         enabled: true,
         version: pending.version,
+        allowManual: false,
       }),
     );
     expect(
@@ -208,6 +210,7 @@ describe("company telephony settings", () => {
       expect(save).toHaveBeenNthCalledWith(2, "nebula", "m1", {
         version: retryVersion,
         enabled: true,
+        allowManual: false,
         phone,
       }),
     );

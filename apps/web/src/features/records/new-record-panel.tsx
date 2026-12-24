@@ -1,6 +1,7 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useWorkspacePhone } from "@/features/telephony/phone-workspace";
+import { useQueryClient, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -13,8 +14,8 @@ import { RecordForm } from "./record-form";
 import { recordPoolApi } from "./record-pool-api";
 import { DEFAULT_POOL_LABELS } from "./record-pool-types";
 
-
 export interface NewRecordPanelProps {
+  fromCall?: string;
   tenantCode: string;
   schema: RuntimeObjectSchema;
   members: DynamicFieldMember[];
@@ -27,11 +28,27 @@ export interface NewRecordPanelProps {
  */
 export function NewRecordPanel({
   tenantCode,
+  fromCall,
   schema,
   members,
   canChooseOwner,
 }: NewRecordPanelProps) {
   const router = useRouter();
+  const client = useQueryClient();
+  const phone = useWorkspacePhone();
+  const draft = phone?.draft;
+  const prefill =
+    draft &&
+    draft.callId === fromCall &&
+    draft.objectCode === schema.object.code &&
+    schema.fields.some(
+      (field) =>
+        field.fieldKey === draft.fieldKey &&
+        field.access === "EDIT" &&
+        ["PHONE", "TEXT"].includes(field.type),
+    )
+      ? draft
+      : undefined;
   const listPath = `/workspace/${tenantCode}/objects/${schema.object.code}`;
   const pool = useQuery({
     queryKey: ["workspace", tenantCode, "pool-config", schema.object.code],
@@ -51,15 +68,32 @@ export function NewRecordPanel({
       <PageHeader
         breadcrumb={<Link href={listPath}>{schema.object.name}</Link>}
         title={`新建${schema.object.name}`}
+        description={
+          prefill ? "已带入通话号码。保存后，请在电话面板确认关联。" : undefined
+        }
       />
       <section aria-label={`新建${schema.object.name}表单`}>
         <RecordForm
+          key={fromCall}
+          prefill={
+            prefill
+              ? { fieldKey: prefill.fieldKey, value: prefill.phone }
+              : undefined
+          }
           ownerHint={ownerHint}
           tenantCode={tenantCode}
           schema={schema}
           members={members}
           canChooseOwner={canChooseOwner}
-          onSaved={(record) => router.replace(`${listPath}/${record.id}`)}
+          onSaved={(record) => {
+            if (prefill) {
+              void client.invalidateQueries({
+                queryKey: ["telephony-matches", tenantCode, prefill.phone],
+              });
+              phone?.finishRecord();
+            }
+            router.replace(`${listPath}/${record.id}`);
+          }}
           onCancel={() => router.push(listPath)}
         />
       </section>

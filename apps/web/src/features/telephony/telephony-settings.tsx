@@ -140,6 +140,7 @@ export function TelephonySettingsPage({
       telephonyApi.updateMember(tenantCode, binding.memberId, {
         version: binding.version,
         enabled: binding.enabled,
+        allowManual: binding.enabled && binding.allowManual,
         phone: binding.phone.trim(),
       }),
     onMutate: () => setError(undefined),
@@ -401,6 +402,9 @@ export function TelephonySettingsPage({
                     >
                       <span className={styles.memberName}>
                         {binding.displayName}
+                        {binding.allowManual && (
+                          <StatusTag tone="info">手动拨号</StatusTag>
+                        )}
                         {binding.status !== "ACTIVE" ? (
                           <StatusTag>已停用</StatusTag>
                         ) : null}
@@ -496,6 +500,21 @@ export function TelephonySettingsPage({
                 onChange={(enabled) => setEditing({ ...editing, enabled })}
               />
             </div>
+            <div className={styles.modalSwitch}>
+              <span>允许手动拨号</span>
+              <Switch
+                size="small"
+                aria-label="允许手动拨号"
+                disabled={!editing.enabled}
+                checked={editing.enabled && editing.allowManual}
+                onChange={(allowManual) =>
+                  setEditing({ ...editing, allowManual })
+                }
+              />
+            </div>
+            <p className={styles.callNote}>
+              开启后可输入表外手机号，使用公司线路和套餐分钟。关闭外呼会同时取消这项权限。
+            </p>
           </Form>
         ) : null}
       </Modal>

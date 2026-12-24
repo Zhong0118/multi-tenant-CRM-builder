@@ -30,7 +30,7 @@ export function workspaceNavigationGroups(
     { href: `${root}/follow-ups`, label: "跟进待办", icon: "calendar" },
     // Only once the company has turned calling on.
     ...(calls
-      ? [{ href: `${root}/calls`, label: "通话记录", icon: "phone" }]
+      ? [{ href: `${root}/calls`, label: "通话记录", icon: "history" }]
       : []),
     // General tasks and the daily report; not tied to any business record.
     { href: `${root}/work`, label: "任务与日报", icon: "tasks" },

@@ -92,3 +92,11 @@
     width: 100%;
   }
 }
+
+.journal {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--text-secondary);
+  font-size: 13px;
+}

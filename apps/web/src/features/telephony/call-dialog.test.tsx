@@ -2,7 +2,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CallDialog, type CallTarget } from "./call-dialog";
+import { followUpApi } from "@/features/follow-ups/follow-up-api";
+import { extractNumbers } from "./manual-number";
+import { PhoneWorkspace, useWorkspacePhone } from "./phone-workspace";
+import { CallDialog, PhoneDock, type CallTarget } from "./call-dialog";
 import {
   dialable,
   formatDuration,
@@ -17,6 +20,7 @@ import { serviceStatus } from "./telephony-settings";
 
 const runtime: TelephonyRuntime = {
   enabled: true,
+  allowManual: false,
   hasHistory: false,
   available: true,
   reason: null,
@@ -40,6 +44,10 @@ const call = (overrides: Partial<TelephonyCall> = {}): TelephonyCall => ({
   id: "22222222-2222-4222-8222-222222222222",
   requestId: "r",
   actorMemberId: "m",
+  canAnnotate: true,
+  unlinked: false,
+  manual: false,
+  note: null,
   actorName: "孙悦",
   mode: "YUNSHENG",
   status: "ACCEPTED",
@@ -74,6 +82,136 @@ function show(overrides: Partial<TelephonyRuntime> = {}) {
   );
 }
 afterEach(() => vi.restoreAllMocks());
+
+describe("manual phone workspace", () => {
+  it("extracts complete numbers from pasted text without picking one by accident", () => {
+    expect(
+      extractNumbers(
+        "张经理 +86 138-1000-0006，备选 13911112222，重复 １３９１１１１２２２２",
+      ),
+    ).toEqual(["13810000006", "13911112222"]);
+    expect(extractNumbers("工单 12313810000006 / 138100000060")).toEqual([]);
+  });
+
+  it("keeps a draft when minimized, requires an explicit dial and attaches the selected call", async () => {
+    const manual = call({
+      manual: true,
+      unlinked: true,
+      objectCode: null,
+      recordId: null,
+      fieldKey: null,
+      recordTitle: null,
+      status: "CONNECTED",
+    });
+    vi.spyOn(telephonyApi, "runtime").mockResolvedValue({
+      ...runtime,
+      allowManual: true,
+    });
+    const matches = vi.spyOn(telephonyApi, "matches").mockResolvedValue({
+      items: [
+        {
+          objectCode: "leads",
+          objectName: "线索",
+          fieldKey: "backup",
+          title: "华东客户",
+          recordId: target.recordId,
+          recordNo: "22",
+        },
+      ],
+      createTargets: [],
+    });
+    const dial = vi.spyOn(telephonyApi, "manualCall").mockResolvedValue(manual);
+    vi.spyOn(telephonyApi, "call").mockResolvedValue(manual);
+    const note = vi
+      .spyOn(telephonyApi, "updateNote")
+      .mockResolvedValue({ ...manual, note: "下周报价" });
+    const link = vi
+      .spyOn(telephonyApi, "linkCall")
+      .mockResolvedValue(
+        call({ manual: true, status: "CONNECTED", note: "下周报价" }),
+      );
+    function Trigger() {
+      const phone = useWorkspacePhone();
+      return <button onClick={() => phone?.open("manual")}>手动拨号</button>;
+    }
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <PhoneWorkspace>
+          <Trigger />
+          <PhoneDock tenantCode="acme" />
+        </PhoneWorkspace>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByText("手动拨号"));
+    const input = await screen.findByLabelText("客户手机号");
+    fireEvent.paste(input, {
+      clipboardData: {
+        getData: () => "张经理 +86 138-1000-0006，备选 13911112222",
+      },
+    });
+    expect(screen.getByRole("button", { name: /呼\s?叫/ })).toBeDisabled();
+    fireEvent.click(screen.getByText("138 1000 0006"));
+    await screen.findByText(/通话后可关联/);
+    expect(matches).toHaveBeenCalledWith("acme", "13810000006");
+    expect(dial).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /呼\s?叫/ }));
+    const editor = await screen.findByLabelText("通话纪要");
+    expect(dial).toHaveBeenCalledWith(
+      "acme",
+      expect.objectContaining({
+        confirmation: {
+          callerPhone: runtime.callerPhone,
+          calleePhone: "13810000006",
+          mode: "YUNSHENG",
+        },
+      }),
+    );
+    fireEvent.change(editor, { target: { value: "下周报价" } });
+    fireEvent.click(screen.getByLabelText("收起拨号面板"));
+    fireEvent.click(screen.getByRole("button", { name: "手动拨号" }));
+    expect(editor).toHaveValue("下周报价");
+    fireEvent.click(screen.getByText("保存纪要"));
+    await screen.findByText("已保存");
+    expect(note).toHaveBeenCalledWith("acme", manual.id, {
+      note: "下周报价",
+      previousNote: "",
+    });
+    expect(link).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("确认关联"));
+    const reminder = vi
+      .spyOn(followUpApi, "create")
+      .mockImplementation(async (_tenant, input) => ({
+        ...input,
+        id: "task-1",
+        recordTitle: target.recordTitle,
+        objectName: "线索",
+        status: "OPEN",
+        version: 1,
+        overdue: false,
+        canManage: true,
+      }));
+    fireEvent.click(await screen.findByText("安排下次跟进"));
+    fireEvent.click(await screen.findByText("明早九点"));
+    fireEvent.click(screen.getByText("创建待办"));
+    await screen.findByText(/已安排 · 电话回访/);
+    expect(reminder).toHaveBeenCalledWith(
+      "acme",
+      expect.objectContaining({
+        objectCode: target.objectCode,
+        recordId: target.recordId,
+        title: "电话回访",
+      }),
+    );
+    fireEvent.click(screen.getByText("下一通"));
+    expect(await screen.findByLabelText("客户手机号")).toHaveValue("");
+    expect(link).toHaveBeenCalledTimes(1);
+    expect(dial).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("call dialog", () => {
   it("shows the chosen number and the member's phone, and dials exactly what it showed", async () => {
@@ -175,7 +313,7 @@ describe("call dialog", () => {
     await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
     const ids = create.mock.calls.map(([, body]) => body.requestId);
     expect(ids[0]).toBe(ids[1]);
-    expect(await screen.findByText("正在回拨你的手机…")).toBeTruthy();
+    expect(await screen.findByText("线路已受理，等待话单")).toBeTruthy();
   });
 
   it("shows the line's refusal reason", async () => {
