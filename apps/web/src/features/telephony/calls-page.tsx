@@ -13,6 +13,7 @@ import { LoadError } from "@/features/ai-governance/view-feedback";
 import { formatDateTime } from "@/features/records/record-display-value";
 
 import { PhoneOutlined } from "@ant-design/icons";
+import { MySeat } from "./my-seat";
 import { useWorkspacePhone } from "./phone-workspace";
 import { useTelephonyRuntime } from "./use-telephony";
 import { RecordingLink, RecordingNote } from "./call-recording";
@@ -114,16 +115,20 @@ export function CallsPage({
       <PageHeader
         title="通话记录"
         extra={
-          phone &&
-          runtime.data?.allowManual && (
-            <Button
-              type="primary"
-              icon={<PhoneOutlined />}
-              onClick={() => phone.open("manual")}
-            >
-              手动拨号
-            </Button>
-          )
+          <>
+            {runtime.data?.enabled && (
+              <MySeat tenantCode={tenantCode} runtime={runtime.data} />
+            )}
+            {phone && runtime.data?.allowManual && (
+              <Button
+                type="primary"
+                icon={<PhoneOutlined />}
+                onClick={() => phone.open("manual")}
+              >
+                手动拨号
+              </Button>
+            )}
+          </>
         }
         count={data?.total}
         description={isAdmin ? undefined : "只显示你拨出的电话。"}

@@ -55,6 +55,26 @@ export const telephonyApi = {
         body,
       }),
     ),
+  requestSeatCode: async (
+    tenantCode: string,
+    body: Schemas["SeatPhoneCodeDto"],
+  ) =>
+    dataOrThrow(
+      await browserApiClient.POST(`${BASE}/my-seat/verification`, {
+        params: { path: { tenantCode } },
+        body,
+      }),
+    ),
+  changeSeatPhone: async (
+    tenantCode: string,
+    body: Schemas["ChangeSeatPhoneDto"],
+  ) =>
+    dataOrThrow(
+      await browserApiClient.PATCH(`${BASE}/my-seat/phone`, {
+        params: { path: { tenantCode } },
+        body,
+      }),
+    ),
   runtime: async (
     tenantCode: string,
     query: { objectCode?: string; recordId?: string } = {},

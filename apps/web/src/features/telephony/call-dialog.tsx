@@ -27,6 +27,7 @@ import {
   type TelephonyCall,
 } from "./telephony-api";
 import { useTelephonyRuntime } from "./use-telephony";
+import { MySeat } from "./my-seat";
 import { CallJournal } from "./call-journal";
 import { ManualNumber, extractNumbers } from "./manual-number";
 import { useWorkspacePhone, type PhoneIntent } from "./phone-workspace";
@@ -449,6 +450,9 @@ function CallPanel({
               <span className={styles.phone}>
                 {formatPhone(state.callerPhone)}
               </span>
+              {state.seat?.allowPhoneChange && !dial.isPending && (
+                <MySeat tenantCode={tenantCode} runtime={state} compact />
+              )}
             </dd>
           </div>
         </dl>

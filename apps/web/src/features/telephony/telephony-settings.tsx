@@ -141,6 +141,7 @@ export function TelephonySettingsPage({
         version: binding.version,
         enabled: binding.enabled,
         allowManual: binding.enabled && binding.allowManual,
+        allowPhoneChange: binding.enabled && binding.allowPhoneChange,
         phone: binding.phone.trim(),
       }),
     onMutate: () => setError(undefined),
@@ -405,6 +406,9 @@ export function TelephonySettingsPage({
                         {binding.allowManual && (
                           <StatusTag tone="info">手动拨号</StatusTag>
                         )}
+                        {binding.allowPhoneChange && (
+                          <StatusTag>自助换号</StatusTag>
+                        )}
                         {binding.status !== "ACTIVE" ? (
                           <StatusTag>已停用</StatusTag>
                         ) : null}
@@ -513,7 +517,30 @@ export function TelephonySettingsPage({
               />
             </div>
             <p className={styles.callNote}>
-              开启后可输入表外手机号，使用公司线路和套餐分钟。关闭外呼会同时取消这项权限。
+              开启后可输入表外手机号，使用公司线路和套餐分钟。
+            </p>
+            <div className={styles.modalSwitch}>
+              <span>允许自助换号</span>
+              <Switch
+                size="small"
+                aria-label="允许自助换号"
+                disabled={
+                  !editing.enabled ||
+                  (!state.phoneVerification && !editing.allowPhoneChange)
+                }
+                checked={editing.enabled && editing.allowPhoneChange}
+                onChange={(allowPhoneChange) =>
+                  setEditing({ ...editing, allowPhoneChange })
+                }
+              />
+            </div>
+            <p className={styles.callNote}>
+              {!state.phoneVerification
+                ? "平台尚未启用换号短信，暂时无法自助换号。"
+                : state.phoneVerification === "SIMULATED"
+                  ? "仅模拟换号，不发送短信。"
+                  : "成员验证新号码后可自行更换接听手机，云升可能收取新坐席费。"}
+              关闭外呼时同时取消两项授权。
             </p>
           </Form>
         ) : null}

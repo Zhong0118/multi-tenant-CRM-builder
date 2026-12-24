@@ -15,6 +15,8 @@ import {
   type TelephonyBinding,
   type TelephonySettings,
 } from "./telephony-api";
+import { MySeat } from "./my-seat";
+import type { TelephonyRuntime } from "./telephony-api";
 import { TelephonySettingsPage } from "./telephony-settings";
 
 const settings: TelephonySettings = {
@@ -29,6 +31,7 @@ const settings: TelephonySettings = {
     seatsEnabled: 1,
   },
   lineReady: true,
+  phoneVerification: "SMS",
   mode: "YUNSHENG",
 };
 const member = (overrides: Partial<TelephonyBinding>): TelephonyBinding => ({
@@ -38,6 +41,7 @@ const member = (overrides: Partial<TelephonyBinding>): TelephonyBinding => ({
   version: 1,
   enabled: false,
   allowManual: false,
+  allowPhoneChange: false,
   phone: "",
   seatStatus: "NONE",
   seatError: null,
@@ -78,6 +82,84 @@ function show(
   );
 }
 afterEach(() => vi.restoreAllMocks());
+
+describe("my seat", () => {
+  function showSeat(allowed: boolean) {
+    const runtime: TelephonyRuntime = {
+      mode: "YUNSHENG",
+      enabled: true,
+      allowManual: false,
+      hasHistory: false,
+      available: true,
+      reason: null,
+      callerPhone: "13911113002",
+      liveEnabled: true,
+      openCallId: null,
+      fields: [],
+      seat: {
+        enabled: true,
+        status: "READY",
+        version: 3,
+        callbackNumber: "00000000",
+        phoneVerification: "SMS",
+        allowPhoneChange: allowed,
+      },
+    };
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <MySeat tenantCode="nebula" runtime={runtime} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "我的坐席" }));
+  }
+  it("explains the current seat without offering an unauthorized phone change", async () => {
+    showSeat(false);
+    expect(await screen.findByText("139 1111 3002")).toBeTruthy();
+    expect(screen.getByText("00000000")).toBeTruthy();
+    expect(screen.getByText(/联系公司管理员开启自助换号/)).toBeTruthy();
+    expect(screen.queryByLabelText("新接听手机")).toBeNull();
+  });
+  it("sends the code separately and only replaces the versioned seat on confirmation", async () => {
+    const send = vi
+      .spyOn(telephonyApi, "requestSeatCode")
+      .mockResolvedValue({ accepted: true });
+    const change = vi
+      .spyOn(telephonyApi, "changeSeatPhone")
+      .mockResolvedValue(
+        member({ version: 4, phone: "13812340111", enabled: true }),
+      );
+    showSeat(true);
+    const phone = await screen.findByLabelText("新接听手机");
+    const fill = (number: string) =>
+      fireEvent.change(phone, { target: { value: number } });
+    fill("13911113002");
+    expect(screen.getByText("获取验证码").closest("button")).toBeDisabled();
+    fill("+86 138 1234 0111");
+    fireEvent.click(screen.getByText("获取验证码"));
+    expect(await screen.findByText(/已发至 138 1234 0111/)).toBeTruthy();
+    const target = { mode: "YUNSHENG", version: 3, phone: "13812340111" };
+    expect(send).toHaveBeenCalledWith("nebula", target);
+    const code = screen.getByLabelText("验证码");
+    fireEvent.change(code, { target: { value: "123456" } });
+    expect(change).not.toHaveBeenCalled();
+    fill("13812340112");
+    expect(code).toHaveValue("");
+    fill("13812340111");
+    fireEvent.change(code, { target: { value: "123456" } });
+    fireEvent.click(screen.getByText("验证并更换"));
+    await waitFor(() =>
+      expect(change).toHaveBeenCalledWith("nebula", {
+        ...target,
+        code: "123456",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
 
 describe("company telephony settings", () => {
   it("shows the plan and this month's use, the dialable fields and each member's seat, without money", async () => {
@@ -134,6 +216,7 @@ describe("company telephony settings", () => {
         enabled: true,
         version: pending.version,
         allowManual: false,
+        allowPhoneChange: false,
       }),
     );
     expect(
@@ -211,6 +294,7 @@ describe("company telephony settings", () => {
         version: retryVersion,
         enabled: true,
         allowManual: false,
+        allowPhoneChange: false,
         phone,
       }),
     );

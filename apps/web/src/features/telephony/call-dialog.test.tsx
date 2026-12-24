@@ -21,6 +21,7 @@ import { serviceStatus } from "./telephony-settings";
 const runtime: TelephonyRuntime = {
   enabled: true,
   allowManual: false,
+  seat: null,
   hasHistory: false,
   available: true,
   reason: null,
