@@ -44,7 +44,7 @@
 | `/` | [公开首页](screenshots/landing.webp)可试 12 个场景，包括平台模板、[AI 建表](screenshots/landing-builder.webp)、字段发布、[跨表权限](screenshots/landing-tables.webp)、导入、公海、跟进、审批、AI 问答、筛选写作、建议日报和[团队进展](screenshots/landing-team.webp)。另有 8 张工作区实景 | 仅用合成数据。导入的备注可随客户进入公海，回访和审批可产生跟进。AI 提议确认后才新增待办，日报保存后才对团队可见。重置清空试用操作。示例不调用真实模型或公司接口 | landing-page、product-demo、ai-follow-up、workflow-scenario |
 | `/register`、`/login`、`/forgot-password` | 手机验证码注册，手机号和密码登录，按手机或邮箱验证码重设密码。登录、注册和找回密码之间保留邀请入口 | 注册只创建个人账号。归属核验通过后打开对应邀请，否则回到本人邀请列表。找回方式受渠道和账号验证状态制约。重置后原会话失效 | auth、email-identity、login-form |
 | `/waiting`、`/invitations/{invitationId}` | 本人查看[待处理与历史邀请](screenshots/invitations.webp)，可显示或复制注册手机号。核对公司、身份与到期时间后[接受或拒绝](screenshots/invitation-mobile.webp) | 仅本人有效邀请可处理，按服务端时间判定到期。接受后创建成员，工作区加载失败无需再次接受。拒绝不加入公司，审计归邀请方公司。草稿公司需等待平台启用 | invitation-list、invitation-detail、invitations.service、critical-api |
-| `/workspaces` | 已登录用户在[我的工作区](screenshots/workspaces.webp)按公司和角色选择，账号菜单可切换工作区或退出 | 正常进入时仅一家可用就直达。无成员的普通账号转邀请页，平台管理员可进管理中心。访问受限后留在选择页，停用或未开通的公司标明原因 | Web WorkspacesPage、workspace-access、workspace-list、critical-api |
+| `/workspaces` | 已登录用户在[我的工作区](screenshots/workspaces.webp)按公司和角色选择，账号菜单可切换工作区或退出 | 正常进入时仅一家可用就直达。无成员的普通账号转邀请页，平台管理员可进管理中心。访问受限后留在选择页，停用或未开通的公司标明原因。退出成功后完整加载登录页，切换账号不复用上一位成员的页面查询缓存 | Web WorkspacesPage、workspace-access、workspace-list、logout-button、critical-api |
 | `/account/profile` | 本人在[个人资料](screenshots/profile.webp)修改姓名和头像，按公司保存职位。可裁剪或移除头像，按 Esc 放弃当前字段修改 | 公司显示名和工号由管理员维护。登录失效时暂存在本标签页的姓名按账号恢复，职位还需匹配原成员身份 | Web AccountProfile、account-profile |
 | `/account/security` | 本人修改密码，绑定、换绑、重新验证或解绑邮箱，开关新设备登录邮件提醒，按最近使用时间核对设备，撤销其他会话或查历史 | 解绑后停止邮件找回和通知。主动改密保留当前会话并撤销其他会话。撤销和改密后重新读取历史，提醒设置读取失败可重试 | session-list、account-email、email-identity、auth、auth-persistence |
 

@@ -1,11 +1,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LogoutButton } from "./logout-button";
 
 const mocks = vi.hoisted(() => ({
   post: vi.fn(),
-  refresh: vi.fn(),
   replace: vi.fn(),
   showError: vi.fn(),
 }));
@@ -19,11 +18,27 @@ vi.mock("@/lib/api/browser-client", () => ({
   browserApiClient: { POST: mocks.post },
 }));
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: mocks.refresh, replace: mocks.replace }),
-}));
-
 describe("LogoutButton", () => {
+  beforeEach(() => {
+    mocks.replace.mockClear();
+    vi.stubGlobal(
+      "window",
+      Object.create(window, {
+        location: { value: { replace: mocks.replace } },
+      }),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("leaves the document and its cached workspace data on successful logout", async () => {
+    mocks.post.mockResolvedValueOnce({ response: { ok: true } });
+    render(<LogoutButton />);
+    fireEvent.click(screen.getByRole("button", { name: /退出登录/ }));
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/login"));
+  });
+
   it("recovers from a network failure so the user can retry", async () => {
     mocks.post.mockRejectedValueOnce(new Error("network unavailable"));
     render(<LogoutButton />);

@@ -2,13 +2,11 @@
 
 import { LogoutOutlined } from "@ant-design/icons";
 import { Button, message } from "antd";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { browserApiClient } from "@/lib/api/browser-client";
 
 export function useLogout() {
-  const router = useRouter();
   const [loading, setLoading] = useState(false);
 
   async function logout() {
@@ -16,8 +14,9 @@ export function useLogout() {
     try {
       const { response } = await browserApiClient.POST("/api/v1/auth/logout");
       if (response.ok) {
-        router.replace("/login");
-        router.refresh();
+        // The root QueryProvider survives client-side navigation. Leave this
+        // document so a new login cannot reuse the previous member's data.
+        window.location.replace("/login");
         return;
       }
       void message.error("退出失败，请稍后重试。");
