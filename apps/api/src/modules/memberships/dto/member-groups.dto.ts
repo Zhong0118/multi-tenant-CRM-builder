@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayUnique,
@@ -12,7 +12,13 @@ import {
   Min,
   MinLength,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
+
+export class ReportingLineDto {
+  @ApiProperty({ format: 'uuid' }) @IsUUID() memberId!: string;
+  @ApiProperty({ format: 'uuid' }) @IsUUID() supervisorMemberId!: string;
+}
 
 export class CreateMemberGroupDto {
   @ApiProperty({ maxLength: 100 })
@@ -35,6 +41,18 @@ export class CreateMemberGroupDto {
   @ArrayUnique()
   @IsUUID(undefined, { each: true })
   memberIds!: string[];
+
+  @ApiPropertyOptional({
+    type: ReportingLineDto,
+    isArray: true,
+    maxItems: 1000,
+  })
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @ValidateNested({ each: true })
+  @Type(() => ReportingLineDto)
+  reportingLines?: ReportingLineDto[];
 }
 
 export class UpdateMemberGroupDto extends CreateMemberGroupDto {
@@ -61,6 +79,8 @@ export class MemberGroupDto {
   leaderMemberId!: string | null;
   @ApiProperty({ type: String, isArray: true, format: 'uuid' })
   memberIds!: string[];
+  @ApiProperty({ type: ReportingLineDto, isArray: true })
+  reportingLines!: ReportingLineDto[];
 }
 
 export class GroupMemberOptionDto {

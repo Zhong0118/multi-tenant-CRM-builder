@@ -331,6 +331,10 @@ model TenantMember {
   groupId String? @map("group_id") @db.Uuid
   group MemberGroup? @relation("GroupMembers", fields: [tenantId, groupId], references: [tenantId, id], onDelete: Restrict)
   ledGroups MemberGroup[] @relation("GroupLeader")
+  supervisorMemberId String? @map("supervisor_member_id") @db.Uuid
+  supervisorSince DateTime? @map("supervisor_since") @db.Timestamptz(3)
+  supervisor TenantMember? @relation("ReportingLine", fields: [tenantId, supervisorMemberId], references: [tenantId, id], onDelete: Restrict, onUpdate: NoAction)
+  directReports TenantMember[] @relation("ReportingLine")
   workGoalRecipients WorkGoalRecipient[]
   recordDrafts AiRecordDraft[]
   automationExecutions RecordAutomationExecution[]
@@ -371,6 +375,7 @@ model TenantMember {
   @@unique([tenantId, employeeNo])
   @@index([tenantId, status])
   @@index([tenantId, groupId])
+  @@index([tenantId, supervisorMemberId])
   @@map("tenant_members")
 }
 
