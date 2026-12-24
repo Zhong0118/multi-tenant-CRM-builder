@@ -13,7 +13,8 @@ import type { NavItemRenderState } from "@/components/layout/sidebar";
 import type { CallTarget } from "./call-dialog";
 import { useTelephonyRuntime } from "./use-telephony";
 
-export type PhoneIntent = CallTarget | "manual" | { resumeId: string };
+export type PhoneIntent =
+  CallTarget | "manual" | { resumeId: string } | { manualPhone: string };
 interface PhoneDraft {
   objectCode: string;
   fieldKey: string;

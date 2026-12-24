@@ -15,6 +15,10 @@ export type TelephonySettingsInput = Schemas["UpdateTelephonySettingsDto"];
 export type TelephonyBinding = Schemas["TelephonyBindingResponseDto"];
 export type TelephonyBindingInput = Schemas["UpdateTelephonyBindingDto"];
 export type CreateTelephonyCall = Schemas["CreateTelephonyCallDto"];
+export type CallTotals = Schemas["CallTotalsDto"];
+export type TelephonyReportQuery = NonNullable<
+  operations["TelephonyController_summary"]["parameters"]["query"]
+>;
 export type TelephonyCallQuery = NonNullable<
   operations["TelephonyController_calls"]["parameters"]["query"]
 >;
@@ -134,6 +138,12 @@ export const telephonyApi = {
     dataOrThrow(
       await browserApiClient.POST(`${BASE}/calls/{callId}/close`, {
         params: { path: { tenantCode, callId } },
+      }),
+    ),
+  summary: async (tenantCode: string, query: TelephonyReportQuery) =>
+    dataOrThrow(
+      await browserApiClient.GET(`${BASE}/summary`, {
+        params: { path: { tenantCode }, query },
       }),
     ),
   calls: async (tenantCode: string, query: TelephonyCallQuery) =>

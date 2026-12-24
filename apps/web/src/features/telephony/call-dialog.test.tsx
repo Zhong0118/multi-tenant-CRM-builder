@@ -15,6 +15,7 @@ import {
   type TelephonyRuntime,
   UNAVAILABLE_REASON,
 } from "./telephony-api";
+import { CallsPage } from "./calls-page";
 import { RecordCallsPanel } from "./record-calls-panel";
 import { serviceStatus } from "./telephony-settings";
 
@@ -85,6 +86,84 @@ function show(overrides: Partial<TelephonyRuntime> = {}) {
 afterEach(() => vi.restoreAllMocks());
 
 describe("manual phone workspace", () => {
+  it("keeps the rate stable when drilling down and confirms a callback before dialing", async () => {
+    vi.spyOn(telephonyApi, "runtime").mockResolvedValue({
+      ...runtime,
+      allowManual: true,
+    });
+    vi.spyOn(telephonyApi, "summary").mockResolvedValue({
+      mode: "YUNSHENG",
+      totals: {
+        total: 5,
+        connected: 1,
+        missed: 3,
+        connectedSeconds: 63,
+        requested: 0,
+        accepted: 1,
+        unknown: 0,
+        failed: 0,
+        ended: 0,
+      },
+      members: [],
+    });
+    const calls = vi.spyOn(telephonyApi, "calls").mockResolvedValue({
+      items: [
+        call({
+          manual: true,
+          unlinked: true,
+          recordId: null,
+          objectCode: null,
+          fieldKey: null,
+          recordTitle: null,
+          status: "NOT_CONNECTED",
+        }),
+      ],
+      total: 1,
+      page: 1,
+      limit: 20,
+    });
+    vi.spyOn(telephonyApi, "matches").mockResolvedValue({
+      items: [],
+      createTargets: [],
+    });
+    const dial = vi.spyOn(telephonyApi, "manualCall").mockResolvedValue(call());
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <PhoneWorkspace>
+          <CallsPage tenantCode="acme" memberId="m" isAdmin={false} />
+          <PhoneDock tenantCode="acme" />
+        </PhoneWorkspace>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("25.0%")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /未接通/ }));
+    await waitFor(() =>
+      expect(calls).toHaveBeenLastCalledWith(
+        "acme",
+        expect.objectContaining({ mode: "YUNSHENG", status: "NOT_CONNECTED" }),
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "回访建议" }));
+    await waitFor(() =>
+      expect(calls).toHaveBeenLastCalledWith(
+        "acme",
+        expect.objectContaining({ status: "LAST_MISSED" }),
+      ),
+    );
+    expect(screen.getByText("25.0%")).toBeInTheDocument();
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: /^回\s*访$/ }))[0],
+    );
+    expect(await screen.findByLabelText("客户手机号")).toHaveValue(
+      "13810000006",
+    );
+    expect(dial).not.toHaveBeenCalled();
+  });
+
   it("extracts complete numbers from pasted text without picking one by accident", () => {
     expect(
       extractNumbers(

@@ -87,6 +87,11 @@ export function CallDialog({
       tenantCode={tenantCode}
       target={record}
       resumeId={resumeId}
+      initialPhone={
+        typeof target === "object" && "manualPhone" in target
+          ? target.manualPhone
+          : ""
+      }
       onClose={onClose}
       onFollowUp={onFollowUp}
     />
@@ -97,17 +102,19 @@ function CallPanel({
   tenantCode,
   target,
   resumeId,
+  initialPhone,
   onClose,
   onFollowUp,
 }: {
   tenantCode: string;
   target?: CallTarget;
   resumeId?: string;
+  initialPhone: string;
   onClose: () => void;
   onFollowUp?: () => void;
 }) {
   const workspace = useWorkspacePhone();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialPhone);
   const numbers = extractNumbers(text);
   const manualNumber = numbers.length === 1 ? numbers[0] : undefined;
   const client = useQueryClient();
