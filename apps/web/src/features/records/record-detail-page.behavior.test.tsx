@@ -151,10 +151,12 @@ describe("record detail page", () => {
       screen.queryByRole("button", { name: "拨打手机号" }),
     ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "拨打备用电话" }));
-    const dialog = await screen.findByRole("dialog", { name: "拨给 客户甲" });
-    expect(
-      await within(dialog).findByText("138 1000 0006"),
-    ).toBeInTheDocument();
+    const panel = within(
+      await screen.findByRole("complementary", { name: "电话面板" }),
+    );
+    expect(panel.getByText("拨给 客户甲")).toBeVisible();
+    expect(panel.getByText("138 1000 0006")).toBeVisible();
+    expect(panel.queryByText("138 1000 0005")).not.toBeInTheDocument();
   });
 
   it("reports a committed deletion separately when its refresh callback rejects", async () => {
