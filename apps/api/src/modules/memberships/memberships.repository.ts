@@ -163,12 +163,26 @@ class PrismaMembershipStore implements MembershipStore {
         .$queryRaw`SELECT id FROM tenant_members WHERE tenant_id = ${this.tenantId}::uuid AND id = ${id}::uuid FOR NO KEY UPDATE`;
   }
 
+  private async revokeReportingLines(id: string) {
+    await this.transaction.tenantMember.updateMany({
+      where: {
+        tenantId: this.tenantId,
+        OR: [
+          { id, supervisorMemberId: { not: null } },
+          { supervisorMemberId: id },
+        ],
+      },
+      data: { supervisorMemberId: null, supervisorSince: null },
+    });
+  }
+
   async updateMemberRole(id: string, role: 'TENANT_ADMIN' | 'EMPLOYEE') {
     if (role === 'TENANT_ADMIN') {
       const previous = await this.transaction.tenantMember.findFirst({
         where: { id, tenantId: this.tenantId },
       });
       if (previous?.groupId) {
+        await this.revokeReportingLines(id);
         await this.transaction.memberGroup.updateMany({
           where: { id: previous.groupId, tenantId: this.tenantId },
           data: { version: { increment: 1 } },
@@ -423,6 +437,17 @@ class PrismaMembershipStore implements MembershipStore {
     id: string,
     status: 'ACTIVE' | 'DISABLED',
   ): Promise<TenantMemberSummary> {
+    if (status === 'DISABLED') {
+      // An old form must not restore a revoked grant after reactivation.
+      await this.transaction.memberGroup.updateMany({
+        where: {
+          tenantId: this.tenantId,
+          members: { some: { id, status: 'ACTIVE' } },
+        },
+        data: { version: { increment: 1 } },
+      });
+      await this.revokeReportingLines(id);
+    }
     const member = await this.transaction.tenantMember.update({
       where: { id },
       data: { status },

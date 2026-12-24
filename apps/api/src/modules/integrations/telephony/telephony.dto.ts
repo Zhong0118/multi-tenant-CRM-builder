@@ -14,6 +14,7 @@ import {
   IsUUID,
   Max,
   MaxLength,
+  Matches,
   Min,
   MinLength,
   ValidateIf,
@@ -82,9 +83,19 @@ export class TelephonySettingsResponseDto {
   plan!: TelephonyPlanSummaryDto | null;
   @ApiProperty({ type: TelephonyUsageDto }) usage!: TelephonyUsageDto;
   @ApiProperty() lineReady!: boolean;
+  @ApiProperty({ enum: ['SMS', 'SIMULATED'], nullable: true })
+  phoneVerification!: 'SMS' | 'SIMULATED' | null;
 }
 export class UpdateTelephonyBindingDto {
   @ApiProperty() @IsInt() @Min(0) version!: number;
+  @ApiPropertyOptional()
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsBoolean()
+  allowManual?: boolean;
+  @ApiPropertyOptional()
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsBoolean()
+  allowPhoneChange?: boolean;
   @ApiProperty() @IsBoolean() enabled!: boolean;
   @ApiProperty() @IsString() @MaxLength(20) phone!: string;
 }
@@ -94,6 +105,8 @@ export class TelephonyBindingResponseDto {
   @ApiProperty() status!: string;
   @ApiProperty() version!: number;
   @ApiProperty() enabled!: boolean;
+  @ApiProperty() allowManual!: boolean;
+  @ApiProperty() allowPhoneChange!: boolean;
   @ApiProperty() phone!: string;
   @ApiProperty({ enum: SEAT_STATUSES }) seatStatus!:
     'NONE' | 'PENDING' | 'READY' | 'FAILED';
@@ -119,9 +132,33 @@ export class TelephonyRuntimeFieldDto {
   /** This member's unfinished call to this record's current field value. */
   @ApiPropertyOptional({ type: String }) openCallId?: string;
 }
+export class SeatPhoneCodeDto {
+  @ApiProperty() @IsInt() @Min(1) version!: number;
+  @ApiProperty({ enum: TELEPHONY_MODES }) @IsIn(TELEPHONY_MODES) mode!:
+    'MOCK' | 'YUNSHENG';
+  @ApiProperty() @IsString() @MaxLength(20) phone!: string;
+}
+export class ChangeSeatPhoneDto extends SeatPhoneCodeDto {
+  @ApiProperty() @IsString() @Matches(/^\d{6}$/) code!: string;
+}
+
+export class MyTelephonySeatDto {
+  @ApiProperty() version!: number;
+  @ApiProperty() enabled!: boolean;
+  @ApiProperty() allowPhoneChange!: boolean;
+  @ApiProperty({ enum: SEAT_STATUSES }) status!: (typeof SEAT_STATUSES)[number];
+  @ApiProperty({ type: String, nullable: true }) callbackNumber!: string | null;
+  @ApiProperty({ enum: ['SMS', 'SIMULATED'], nullable: true })
+  phoneVerification!: 'SMS' | 'SIMULATED' | null;
+}
 export class TelephonyRuntimeResponseDto {
+  /** Available on the workspace runtime only, never a data-access grant. */
+  @ApiPropertyOptional() hasDirectReports?: boolean;
+  @ApiProperty({ type: MyTelephonySeatDto, nullable: true })
+  seat!: MyTelephonySeatDto | null;
   /** The company has a plan. */
   @ApiProperty() enabled!: boolean;
+  @ApiProperty() allowManual!: boolean;
   /** The company has calls on record, so the call log stays reachable. */
   @ApiProperty() hasHistory!: boolean;
   @ApiProperty({ enum: TELEPHONY_MODES })
@@ -143,11 +180,8 @@ export class TelephonyCallConfirmationDto {
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(20) callerPhone!: string;
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(20) calleePhone!: string;
 }
-export class CreateTelephonyCallDto {
+export class ManualTelephonyCallDto {
   @ApiProperty({ format: 'uuid' }) @IsUUID() requestId!: string;
-  @ApiProperty() @IsString() @MinLength(1) @MaxLength(64) objectCode!: string;
-  @ApiProperty({ format: 'uuid' }) @IsUUID() recordId!: string;
-  @ApiProperty() @IsString() @MinLength(1) @MaxLength(64) fieldKey!: string;
   @ApiProperty({ type: TelephonyCallConfirmationDto })
   @IsDefined()
   @IsObject()
@@ -155,7 +189,87 @@ export class CreateTelephonyCallDto {
   @Type(() => TelephonyCallConfirmationDto)
   confirmation!: TelephonyCallConfirmationDto;
 }
-export class TelephonyCallQueryDto {
+export class CreateTelephonyCallDto extends ManualTelephonyCallDto {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @ValidateIf(
+    (input: CreateTelephonyCallDto) =>
+      input.followUpId !== undefined || input.followUpVersion !== undefined,
+  )
+  @IsUUID()
+  followUpId?: string;
+  @ApiPropertyOptional({ minimum: 1 })
+  @ValidateIf(
+    (input: CreateTelephonyCallDto) =>
+      input.followUpId !== undefined || input.followUpVersion !== undefined,
+  )
+  @IsInt()
+  @Min(1)
+  @Max(2147483647)
+  followUpVersion?: number;
+  @ApiProperty() @IsString() @MinLength(1) @MaxLength(64) objectCode!: string;
+  @ApiProperty({ format: 'uuid' }) @IsUUID() recordId!: string;
+  @ApiProperty() @IsString() @MinLength(1) @MaxLength(64) fieldKey!: string;
+}
+export class LinkTelephonyCallDto {
+  @ApiProperty() @IsString() @MinLength(1) @MaxLength(64) objectCode!: string;
+  @ApiProperty({ format: 'uuid' }) @IsUUID() recordId!: string;
+  @ApiProperty() @IsString() @MinLength(1) @MaxLength(64) fieldKey!: string;
+}
+export class TelephonyNumberDto {
+  @ApiProperty() @IsString() @MaxLength(20) phone!: string;
+}
+export class TelephonyMatchDto extends LinkTelephonyCallDto {
+  @ApiProperty() objectName!: string;
+  @ApiProperty() title!: string;
+  @ApiProperty() recordNo!: string;
+}
+export class PhoneCreateTargetDto {
+  @ApiProperty() objectCode!: string;
+  @ApiProperty() objectName!: string;
+  @ApiProperty() fieldKey!: string;
+  @ApiProperty() fieldLabel!: string;
+}
+export class TelephonyMatchesDto {
+  @ApiProperty({ type: [TelephonyMatchDto] }) items!: TelephonyMatchDto[];
+  @ApiProperty({ type: [PhoneCreateTargetDto] })
+  createTargets!: PhoneCreateTargetDto[];
+}
+export class TelephonyNoteDto {
+  @ApiProperty() @IsString() @MaxLength(1000) note!: string;
+  @ApiProperty() @IsString() @MaxLength(1000) previousNote!: string;
+}
+export class TelephonyReportQueryDto {
+  @ApiPropertyOptional() @IsOptional() @IsUUID() memberId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() dateFrom?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() dateTo?: string;
+  @ApiPropertyOptional({ enum: TELEPHONY_MODES })
+  @IsOptional()
+  @IsIn(TELEPHONY_MODES)
+  mode?: (typeof TELEPHONY_MODES)[number];
+}
+export class CallTotalsDto {
+  @ApiProperty() total!: number;
+  @ApiProperty() connected!: number;
+  @ApiProperty() missed!: number;
+  @ApiProperty() connectedSeconds!: number;
+  @ApiProperty() requested!: number;
+  @ApiProperty() accepted!: number;
+  @ApiProperty() unknown!: number;
+  @ApiProperty() failed!: number;
+  @ApiProperty() ended!: number;
+}
+export class MemberCallTotalsDto extends CallTotalsDto {
+  @ApiProperty() memberId!: string;
+  @ApiProperty() displayName!: string;
+}
+export class TelephonySummaryDto {
+  @ApiProperty({ enum: TELEPHONY_MODES })
+  mode!: (typeof TELEPHONY_MODES)[number];
+  @ApiProperty({ type: CallTotalsDto }) totals!: CallTotalsDto;
+  @ApiProperty({ type: [MemberCallTotalsDto] }) members!: MemberCallTotalsDto[];
+}
+
+class PagedCallReportQueryDto extends TelephonyReportQueryDto {
   @ApiPropertyOptional({ default: 1 })
   @Type(() => Number)
   @IsInt()
@@ -167,21 +281,48 @@ export class TelephonyCallQueryDto {
   @Min(1)
   @Max(100)
   limit: number = 20;
+}
+export class TeamCallQueryDto extends PagedCallReportQueryDto {
+  @ApiPropertyOptional({ enum: CALL_STATUSES })
+  @IsOptional()
+  @IsIn(CALL_STATUSES)
+  status?: string;
+}
+export class TeamCallMemberDto extends MemberCallTotalsDto {
+  @ApiProperty({ format: 'date-time' }) since!: string;
+}
+export class TeamCallItemDto {
+  @ApiProperty() memberId!: string;
+  @ApiProperty({ format: 'date-time' }) createdAt!: string;
+  @ApiProperty({ enum: CALL_STATUSES }) status!: string;
+  @ApiProperty({ type: Number, nullable: true }) durationSeconds!:
+    number | null;
+}
+export class TeamCallReportDto {
+  @ApiProperty({ enum: TELEPHONY_MODES })
+  mode!: (typeof TELEPHONY_MODES)[number];
+  @ApiProperty({ type: CallTotalsDto }) totals!: CallTotalsDto;
+  @ApiProperty({ type: [TeamCallMemberDto] }) members!: TeamCallMemberDto[];
+  @ApiProperty({ type: [TeamCallItemDto] }) items!: TeamCallItemDto[];
+  @ApiProperty() total!: number;
+}
+export class TelephonyCallQueryDto extends PagedCallReportQueryDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
   @MaxLength(64)
   objectCode?: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() recordId?: string;
-  @ApiPropertyOptional({ enum: CALL_STATUSES })
+  @ApiPropertyOptional({ enum: [...CALL_STATUSES, 'LAST_MISSED'] })
   @IsOptional()
-  @IsIn(CALL_STATUSES)
+  @IsIn([...CALL_STATUSES, 'LAST_MISSED'])
   status?: string;
-  @ApiPropertyOptional() @IsOptional() @IsUUID() memberId?: string;
-  @ApiPropertyOptional() @IsOptional() @IsDateString() dateFrom?: string;
-  @ApiPropertyOptional() @IsOptional() @IsDateString() dateTo?: string;
 }
 export class TelephonyCallResponseDto {
+  @ApiProperty() manual!: boolean;
+  @ApiProperty() unlinked!: boolean;
+  @ApiProperty() canAnnotate!: boolean;
+  @ApiProperty({ type: String, nullable: true }) note!: string | null;
   @ApiProperty() id!: string;
   @ApiProperty() requestId!: string;
   @ApiProperty() actorMemberId!: string;

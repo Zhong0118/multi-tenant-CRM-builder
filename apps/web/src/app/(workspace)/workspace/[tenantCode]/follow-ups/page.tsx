@@ -6,6 +6,6 @@ export default async function FollowUpsPage({
   params: Promise<{ tenantCode: string }>;
 }) {
   const { tenantCode } = await params;
-  await requireWorkspace(tenantCode);
-  return <FollowUpList tenantCode={tenantCode} />;
+  const workspace = await requireWorkspace(tenantCode);
+  return <FollowUpList tenantCode={tenantCode} memberId={workspace.memberId} />;
 }

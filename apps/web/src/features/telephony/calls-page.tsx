@@ -1,6 +1,14 @@
 "use client";
 
-import { Button, DatePicker, Empty, Pagination, Select, Table } from "antd";
+import {
+  Button,
+  DatePicker,
+  Empty,
+  Pagination,
+  Segmented,
+  Select,
+  Table,
+} from "antd";
 import { useQuery } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import Link from "next/link";
@@ -12,6 +20,12 @@ import { StatusTag } from "@/components/workbench/status-tag";
 import { LoadError } from "@/features/ai-governance/view-feedback";
 import { formatDateTime } from "@/features/records/record-display-value";
 
+import { PhoneOutlined } from "@ant-design/icons";
+import { TeamCalls } from "./team-calls";
+import { CallInsights } from "./call-insights";
+import { MySeat } from "./my-seat";
+import { useWorkspacePhone, type PhoneIntent } from "./phone-workspace";
+import { useTelephonyRuntime } from "./use-telephony";
 import { RecordingLink, RecordingNote } from "./call-recording";
 import {
   CALL_STATUS,
@@ -20,11 +34,14 @@ import {
   telephonyApi,
   type TelephonyCall,
   type TelephonyCallQuery,
+  type TelephonyRuntime,
 } from "./telephony-api";
 import styles from "./calls-page.module.css";
 
 const LIMIT = 20;
 const RESULTS = [
+  "REQUESTED",
+  "LAST_MISSED",
   "CONNECTED",
   "NOT_CONNECTED",
   "FAILED",
@@ -34,10 +51,35 @@ const RESULTS = [
 ] as const;
 
 interface Filters {
+  mode?: TelephonyCallQuery["mode"];
   memberId?: string;
   status?: TelephonyCallQuery["status"];
   from?: string;
   to?: string;
+}
+
+function callbackTarget(
+  call: TelephonyCall,
+  runtime?: TelephonyRuntime,
+): PhoneIntent | null {
+  const { calleePhone, objectCode, recordId, fieldKey } = call;
+  if (
+    !call.canAnnotate ||
+    !calleePhone ||
+    !runtime?.available ||
+    runtime.mode !== call.mode
+  )
+    return null;
+  if (call.unlinked)
+    return runtime.allowManual ? { manualPhone: calleePhone } : null;
+  if (!recordId || !objectCode || !fieldKey) return null;
+  return {
+    objectCode,
+    recordId,
+    fieldKey,
+    recordTitle: call.recordTitle ?? "业务记录",
+    values: { [fieldKey]: calleePhone },
+  };
 }
 
 /**
@@ -53,9 +95,44 @@ export function CallsPage({
   memberId: string;
   isAdmin: boolean;
 }) {
+  const phone = useWorkspacePhone();
+  const runtime = useTelephonyRuntime(tenantCode);
   const [filters, setFilters] = useState<Filters>({});
+  const [view, setView] = useState("mine");
+  const canSupervise = !isAdmin && runtime.data?.hasDirectReports;
+  const team = canSupervise && view === "team";
+  const reviewing = !team && filters.status === "LAST_MISSED";
+  const mode = filters.mode ?? runtime.data?.mode ?? "YUNSHENG";
+  const ready = !!runtime.data || runtime.isError;
+  const action = (call: TelephonyCall) => {
+    if (!phone || !(call.canAnnotate || isAdmin)) return null;
+    const target = reviewing ? callbackTarget(call, runtime.data) : null;
+    return (
+      <span className={styles.actions}>
+        {target && (
+          <Button type="link" size="small" onClick={() => phone.open(target)}>
+            回访
+          </Button>
+        )}
+        <Button
+          size="small"
+          type="link"
+          onClick={() => phone.open({ resumeId: call.id })}
+        >
+          {!call.canAnnotate
+            ? "详情"
+            : call.unlinked && runtime.data?.allowManual
+              ? "关联 / 纪要"
+              : call.note
+                ? "查看纪要"
+                : "写纪要"}
+        </Button>
+      </span>
+    );
+  };
   const [page, setPage] = useState(1);
   const query: TelephonyCallQuery = {
+    mode,
     page,
     limit: LIMIT,
     memberId: filters.memberId,
@@ -70,7 +147,7 @@ export function CallsPage({
   const calls = useQuery({
     queryKey: ["telephony-calls", tenantCode, memberId, query],
     queryFn: () => telephonyApi.calls(tenantCode, query),
-    placeholderData: (previous) => previous,
+    enabled: ready && !team,
   });
   const members = useQuery({
     queryKey: ["telephony-members", tenantCode, memberId],
@@ -81,24 +158,106 @@ export function CallsPage({
     setFilters(next);
     setPage(1);
   };
-  const filtered = Object.values(filters).some(Boolean);
+  const filtered =
+    filters.memberId || filters.status || filters.from || filters.to;
   const recordHref = (call: TelephonyCall) =>
     call.objectCode && call.recordId
       ? `/workspace/${tenantCode}/objects/${call.objectCode}/${call.recordId}`
       : null;
   const data = calls.data;
+  const scope = {
+    mode,
+    memberId: query.memberId,
+    dateFrom: query.dateFrom,
+    dateTo: query.dateTo,
+  };
+  const selectStatus = (status: Filters["status"]) =>
+    filter({ ...filters, status });
+  const selectMember = (memberId?: string) =>
+    filter({ ...filters, memberId, status: undefined });
 
   return (
     <Page width="reading">
       <PageHeader
         title="通话记录"
-        count={data?.total}
-        description={isAdmin ? undefined : "只显示你拨出的电话。"}
+        extra={
+          <>
+            {runtime.data?.enabled && (
+              <MySeat tenantCode={tenantCode} runtime={runtime.data} />
+            )}
+            {phone && runtime.data?.allowManual && (
+              <Button
+                type="primary"
+                icon={<PhoneOutlined />}
+                onClick={() => phone.open("manual")}
+              >
+                手动拨号
+                {mode !== runtime.data.mode &&
+                  (runtime.data.mode === "MOCK"
+                    ? " · 模拟线路"
+                    : " · 真实线路")}
+              </Button>
+            )}
+          </>
+        }
+        count={team ? undefined : data?.total}
+        description={
+          team
+            ? "仅统计本次建立直属关系后的外呼。客户资料、号码、录音和纪要不在此展示。"
+            : isAdmin
+              ? undefined
+              : "只显示你拨出的电话。"
+        }
       />
       <PageToolbar
         ariaLabel="通话筛选"
+        end={
+          !team && (
+            <Button
+              type={reviewing ? "primary" : "default"}
+              aria-pressed={reviewing}
+              onClick={() =>
+                filter({
+                  ...filters,
+                  status: reviewing ? undefined : "LAST_MISSED",
+                })
+              }
+            >
+              回访建议
+            </Button>
+          )
+        }
         start={
           <>
+            {canSupervise && (
+              <Segmented
+                aria-label="查看范围"
+                value={view}
+                options={[
+                  { label: "我的通话", value: "mine" },
+                  { label: "直属团队", value: "team" },
+                ]}
+                onChange={(value) => {
+                  setView(value);
+                  filter({
+                    ...filters,
+                    memberId: undefined,
+                    status: undefined,
+                  });
+                }}
+              />
+            )}
+            <Segmented
+              aria-label="话单类型"
+              value={mode}
+              options={[
+                { label: "真实话单", value: "YUNSHENG" },
+                { label: "模拟话单", value: "MOCK" },
+              ]}
+              onChange={(value) =>
+                filter({ ...filters, mode: value as Filters["mode"] })
+              }
+            />
             {isAdmin ? (
               <Select
                 aria-label="按成员筛选"
@@ -128,14 +287,30 @@ export function CallsPage({
               onChange={(value?: Filters["status"]) =>
                 filter({ ...filters, status: value })
               }
-              options={RESULTS.map((value) => ({
+              options={RESULTS.filter(
+                (value) => !team || value !== "LAST_MISSED",
+              ).map((value) => ({
                 value,
-                label: CALL_STATUS[value].label,
+                label:
+                  value === "LAST_MISSED"
+                    ? "回访建议"
+                    : CALL_STATUS[value].label,
               }))}
             />
             <DatePicker.RangePicker
               aria-label="按日期筛选"
               allowEmpty={[true, true]}
+              presets={[
+                { label: "今天", value: () => [dayjs(), dayjs()] },
+                {
+                  label: "近 7 天",
+                  value: () => [dayjs().subtract(6, "day"), dayjs()],
+                },
+                {
+                  label: "本月",
+                  value: () => [dayjs().startOf("month"), dayjs()],
+                },
+              ]}
               className={styles.dates}
               placeholder={["开始日期", "结束日期"]}
               value={[
@@ -151,20 +326,59 @@ export function CallsPage({
               }
             />
             {filtered ? (
-              <Button type="text" onClick={() => filter({})}>
+              <Button
+                type="text"
+                onClick={() => filter({ mode: filters.mode })}
+              >
                 清除
               </Button>
             ) : null}
           </>
         }
       />
-      {calls.isError ? (
+      {team ? (
+        <TeamCalls
+          tenantCode={tenantCode}
+          memberId={memberId}
+          scope={scope}
+          status={filters.status === "LAST_MISSED" ? undefined : filters.status}
+          page={page}
+          limit={LIMIT}
+          onPage={setPage}
+          selectStatus={selectStatus}
+          selectMember={selectMember}
+        />
+      ) : (
+        ready && (
+          <CallInsights
+            tenantCode={tenantCode}
+            memberId={memberId}
+            isAdmin={isAdmin}
+            scope={scope}
+            status={filters.status}
+            selectStatus={selectStatus}
+            selectMember={selectMember}
+          />
+        )
+      )}
+      {reviewing && (
+        <p className={styles.recallNote}>
+          按成员和号码去重，仅显示最后一次外呼未接通的号码。点击回访后，确认号码再拨出。
+        </p>
+      )}
+      {team ? null : calls.isError ? (
         <LoadError error={calls.error} retry={() => void calls.refetch()} />
       ) : data && !data.items.length ? (
         <Empty
           className={styles.empty}
           image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description={filtered ? "当前筛选条件下没有通话" : "还没有通话"}
+          description={
+            reviewing
+              ? "当前范围没有建议回访的号码"
+              : filtered
+                ? "当前筛选条件下没有通话"
+                : "当前线路还没有通话"
+          }
         />
       ) : (
         <>
@@ -172,9 +386,10 @@ export function CallsPage({
             className={styles.table}
             size="small"
             rowKey="id"
-            loading={calls.isFetching && !data}
+            loading={!ready || (calls.isFetching && !data)}
             dataSource={data?.items ?? []}
             pagination={false}
+            scroll={{ x: 940 }}
             columns={[
               {
                 title: "时间",
@@ -195,7 +410,9 @@ export function CallsPage({
                   return href ? (
                     <Link href={href}>{call.recordTitle}</Link>
                   ) : (
-                    <span className={styles.muted}>无权查看</span>
+                    <span className={styles.muted}>
+                      {call.unlinked ? "未关联记录" : "无权查看"}
+                    </span>
                   );
                 },
               },
@@ -243,6 +460,20 @@ export function CallsPage({
                 width: 84,
                 render: (_, call) => <RecordingLink call={call} />,
               },
+              {
+                title: "纪要",
+                key: "note",
+                ellipsis: true,
+                render: (_, call) => (
+                  <span title={call.note ?? undefined}>{call.note || "—"}</span>
+                ),
+              },
+              {
+                title: "操作",
+                key: "actions",
+                width: reviewing ? 160 : 106,
+                render: (_, call) => action(call),
+              },
             ]}
           />
           {/* On a phone, one card per call instead of a seven-column table. */}
@@ -257,7 +488,9 @@ export function CallsPage({
                         {call.recordTitle}
                       </Link>
                     ) : (
-                      <span className={styles.muted}>无权查看</span>
+                      <span className={styles.muted}>
+                        {call.unlinked ? "未关联记录" : "无权查看"}
+                      </span>
                     )}
                     <time className={styles.time} dateTime={call.createdAt}>
                       {formatDateTime(call.createdAt).slice(5)}
@@ -275,7 +508,9 @@ export function CallsPage({
                         .join(" · ")}
                     </span>
                     <RecordingLink call={call} />
+                    {action(call)}
                   </div>
+                  {call.note && <p className={styles.journal}>{call.note}</p>}
                 </li>
               );
             })}
@@ -303,6 +538,7 @@ function CallResult({ call }: { call: TelephonyCall }) {
   return (
     <span className={styles.result}>
       <StatusTag tone={status.tone}>{status.label}</StatusTag>
+      {call.manual && <span className={styles.muted}>手动</span>}
       {call.status === "FAILED" && call.failureReason ? (
         <span className={styles.muted} title={call.failureReason}>
           {call.failureReason}

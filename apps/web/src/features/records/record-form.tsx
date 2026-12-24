@@ -32,6 +32,7 @@ export interface RecordFormProps {
   tenantCode: string;
   schema: RuntimeObjectSchema;
   record?: RecordSummary;
+  prefill?: { fieldKey: string; value: string };
   attachments?: AttachmentItem[];
   members?: DynamicFieldMember[];
   canChooseOwner?: boolean;
@@ -56,6 +57,7 @@ export function RecordForm({
   tenantCode,
   schema,
   record,
+  prefill,
   attachments,
   members = [],
   canChooseOwner = false,
@@ -77,9 +79,10 @@ export function RecordForm({
       field.type !== "ATTACHMENT" &&
       (field.access === "EDIT" || (!record && field.access === "CREATE_ONLY")),
   );
-  const [values, setValues] = useState<Record<string, unknown>>(() =>
-    initialValues(schema, record),
-  );
+  const [values, setValues] = useState<Record<string, unknown>>(() => ({
+    ...initialValues(schema, record),
+    ...(!record && prefill ? { [prefill.fieldKey]: prefill.value } : {}),
+  }));
   const [owner, setOwner] = useState<string | undefined>(
     record?.ownerMemberId ?? undefined,
   );

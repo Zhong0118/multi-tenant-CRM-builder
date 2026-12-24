@@ -370,3 +370,145 @@
   color: var(--text-secondary);
   font-size: 12px;
 }
+
+/* Shared by the table, record page and manual dialler. Keep navigation usable. */
+.dock {
+  position: fixed;
+  right: 20px;
+  bottom: max(52px, env(safe-area-inset-bottom));
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  width: min(368px, calc(100vw - 24px));
+  max-height: calc(100dvh - 80px);
+  overflow: hidden;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-reading);
+  box-shadow: var(--shadow-overlay);
+  font-size: 14px;
+}
+
+.dock[data-mini="true"] {
+  width: fit-content;
+  max-width: min(280px, calc(100vw - 24px));
+}
+
+.dockHead,
+.line,
+.choices,
+.dockTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dockHead {
+  padding: 8px 12px;
+  background: var(--bg-surface-subtle);
+}
+
+.dockTitle {
+  flex: 1;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.dockTitle > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dockTitle :global(.anticon) {
+  color: var(--color-primary);
+}
+
+.dockContent {
+  padding: 14px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.dockContent > div,
+.formSection {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.formSection {
+  display: grid;
+  gap: 6px;
+}
+
+.formSection label,
+.formSection strong {
+  font-weight: 500;
+}
+
+.line {
+  min-width: 0;
+  justify-content: space-between;
+}
+
+.fill {
+  flex: 1;
+  min-width: 0;
+}
+
+.choices {
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.note {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 767px) {
+  .dock {
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 32px);
+  }
+}
+
+.queueTask,
+.queueActions {
+  display: grid;
+  gap: 8px;
+}
+
+.queueTask {
+  margin-bottom: 12px;
+}
+
+.queueTask a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queueTask time {
+  flex-shrink: 0;
+}
+
+.queueActions {
+  margin-top: 12px;
+}
+
+.queueActions .callActions {
+  flex-wrap: wrap;
+}

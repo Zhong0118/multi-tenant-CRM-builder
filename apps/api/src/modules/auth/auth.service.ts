@@ -38,7 +38,7 @@ export type VerificationCodeGenerator = () => string;
 
 interface VerificationInput {
   phone: string;
-  purpose: ChallengePurpose;
+  purpose: Exclude<ChallengePurpose, 'TELEPHONY_PHONE'>;
   requestIp: string;
   deviceKey: string;
 }
@@ -159,6 +159,62 @@ export class AuthService {
           : false,
       );
     }
+    return this.sendCode({ ...input, phone });
+  }
+
+  get seatDelivery() {
+    return this.sender.seatDelivery ?? null;
+  }
+
+  async requestSeatCode(
+    phone: string,
+    scope: string,
+    userId: string,
+    requestIp: string,
+  ) {
+    if (!this.seatDelivery)
+      throw new ApiException('VALIDATION_FAILED', 503, {
+        message: '坐席换号短信尚未配置。',
+      });
+    await this.rateLimiter.consume({
+      key: 'verification:seat:' + userId,
+      limit: 1,
+      windowSeconds: 60,
+    });
+    return this.sendCode({
+      phone: normalizeChineseMobile(phone),
+      purpose: 'TELEPHONY_PHONE',
+      scope,
+      requestIp,
+      deviceKey: 'seat:' + userId,
+    });
+  }
+
+  async consumeSeatCode(phone: string, scope: string, code: string) {
+    try {
+      await this.consumeValidChallenge(
+        this.repository,
+        normalizeChineseMobile(phone),
+        'TELEPHONY_PHONE',
+        code,
+        scope,
+      );
+    } catch (error) {
+      if (!(error instanceof ChallengeCodeMismatch)) throw error;
+      await this.repository.incrementChallengeFailure(error.challengeId);
+      throw new ApiException('VERIFICATION_INVALID', 400);
+    }
+  }
+
+  private async sendCode(
+    input:
+      | VerificationInput
+      | (Omit<VerificationInput, 'purpose'> & {
+          purpose: 'TELEPHONY_PHONE';
+          scope: string;
+        }),
+  ): Promise<{ accepted: true }> {
+    const { phone } = input;
     await this.pruneAuthArtifacts();
     const phoneKey = sha256(phone);
     await Promise.all([
@@ -181,8 +237,9 @@ export class AuthService {
 
     const now = this.clock();
     const code = this.codeGenerator();
-    await this.repository.createChallenge({
+    const challenge = await this.repository.createChallenge({
       phone,
+      ...(input.purpose === 'TELEPHONY_PHONE' ? { scope: input.scope } : {}),
       purpose: input.purpose,
       codeHash: sha256(code),
       status: 'PENDING',
@@ -191,7 +248,15 @@ export class AuthService {
       requestIp: input.requestIp,
       createdAt: now,
     });
-    await this.sender.send({ phone, code, purpose: input.purpose });
+    try {
+      await this.sender.send({ phone, code, purpose: input.purpose });
+    } catch (error) {
+      if (input.purpose !== 'TELEPHONY_PHONE') throw error;
+      await this.repository.updateChallengeFailure(challenge.id, 0, 'LOCKED');
+      throw new ApiException('VALIDATION_FAILED', 503, {
+        message: '验证码发送失败，请稍后再试。',
+      });
+    }
 
     return { accepted: true };
   }
@@ -412,8 +477,9 @@ export class AuthService {
     phone: string,
     purpose: ChallengePurpose,
     candidateCode: string,
+    scope?: string,
   ): Promise<void> {
-    const challenge = await store.findLatestChallenge(phone, purpose);
+    const challenge = await store.findLatestChallenge(phone, purpose, scope);
     this.assertChallengeUsable(challenge);
     const now = this.clock();
 

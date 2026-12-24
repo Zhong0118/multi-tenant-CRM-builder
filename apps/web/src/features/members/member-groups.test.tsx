@@ -22,6 +22,7 @@ const data: MemberGroupsResponse = {
       version: 3,
       leaderMemberId: "lin",
       memberIds: ["lin", "zhao"],
+      reportingLines: [],
     },
   ],
   members: [
@@ -219,6 +220,84 @@ describe("MemberGroups", () => {
       }),
     );
     expect(await screen.findByText("小组已保存，立即生效")).toBeInTheDocument();
+  });
+
+  it("assigns a direct supervisor from the tree and excludes the entire branch from eligible supervisors", async () => {
+    const existing = { memberId: "chen", supervisorMemberId: "zhao" };
+    const { api } = setup({
+      list: vi.fn().mockResolvedValue({
+        items: [
+          {
+            ...data.items[0],
+            memberIds: ["lin", "zhao", "chen"],
+            reportingLines: [existing],
+          },
+        ],
+        members: data.members.map((member) =>
+          member.id === "chen" ? { ...member, groupId: "group-a" } : member,
+        ),
+      }),
+    });
+    await screen.findByText("销售一组");
+    clickText("编辑");
+    const editor = within(screen.getByRole("region", { name: "组内汇报关系" }));
+    fireEvent.click(editor.getByText("赵员工"));
+    fireEvent.mouseDown(editor.getByLabelText("直属主管"));
+    const option = { selector: ".ant-select-item-option-content" };
+    const supervisor = await screen.findByText("林员工", option);
+    expect(screen.queryByText("陈员工", option)).not.toBeInTheDocument();
+    expect(screen.queryByText("赵员工", option)).not.toBeInTheDocument();
+    fireEvent.click(supervisor);
+    expect(editor.getByText("2 人已指定主管")).toBeInTheDocument();
+    fireEvent.click(
+      editor.getByText("林员工", { selector: ".ant-tree-title span" }),
+    );
+    expect(editor.getByLabelText("直属主管")).toBeDisabled();
+    expect(editor.getByText("其余员工均为下属")).toBeInTheDocument();
+    clickText("保存小组");
+    await waitFor(() =>
+      expect(api.update).toHaveBeenCalledWith(
+        "northwind",
+        "group-a",
+        expect.objectContaining({
+          reportingLines: [
+            existing,
+            { memberId: "zhao", supervisorMemberId: "lin" },
+          ],
+        }),
+      ),
+    );
+  });
+
+  it("sends an explicit empty list when the sole supervisor is removed", async () => {
+    const { api } = setup({
+      list: vi.fn().mockResolvedValue({
+        ...data,
+        items: [
+          {
+            ...data.items[0],
+            reportingLines: [{ memberId: "zhao", supervisorMemberId: "lin" }],
+          },
+        ],
+      }),
+    });
+    await screen.findByText("销售一组");
+    clickText("编辑");
+    const editor = within(screen.getByRole("region", { name: "组内汇报关系" }));
+    fireEvent.click(editor.getByText("赵员工"));
+    const supervisor = editor
+      .getByLabelText("直属主管")
+      .closest(".ant-select")!;
+    expect(supervisor).toHaveTextContent("林员工");
+    fireEvent.click(supervisor.querySelector(".ant-select-clear")!);
+    clickText("保存小组");
+    await waitFor(() =>
+      expect(api.update).toHaveBeenCalledWith(
+        "northwind",
+        "group-a",
+        expect.objectContaining({ reportingLines: [] }),
+      ),
+    );
   });
 
   it("confirms disbanding with preservation of members and business records", async () => {

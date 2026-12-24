@@ -86,6 +86,10 @@ import {
                   'TENCENT_SMS_REGISTER_TEMPLATE_ID',
                   '',
                 ),
+                telephonyTemplateId: config.get<string>(
+                  'TENCENT_SMS_TELEPHONY_TEMPLATE_ID',
+                  '',
+                ),
                 resetTemplateId: config.get<string>(
                   'TENCENT_SMS_RESET_TEMPLATE_ID',
                   '',

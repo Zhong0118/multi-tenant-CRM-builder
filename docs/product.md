@@ -44,7 +44,7 @@
 | `/` | [公开首页](screenshots/landing.webp)可试 12 个场景，包括平台模板、[AI 建表](screenshots/landing-builder.webp)、字段发布、[跨表权限](screenshots/landing-tables.webp)、导入、公海、跟进、审批、AI 问答、筛选写作、建议日报和[团队进展](screenshots/landing-team.webp)。另有 8 张工作区实景 | 仅用合成数据。导入的备注可随客户进入公海，回访和审批可产生跟进。AI 提议确认后才新增待办，日报保存后才对团队可见。重置清空试用操作。示例不调用真实模型或公司接口 | landing-page、product-demo、ai-follow-up、workflow-scenario |
 | `/register`、`/login`、`/forgot-password` | 手机验证码注册，手机号和密码登录，按手机或邮箱验证码重设密码。登录、注册和找回密码之间保留邀请入口 | 注册只创建个人账号。归属核验通过后打开对应邀请，否则回到本人邀请列表。找回方式受渠道和账号验证状态制约。重置后原会话失效 | auth、email-identity、login-form |
 | `/waiting`、`/invitations/{invitationId}` | 本人查看[待处理与历史邀请](screenshots/invitations.webp)，可显示或复制注册手机号。核对公司、身份与到期时间后[接受或拒绝](screenshots/invitation-mobile.webp) | 仅本人有效邀请可处理，按服务端时间判定到期。接受后创建成员，工作区加载失败无需再次接受。拒绝不加入公司，审计归邀请方公司。草稿公司需等待平台启用 | invitation-list、invitation-detail、invitations.service、critical-api |
-| `/workspaces` | 已登录用户在[我的工作区](screenshots/workspaces.webp)按公司和角色选择，账号菜单可切换工作区或退出 | 正常进入时仅一家可用就直达。无成员的普通账号转邀请页，平台管理员可进管理中心。访问受限后留在选择页，停用或未开通的公司标明原因 | Web WorkspacesPage、workspace-access、workspace-list、critical-api |
+| `/workspaces` | 已登录用户在[我的工作区](screenshots/workspaces.webp)按公司和角色选择，账号菜单可切换工作区或退出 | 正常进入时仅一家可用就直达。无成员的普通账号转邀请页，平台管理员可进管理中心。访问受限后留在选择页，停用或未开通的公司标明原因。退出成功后完整加载登录页，切换账号不复用上一位成员的页面查询缓存 | Web WorkspacesPage、workspace-access、workspace-list、logout-button、critical-api |
 | `/account/profile` | 本人在[个人资料](screenshots/profile.webp)修改姓名和头像，按公司保存职位。可裁剪或移除头像，按 Esc 放弃当前字段修改 | 公司显示名和工号由管理员维护。登录失效时暂存在本标签页的姓名按账号恢复，职位还需匹配原成员身份 | Web AccountProfile、account-profile |
 | `/account/security` | 本人修改密码，绑定、换绑、重新验证或解绑邮箱，开关新设备登录邮件提醒，按最近使用时间核对设备，撤销其他会话或查历史 | 解绑后停止邮件找回和通知。主动改密保留当前会话并撤销其他会话。撤销和改密后重新读取历史，提醒设置读取失败可重试 | session-list、account-email、email-identity、auth、auth-persistence |
 
@@ -91,7 +91,12 @@
 | 文件与知识库 → 公司知识库 | 从版本记录中选择已生效且有正文的公司资料，收录、补建关键词索引、改分类或移出 | 查分类、搜索条款、打开命中版本、下载原件 | 草稿和预约版本不能收录，已有收录可持续到当前版本被替代、撤回或到期。新版要重新收录。移出不会删除文件或改变发布状态 |
 | 文件与知识库 → 我的知识库 | 仅管理本人在本公司的收录 | 收录个人文件和业务表资料的当前版本，或保存可读记录附件的私人引用 | 只要具备来源阅读权就能保存引用，不授予写权。公司管理员不能查看他人的私人收录。换版后需重新选择，记录转交或撤权后按最新权限过滤分类、计数、片段和正文。[操作步骤](guides/local-development.md#收录与查找条款) |
 | 两个知识库 → 查找条款 | 在可见分类内按多个关键词、标题或完整编号查找，点击片段核对原文 | 同左，私人资料由本人补建索引 | [关键词检索](architecture.md#知识库检索)优先完整匹配，其他结果按相关性排序。每份资料显示一个片段，可核对版本、章节、段落和 PDF 页码。旧收录可先按原文查找，补建索引后可供问答引用 |
-| `/calls`、表内拨号、记录通话区 | 按成员、日期、结果查本公司通话 | 全局列表仅本人拨出，记录内历史另查可读记录和号码列 | 开通或有历史时显示入口。拨号前核对客户和接听手机，须有可拨字段、坐席、分钟及可用线路。模拟不拨真实电话。可查结果、时长和可用录音，主叫或管理员可结束超过一分钟未结束的通话。供应商回调需独立认证。telephony |
+| `/calls`、表内拨号、记录通话区 | 按成员、日期、结果查公司话单和纪要，可结束超时请求 | 查本人拨出的电话，在记录内按当前记录和号码列权限查历史。通话面板可收起，能补写本人纪要、安排跟进 | 开通或有历史时显示通话记录。表内拨号核对可拨字段，两种拨号入口共用线路、坐席、分钟和回调核验。模拟不拨真实电话。telephony |
+| 通话记录 → 通话统计与回访建议 | 查看公司和成员的外呼表现，点姓名查看明细 | 看本人统计，按结果查看明细，从最近未接通的话单发起回访确认 | 真实和模拟话单分开。每位成员对同一号码只建议回访最后一次未接通的外呼，自动排除后续已再次拨打的号码。[统计口径与权限](integrations/yunsheng-telephony.md#通话分析和回访建议) |
+| 通话记录 → 直属团队 | 按公司口径查全员，可在「成员 → 小组」编辑多层汇报关系 | 主管只看当前同组直属员工本次授权生效后的通话表现、时间、结果与时长 | 组长不自动获权，不能越级、查看客户或代拨。调组或撤权后失效。[主管数据范围](integrations/yunsheng-telephony.md#直属团队) |
+| 跟进待办 → 连续回访 | 仅处理本人可操作的待办 | 按当前页到期顺序，逐条查记录、选号码、确认呼叫、写纪要、安排跟进、完成或跳过 | 拨出前核验任务归属、版本、记录和号码权限。完成须明确点击，不重复记电话动态。[连续回访步骤](integrations/yunsheng-telephony.md#从跟进待办连续回访) |
+| 通话记录 → 我的坐席 | 为已启用坐席单独授权自助换号，查看成员绑定状态 | 查看自己的接听手机、已核验回拨小号和状态。获授权后验证新号并更换 | 只修改当前公司本人的接听手机。关闭外呼时清除授权。换号成功前保留旧绑定，云升可能另收坐席费。[操作与费用](integrations/yunsheng-telephony.md#更换本人的接听手机) |
+| 侧栏或通话记录 → 手动拨号 | 按坐席授权，本人拨打也需要授权 | 输入或粘贴号码、选择并确认呼叫。可先保存话单，再明确关联同号记录，或带入号码新建有权限的记录 | 无需先建客户。未关联号码和纪要仅主叫与公司管理员可见。关联后按记录与字段权限读取，只有主叫能修改纪要。操作见[电话指南](integrations/yunsheng-telephony.md#手动拨号和关联记录) |
 | `/ai`、工作台、业务表、记录和日报内的 AI 入口 | 使用本人获准功能，另可配置额度和辅助建表 | 本人会话及获准的辅助操作 | 各项独立授权和保存位置见[AI 功能明细](#ai-功能明细)。ai-confirmation、ai-proposal、communication-drafts、filter-preview、import-assist |
 
 ### 租户管理与低频设置
@@ -103,7 +108,7 @@
 | `/settings` | 查看成员和配置概况，进入各分区 | 只汇总本公司。Web SettingsOverview |
 | `/members` 成员与邀请 | 按姓名、电话、小组、角色、状态筛选。单人邀请，或粘贴名单、上传 UTF-8 CSV 批量预检、确认和重试失败行。查邀请状态、重发、撤销 | 每批最多 100 人，邀请不会自动发短信。受邀者用匹配手机号接受后加入。onboarding、Web BulkInviteMembers |
 | 成员资料、角色与交接 | 改公司内姓名和职位，单人或批量变更角色、停用和恢复。可把自己的管理员身份移交给在职员工，自己转为员工 | 保留最后一位有效管理员。离职交接另选在职管理员接收名下记录（含已删除记录）及未完成跟进和通用任务，原成员停用，已完成历史保留。dynamic-records、work-assignment |
-| 小组、`/members/{id}/access` | 建组、调组、换组长、解散。按表对照员工默认与当前权限，调动作、范围、导入下载和列例外，单设组员列。可批量改在职员工的表、列授权或恢复继承，每批最多 100 人 | 每位员工最多一组，组长由本组在职员工担任。调组、例外保存即生效，解散保留账号和记录。表例外与列例外分别恢复。member-groups、member-group-access、dynamic-records |
+| 小组、`/members/{id}/access` | 建组、调组、换组长、设同组直属主管、解散。按表对照员工默认与当前权限，调动作、范围、导入下载和列例外，单设组员列。可批量改在职员工的表、列授权或恢复继承，每批最多 100 人 | 每位员工最多一组，组长由本组在职员工担任。调组、例外保存即生效，解散保留账号和记录。表例外与列例外分别恢复。member-groups、member-group-access、dynamic-records |
 | `/settings/objects`、`/settings/objects/new` | 按状态查表、检查模板初始化草稿并整组发布。可手建空表或从 Excel / CSV 推断字段，核对工作表、列名、类型、必填和标题 | 文件建表仅建结构草稿。发布后回业务表导入记录。模板初始化分组有阻断项时整组不发布，工作台单独发布。Web ObjectFileFieldsForm、workflow-template-inheritance |
 | `/settings/objects/{objectId}` 业务表设计器 | 改表名、图标、标题，编排字段和表单，设校验、选项颜色及启停、列顺序、搜索、排序、员工动作及数据范围。员工端预览、发布分析、查版本、停用或恢复 | 草稿发布后生效。已发布字段键、类型锁定，停用字段保留历史值。未发布过的草稿可删除，已发布表停用保留数据和未发布改动，依赖可能阻止停用或恢复。object-publication、object-lifecycle、select-field-lifecycle |
 | 设计器 → 流程 | 配初始和终止状态、流转角色、必填项及顺序步骤。可建记录、更新当前字段、建关联、安排跟进或把当前记录分给执行人 | 发布后生效。把当前记录分给执行人的步骤限管理员。动作执行时仍查当前权限。action-engine、object-publication、Web WorkflowActionEditor |
@@ -112,7 +117,7 @@
 | `/settings/dashboards/{dashboardCode}` | 建工作台或复制，配置指标卡、状态分布、趋势图、业绩排行、记录列表和数据口径，编排、保存、预览、发布 | 组件预览使用已保存草稿和操作者权限，发布后按查看者权限统计。名称、受众、排序、归档和角色默认值单独保存即生效。旧 `/settings/dashboard` 跳转至 `/settings/dashboards/home`。Web dashboard-routes、dashboard-sales-metrics |
 | `/settings/daily-brief` 需要关注 | 选择全部或指定业务表，保存多久未联系、何时算停滞、提前几天提醒收回 | 规则清单无需 AI。个人清单另按记录权限及公司日期计算。daily-brief |
 | `/settings/ai`、`/settings/objects/ai-builder` | [管理公司额度与操作记录](#ai-开通与管理)，[辅助建表或补字段](#ai-功能明细) | 不能更换平台模型或套餐。建表确认只生成可复核草稿。ai-governance-admin、ai-table-builder-objects |
-| `/settings/telephony` | 查套餐、分钟和坐席，选择可拨电话或文本字段，为成员配置接听手机、核验回拨号、开关外呼 | 平台开通后在设置中显示。接听号可与登录号不同，受坐席、线路和套餐限制，分钟用完暂停拨号。telephony、platform-telephony |
+| `/settings/telephony` | 查套餐、分钟和坐席，选择可拨电话或文本字段，为成员配置接听手机、核验回拨号、开关外呼、手动拨号和自助换号 | 手动拨号和自助换号默认关闭，停用外呼时清除。平台开通后在设置中显示。接听号可与登录号不同，受坐席、线路和套餐限制，分钟用完暂停拨号。telephony、platform-telephony |
 | `/audit` 公司审计 | 按公司日历、类别、动作及操作者筛选，查业务变更 | 仅当前公司。个人文件和 AI 私密请求另行保护，部分 AI 操作详情须到 AI 设置查询。critical-api、ai-governance-admin、files |
 
 ## 图片和文件列

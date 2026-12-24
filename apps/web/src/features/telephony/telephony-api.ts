@@ -7,6 +7,7 @@ import { browserApiClient } from "@/lib/api/browser-client";
 
 type Schemas = components["schemas"];
 export type TelephonyCall = Schemas["TelephonyCallResponseDto"];
+export type PhoneMatch = Schemas["TelephonyMatchDto"];
 export type TelephonyCallPage = Schemas["TelephonyCallPageResponseDto"];
 export type TelephonyRuntime = Schemas["TelephonyRuntimeResponseDto"];
 export type TelephonySettings = Schemas["TelephonySettingsResponseDto"];
@@ -14,6 +15,15 @@ export type TelephonySettingsInput = Schemas["UpdateTelephonySettingsDto"];
 export type TelephonyBinding = Schemas["TelephonyBindingResponseDto"];
 export type TelephonyBindingInput = Schemas["UpdateTelephonyBindingDto"];
 export type CreateTelephonyCall = Schemas["CreateTelephonyCallDto"];
+export type CallTotals = Schemas["CallTotalsDto"];
+export type TelephonyReportQuery = NonNullable<
+  operations["TelephonyController_summary"]["parameters"]["query"]
+>;
+export type TeamCallQuery = NonNullable<
+  operations["TelephonyController_team"]["parameters"]["query"]
+>;
+export type TelephonySummary = Schemas["TelephonySummaryDto"];
+export type TeamCallReport = Schemas["TeamCallReportDto"];
 export type TelephonyCallQuery = NonNullable<
   operations["TelephonyController_calls"]["parameters"]["query"]
 >;
@@ -54,6 +64,26 @@ export const telephonyApi = {
         body,
       }),
     ),
+  requestSeatCode: async (
+    tenantCode: string,
+    body: Schemas["SeatPhoneCodeDto"],
+  ) =>
+    dataOrThrow(
+      await browserApiClient.POST(`${BASE}/my-seat/verification`, {
+        params: { path: { tenantCode } },
+        body,
+      }),
+    ),
+  changeSeatPhone: async (
+    tenantCode: string,
+    body: Schemas["ChangeSeatPhoneDto"],
+  ) =>
+    dataOrThrow(
+      await browserApiClient.PATCH(`${BASE}/my-seat/phone`, {
+        params: { path: { tenantCode } },
+        body,
+      }),
+    ),
   runtime: async (
     tenantCode: string,
     query: { objectCode?: string; recordId?: string } = {},
@@ -70,10 +100,61 @@ export const telephonyApi = {
         body,
       }),
     ),
+  manualCall: async (
+    tenantCode: string,
+    body: Schemas["ManualTelephonyCallDto"],
+  ) =>
+    dataOrThrow(
+      await browserApiClient.POST(`${BASE}/calls/manual`, {
+        params: { path: { tenantCode } },
+        body,
+      }),
+    ),
+  matches: async (tenantCode: string, phone: string) =>
+    dataOrThrow(
+      await browserApiClient.POST(`${BASE}/matches`, {
+        params: { path: { tenantCode } },
+        body: { phone },
+      }),
+    ),
+  linkCall: async (
+    tenantCode: string,
+    callId: string,
+    body: Schemas["LinkTelephonyCallDto"],
+  ) =>
+    dataOrThrow(
+      await browserApiClient.POST(`${BASE}/calls/{callId}/link`, {
+        params: { path: { tenantCode, callId } },
+        body,
+      }),
+    ),
+  updateNote: async (
+    tenantCode: string,
+    callId: string,
+    body: Schemas["TelephonyNoteDto"],
+  ) =>
+    dataOrThrow(
+      await browserApiClient.PATCH(`${BASE}/calls/{callId}/note`, {
+        params: { path: { tenantCode, callId } },
+        body,
+      }),
+    ),
   closeCall: async (tenantCode: string, callId: string) =>
     dataOrThrow(
       await browserApiClient.POST(`${BASE}/calls/{callId}/close`, {
         params: { path: { tenantCode, callId } },
+      }),
+    ),
+  summary: async (tenantCode: string, query: TelephonyReportQuery) =>
+    dataOrThrow(
+      await browserApiClient.GET(`${BASE}/summary`, {
+        params: { path: { tenantCode }, query },
+      }),
+    ),
+  team: async (tenantCode: string, query: TeamCallQuery) =>
+    dataOrThrow(
+      await browserApiClient.GET(`${BASE}/team`, {
+        params: { path: { tenantCode }, query },
       }),
     ),
   calls: async (tenantCode: string, query: TelephonyCallQuery) =>
@@ -115,7 +196,7 @@ export const CALL_STATUS: Record<
   { label: string; tone: "neutral" | "info" | "success" | "warning" | "danger" }
 > = {
   REQUESTED: { label: "正在提交", tone: "info" },
-  ACCEPTED: { label: "正在回拨", tone: "info" },
+  ACCEPTED: { label: "已受理", tone: "info" },
   UNKNOWN: { label: "待核实", tone: "warning" },
   CONNECTED: { label: "已接通", tone: "success" },
   NOT_CONNECTED: { label: "未接通", tone: "neutral" },

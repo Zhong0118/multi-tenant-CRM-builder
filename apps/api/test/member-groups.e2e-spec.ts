@@ -41,6 +41,10 @@ describe('member groups (HTTP + PostgreSQL)', () => {
     leaderMemberId: f.employee.memberId,
     memberIds: [f.employee.memberId, f.otherEmployee.memberId],
   });
+  const report = () => ({
+    memberId: f.otherEmployee.memberId,
+    supervisorMemberId: f.employee.memberId,
+  });
   const create = async (body: CreateMemberGroupDto = input()) =>
     json<MemberGroupDto>(await write('post', '', body).expect(201));
 
@@ -59,7 +63,7 @@ describe('member groups (HTTP + PostgreSQL)', () => {
     });
     await h.adminDatabase.tenantMember.updateMany({
       where: { tenantId },
-      data: { groupId: null },
+      data: { groupId: null, supervisorMemberId: null, supervisorSince: null },
     });
     await h.adminDatabase.memberGroup.deleteMany({ where: { tenantId } });
   });
@@ -78,6 +82,7 @@ describe('member groups (HTTP + PostgreSQL)', () => {
       name: '销售一组',
       version: 1,
       leaderMemberId: f.employee.memberId,
+      reportingLines: [],
     });
     expect(created.memberIds.sort()).toEqual(input().memberIds.sort());
     const listed = json<MemberGroupListDto>(await get().expect(200));
@@ -93,6 +98,124 @@ describe('member groups (HTTP + PostgreSQL)', () => {
         where: { tenantId: f.tenantA.id, action: 'member_group.created' },
       }),
     ).toBe(1);
+  });
+
+  it('keeps the effective date on unrelated edits and starts a new grant after explicit revocation', async () => {
+    const reportingLines = [report()];
+    const created = await create({ ...input(), reportingLines });
+    expect(created.reportingLines).toEqual(reportingLines);
+    const read = async () =>
+      h.adminDatabase.tenantMember.findUniqueOrThrow({
+        where: { id: f.otherEmployee.memberId },
+        select: { supervisorSince: true, supervisorMemberId: true },
+      });
+    const original = await read();
+    expect(original.supervisorSince).toBeInstanceOf(Date);
+    await write('patch', `/${created.id}`, {
+      ...input(),
+      expectedVersion: 1,
+      name: '销售组',
+    }).expect(200);
+    expect(await read()).toEqual(original);
+    await write('patch', `/${created.id}`, {
+      ...input(),
+      expectedVersion: 2,
+      reportingLines: [],
+    }).expect(200);
+    expect(await read()).toEqual({
+      supervisorSince: null,
+      supervisorMemberId: null,
+    });
+    await write('patch', `/${created.id}`, {
+      ...input(),
+      expectedVersion: 3,
+      reportingLines,
+    }).expect(200);
+    expect((await read()).supervisorSince!.getTime()).toBeGreaterThan(
+      original.supervisorSince!.getTime(),
+    );
+  });
+
+  it('rejects invalid reporting lines without changing the roster', async () => {
+    const created = await create();
+    const { memberId, supervisorMemberId } = report();
+    for (const reportingLines of [
+      [{ memberId, supervisorMemberId: memberId }],
+      [
+        report(),
+        { memberId: supervisorMemberId, supervisorMemberId: memberId },
+      ],
+      [report(), report()],
+      [{ memberId, supervisorMemberId: f.tenantBAdmin.memberId }],
+      [{ memberId, supervisorMemberId: f.admin.memberId }],
+      null,
+    ])
+      await write('patch', `/${created.id}`, {
+        ...input(),
+        expectedVersion: 1,
+        reportingLines,
+      }).expect(400);
+    await write('patch', `/${created.id}`, {
+      ...input(),
+      memberIds: [memberId],
+      leaderMemberId: null,
+      expectedVersion: 1,
+      reportingLines: [report()],
+    }).expect(400);
+    expect(json<MemberGroupListDto>(await get().expect(200)).items).toEqual([
+      created,
+    ]);
+  });
+
+  it('revokes both edges of a supervisor on disable, even if re-enabled before a stale edit', async () => {
+    const middle = await h.adminDatabase.tenantMember.create({
+      data: {
+        tenantId: f.tenantA.id,
+        userId: f.tenantBAdmin.userId,
+        role: 'EMPLOYEE',
+      },
+    });
+    const body = {
+      ...input(),
+      memberIds: [...input().memberIds, middle.id],
+      reportingLines: [
+        { ...report(), supervisorMemberId: middle.id },
+        { ...report(), memberId: middle.id },
+      ],
+    };
+    const created = await create(body);
+    expect(created.reportingLines).toHaveLength(2);
+    await write('patch', `/${created.id}`, {
+      ...body,
+      expectedVersion: 1,
+      reportingLines: [
+        ...body.reportingLines,
+        {
+          memberId: f.employee.memberId,
+          supervisorMemberId: f.otherEmployee.memberId,
+        },
+      ],
+    }).expect(400);
+    const change = (status: string) =>
+      request(h.app.getHttpServer())
+        .patch(`/api/v1/workspaces/${f.tenantA.code}/members/${middle.id}`)
+        .set('Cookie', f.admin.cookie)
+        .set('Origin', 'http://localhost:3000')
+        .send({ status })
+        .expect(200);
+    await change('DISABLED');
+    await write('patch', `/${created.id}`, {
+      ...body,
+      expectedVersion: 2,
+    }).expect(400);
+    await change('ACTIVE');
+    await write('patch', `/${created.id}`, {
+      ...body,
+      expectedVersion: 1,
+    }).expect(409);
+    expect(
+      json<MemberGroupListDto>(await get().expect(200)).items[0],
+    ).toMatchObject({ reportingLines: [], version: 2 });
   });
 
   it('allows an empty group and rejects unauthorized or cross-tenant access', async () => {
@@ -161,7 +284,7 @@ describe('member groups (HTTP + PostgreSQL)', () => {
   });
 
   it('promoting a leader to company admin removes their group role and invalidates stale edits', async () => {
-    const created = await create();
+    const created = await create({ ...input(), reportingLines: [report()] });
     await request(h.app.getHttpServer())
       .patch(
         `/api/v1/workspaces/${f.tenantA.code}/members/${f.employee.memberId}/role`,
@@ -173,6 +296,7 @@ describe('member groups (HTTP + PostgreSQL)', () => {
     const group = json<MemberGroupListDto>(await get().expect(200)).items[0];
     expect(group).toEqual({
       ...created,
+      reportingLines: [],
       leaderMemberId: null,
       memberIds: [f.otherEmployee.memberId],
       version: 2,
@@ -327,7 +451,15 @@ describe('member groups (HTTP + PostgreSQL)', () => {
   });
 
   it('moving an employee invalidates the source group version without changing any records', async () => {
-    const source = await create();
+    const source = await create({
+      ...input(),
+      reportingLines: [
+        {
+          memberId: f.employee.memberId,
+          supervisorMemberId: f.otherEmployee.memberId,
+        },
+      ],
+    });
     const ownersBefore = await h.adminDatabase.record.findMany({
       where: { tenantId: f.tenantA.id },
       select: { id: true, ownerMemberId: true },
@@ -342,7 +474,9 @@ describe('member groups (HTTP + PostgreSQL)', () => {
     expect(groups.find((group) => group.id === source.id)).toMatchObject({
       version: 2,
       memberIds: [f.employee.memberId],
+      reportingLines: [],
     });
+    expect(target.reportingLines).toEqual([]);
     expect(target.memberIds).toEqual([f.otherEmployee.memberId]);
     await write('patch', `/${source.id}`, {
       ...input(),
@@ -442,7 +576,7 @@ describe('member groups (HTTP + PostgreSQL)', () => {
   });
 
   it('disbanding preserves accounts, record owners and permission overrides, and audits the change', async () => {
-    const created = await create();
+    const created = await create({ ...input(), reportingLines: [report()] });
     await h.adminDatabase.objectPermission.create({
       data: {
         tenantId: f.tenantA.id,
@@ -516,6 +650,15 @@ describe('member groups (HTTP + PostgreSQL)', () => {
           tenantId: f.tenantA.id,
           name: '跨公司组长',
           leaderMemberId: f.tenantBAdmin.memberId,
+        },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      h.adminDatabase.tenantMember.update({
+        where: { id: f.employee.memberId },
+        data: {
+          supervisorMemberId: f.tenantBAdmin.memberId,
+          supervisorSince: new Date(),
         },
       }),
     ).rejects.toThrow();

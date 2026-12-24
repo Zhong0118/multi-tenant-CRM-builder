@@ -5,6 +5,8 @@ import { ArrowLeftOutlined } from "@ant-design/icons";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { PhoneDock } from "@/features/telephony/call-dialog";
+import { PhoneWorkspace, PhoneShortcut } from "@/features/telephony/phone-workspace";
 import { NotificationBell } from "@/features/notifications/notification-bell";
 import { NavIcon } from "@/components/navigation/nav-icon";
 import { ObjectIcon } from "@/components/navigation/object-icon";
@@ -15,7 +17,7 @@ import {
 } from "@/components/navigation/workspace-navigation";
 import type { RuntimeObjectNavigation } from "@/features/objects/object-types";
 
-import { AppShell, type ShellNavGroup, type ShellUser } from "./app-shell";
+import { AppShell, type ShellNavGroup, type ShellNavItem, type ShellUser } from "./app-shell";
 
 export interface WorkspaceShellProps {
   children: ReactNode;
@@ -56,17 +58,27 @@ export function WorkspaceShell({
   }));
   const inSettings = role === "TENANT_ADMIN" && isWorkspaceSettingsPath(tenantCode, pathname);
 
+  const daily: ShellNavItem[] = systemItems(navigation.work);
+  const callLog = daily.findIndex(item => item.href === root + "/calls");
+  if (telephony && callLog >= 0) {
+    daily.splice(callLog, 0, {
+      key: "manual-call",
+      label: "手动拨号",
+      render: nav => <PhoneShortcut tenantCode={tenantCode} nav={nav} />,
+    });
+  }
+
   const workGroups: ShellNavGroup[] = [
     {
       ariaLabel: "工作",
       items: [
-        systemItems(navigation.work)[0],
+        daily[0],
         {
           key: "messages",
           label: "消息",
           render: (state) => <NotificationBell tenantCode={tenantCode} nav={state} />,
         },
-        ...systemItems(navigation.work).slice(1),
+        ...daily.slice(1),
       ],
     },
     {
@@ -108,7 +120,7 @@ export function WorkspaceShell({
     })),
   ];
 
-  return (
+  const shell = (
     <AppShell
       brand={tenantName}
       brandHref={root}
@@ -119,6 +131,8 @@ export function WorkspaceShell({
       showWorkspaceSwitch
     >
       {children}
+      {calls && <PhoneDock tenantCode={tenantCode}/>}
     </AppShell>
   );
+  return calls ? <PhoneWorkspace key={tenantCode}>{shell}</PhoneWorkspace> : shell;
 }

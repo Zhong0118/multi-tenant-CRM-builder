@@ -1,7 +1,11 @@
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
-import { YunshengProvider } from '../src/modules/integrations/telephony/telephony-provider';
+import { TelephonySeats } from '../src/modules/integrations/telephony/telephony-seats';
+import {
+  YunshengProvider,
+  YunshengError,
+} from '../src/modules/integrations/telephony/telephony-provider';
 import {
   createCriticalHarness,
   provisionCriticalFixture,
@@ -308,6 +312,72 @@ describe('tenant telephony', () => {
       }
     },
   );
+  it('locks the current personal follow-up on queue dial and preserves it until explicit completion', async () => {
+    await setup();
+    const task = await h.adminDatabase.recordFollowUp.create({
+      data: {
+        tenantId: f.tenantA.id,
+        recordId: f.ownedRecord.id,
+        assigneeMemberId: f.employee.memberId,
+        title: '安排回访',
+        dueAt: new Date(),
+      },
+    });
+    const target = { followUpId: task.id, followUpVersion: task.version };
+    expect((await dial({ followUpId: task.id })).status).toBe(400);
+    expect((await dial({ followUpVersion: task.version })).status).toBe(400);
+    expect(
+      (await dial({ ...target, followUpVersion: task.version + 1 })).status,
+    ).toBe(409);
+    const requestId = randomUUID();
+    expect((await dial({ ...target, requestId })).status).toBe(201);
+    const current = await h.adminDatabase.recordFollowUp.findUniqueOrThrow({
+      where: { id: task.id },
+    });
+    expect(current).toMatchObject({ status: 'OPEN', version: task.version });
+    await h.adminDatabase.recordFollowUp.update({
+      where: { id: task.id },
+      data: {
+        assigneeMemberId: f.otherEmployee.memberId,
+        version: { increment: 1 },
+      },
+    });
+    expect(
+      (await dial({ ...target, followUpVersion: task.version + 1 })).status,
+    ).toBe(409);
+    // A network retry still returns the first confirmed dial without placing a second call.
+    expect((await dial({ ...target, requestId })).status).toBe(201);
+    await h.adminDatabase.recordFollowUp.update({
+      where: { id: task.id },
+      data: {
+        assigneeMemberId: f.employee.memberId,
+        version: { increment: 1 },
+      },
+    });
+    await h.adminDatabase.objectPermission.create({
+      data: {
+        tenantId: f.tenantA.id,
+        objectId: f.object.id,
+        subjectType: 'MEMBER',
+        subjectMemberId: f.employee.memberId,
+        canRead: true,
+        canCreate: false,
+        canUpdate: false,
+        canDelete: false,
+        readScope: 'OWN',
+        updateScope: 'NONE',
+      },
+    });
+    expect(
+      (await dial({ ...target, followUpVersion: task.version + 2 })).status,
+    ).toBe(403);
+    expect(
+      await h.adminDatabase.telephonyCall.count({
+        where: { tenantId: f.tenantA.id },
+      }),
+    ).toBe(1);
+  });
+
   it('checks confirmation on the initial POST and normalizes equivalent phone prefixes', async () => {
     await setup();
     const stale = await dial({
@@ -490,6 +560,503 @@ describe('tenant telephony', () => {
         preRecordUrl: '',
         ...overrides,
       });
+  const post = (path: string, body: object) =>
+    request(h.app.getHttpServer())
+      .post(base() + path)
+      .set('Cookie', f.employee.cookie)
+      .set('Origin', origin)
+      .send(body);
+  it('separates simulated and real outcomes, scopes team reports, and only offers the latest missed number', async () => {
+    await setup();
+    const row = (hour: number, calleePhone: string, status: string) => ({
+      id: randomUUID(),
+      tenantId: f.tenantA.id,
+      actorMemberId: f.employee.memberId,
+      manual: true,
+      mode: 'YUNSHENG',
+      requestId: randomUUID(),
+      status,
+      callerPhone: '13911113002',
+      seatId: '13911113002',
+      calleePhone,
+      createdAt: new Date(Date.UTC(2026, 11, 23, hour)),
+    });
+    const latest = row(3, '13800000001', 'NOT_CONNECTED');
+    await h.adminDatabase.telephonyCall.createMany({
+      data: [
+        row(1, '13800000001', 'NOT_CONNECTED'),
+        latest,
+        row(2, '13800000002', 'NOT_CONNECTED'),
+        { ...row(4, '13800000002', 'CONNECTED'), durationSeconds: 63 },
+        row(5, '13800000003', 'ACCEPTED'),
+        {
+          ...row(6, '13800000001', 'CONNECTED'),
+          mode: 'MOCK',
+          durationSeconds: 30,
+        },
+        {
+          ...row(7, '13800000001', 'NOT_CONNECTED'),
+          actorMemberId: f.otherEmployee.memberId,
+        },
+        {
+          ...row(8, '13800000001', 'NOT_CONNECTED'),
+          tenantId: f.tenantB.id,
+          actorMemberId: f.tenantBAdmin.memberId,
+        },
+      ],
+    });
+    const personal = await get(
+      base() + '/summary?memberId=' + f.otherEmployee.memberId,
+      f.employee.cookie,
+    );
+    expect(personal.body).toMatchObject({
+      mode: 'YUNSHENG',
+      totals: {
+        total: 5,
+        connected: 1,
+        missed: 3,
+        accepted: 1,
+        connectedSeconds: 63,
+      },
+      members: [],
+    });
+    const team = await get(base() + '/summary?mode=YUNSHENG');
+    expect(team.body).toMatchObject({
+      totals: { total: 6, missed: 4 },
+      members: [
+        { memberId: f.employee.memberId, total: 5 },
+        { memberId: f.otherEmployee.memberId, total: 1 },
+      ],
+    });
+    expect((await get(base() + '/summary?mode=MOCK')).body).toMatchObject({
+      totals: { total: 1, connected: 1, connectedSeconds: 30 },
+    });
+    const path = base() + '/calls?mode=YUNSHENG&status=LAST_MISSED';
+    const mine = await get(
+      path + '&dateTo=2026-12-23T03:30:00Z',
+      f.employee.cookie,
+    );
+    expect(mine.body).toMatchObject({ total: 1, items: [{ id: latest.id }] });
+    expect((await get(path + '&limit=1&page=2')).body).toMatchObject({
+      total: 2,
+      items: [{ id: latest.id }],
+    });
+    expect(
+      (await get(path + '&dateFrom=2026-12-23T08:30:00Z')).body,
+    ).toMatchObject({ total: 0, items: [] });
+    expect(
+      (await get(base() + '/summary?dateFrom=2026-12-25&dateTo=2026-12-22'))
+        .status,
+    ).toBe(400);
+  });
+
+  it('limits supervisory reporting to active direct assignments and never exposes phone or CRM details', async () => {
+    await setup();
+    const tenantId = f.tenantA.id;
+    const supervisor = f.employee.memberId;
+    const report = f.otherEmployee.memberId;
+    const team = (suffix = '') =>
+      get(base() + '/team?mode=MOCK' + suffix, f.employee.cookie);
+    const group = await h.adminDatabase.memberGroup.create({
+      data: { tenantId, name: '回访小组', leaderMemberId: supervisor },
+    });
+    await h.adminDatabase.tenantMember.updateMany({
+      where: { tenantId, id: { in: [supervisor, report] } },
+      data: { groupId: group.id },
+    });
+    expect((await team()).status).toBe(403); // Being a leader grants no phone access.
+    const since = new Date('2026-12-10T00:00:00Z');
+    await h.adminDatabase.tenantMember.update({
+      where: { id: report },
+      data: { supervisorMemberId: supervisor, supervisorSince: since },
+    });
+    const indirect = await h.adminDatabase.tenantMember.create({
+      data: {
+        tenantId,
+        userId: f.tenantBAdmin.userId,
+        role: 'EMPLOYEE',
+        groupId: group.id,
+        supervisorMemberId: report,
+        supervisorSince: since,
+      },
+    });
+    const row = (date: string, actorMemberId = report) => ({
+      tenantId,
+      actorMemberId,
+      manual: true,
+      mode: 'MOCK',
+      status: 'CONNECTED',
+      requestId: randomUUID(),
+      createdAt: new Date(date),
+      durationSeconds: 15,
+      calleePhone: '13800000001',
+      callerPhone: '13911113002',
+      seatId: '13911113002',
+      note: '私密纪要',
+      recordingUrl: 'https://example.com/private.mp3',
+    });
+    await h.adminDatabase.telephonyCall.createMany({
+      data: [
+        row('2026-12-09'),
+        row('2026-12-11', indirect.id),
+        row('2026-12-11', supervisor),
+        row('2026-12-11'),
+        {
+          ...row('2026-12-12'),
+          status: 'NOT_CONNECTED',
+          durationSeconds: null,
+        },
+        { ...row('2026-12-13'), mode: 'YUNSHENG' },
+      ],
+    });
+    expect(
+      (await get(base() + '/runtime', f.employee.cookie)).body,
+    ).toMatchObject({ hasDirectReports: true });
+    const scoped = await team('&status=CONNECTED');
+    expect(scoped.status).toBe(200);
+    expect(scoped.body).toMatchObject({
+      totals: { total: 2, connectedSeconds: 15, missed: 1 },
+      members: [{ memberId: report, since: since.toISOString(), total: 2 }],
+      total: 1,
+    });
+    expect(json(scoped).items).toEqual([
+      {
+        memberId: report,
+        createdAt: new Date('2026-12-11').toISOString(),
+        status: 'CONNECTED',
+        durationSeconds: 15,
+      },
+    ]);
+    expect((await team('&dateFrom=2026-12-12')).body).toMatchObject({
+      totals: { total: 1, missed: 1 },
+    });
+    expect((await team('&memberId=' + indirect.id)).status).toBe(403);
+    expect((await team('&memberId=' + f.tenantBAdmin.memberId)).status).toBe(
+      403,
+    );
+    expect(
+      (await get(base() + '/calls?memberId=' + report, f.employee.cookie)).body,
+    ).toMatchObject({ total: 1, items: [{ actorMemberId: supervisor }] });
+    await h.adminDatabase.tenantMember.update({
+      where: { id: report },
+      data: { supervisorMemberId: null, supervisorSince: null },
+    });
+    expect((await team()).status).toBe(403);
+    expect(
+      (await get(base() + '/runtime', f.employee.cookie)).body,
+    ).toMatchObject({ hasDirectReports: false });
+  });
+
+  const authorizeChange = (version = 1, allowPhoneChange = true) =>
+    patch(base() + '/members/' + f.employee.memberId, {
+      version,
+      enabled: true,
+      allowPhoneChange,
+      allowManual: true,
+      phone: '13911113002',
+    });
+  const changeTarget = { mode: 'MOCK', version: 2, phone: '13812340111' };
+  const requestSeatCode = () => post('/my-seat/verification', changeTarget);
+  const confirmSeat = (code = '123456', input: object = changeTarget) =>
+    patch(base() + '/my-seat/phone', { ...input, code }, f.employee.cookie);
+
+  it('changes only the authorized seat, never the login number, and rejects stale dial confirmations', async () => {
+    await setup();
+    const account = () =>
+      h.adminDatabase.user.findUniqueOrThrow({
+        where: { id: f.employee.userId },
+        select: { phone: true, phoneVerifiedAt: true },
+      });
+    const original = await account();
+    expect(
+      (await post('/my-seat/verification', { ...changeTarget, version: 1 }))
+        .status,
+    ).toBe(403);
+    expect((await authorizeChange()).body).toMatchObject({
+      allowPhoneChange: true,
+    });
+    expect((await confirmSeat()).status).toBe(400);
+    expect((await requestSeatCode()).status).toBe(202);
+    expect((await requestSeatCode()).status).toBe(429);
+    expect(
+      (await confirmSeat('123456', { ...changeTarget, phone: '13812340112' }))
+        .status,
+    ).toBe(400);
+    expect((await confirmSeat('000001')).status).toBe(400);
+    expect((await confirmSeat()).body).toMatchObject({
+      version: 3,
+      enabled: true,
+      allowManual: true,
+      phone: changeTarget.phone,
+      seatStatus: 'READY',
+    });
+    expect((await confirmSeat()).status).toBe(409);
+    expect(
+      (await get(base() + '/runtime', f.employee.cookie)).body,
+    ).toMatchObject({
+      callerPhone: changeTarget.phone,
+      seat: { version: 3, status: 'READY' },
+    });
+    expect(await account()).toEqual(original);
+    expect((await dial()).status).toBe(409);
+    expect(
+      (
+        await dial({
+          confirmation: {
+            mode: 'MOCK',
+            callerPhone: changeTarget.phone,
+            calleePhone: '13812345678',
+          },
+        })
+      ).status,
+    ).toBe(201);
+  });
+
+  it('rejects a previously issued code after the administrator revokes and restores the permission', async () => {
+    await setup();
+    expect((await authorizeChange()).status).toBe(200);
+    expect((await requestSeatCode()).status).toBe(202);
+    expect((await authorizeChange(2, false)).status).toBe(200);
+    expect(
+      (await confirmSeat('123456', { ...changeTarget, version: 3 })).status,
+    ).toBe(403);
+    expect((await authorizeChange(3, true)).status).toBe(200);
+    expect(
+      (await confirmSeat('123456', { ...changeTarget, version: 4 })).status,
+    ).toBe(400);
+  });
+
+  it('keeps the current seat after a supplier refusal, and a consumed code cannot re-provision it', async () => {
+    await setup();
+    expect((await authorizeChange()).status).toBe(200);
+    expect((await requestSeatCode()).status).toBe(202);
+    const ensure = jest
+      .spyOn(h.app.get(TelephonySeats), 'ensure')
+      .mockRejectedValueOnce(new YunshengError('号码未开通'));
+    try {
+      expect((await confirmSeat()).body).toMatchObject({
+        fieldErrors: { seat: ['TELEPHONY_SEAT_FAILED'] },
+      });
+      expect((await confirmSeat()).status).toBe(400);
+      expect(ensure).toHaveBeenCalledTimes(1);
+      expect(
+        (await get(base() + '/runtime', f.employee.cookie)).body,
+      ).toMatchObject({
+        callerPhone: '13911113002',
+        available: true,
+        seat: { status: 'READY', version: 2 },
+      });
+    } finally {
+      ensure.mockRestore();
+    }
+  });
+
+  it('keeps an admin revocation that arrives while a verified replacement is provisioning', async () => {
+    await setup();
+    expect((await authorizeChange()).status).toBe(200);
+    expect((await requestSeatCode()).status).toBe(202);
+    const ensure = jest
+      .spyOn(h.app.get(TelephonySeats), 'ensure')
+      .mockImplementationOnce(async () => {
+        expect((await authorizeChange(2, false)).status).toBe(200);
+        return { seatId: 'MOCK-' + changeTarget.phone, callbackNumber: null };
+      });
+    try {
+      expect((await confirmSeat()).status).toBe(409);
+      expect(
+        (await get(base() + '/runtime', f.employee.cookie)).body,
+      ).toMatchObject({
+        callerPhone: '13911113002',
+        seat: { version: 3, allowPhoneChange: false },
+      });
+    } finally {
+      ensure.mockRestore();
+    }
+  });
+
+  it('cannot use development verification codes to bind a live line', async () => {
+    await setup('YUNSHENG');
+    expect((await authorizeChange()).status).toBe(200);
+    expect(
+      (
+        await post('/my-seat/verification', {
+          ...changeTarget,
+          mode: 'YUNSHENG',
+        })
+      ).status,
+    ).toBe(503);
+  });
+
+  it('allows manual calls without configured fields and revokes access when the seat is turned off', async () => {
+    await setup();
+    const seat = base() + '/members/' + f.employee.memberId;
+    const phone = '13911113002';
+    const dialInput = {
+      requestId: randomUUID(),
+      confirmation: {
+        mode: 'MOCK',
+        callerPhone: phone,
+        calleePhone: '13812345678',
+      },
+    };
+    expect(
+      (await patch(base() + '/settings', { version: 1, phoneFields: [] }))
+        .status,
+    ).toBe(200);
+    expect(
+      (
+        await patch(seat, {
+          version: 1,
+          enabled: true,
+          allowManual: true,
+          phone,
+        })
+      ).status,
+    ).toBe(200);
+    expect((await dial()).status).toBe(403);
+    const manual = await post('/calls/manual', dialInput);
+    expect(manual.body).toMatchObject({
+      status: 'CONNECTED',
+      manual: true,
+      unlinked: true,
+    });
+    expect(
+      (
+        await post('/calls/manual', {
+          ...dialInput,
+          confirmation: {
+            ...dialInput.confirmation,
+            calleePhone: '13911112222',
+          },
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (await patch(seat, { version: 2, enabled: false, phone })).body,
+    ).toMatchObject({ allowManual: false });
+    expect(
+      (await patch(seat, { version: 3, enabled: true, phone })).body,
+    ).toMatchObject({ allowManual: false });
+    expect(
+      (await post('/calls/manual', { ...dialInput, requestId: randomUUID() }))
+        .status,
+    ).toBe(403);
+    expect(
+      (await get(base() + '/calls/' + json(manual).id, f.employee.cookie)).body,
+    ).toMatchObject({ unlinked: true });
+  });
+  it.each([true, false])(
+    'links manual calls once (callback first: %s) without counting notes as calls',
+    async (callbackFirst) => {
+      await setup('YUNSHENG');
+      const confirmation = {
+        mode: 'YUNSHENG',
+        callerPhone: '13911113002',
+        calleePhone: '13812345678',
+      };
+      const body = { requestId: randomUUID(), confirmation };
+      const target = {
+        objectCode: 'leads',
+        recordId: f.ownedRecord.id,
+        fieldKey: 'reviewCode',
+      };
+      expect((await post('/calls/manual', body)).status).toBe(403);
+      expect(
+        (await post('/matches', { phone: confirmation.calleePhone })).status,
+      ).toBe(403);
+      const config = h.app.get(ConfigService);
+      config.set('TELEPHONY_LIVE_ENABLED', 'true');
+      const spy = jest
+        .spyOn(h.app.get(YunshengProvider), 'dial')
+        .mockImplementation((_account, call) =>
+          Promise.resolve({
+            status: 'ACCEPTED',
+            providerBindId: call.callId,
+            failureReason: null,
+          }),
+        );
+      try {
+        const grant = await patch(base() + '/members/' + f.employee.memberId, {
+          version: 1,
+          enabled: true,
+          allowManual: true,
+          phone: confirmation.callerPhone,
+        });
+        expect(grant.body).toMatchObject({ allowManual: true });
+        expect(
+          (await post('/matches', { phone: '+86' + confirmation.calleePhone }))
+            .body,
+        ).toMatchObject({ items: [target] });
+        expect(
+          (await post('/matches', { phone: '13912345678' })).body,
+        ).toMatchObject({ items: [] });
+        const created = await post('/calls/manual', body);
+        expect(created.body).toMatchObject({
+          unlinked: true,
+          manual: true,
+          recordId: null,
+          calleePhone: confirmation.calleePhone,
+        });
+        const id = json(created).id;
+        const path = '/calls/' + id;
+        expect((await dial()).status).toBe(409);
+        expect(
+          (await post('/calls/manual', { ...body, requestId: randomUUID() }))
+            .status,
+        ).toBe(409);
+        const note = { previousNote: '', note: '下周发报价' };
+        expect((await patch(base() + path + '/note', note)).status).toBe(403);
+        expect(
+          (await patch(base() + path + '/note', note, f.employee.cookie)).body,
+        ).toMatchObject({ note: note.note });
+        expect(
+          (
+            await patch(
+              base() + path + '/note',
+              { ...note, note: '覆盖' },
+              f.employee.cookie,
+            )
+          ).status,
+        ).toBe(409);
+        expect(
+          (await post(path + '/link', { ...target, fieldKey: 'secret' }))
+            .status,
+        ).toBe(403);
+        await h.adminDatabase.record.update({
+          where: { id: target.recordId },
+          data: { data: { name: '客户', reviewCode: '13812345679' } },
+        });
+        expect((await post(path + '/link', target)).status).toBe(409);
+        await h.adminDatabase.record.update({
+          where: { id: target.recordId },
+          data: { data: { name: '客户', reviewCode: '13812345678' } },
+        });
+        if (callbackFirst) expect((await callback(id)).status).toBe(200);
+        expect((await post(path + '/link', target)).body).toMatchObject({
+          ...target,
+          unlinked: false,
+          note: note.note,
+        });
+        expect((await callback(id)).status).toBe(200);
+        expect((await post(path + '/link', target)).status).toBe(200);
+        expect(json(await post('/calls/manual', body)).id).toBe(id);
+        expect(spy).toHaveBeenCalledTimes(1);
+        const saved = await h.adminDatabase.telephonyCall.findUniqueOrThrow({
+          where: { id },
+        });
+        expect(saved.billedMinutes).toBe(1);
+        expect(saved.activityId).toBeTruthy();
+        expect(
+          await h.adminDatabase.recordActivity.count({
+            where: { recordId: target.recordId, activityType: 'CALL' },
+          }),
+        ).toBe(1);
+      } finally {
+        spy.mockRestore();
+        config.set('TELEPHONY_LIVE_ENABLED', 'false');
+      }
+    },
+  );
   it('merges replayed 话单 once, adds a later recording and leaves FOLLOWING unchanged', async () => {
     await setup();
     await h.adminDatabase.objectDefinition.update({

@@ -50,6 +50,7 @@ export function RecordCallsPanel({
                 ]
                   .filter(Boolean)
                   .join(" · ")}
+                {call.note && <span className={styles.note}>{call.note}</span>}
               </span>
               <RecordingLink call={call} />
               <time className={styles.callTime} dateTime={call.createdAt}>

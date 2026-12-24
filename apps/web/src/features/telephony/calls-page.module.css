@@ -92,3 +92,187 @@
     width: 100%;
   }
 }
+
+.journal {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.actions {
+  display: inline-flex;
+  align-items: center;
+}
+
+.insights {
+  margin: 4px 0 16px;
+  border-block: 1px solid var(--border-default);
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(180px, 1.4fr) minmax(
+      0,
+      1fr
+    );
+}
+
+.metrics > div,
+.metrics > button {
+  min-width: 0;
+  padding: 12px;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+}
+
+.metrics > button,
+.team button,
+.insightNote button {
+  cursor: pointer;
+}
+
+.metrics > button:hover,
+.metrics > button[aria-pressed="true"] {
+  background: var(--bg-surface-subtle);
+}
+
+.metrics strong {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-primary);
+  font-size: 21px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.metrics [aria-pressed="true"] strong,
+.insightNote button[aria-pressed="true"] {
+  color: var(--color-primary);
+}
+
+.insightNote,
+.recallNote {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: center;
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.insightNote {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.insightNote button,
+.team button {
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 0;
+}
+
+.insightNote button:hover,
+.team button:hover {
+  text-decoration: underline;
+}
+
+.team {
+  border-top: 1px solid var(--border-hairline);
+  font-size: 13px;
+}
+
+.team summary {
+  padding: 9px 12px;
+  cursor: pointer;
+}
+
+.teamHeading {
+  margin: 12px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.team .comparison {
+  max-height: 300px;
+}
+
+.comparison {
+  overflow: auto;
+}
+
+.comparison table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.comparison th,
+.comparison td {
+  padding: 7px 12px;
+  text-align: right;
+  font-weight: 400;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.comparison thead th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+}
+
+.comparison th:first-child {
+  text-align: left;
+}
+
+.team button {
+  color: var(--color-primary);
+}
+
+.rate {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 140px;
+}
+
+.rate meter {
+  width: 72px;
+  height: 10px;
+  accent-color: var(--color-primary);
+}
+
+@media (max-width: 900px) {
+  .metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .metrics strong {
+    font-size: 17px;
+  }
+}
+
+@media (max-width: 520px) {
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .metrics > div,
+  .metrics > button {
+    padding: 8px;
+  }
+  .metrics strong {
+    font-size: 16px;
+  }
+}

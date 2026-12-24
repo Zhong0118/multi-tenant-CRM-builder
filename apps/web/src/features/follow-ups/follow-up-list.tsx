@@ -6,7 +6,7 @@ import { FollowUpPanel } from "./follow-up-panel";
 import { PendingContacts } from "./pending-contacts";
 import type { FollowUpStatus } from "./follow-up-api";
 
-export function FollowUpList({ tenantCode }: { tenantCode: string }) {
+export function FollowUpList({ tenantCode, memberId }: { tenantCode: string; memberId?: string }) {
   const router = useRouter();
   const params = useSearchParams();
   const rawStatus = params.get("status");
@@ -16,7 +16,7 @@ export function FollowUpList({ tenantCode }: { tenantCode: string }) {
   const page = /^[1-9]\d*$/.test(rawPage) && Number.isSafeInteger(Number(rawPage)) ? Number(rawPage) : 1;
   const path = `/workspace/${encodeURIComponent(tenantCode)}/follow-ups`;
   const search = params.toString();
-  return <Page><SourceReturnFocus tenantCode={tenantCode} heading="h1"><FollowUpPanel tenantCode={tenantCode} listState={{ status, page }}
+  return <Page><SourceReturnFocus tenantCode={tenantCode} heading="h1"><FollowUpPanel tenantCode={tenantCode} memberId={memberId} listState={{ status, page }}
     returnTo={`${path}${search ? `?${search}` : ""}`}
     onListStateChange={(next) => router.replace(`${path}?${new URLSearchParams({ status: next.status, page: String(next.page) })}`, { scroll: false })} beforeList={<PendingContacts tenantCode={tenantCode} />} /></SourceReturnFocus></Page>;
 }

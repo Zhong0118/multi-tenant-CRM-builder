@@ -11,11 +11,13 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   SetMetadata,
   UseGuards,
 } from '@nestjs/common';
 import {
   ApiBody,
+  ApiAcceptedResponse,
   ApiCookieAuth,
   ApiHeader,
   ApiCreatedResponse,
@@ -24,6 +26,8 @@ import {
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
+import type { Request } from 'express';
+import { AcceptedResponseDto } from '../../auth/dto';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { ApiException } from '../../../common/errors/api.exception';
@@ -34,10 +38,21 @@ import { WorkspaceGuard } from '../../../common/tenancy/workspace.guard';
 import { SessionAuthGuard } from '../../auth/session-auth.guard';
 import {
   CreateTelephonyCallDto,
+  SeatPhoneCodeDto,
+  ChangeSeatPhoneDto,
+  ManualTelephonyCallDto,
+  TelephonyNumberDto,
+  TelephonyMatchesDto,
+  LinkTelephonyCallDto,
+  TelephonyNoteDto,
   TelephonyBindingResponseDto,
   TelephonyBindingsResponseDto,
   TelephonyCallPageResponseDto,
   TelephonyCallQueryDto,
+  TelephonyReportQueryDto,
+  TeamCallQueryDto,
+  TeamCallReportDto,
+  TelephonySummaryDto,
   TelephonyCallResponseDto,
   TelephonyHookDto,
   TelephonyHookResponseDto,
@@ -84,6 +99,30 @@ export class TelephonyController {
   ) {
     return this.telephony.updateMember(context, memberId, input);
   }
+  @Post('my-seat/verification')
+  @HttpCode(202)
+  @ApiAcceptedResponse({ type: AcceptedResponseDto })
+  requestSeatCode(
+    @CurrentTenant() context: TenantContext,
+    @Body() input: SeatPhoneCodeDto,
+    @Req() request: Request,
+  ) {
+    return this.telephony.requestSeatCode(
+      context,
+      input,
+      request.ip || request.socket.remoteAddress || '127.0.0.1',
+    );
+  }
+
+  @Patch('my-seat/phone')
+  @ApiOkResponse({ type: TelephonyBindingResponseDto })
+  changeSeatPhone(
+    @CurrentTenant() context: TenantContext,
+    @Body() input: ChangeSeatPhoneDto,
+  ) {
+    return this.telephony.changeSeatPhone(context, input);
+  }
+
   @Get('runtime')
   @ApiOkResponse({ type: TelephonyRuntimeResponseDto })
   runtime(
@@ -99,6 +138,60 @@ export class TelephonyController {
     @Body() input: CreateTelephonyCallDto,
   ) {
     return this.telephony.createCall(context, input);
+  }
+  @Post('calls/manual')
+  @ApiCreatedResponse({ type: TelephonyCallResponseDto })
+  manualCall(
+    @CurrentTenant() context: TenantContext,
+    @Body() input: ManualTelephonyCallDto,
+  ) {
+    return this.telephony.createCall(context, input);
+  }
+  @Post('matches')
+  @HttpCode(200)
+  @ApiOkResponse({ type: TelephonyMatchesDto })
+  matches(
+    @CurrentTenant() context: TenantContext,
+    @Body() input: TelephonyNumberDto,
+  ) {
+    return this.telephony.matches(context, input.phone);
+  }
+  @Post('calls/:callId/link')
+  @HttpCode(200)
+  @ApiParam({ name: 'callId', format: 'uuid' })
+  @ApiOkResponse({ type: TelephonyCallResponseDto })
+  linkCall(
+    @CurrentTenant() context: TenantContext,
+    @Param('callId', ParseUUIDPipe) callId: string,
+    @Body() input: LinkTelephonyCallDto,
+  ) {
+    return this.telephony.linkCall(context, callId, input);
+  }
+  @Patch('calls/:callId/note')
+  @ApiParam({ name: 'callId', format: 'uuid' })
+  @ApiOkResponse({ type: TelephonyCallResponseDto })
+  updateNote(
+    @CurrentTenant() context: TenantContext,
+    @Param('callId', ParseUUIDPipe) callId: string,
+    @Body() input: TelephonyNoteDto,
+  ) {
+    return this.telephony.updateNote(context, callId, input);
+  }
+  @Get('summary')
+  @ApiOkResponse({ type: TelephonySummaryDto })
+  summary(
+    @CurrentTenant() context: TenantContext,
+    @Query() query: TelephonyReportQueryDto,
+  ) {
+    return this.telephony.summary(context, query);
+  }
+  @Get('team')
+  @ApiOkResponse({ type: TeamCallReportDto })
+  team(
+    @CurrentTenant() context: TenantContext,
+    @Query() query: TeamCallQueryDto,
+  ) {
+    return this.telephony.team(context, query);
   }
   @Get('calls')
   @ApiOkResponse({ type: TelephonyCallPageResponseDto })

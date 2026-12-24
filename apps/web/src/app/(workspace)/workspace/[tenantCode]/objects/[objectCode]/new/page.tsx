@@ -6,10 +6,11 @@ import { loadRuntimeObject } from "@/lib/auth/load-runtime-object";
 import { requireWorkspace } from "@/lib/auth/require-workspace";
 
 export interface NewRecordPageProps {
+  searchParams?: Promise<{ fromCall?: string }>;
   params: Promise<{ tenantCode: string; objectCode: string }>;
 }
 
-export default async function NewRecordPage({ params }: NewRecordPageProps) {
+export default async function NewRecordPage({ params, searchParams }: NewRecordPageProps) {
   const { tenantCode, objectCode } = await params;
   const workspace = await requireWorkspace(tenantCode);
   return renderRuntimeObjectPage(tenantCode, async () => {
@@ -24,6 +25,7 @@ export default async function NewRecordPage({ params }: NewRecordPageProps) {
 
     return (
       <NewRecordPanel
+        fromCall={(await searchParams)?.fromCall}
         tenantCode={tenantCode}
         schema={schema}
         members={members}

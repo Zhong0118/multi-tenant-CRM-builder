@@ -10,6 +10,7 @@ import {
   DashboardOutlined,
   FileSearchOutlined,
   FolderOpenOutlined,
+  HistoryOutlined,
   HomeOutlined,
   LineChartOutlined,
   PhoneOutlined,
@@ -42,6 +43,7 @@ const ICONS: Record<string, ReactNode> = {
   audit: <AuditOutlined />,
   object: <TableOutlined />,
   relation: <BranchesOutlined />,
+  history: <HistoryOutlined />,
   phone: <PhoneOutlined />,
 };
 

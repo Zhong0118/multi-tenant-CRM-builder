@@ -9,11 +9,15 @@ import type {
   CreateMemberGroupDto,
   MemberGroupDto,
   MemberGroupListDto,
+  ReportingLineDto,
   UpdateMemberGroupDto,
 } from './dto/member-groups.dto';
 
 const include = {
-  members: { select: { id: true }, orderBy: { id: 'asc' } },
+  members: {
+    select: { id: true, supervisorMemberId: true },
+    orderBy: { id: 'asc' },
+  },
 } as const;
 type Group = Prisma.MemberGroupGetPayload<{ include: typeof include }>;
 type Meta = { requestId: string; ip?: string };
@@ -143,6 +147,7 @@ export class MemberGroupsService {
           message: '所选员工是其他小组的组长，请先为原小组更换组长。',
         });
 
+      const members = buildRoster(selected, before, input.reportingLines);
       const sourceGroupIds = [
         ...new Set(
           selected.flatMap((member) =>
@@ -152,11 +157,21 @@ export class MemberGroupsService {
       ];
       // All roster changes share the tenant lock. Invalidate source-group forms
       // when a move changes their membership so stale forms cannot move it back.
-      if (sourceGroupIds.length)
+      if (sourceGroupIds.length) {
         await tx.memberGroup.updateMany({
           where: { tenantId: context.tenantId, id: { in: sourceGroupIds } },
           data: { version: { increment: 1 } },
         });
+        // Moving a supervisor revokes their old reports even if they remain in the old group.
+        await tx.tenantMember.updateMany({
+          where: {
+            tenantId: context.tenantId,
+            groupId: { in: sourceGroupIds },
+            supervisorMemberId: { in: input.memberIds },
+          },
+          data: { supervisorMemberId: null, supervisorSince: null },
+        });
+      }
       const group = before
         ? await tx.memberGroup.update({
             where: { id: before.id, tenantId: context.tenantId },
@@ -179,19 +194,28 @@ export class MemberGroupsService {
           groupId: group.id,
           id: { notIn: input.memberIds },
         },
-        data: { groupId: null },
+        data: {
+          groupId: null,
+          supervisorMemberId: null,
+          supervisorSince: null,
+        },
       });
-      if (input.memberIds.length)
-        await tx.tenantMember.updateMany({
-          where: { tenantId: context.tenantId, id: { in: input.memberIds } },
-          data: { groupId: group.id },
-        });
-      const after = present({
-        ...group,
-        members: [...input.memberIds]
-          .sort()
-          .map((memberId) => ({ id: memberId })),
-      });
+      // Apply up to 1,000 assignments together. Do not backdate a new grant
+      // to transaction start: the roster lock may have waited for a prior edit.
+      if (members.length)
+        await tx.$executeRaw`
+          UPDATE tenant_members AS m SET
+            group_id = ${group.id}::uuid,
+            supervisor_member_id = line."supervisorMemberId",
+            supervisor_since = CASE
+              WHEN line."supervisorMemberId" IS NULL THEN NULL
+              WHEN m.group_id = ${group.id}::uuid AND m.supervisor_member_id = line."supervisorMemberId"
+                THEN m.supervisor_since
+              ELSE statement_timestamp() END,
+            updated_at = statement_timestamp()
+          FROM jsonb_to_recordset(${JSON.stringify(members)}::jsonb) AS line(id uuid, "supervisorMemberId" uuid)
+          WHERE m.tenant_id = ${context.tenantId}::uuid AND m.id = line.id`;
+      const after = present({ ...group, members });
       await this.audit.append(tx, {
         tenantId: context.tenantId,
         actorType: 'USER',
@@ -227,7 +251,11 @@ export class MemberGroupsService {
       });
       await tx.tenantMember.updateMany({
         where: { tenantId: context.tenantId, groupId: id },
-        data: { groupId: null },
+        data: {
+          groupId: null,
+          supervisorMemberId: null,
+          supervisorSince: null,
+        },
       });
       await tx.memberGroup.delete({
         where: { id, tenantId: context.tenantId },
@@ -285,6 +313,58 @@ export class MemberGroupsService {
   }
 }
 
+function buildRoster(
+  members: { id: string; status: string; user: { status: string } }[],
+  before: Group | null,
+  lines?: ReportingLineDto[],
+): Group['members'] {
+  const active = new Set(
+    members
+      .filter((m) => m.status === 'ACTIVE' && m.user.status === 'ACTIVE')
+      .map((m) => m.id),
+  );
+  const parents = new Map<string, string>();
+  if (lines === undefined) {
+    // Older clients only edit group membership. Never import another group's grants.
+    for (const { id, supervisorMemberId } of before?.members ?? [])
+      if (
+        supervisorMemberId &&
+        active.has(id) &&
+        active.has(supervisorMemberId)
+      )
+        parents.set(id, supervisorMemberId);
+  } else {
+    for (const { memberId, supervisorMemberId } of lines) {
+      if (
+        !active.has(memberId) ||
+        !active.has(supervisorMemberId) ||
+        parents.has(memberId)
+      )
+        throw new ApiException('VALIDATION_FAILED', 400, {
+          message: '每位员工只能指定一位直属主管，双方必须是本组在职员工。',
+        });
+      parents.set(memberId, supervisorMemberId);
+    }
+  }
+  const checked = new Set<string>();
+  for (const member of parents.keys()) {
+    const path = new Set<string>();
+    let current: string | undefined = member;
+    while (current && !checked.has(current)) {
+      if (path.has(current))
+        throw new ApiException('VALIDATION_FAILED', 400, {
+          message: '直属主管不能是本人，也不能形成循环汇报关系。',
+        });
+      path.add(current);
+      current = parents.get(current);
+    }
+    for (const id of path) checked.add(id);
+  }
+  return members
+    .map(({ id }) => ({ id, supervisorMemberId: parents.get(id) ?? null }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
 function present(group: Group): MemberGroupDto {
   return {
     id: group.id,
@@ -292,6 +372,9 @@ function present(group: Group): MemberGroupDto {
     version: group.version,
     leaderMemberId: group.leaderMemberId,
     memberIds: group.members.map((member) => member.id),
+    reportingLines: group.members.flatMap(({ id, supervisorMemberId }) =>
+      supervisorMemberId ? [{ memberId: id, supervisorMemberId }] : [],
+    ),
   };
 }
 function invalidMembers() {

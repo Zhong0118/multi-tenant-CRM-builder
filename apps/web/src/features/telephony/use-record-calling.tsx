@@ -6,6 +6,7 @@ import type {
   PublishedFieldView,
   RecordSummary,
 } from "@/features/objects/object-types";
+import { useWorkspacePhone } from "./phone-workspace";
 import { CallButton } from "./call-button";
 import type { CallTarget } from "./call-dialog";
 import { dialable, UNAVAILABLE_REASON } from "./telephony-api";
@@ -17,6 +18,7 @@ export function useRecordCalling(
   recordId?: string,
 ) {
   const runtime = useTelephonyRuntime(tenantCode, objectCode, recordId).data;
+  const workspace = useWorkspacePhone();
   const [target, setTarget] = useState<CallTarget | null>(null);
   const fields = new Set(
     runtime?.enabled ? runtime.fields.map((field) => field.fieldKey) : [],
@@ -36,11 +38,13 @@ export function useRecordCalling(
         label={`拨打${field.label}`}
         disabledReason={disabledReason}
         onCall={() =>
-          setTarget({
+          (workspace?.open ?? setTarget)({
             objectCode,
             recordId: record.id,
             recordTitle: record.title,
-            values: record.values,
+            values: Object.fromEntries(
+              [...fields].map((key) => [key, record.values[key]]),
+            ),
             fieldKey: field.fieldKey,
           })
         }
