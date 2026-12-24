@@ -10,11 +10,16 @@ import {
   type ReactNode,
 } from "react";
 import type { NavItemRenderState } from "@/components/layout/sidebar";
+import type { CallQueue } from "./call-queue";
 import type { CallTarget } from "./call-dialog";
 import { useTelephonyRuntime } from "./use-telephony";
 
 export type PhoneIntent =
-  CallTarget | "manual" | { resumeId: string } | { manualPhone: string };
+  | CallTarget
+  | CallQueue
+  | "manual"
+  | { resumeId: string }
+  | { manualPhone: string };
 interface PhoneDraft {
   objectCode: string;
   fieldKey: string;
@@ -29,6 +34,7 @@ interface WorkspacePhoneState {
   minimize: (value: boolean) => void;
   open: (target: PhoneIntent) => void;
   close: () => void;
+  dirty: boolean;
   setDirty: (value: boolean) => void;
   draft?: PhoneDraft;
   startRecord: (draft: PhoneDraft) => void;
@@ -44,16 +50,19 @@ export function PhoneWorkspace({ children }: { children: ReactNode }) {
   const [intent, setIntent] = useState<PhoneIntent | null>(null);
   const [minimized, minimize] = useState(false);
   const [draft, setDraft] = useState<PhoneDraft>();
-  const dirty = useRef(false);
+  const [dirty, setDirty] = useState(false);
+  // An asynchronous completion may advance after a new draft was started.
+  const latestDirty = useRef(false);
   function change(next: PhoneIntent | null) {
     function commit() {
-      dirty.current = false;
+      latestDirty.current = false;
+      setDirty(false);
       setDraft(undefined);
       minimize(false);
       setSession((current) => current + 1);
       setIntent(next);
     }
-    if (!dirty.current) return commit();
+    if (!latestDirty.current) return commit();
     confirmation.confirm({
       title: "放弃未保存的通话纪要？",
       okText: "放弃纪要",
@@ -71,8 +80,10 @@ export function PhoneWorkspace({ children }: { children: ReactNode }) {
         minimized,
         minimize,
         draft,
+        dirty,
         setDirty(value) {
-          dirty.current = value;
+          latestDirty.current = value;
+          setDirty(value);
         },
         open(target) {
           if (target === "manual" && intent === "manual") minimize(false);

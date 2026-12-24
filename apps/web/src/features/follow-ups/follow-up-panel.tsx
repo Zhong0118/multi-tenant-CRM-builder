@@ -17,6 +17,7 @@ import {
   Skeleton,
 } from "antd";
 import Link from "next/link";
+import { CallQueueButton } from "@/features/telephony/call-queue";
 import { PageHeader } from "@/components/layout/page-header";
 import { sourceRecordHref } from "@/features/records/source-navigation";
 import { toApiError } from "@/lib/api/api-error";
@@ -37,6 +38,7 @@ import { FollowUpCompletionDialog, FollowUpSavedResult } from "./follow-up-compl
 
 export function FollowUpPanel({
   tenantCode,
+  memberId,
   record,
   followUpId,
   listState,
@@ -49,6 +51,7 @@ export function FollowUpPanel({
   api = followUpApi,
 }: {
   tenantCode: string;
+  memberId?: string;
   record?: { id: string; objectCode: string; canCreate: boolean };
   followUpId?: string;
   listState?: { status: FollowUpStatus; page: number };
@@ -288,6 +291,15 @@ export function FollowUpPanel({
             changeListState({ status: value as FollowUpStatus, page: 1 });
           }}
         />
+        {!record && memberId && query.data && !query.isError && (status === "OPEN" || status === "OVERDUE") && (
+          <CallQueueButton
+            tenantCode={tenantCode}
+            memberId={memberId}
+            tasks={query.data.items}
+            timeZone={timeZone}
+            returnTo={returnTo}
+          />
+        )}
         {record?.canCreate && !composing ? (
           <Button size="small" icon={<PlusOutlined aria-hidden />} onClick={() => setComposing(true)} aria-expanded={false}>
             安排跟进

@@ -39,7 +39,8 @@ export function CallJournal({
   tenantCode,
   call,
   allowManual,
-}: Props & { allowManual: boolean }) {
+  showRecord = true,
+}: Props & { allowManual: boolean; showRecord?: boolean }) {
   const phone = useWorkspacePhone();
   const savedCall = useSavedCall(tenantCode);
   const [draft, setDraft] = useState<{ text: string; original: string }>();
@@ -49,11 +50,7 @@ export function CallJournal({
         note: draft!.text,
         previousNote: draft!.original,
       }),
-    async onSuccess(saved) {
-      await savedCall(saved);
-      phone?.setDirty(false);
-      setDraft(undefined);
-    },
+    onSuccess: savedCall,
   });
   if (!call.canAnnotate)
     return call.note ? <p className={styles.note}>{call.note}</p> : null;
@@ -65,14 +62,14 @@ export function CallJournal({
         ) : (
           <p className={styles.callNote}>未关联记录 · 需开通手动拨号后匹配</p>
         )
-      ) : (
+      ) : showRecord ? (
         <Link
           href={`/workspace/${tenantCode}/objects/${call.objectCode}/${call.recordId}`}
           onClick={() => phone?.minimize(true)}
         >
           查看记录 · {call.recordTitle}
         </Link>
-      )}
+      ) : null}
       <div className={styles.formSection}>
         <div className={styles.line}>
           <label htmlFor="call-note">通话纪要</label>
@@ -80,7 +77,14 @@ export function CallJournal({
             <Button
               size="small"
               loading={note.isPending}
-              onClick={() => note.mutate()}
+              onClick={() =>
+                note.mutate(undefined, {
+                  onSuccess: () => {
+                    phone?.setDirty(false);
+                    setDraft(undefined);
+                  },
+                })
+              }
             >
               保存纪要
             </Button>

@@ -29,6 +29,12 @@ import {
 import { useTelephonyRuntime } from "./use-telephony";
 import { MySeat } from "./my-seat";
 import { CallJournal } from "./call-journal";
+import {
+  QueueTask,
+  QueueActions,
+  useQueueRecord,
+  type CallQueue,
+} from "./call-queue";
 import { ManualNumber, extractNumbers } from "./manual-number";
 import { useWorkspacePhone, type PhoneIntent } from "./phone-workspace";
 import styles from "./telephony.module.css";
@@ -72,6 +78,8 @@ export function CallDialog({
   if (!target) return null;
   const record =
     typeof target === "object" && "objectCode" in target ? target : undefined;
+  const queue =
+    typeof target === "object" && "tasks" in target ? target : undefined;
   const resumeId =
     typeof target === "object" && "resumeId" in target
       ? target.resumeId
@@ -83,9 +91,11 @@ export function CallDialog({
         record?.recordId,
         record?.fieldKey,
         resumeId,
+        queue?.tasks[queue.index].id,
       ])}
       tenantCode={tenantCode}
       target={record}
+      queue={queue}
       resumeId={resumeId}
       initialPhone={
         typeof target === "object" && "manualPhone" in target
@@ -100,7 +110,8 @@ export function CallDialog({
 
 function CallPanel({
   tenantCode,
-  target,
+  target: initialTarget,
+  queue,
   resumeId,
   initialPhone,
   onClose,
@@ -108,12 +119,23 @@ function CallPanel({
 }: {
   tenantCode: string;
   target?: CallTarget;
+  queue?: CallQueue;
   resumeId?: string;
   initialPhone: string;
   onClose: () => void;
   onFollowUp?: () => void;
 }) {
   const workspace = useWorkspacePhone();
+  const task = queue?.tasks[queue.index];
+  const detail = useQueueRecord(tenantCode, task);
+  const target: CallTarget | undefined = task
+    ? {
+        objectCode: task.objectCode,
+        recordId: task.recordId,
+        recordTitle: task.recordTitle,
+        values: detail.data?.values ?? {},
+      }
+    : initialTarget;
   const [text, setText] = useState(initialPhone);
   const numbers = extractNumbers(text);
   const manualNumber = numbers.length === 1 ? numbers[0] : undefined;
@@ -200,6 +222,7 @@ function CallPanel({
         objectCode: target.objectCode,
         recordId: target.recordId,
         fieldKey: fieldKey!,
+        ...(task && { followUpId: task.id, followUpVersion: task.version }),
         confirmation,
       });
     },
@@ -226,7 +249,10 @@ function CallPanel({
       }
       setError(apiError.message);
       // Another open call, or the numbers changed: show what is true now.
-      if (apiError.status === 409) void runtime.refetch();
+      if (apiError.status === 409) {
+        void runtime.refetch();
+        if (task) void detail.refetch();
+      }
     },
   });
   const close = useMutation({
@@ -240,11 +266,13 @@ function CallPanel({
   const title =
     call.data && workspace?.minimized
       ? (CALL_STATUS[call.data.status]?.label ?? "通话详情")
-      : target
-        ? "拨给 " + target.recordTitle
-        : shownCallId
-          ? "通话详情"
-          : "手动拨号";
+      : queue
+        ? `连续回访 · ${queue.index + 1} / ${queue.tasks.length}`
+        : target
+          ? "拨给 " + target.recordTitle
+          : shownCallId
+            ? "通话详情"
+            : "手动拨号";
   return (
     <aside
       aria-label="电话面板"
@@ -284,7 +312,29 @@ function CallPanel({
         />
       </header>
       <div hidden={workspace?.minimized} className={styles.dockContent}>
+        {queue && detail.data && !detail.isError && !runtime.isError && (
+          <QueueTask
+            tenantCode={tenantCode}
+            queue={queue}
+            record={detail.data}
+          />
+        )}
         {content()}
+        {queue && (
+          <QueueActions
+            tenantCode={tenantCode}
+            queue={queue}
+            busy={dial.isPending || (!!callId && open)}
+            canComplete={
+              !!callId &&
+              call.data?.id === callId &&
+              !call.isError &&
+              call.data.canAnnotate &&
+              call.data.recordId === task?.recordId &&
+              (status === "CONNECTED" || status === "NOT_CONNECTED")
+            }
+          />
+        )}
       </div>
     </aside>
   );
@@ -329,50 +379,60 @@ function CallPanel({
             call={call.data}
             tenantCode={tenantCode}
             allowManual={!!runtime.data?.allowManual}
+            showRecord={!queue}
           />
           {error ? <Alert type="error" showIcon title={error} /> : null}
-          <div className={styles.callActions}>
-            {workspace && runtime.data?.allowManual && (
-              <Button onClick={workspace.next}>下一通</Button>
-            )}
-            {open ? (
-              elapsed >= CLOSE_AFTER_MS ? (
-                <Button
-                  loading={close.isPending}
-                  onClick={() => close.mutate()}
-                >
-                  结束这通
-                </Button>
-              ) : (
-                <Button
-                  onClick={() =>
-                    workspace ? workspace.minimize(true) : onClose()
-                  }
-                >
-                  后台等待
-                </Button>
-              )
-            ) : (
-              <>
-                {onFollowUp && callId !== undefined ? (
+          {(!queue || open) && (
+            <div className={styles.callActions}>
+              {!queue && workspace && runtime.data?.allowManual && (
+                <Button onClick={workspace.next}>下一通</Button>
+              )}
+              {open ? (
+                elapsed >= CLOSE_AFTER_MS ? (
                   <Button
-                    onClick={() => {
-                      onClose();
-                      onFollowUp();
-                    }}
+                    loading={close.isPending}
+                    onClick={() => close.mutate()}
                   >
-                    写跟进
+                    结束这通
                   </Button>
-                ) : null}
-                <Button type="primary" onClick={onClose}>
-                  完成
-                </Button>
-              </>
-            )}
-          </div>
+                ) : (
+                  <Button
+                    onClick={() =>
+                      workspace ? workspace.minimize(true) : onClose()
+                    }
+                  >
+                    后台等待
+                  </Button>
+                )
+              ) : (
+                <>
+                  {onFollowUp && callId !== undefined ? (
+                    <Button
+                      onClick={() => {
+                        onClose();
+                        onFollowUp();
+                      }}
+                    >
+                      写跟进
+                    </Button>
+                  ) : null}
+                  <Button type="primary" onClick={onClose}>
+                    完成
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
         </div>
       );
     }
+
+    if (task && detail.isError)
+      return (
+        <Alert type="error" showIcon title={toApiError(detail.error).message} />
+      );
+    if (task && !detail.data)
+      return <Skeleton active paragraph={{ rows: 1 }} />;
 
     const state = runtime.data;
     if (!state) return <Skeleton active paragraph={{ rows: 2 }} />;
@@ -388,18 +448,22 @@ function CallPanel({
           <p className={styles.callNote}>
             {UNAVAILABLE_REASON[state.reason ?? ""] ?? "现在不能外呼"}
           </p>
-          <div className={styles.callActions}>
-            <Button onClick={onClose}>关闭</Button>
-          </div>
+          {!queue && (
+            <div className={styles.callActions}>
+              <Button onClick={onClose}>关闭</Button>
+            </div>
+          )}
         </div>
       );
     if (target && !fieldKey)
       return (
         <div className={styles.callBody}>
           <p className={styles.callNote}>这条记录没有可拨打的手机号。</p>
-          <div className={styles.callActions}>
-            <Button onClick={onClose}>关闭</Button>
-          </div>
+          {!queue && (
+            <div className={styles.callActions}>
+              <Button onClick={onClose}>关闭</Button>
+            </div>
+          )}
         </div>
       );
 
@@ -465,7 +529,9 @@ function CallPanel({
         </dl>
         <p className={styles.callNote}>
           {state.mode === "MOCK"
-            ? "模拟线路：不会拨出真实电话。"
+            ? queue
+              ? "模拟线路不会拨给客户。点击完成待办仍会更新任务状态。"
+              : "模拟线路：不会拨出真实电话。"
             : "线路先用回拨小号呼叫你的接听手机，接听后再拨给客户。"}
         </p>
         {error ? <Alert type="error" showIcon title={error} /> : null}

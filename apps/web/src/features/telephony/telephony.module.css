@@ -484,3 +484,31 @@
     max-height: calc(100dvh - 32px);
   }
 }
+
+.queueTask,
+.queueActions {
+  display: grid;
+  gap: 8px;
+}
+
+.queueTask {
+  margin-bottom: 12px;
+}
+
+.queueTask a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queueTask time {
+  flex-shrink: 0;
+}
+
+.queueActions {
+  margin-top: 12px;
+}
+
+.queueActions .callActions {
+  flex-wrap: wrap;
+}
