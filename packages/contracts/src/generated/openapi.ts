@@ -3604,6 +3604,22 @@ export interface paths {
     patch: operations["TelephonyController_updateSettings"];
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/telephony/summary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["TelephonyController_summary"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/work-goals/{metric}": {
     parameters: {
       query?: never;
@@ -4189,6 +4205,17 @@ export interface components {
       /** Format: uuid */
       templateId: string;
       versionNo: number;
+    };
+    CallTotalsDto: {
+      accepted: number;
+      connected: number;
+      connectedSeconds: number;
+      ended: number;
+      failed: number;
+      missed: number;
+      requested: number;
+      total: number;
+      unknown: number;
     };
     CaptureBusinessTemplatePreviewDto: {
       expectedVersion: number;
@@ -5518,6 +5545,19 @@ export interface components {
       confirmation: components["schemas"]["TelephonyCallConfirmationDto"];
       /** Format: uuid */
       requestId: string;
+    };
+    MemberCallTotalsDto: {
+      accepted: number;
+      connected: number;
+      connectedSeconds: number;
+      displayName: string;
+      ended: number;
+      failed: number;
+      memberId: string;
+      missed: number;
+      requested: number;
+      total: number;
+      unknown: number;
     };
     MemberFieldAccessChangeDto: {
       /** @enum {string} */
@@ -7028,6 +7068,12 @@ export interface components {
       plan: components["schemas"]["TelephonyPlanSummaryDto"] | null;
       usage: components["schemas"]["TelephonyUsageDto"];
       version: number;
+    };
+    TelephonySummaryDto: {
+      members: components["schemas"]["MemberCallTotalsDto"][];
+      /** @enum {string} */
+      mode: "MOCK" | "YUNSHENG";
+      totals: components["schemas"]["CallTotalsDto"];
     };
     TelephonyUsageDto: {
       allowance: number;
@@ -15456,6 +15502,7 @@ export interface operations {
         dateTo?: string;
         limit?: number;
         memberId?: string;
+        mode?: "MOCK" | "YUNSHENG";
         objectCode?: string;
         page?: number;
         recordId?: string;
@@ -15466,7 +15513,8 @@ export interface operations {
           | "CONNECTED"
           | "NOT_CONNECTED"
           | "ENDED"
-          | "FAILED";
+          | "FAILED"
+          | "LAST_MISSED";
       };
       header?: never;
       path: {
@@ -15820,6 +15868,32 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["TelephonySettingsResponseDto"];
+        };
+      };
+    };
+  };
+  TelephonyController_summary: {
+    parameters: {
+      query?: {
+        dateFrom?: string;
+        dateTo?: string;
+        memberId?: string;
+        mode?: "MOCK" | "YUNSHENG";
+      };
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TelephonySummaryDto"];
         };
       };
     };

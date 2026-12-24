@@ -500,6 +500,90 @@ describe('tenant telephony', () => {
       .set('Cookie', f.employee.cookie)
       .set('Origin', origin)
       .send(body);
+  it('separates simulated and real outcomes, scopes team reports, and only offers the latest missed number', async () => {
+    await setup();
+    const row = (hour: number, calleePhone: string, status: string) => ({
+      id: randomUUID(),
+      tenantId: f.tenantA.id,
+      actorMemberId: f.employee.memberId,
+      manual: true,
+      mode: 'YUNSHENG',
+      requestId: randomUUID(),
+      status,
+      callerPhone: '13911113002',
+      seatId: '13911113002',
+      calleePhone,
+      createdAt: new Date(Date.UTC(2026, 11, 23, hour)),
+    });
+    const latest = row(3, '13800000001', 'NOT_CONNECTED');
+    await h.adminDatabase.telephonyCall.createMany({
+      data: [
+        row(1, '13800000001', 'NOT_CONNECTED'),
+        latest,
+        row(2, '13800000002', 'NOT_CONNECTED'),
+        { ...row(4, '13800000002', 'CONNECTED'), durationSeconds: 63 },
+        row(5, '13800000003', 'ACCEPTED'),
+        {
+          ...row(6, '13800000001', 'CONNECTED'),
+          mode: 'MOCK',
+          durationSeconds: 30,
+        },
+        {
+          ...row(7, '13800000001', 'NOT_CONNECTED'),
+          actorMemberId: f.otherEmployee.memberId,
+        },
+        {
+          ...row(8, '13800000001', 'NOT_CONNECTED'),
+          tenantId: f.tenantB.id,
+          actorMemberId: f.tenantBAdmin.memberId,
+        },
+      ],
+    });
+    const personal = await get(
+      base() + '/summary?memberId=' + f.otherEmployee.memberId,
+      f.employee.cookie,
+    );
+    expect(personal.body).toMatchObject({
+      mode: 'YUNSHENG',
+      totals: {
+        total: 5,
+        connected: 1,
+        missed: 3,
+        accepted: 1,
+        connectedSeconds: 63,
+      },
+      members: [],
+    });
+    const team = await get(base() + '/summary?mode=YUNSHENG');
+    expect(team.body).toMatchObject({
+      totals: { total: 6, missed: 4 },
+      members: [
+        { memberId: f.employee.memberId, total: 5 },
+        { memberId: f.otherEmployee.memberId, total: 1 },
+      ],
+    });
+    expect((await get(base() + '/summary?mode=MOCK')).body).toMatchObject({
+      totals: { total: 1, connected: 1, connectedSeconds: 30 },
+    });
+    const path = base() + '/calls?mode=YUNSHENG&status=LAST_MISSED';
+    const mine = await get(
+      path + '&dateTo=2026-12-23T03:30:00Z',
+      f.employee.cookie,
+    );
+    expect(mine.body).toMatchObject({ total: 1, items: [{ id: latest.id }] });
+    expect((await get(path + '&limit=1&page=2')).body).toMatchObject({
+      total: 2,
+      items: [{ id: latest.id }],
+    });
+    expect(
+      (await get(path + '&dateFrom=2026-12-23T08:30:00Z')).body,
+    ).toMatchObject({ total: 0, items: [] });
+    expect(
+      (await get(base() + '/summary?dateFrom=2026-12-25&dateTo=2026-12-22'))
+        .status,
+    ).toBe(400);
+  });
+
   const authorizeChange = (version = 1, allowPhoneChange = true) =>
     patch(base() + '/members/' + f.employee.memberId, {
       version,

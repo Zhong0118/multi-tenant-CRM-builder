@@ -49,6 +49,8 @@ import {
   TelephonyBindingsResponseDto,
   TelephonyCallPageResponseDto,
   TelephonyCallQueryDto,
+  TelephonyReportQueryDto,
+  TelephonySummaryDto,
   TelephonyCallResponseDto,
   TelephonyHookDto,
   TelephonyHookResponseDto,
@@ -172,6 +174,14 @@ export class TelephonyController {
     @Body() input: TelephonyNoteDto,
   ) {
     return this.telephony.updateNote(context, callId, input);
+  }
+  @Get('summary')
+  @ApiOkResponse({ type: TelephonySummaryDto })
+  summary(
+    @CurrentTenant() context: TenantContext,
+    @Query() query: TelephonyReportQueryDto,
+  ) {
+    return this.telephony.summary(context, query);
   }
   @Get('calls')
   @ApiOkResponse({ type: TelephonyCallPageResponseDto })

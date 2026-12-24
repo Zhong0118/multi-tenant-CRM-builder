@@ -1725,5 +1725,6 @@ model TelephonyCall {
   @@index([tenantId, recordId, createdAt(sort: Desc)])
   @@index([tenantId, createdAt(sort: Desc)])
   @@index([tenantId, month])
+  @@index([tenantId, mode, actorMemberId, calleePhone, createdAt(sort: Desc), id(sort: Desc)], map: "telephony_calls_last_target_idx")
   @@map("telephony_calls")
 }

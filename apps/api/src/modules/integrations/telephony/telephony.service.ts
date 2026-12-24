@@ -8,6 +8,11 @@ import {
   RATE_LIMITER,
   type CallRateLimiter,
 } from '../../../infrastructure/rate-limit/rate-limiter';
+import {
+  reportScope,
+  summarizeCalls,
+  lastMissedCalls,
+} from './telephony-reports';
 import { AuthService } from '../../auth/auth.service';
 import { AuditService } from '../../audit/audit.service';
 import { PublishedObjectService } from '../../objects/published-object.service';
@@ -51,6 +56,8 @@ import type {
   TelephonyNoteDto,
   TelephonyBindingResponseDto,
   TelephonyCallQueryDto,
+  TelephonyReportQueryDto,
+  TelephonySummaryDto,
   TelephonyCallResponseDto,
   TelephonyHookDto,
   TelephonyPhoneFieldsDto,
@@ -1172,14 +1179,36 @@ export class TelephonyService {
     return this.project(context, call);
   }
 
+  async summary(
+    context: TenantContext,
+    query: TelephonyReportQueryDto,
+  ): Promise<TelephonySummaryDto> {
+    const { totals, mode, members } = await this.runner.withTenant(
+      context,
+      (tx) => summarizeCalls(tx, context, query),
+    );
+    if (context.role !== 'TENANT_ADMIN') return { totals, mode, members: [] };
+    const names = await this.actorNames(context, [...members.keys()]);
+    return {
+      totals,
+      mode,
+      members: [...members]
+        .map(([memberId, metrics]) => ({
+          ...metrics,
+          memberId,
+          displayName: names.get(memberId) ?? '已离职成员',
+        }))
+        .sort(
+          (a, b) =>
+            b.connected - a.connected ||
+            b.total - a.total ||
+            a.memberId.localeCompare(b.memberId),
+        ),
+    };
+  }
+
   async listCalls(context: TenantContext, query: TelephonyCallQueryDto) {
     if (query.recordId && !query.objectCode)
-      throw new ApiException('VALIDATION_FAILED', 400);
-    if (
-      query.dateFrom &&
-      query.dateTo &&
-      new Date(query.dateFrom) > new Date(query.dateTo)
-    )
       throw new ApiException('VALIDATION_FAILED', 400);
     const historyRecord = query.recordId
       ? await this.records.detail(context, query.objectCode!, query.recordId)
@@ -1187,12 +1216,7 @@ export class TelephonyService {
     if (historyRecord && isPoolPreview(context, historyRecord))
       throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
     const where: Prisma.TelephonyCallWhereInput = {
-      tenantId: context.tenantId,
-      ...(context.role !== 'TENANT_ADMIN' && !query.recordId
-        ? { actorMemberId: context.memberId }
-        : query.memberId
-          ? { actorMemberId: query.memberId }
-          : {}),
+      ...reportScope(context, query, !!query.recordId),
       ...(query.objectCode ? { objectCode: query.objectCode } : {}),
       ...(query.recordId
         ? {
@@ -1201,24 +1225,20 @@ export class TelephonyService {
           }
         : {}),
       ...(query.status ? { status: query.status } : {}),
-      ...(query.dateFrom || query.dateTo
-        ? {
-            createdAt: {
-              ...(query.dateFrom ? { gte: new Date(query.dateFrom) } : {}),
-              ...(query.dateTo ? { lte: new Date(query.dateTo) } : {}),
-            },
-          }
-        : {}),
     };
-    const result = await this.runner.withTenant(context, async (tx) => ({
-      calls: await tx.telephonyCall.findMany({
-        where,
-        skip: (query.page - 1) * query.limit,
-        take: query.limit,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      }),
-      total: await tx.telephonyCall.count({ where }),
-    }));
+    const result = await this.runner.withTenant(context, async (tx) => {
+      if (query.status === 'LAST_MISSED')
+        return lastMissedCalls(tx, context, query);
+      return {
+        calls: await tx.telephonyCall.findMany({
+          where,
+          skip: (query.page - 1) * query.limit,
+          take: query.limit,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        }),
+        total: await tx.telephonyCall.count({ where }),
+      };
+    });
     const cache = new Map<string, Promise<RecordResponse | null>>();
     const names = await this.actorNames(
       context,

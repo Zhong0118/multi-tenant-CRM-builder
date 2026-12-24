@@ -1669,6 +1669,49 @@
         ],
         "type": "object"
       },
+      "CallTotalsDto": {
+        "properties": {
+          "accepted": {
+            "type": "number"
+          },
+          "connected": {
+            "type": "number"
+          },
+          "connectedSeconds": {
+            "type": "number"
+          },
+          "ended": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "missed": {
+            "type": "number"
+          },
+          "requested": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "unknown": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "total",
+          "connected",
+          "missed",
+          "connectedSeconds",
+          "requested",
+          "accepted",
+          "unknown",
+          "failed",
+          "ended"
+        ],
+        "type": "object"
+      },
       "CaptureBusinessTemplatePreviewDto": {
         "properties": {
           "expectedVersion": {
@@ -5588,6 +5631,57 @@
           }
         },
         "required": ["requestId", "confirmation"],
+        "type": "object"
+      },
+      "MemberCallTotalsDto": {
+        "properties": {
+          "accepted": {
+            "type": "number"
+          },
+          "connected": {
+            "type": "number"
+          },
+          "connectedSeconds": {
+            "type": "number"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "ended": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "memberId": {
+            "type": "string"
+          },
+          "missed": {
+            "type": "number"
+          },
+          "requested": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "unknown": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "total",
+          "connected",
+          "missed",
+          "connectedSeconds",
+          "requested",
+          "accepted",
+          "unknown",
+          "failed",
+          "ended",
+          "memberId",
+          "displayName"
+        ],
         "type": "object"
       },
       "MemberFieldAccessChangeDto": {
@@ -10247,6 +10341,25 @@
           "lineReady",
           "phoneVerification"
         ],
+        "type": "object"
+      },
+      "TelephonySummaryDto": {
+        "properties": {
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/MemberCallTotalsDto"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "enum": ["MOCK", "YUNSHENG"],
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/CallTotalsDto"
+          }
+        },
+        "required": ["mode", "totals", "members"],
         "type": "object"
       },
       "TelephonyUsageDto": {
@@ -29015,6 +29128,39 @@
         "parameters": [
           {
             "in": "query",
+            "name": "memberId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dateFrom",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dateTo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "enum": ["MOCK", "YUNSHENG"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "page",
             "required": false,
             "schema": {
@@ -29060,32 +29206,9 @@
                 "CONNECTED",
                 "NOT_CONNECTED",
                 "ENDED",
-                "FAILED"
+                "FAILED",
+                "LAST_MISSED"
               ],
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "memberId",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "dateFrom",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "dateTo",
-            "required": false,
-            "schema": {
               "type": "string"
             }
           },
@@ -29713,6 +29836,72 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TelephonySettingsResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["telephony"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/telephony/summary": {
+      "get": {
+        "operationId": "TelephonyController_summary",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "memberId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dateFrom",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dateTo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "enum": ["MOCK", "YUNSHENG"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelephonySummaryDto"
                 }
               }
             },

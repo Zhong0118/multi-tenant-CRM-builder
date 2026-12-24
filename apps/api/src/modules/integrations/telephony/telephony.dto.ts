@@ -220,7 +220,38 @@ export class TelephonyNoteDto {
   @ApiProperty() @IsString() @MaxLength(1000) note!: string;
   @ApiProperty() @IsString() @MaxLength(1000) previousNote!: string;
 }
-export class TelephonyCallQueryDto {
+export class TelephonyReportQueryDto {
+  @ApiPropertyOptional() @IsOptional() @IsUUID() memberId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() dateFrom?: string;
+  @ApiPropertyOptional() @IsOptional() @IsDateString() dateTo?: string;
+  @ApiPropertyOptional({ enum: TELEPHONY_MODES })
+  @IsOptional()
+  @IsIn(TELEPHONY_MODES)
+  mode?: (typeof TELEPHONY_MODES)[number];
+}
+export class CallTotalsDto {
+  @ApiProperty() total!: number;
+  @ApiProperty() connected!: number;
+  @ApiProperty() missed!: number;
+  @ApiProperty() connectedSeconds!: number;
+  @ApiProperty() requested!: number;
+  @ApiProperty() accepted!: number;
+  @ApiProperty() unknown!: number;
+  @ApiProperty() failed!: number;
+  @ApiProperty() ended!: number;
+}
+export class MemberCallTotalsDto extends CallTotalsDto {
+  @ApiProperty() memberId!: string;
+  @ApiProperty() displayName!: string;
+}
+export class TelephonySummaryDto {
+  @ApiProperty({ enum: TELEPHONY_MODES })
+  mode!: (typeof TELEPHONY_MODES)[number];
+  @ApiProperty({ type: CallTotalsDto }) totals!: CallTotalsDto;
+  @ApiProperty({ type: [MemberCallTotalsDto] }) members!: MemberCallTotalsDto[];
+}
+
+export class TelephonyCallQueryDto extends TelephonyReportQueryDto {
   @ApiPropertyOptional({ default: 1 })
   @Type(() => Number)
   @IsInt()
@@ -238,13 +269,10 @@ export class TelephonyCallQueryDto {
   @MaxLength(64)
   objectCode?: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() recordId?: string;
-  @ApiPropertyOptional({ enum: CALL_STATUSES })
+  @ApiPropertyOptional({ enum: [...CALL_STATUSES, 'LAST_MISSED'] })
   @IsOptional()
-  @IsIn(CALL_STATUSES)
+  @IsIn([...CALL_STATUSES, 'LAST_MISSED'])
   status?: string;
-  @ApiPropertyOptional() @IsOptional() @IsUUID() memberId?: string;
-  @ApiPropertyOptional() @IsOptional() @IsDateString() dateFrom?: string;
-  @ApiPropertyOptional() @IsOptional() @IsDateString() dateTo?: string;
 }
 export class TelephonyCallResponseDto {
   @ApiProperty() manual!: boolean;
