@@ -26,6 +26,40 @@ describe('createVerificationSender', () => {
     ).resolves.toBeUndefined();
   });
 
+  it('only sends a seat code through the dedicated template', async () => {
+    const fetcher = (
+      jest.fn() as unknown as jest.MockedFunction<typeof fetch>
+    ).mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          Response: {
+            SendStatusSet: [{ Code: 'Ok', PhoneNumber: '+8613800138000' }],
+          },
+        }),
+      ),
+    );
+    const code = {
+      phone: '+8613800138000',
+      code: '123456',
+      purpose: 'TELEPHONY_PHONE' as const,
+    };
+    const missing = createVerificationSender('production', undefined, {
+      ...tencentConfig,
+      fetcher,
+    });
+    expect(missing.seatDelivery).toBeNull();
+    await expect(missing.send(code)).rejects.toThrow('template');
+    expect(fetcher).not.toHaveBeenCalled();
+    const sender = createVerificationSender('production', undefined, {
+      ...tencentConfig,
+      fetcher,
+      telephonyTemplateId: '100003',
+    });
+    expect(sender.seatDelivery).toBe('SMS');
+    await sender.send(code);
+    expect(fetcher.mock.calls[0][1]?.body).toContain('"TemplateId":"100003"');
+  });
+
   it('fails startup when production has no real SMS sender', () => {
     expect(() => createVerificationSender('production')).toThrow(
       'Production verification sender is not configured',

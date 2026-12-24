@@ -8,6 +8,7 @@ import {
   RATE_LIMITER,
   type CallRateLimiter,
 } from '../../../infrastructure/rate-limit/rate-limiter';
+import { AuthService } from '../../auth/auth.service';
 import { AuditService } from '../../audit/audit.service';
 import { PublishedObjectService } from '../../objects/published-object.service';
 import {
@@ -41,6 +42,9 @@ import {
 import { seatUsable, TelephonySeats, type Seat } from './telephony-seats';
 import type {
   CreateTelephonyCallDto,
+  SeatPhoneCodeDto,
+  ChangeSeatPhoneDto,
+  MyTelephonySeatDto,
   ManualTelephonyCallDto,
   TelephonyMatchesDto,
   LinkTelephonyCallDto,
@@ -131,6 +135,7 @@ export class TelephonyService {
     private readonly objects: PublishedObjectService,
     private readonly records: RecordsService,
     private readonly audit: AuditService,
+    private readonly auth: AuthService,
     private readonly provider: YunshengProvider,
     private readonly line: TelephonyLine,
     private readonly seats: TelephonySeats,
@@ -169,15 +174,43 @@ export class TelephonyService {
         seatsEnabled: usage.seatsEnabled,
       },
       lineReady: this.line.problems(line).length === 0,
+      phoneVerification: this.phoneVerification(line),
     };
   }
+  private phoneVerification(line: LineRow) {
+    const delivery = this.auth.seatDelivery;
+    // A development code must never authorize provisioning on a real line.
+    return line.mode === 'YUNSHENG' && delivery !== 'SMS' ? null : delivery;
+  }
+
+  private seatView(
+    binding: TelephonyBinding | null,
+    line: LineRow,
+  ): MyTelephonySeatDto {
+    const callbackNumber = verifiedNumber(binding, line);
+    const seatExists = binding && seatUsable(binding.seatId, line.mode);
+    return {
+      enabled: !!binding?.enabled,
+      version: binding?.version ?? 0,
+      allowPhoneChange: !!(binding?.enabled && binding.allowPhoneChange),
+      callbackNumber,
+      phoneVerification: this.phoneVerification(line),
+      status: binding?.seatError
+        ? 'FAILED'
+        : seatExists && (line.mode === 'MOCK' || callbackNumber)
+          ? 'READY'
+          : binding?.enabled && seatExists
+            ? 'PENDING'
+            : 'NONE',
+    };
+  }
+
   private bindingView(
     member: { id: string; displayName: string; status: string },
     binding: TelephonyBinding | null,
     line: LineRow,
   ): TelephonyBindingResponseDto {
-    const callbackNumber = verifiedNumber(binding, line);
-    const seatExists = binding && seatUsable(binding.seatId, line.mode);
+    const seat = this.seatView(binding, line);
     return {
       memberId: member.id,
       displayName: member.displayName,
@@ -186,14 +219,9 @@ export class TelephonyService {
       enabled: binding?.enabled ?? false,
       allowManual: binding?.allowManual ?? false,
       phone: binding?.phone ?? '',
-      callbackNumber,
-      seatStatus: binding?.seatError
-        ? 'FAILED'
-        : seatExists && (line.mode === 'MOCK' || callbackNumber)
-          ? 'READY'
-          : binding?.enabled && seatExists
-            ? 'PENDING'
-            : 'NONE',
+      allowPhoneChange: seat.allowPhoneChange,
+      callbackNumber: seat.callbackNumber,
+      seatStatus: seat.status,
       seatError: binding?.seatError ?? null,
     };
   }
@@ -298,17 +326,101 @@ export class TelephonyService {
     });
   }
 
-  /**
-   * Turns calling on or off for a member. Turning it on makes sure the member
-   * has a supplier seat: check, then call the supplier outside any
-   * transaction, then save under the company lock with a fresh seat count.
-   */
-  async updateMember(
+  private phoneChangeScope(
+    context: TenantContext,
+    binding: TelephonyBinding | null,
+    line: LineRow,
+    usage: Usage,
+    input: SeatPhoneCodeDto,
+  ) {
+    if (!usage.planId) notEnabled();
+    if (!binding?.enabled || !binding.allowPhoneChange)
+      throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403, {
+        message: '请联系公司管理员开启自助换号。',
+      });
+    if (binding.version !== input.version || input.mode !== line.mode)
+      throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
+        message: '坐席或线路已更新，请重新核对。',
+      });
+    if (binding.phone === normalizePhone(input.phone))
+      throw new ApiException('FIELD_INVALID', 400, {
+        message: '请输入与当前接听手机不同的新号码。',
+      });
+    if (!this.phoneVerification(line))
+      throw new ApiException('VALIDATION_FAILED', 503, {
+        message: '坐席换号短信尚未配置，请联系管理员。',
+      });
+    if (this.line.problems(line).length) unavailable('PLATFORM_NOT_READY');
+    return accountRef(
+      JSON.stringify([
+        context.tenantId,
+        context.memberId,
+        context.userId,
+        binding.version,
+        line.mode,
+        line.appKey,
+      ]),
+    );
+  }
+
+  async requestSeatCode(
+    context: TenantContext,
+    input: SeatPhoneCodeDto,
+    ip: string,
+  ) {
+    const scope = await this.runner.withTenant(context, async (tx) => {
+      await lockMembers(tx, context);
+      return this.phoneChangeScope(
+        context,
+        await this.binding(tx, context),
+        await this.line.read(tx),
+        await readUsage(tx, context.tenantId),
+        input,
+      );
+    });
+    return this.auth.requestSeatCode(input.phone, scope, context.userId, ip);
+  }
+
+  async changeSeatPhone(context: TenantContext, input: ChangeSeatPhoneDto) {
+    const lease =
+      'telephony-change:' + context.tenantId + ':' + context.memberId;
+    const owner = randomUUID();
+    if (!(await this.limiter.acquire(lease, owner, 90)))
+      throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
+        message: '换号正在处理中，请稍后查看坐席状态。',
+      });
+    try {
+      return await this.saveMember(
+        context,
+        context.memberId,
+        { enabled: true, phone: input.phone, version: input.version },
+        input,
+      );
+    } finally {
+      await this.limiter.release(lease, owner);
+    }
+  }
+
+  updateMember(
     context: TenantContext,
     memberId: string,
     input: UpdateTelephonyBindingDto,
   ) {
     admin(context);
+    return this.saveMember(context, memberId, input);
+  }
+
+  /**
+   * Turns calling on or off for a member. Turning it on makes sure the member
+   * has a supplier seat: check, then call the supplier outside any
+   * transaction, then save under the company lock with a fresh seat count.
+   */
+  private async saveMember(
+    context: TenantContext,
+    memberId: string,
+    input: UpdateTelephonyBindingDto,
+    selfChange?: ChangeSeatPhoneDto,
+  ) {
     const phone = input.phone ? normalizePhone(input.phone) : '';
     if (input.enabled && !phone)
       throw new ApiException('VALIDATION_FAILED', 400, {
@@ -318,6 +430,7 @@ export class TelephonyService {
       tenantId_memberId: { tenantId: context.tenantId, memberId },
     };
     const before = await this.runner.withTenant(context, async (tx) => {
+      await lockMembers(tx, context);
       const member = await tx.tenantMember.findFirst({
         where: { tenantId: context.tenantId, id: memberId },
         include: { user: { select: { displayName: true } } },
@@ -332,8 +445,14 @@ export class TelephonyService {
         if (!current?.enabled && usage.seatsEnabled >= usage.seats)
           seatsFull(usage.seats);
       }
-      return { member, current, line: await this.line.read(tx) };
+      const line = await this.line.read(tx);
+      const scope = selfChange
+        ? this.phoneChangeScope(context, current, line, usage, selfChange)
+        : null;
+      return { member, current, line, scope };
     });
+    if (selfChange && before.scope)
+      await this.auth.consumeSeatCode(phone, before.scope, selfChange.code);
     const displayName =
       before.member.displayName ?? before.member.user.displayName;
     // Changing a local permission must not call the seat provisioning API.
@@ -341,8 +460,10 @@ export class TelephonyService {
       before.current?.enabled &&
       input.enabled &&
       before.current.phone === phone &&
-      input.allowManual !== undefined &&
-      before.current.allowManual !== input.allowManual;
+      ((input.allowManual !== undefined &&
+        before.current.allowManual !== input.allowManual) ||
+        (input.allowPhoneChange !== undefined &&
+          before.current.allowPhoneChange !== input.allowPhoneChange));
     let seat: Seat | null = null;
     if (input.enabled && !permissionOnly) {
       if (this.line.problems(before.line).length)
@@ -357,6 +478,12 @@ export class TelephonyService {
         );
       } catch (error) {
         if (!(error instanceof YunshengError)) throw error;
+        if (selfChange)
+          throw new ApiException('VALIDATION_FAILED', 400, {
+            message:
+              '新号码未完成线路绑定，原接听手机保持不变。请联系公司管理员核对线路后重新验证。',
+            fieldErrors: { seat: ['TELEPHONY_SEAT_FAILED'] },
+          });
         const seatError = error.reason.slice(0, 200);
         await this.runner.withTenant(context, async (tx) => {
           await this.lock(tx, `${context.tenantId}:telephony`);
@@ -387,6 +514,7 @@ export class TelephonyService {
     }
     const saved = await this.runner.withTenant(context, async (tx) => {
       await this.lock(tx, `${context.tenantId}:telephony`);
+      await lockMembers(tx, context);
       const current = await tx.telephonyMemberBinding.findUnique({ where });
       if ((current?.version ?? 0) !== input.version)
         throw new ApiException('CONFIG_VERSION_CONFLICT', 409);
@@ -399,6 +527,8 @@ export class TelephonyService {
           message: '平台线路已变化，请重新确认坐席。',
         });
       const usage = await readUsage(tx, context.tenantId);
+      if (selfChange)
+        this.phoneChangeScope(context, current, line, usage, selfChange);
       // Someone may have taken the last seat while the supplier was working;
       // keep the seat it made, but leave calling off.
       const full =
@@ -408,6 +538,10 @@ export class TelephonyService {
       const data = {
         version: input.version + 1,
         enabled: input.enabled && !full,
+        allowPhoneChange:
+          input.enabled &&
+          !full &&
+          (input.allowPhoneChange ?? current?.allowPhoneChange ?? false),
         allowManual:
           input.enabled &&
           !full &&
@@ -437,15 +571,20 @@ export class TelephonyService {
         tenantId: context.tenantId,
         actorType: 'USER',
         actorId: context.userId,
-        action: 'telephony.member_updated',
+        action: selfChange
+          ? 'telephony.seat_phone_changed'
+          : 'telephony.member_updated',
         resourceType: 'telephony_member',
         resourceId: memberId,
         requestId: randomUUID(),
         after: {
           enabled: binding.enabled,
           allowManual: binding.allowManual,
+          allowPhoneChange: binding.allowPhoneChange,
           version: binding.version,
-          seatId: binding.seatId || null,
+          ...(selfChange
+            ? { phoneSuffix: phone.slice(-4) }
+            : { seatId: binding.seatId || null }),
         },
       });
       return { binding, full, usage, line };
@@ -607,6 +746,7 @@ export class TelephonyService {
     return {
       enabled: Boolean(usage.planId),
       hasHistory: Boolean(history),
+      seat: binding && usage.planId ? this.seatView(binding, line) : null,
       allowManual: Boolean(
         usage.planId && binding?.enabled && binding.allowManual,
       ),

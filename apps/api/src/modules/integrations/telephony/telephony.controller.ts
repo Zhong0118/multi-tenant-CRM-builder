@@ -11,11 +11,13 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   SetMetadata,
   UseGuards,
 } from '@nestjs/common';
 import {
   ApiBody,
+  ApiAcceptedResponse,
   ApiCookieAuth,
   ApiHeader,
   ApiCreatedResponse,
@@ -24,6 +26,8 @@ import {
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
+import type { Request } from 'express';
+import { AcceptedResponseDto } from '../../auth/dto';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { ApiException } from '../../../common/errors/api.exception';
@@ -34,6 +38,8 @@ import { WorkspaceGuard } from '../../../common/tenancy/workspace.guard';
 import { SessionAuthGuard } from '../../auth/session-auth.guard';
 import {
   CreateTelephonyCallDto,
+  SeatPhoneCodeDto,
+  ChangeSeatPhoneDto,
   ManualTelephonyCallDto,
   TelephonyNumberDto,
   TelephonyMatchesDto,
@@ -89,6 +95,30 @@ export class TelephonyController {
   ) {
     return this.telephony.updateMember(context, memberId, input);
   }
+  @Post('my-seat/verification')
+  @HttpCode(202)
+  @ApiAcceptedResponse({ type: AcceptedResponseDto })
+  requestSeatCode(
+    @CurrentTenant() context: TenantContext,
+    @Body() input: SeatPhoneCodeDto,
+    @Req() request: Request,
+  ) {
+    return this.telephony.requestSeatCode(
+      context,
+      input,
+      request.ip || request.socket.remoteAddress || '127.0.0.1',
+    );
+  }
+
+  @Patch('my-seat/phone')
+  @ApiOkResponse({ type: TelephonyBindingResponseDto })
+  changeSeatPhone(
+    @CurrentTenant() context: TenantContext,
+    @Body() input: ChangeSeatPhoneDto,
+  ) {
+    return this.telephony.changeSeatPhone(context, input);
+  }
+
   @Get('runtime')
   @ApiOkResponse({ type: TelephonyRuntimeResponseDto })
   runtime(

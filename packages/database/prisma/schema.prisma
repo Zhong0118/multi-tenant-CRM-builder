@@ -42,6 +42,7 @@ enum VerificationPurpose {
   REGISTER
   RESET_PASSWORD
   CHANGE_PHONE
+  TELEPHONY_PHONE
 }
 
 enum ChallengeStatus {
@@ -420,6 +421,7 @@ model VerificationChallenge {
   id           String              @id @default(dbgenerated("crm_uuid_v7()")) @db.Uuid
   phone        String              @db.VarChar(32)
   purpose      VerificationPurpose
+  scope        String?             @db.VarChar(64)
   codeHash     String              @map("code_hash")
   status       ChallengeStatus     @default(PENDING)
   attemptCount Int                 @default(0) @map("attempt_count") @db.SmallInt
@@ -1659,6 +1661,7 @@ model TelephonyMemberBinding {
   memberId         String       @map("member_id") @db.Uuid
   version          Int          @default(1)
   enabled          Boolean      @default(false)
+  allowPhoneChange Boolean      @default(false) @map("allow_phone_change")
   allowManual      Boolean      @default(false) @map("allow_manual")
   seatId           String       @default("") @map("seat_id") @db.VarChar(100)
   seatCreatedAt    DateTime?    @map("seat_created_at") @db.Timestamptz(3)

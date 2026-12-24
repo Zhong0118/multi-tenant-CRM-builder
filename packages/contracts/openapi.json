@@ -1735,6 +1735,25 @@
         "required": ["currentPassword", "newPassword"],
         "type": "object"
       },
+      "ChangeSeatPhoneDto": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "mode": {
+            "enum": ["MOCK", "YUNSHENG"],
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": ["version", "mode", "phone", "code"],
+        "type": "object"
+      },
       "ChangeTenantStatusDto": {
         "properties": {
           "reason": {
@@ -5840,6 +5859,41 @@
         "required": ["accepted"],
         "type": "object"
       },
+      "MyTelephonySeatDto": {
+        "properties": {
+          "allowPhoneChange": {
+            "type": "boolean"
+          },
+          "callbackNumber": {
+            "nullable": true,
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "phoneVerification": {
+            "enum": ["SMS", "SIMULATED"],
+            "nullable": true,
+            "type": "string"
+          },
+          "status": {
+            "enum": ["NONE", "PENDING", "READY", "FAILED"],
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "version",
+          "enabled",
+          "allowPhoneChange",
+          "status",
+          "callbackNumber",
+          "phoneVerification"
+        ],
+        "type": "object"
+      },
       "NewEmailCodeDto": {
         "properties": {
           "currentPassword": {
@@ -8781,6 +8835,22 @@
         "required": ["id", "title", "dueAt"],
         "type": "object"
       },
+      "SeatPhoneCodeDto": {
+        "properties": {
+          "mode": {
+            "enum": ["MOCK", "YUNSHENG"],
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": ["version", "mode", "phone"],
+        "type": "object"
+      },
       "SelectOptionDto": {
         "properties": {
           "color": {
@@ -9489,6 +9559,9 @@
           "allowManual": {
             "type": "boolean"
           },
+          "allowPhoneChange": {
+            "type": "boolean"
+          },
           "callbackNumber": {
             "nullable": true,
             "type": "string"
@@ -9527,6 +9600,7 @@
           "version",
           "enabled",
           "allowManual",
+          "allowPhoneChange",
           "phone",
           "seatStatus",
           "callbackNumber",
@@ -10102,9 +10176,19 @@
             ],
             "nullable": true,
             "type": "string"
+          },
+          "seat": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MyTelephonySeatDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
           }
         },
         "required": [
+          "seat",
           "enabled",
           "allowManual",
           "hasHistory",
@@ -10133,6 +10217,11 @@
             },
             "type": "array"
           },
+          "phoneVerification": {
+            "enum": ["SMS", "SIMULATED"],
+            "nullable": true,
+            "type": "string"
+          },
           "plan": {
             "allOf": [
               {
@@ -10155,7 +10244,8 @@
           "phoneFields",
           "plan",
           "usage",
-          "lineReady"
+          "lineReady",
+          "phoneVerification"
         ],
         "type": "object"
       },
@@ -11754,6 +11844,9 @@
       "UpdateTelephonyBindingDto": {
         "properties": {
           "allowManual": {
+            "type": "boolean"
+          },
+          "allowPhoneChange": {
             "type": "boolean"
           },
           "enabled": {
@@ -29411,6 +29504,92 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TelephonyBindingResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["telephony"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/telephony/my-seat/phone": {
+      "patch": {
+        "operationId": "TelephonyController_changeSeatPhone",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeSeatPhoneDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelephonyBindingResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["telephony"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/telephony/my-seat/verification": {
+      "post": {
+        "operationId": "TelephonyController_requestSeatCode",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeatPhoneCodeDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedResponseDto"
                 }
               }
             },

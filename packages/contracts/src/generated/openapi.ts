@@ -3540,6 +3540,38 @@ export interface paths {
     patch: operations["TelephonyController_updateMember"];
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/telephony/my-seat/phone": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch: operations["TelephonyController_changeSeatPhone"];
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/telephony/my-seat/verification": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["TelephonyController_requestSeatCode"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/telephony/runtime": {
     parameters: {
       query?: never;
@@ -4180,6 +4212,13 @@ export interface components {
       currentPassword: string;
       /** Format: password */
       newPassword: string;
+    };
+    ChangeSeatPhoneDto: {
+      code: string;
+      /** @enum {string} */
+      mode: "MOCK" | "YUNSHENG";
+      phone: string;
+      version: number;
     };
     ChangeTenantStatusDto: {
       reason?: string;
@@ -5568,6 +5607,16 @@ export interface components {
       /** @example true */
       accepted: boolean;
     };
+    MyTelephonySeatDto: {
+      allowPhoneChange: boolean;
+      callbackNumber: string | null;
+      enabled: boolean;
+      /** @enum {string|null} */
+      phoneVerification: "SMS" | "SIMULATED" | null;
+      /** @enum {string} */
+      status: "NONE" | "PENDING" | "READY" | "FAILED";
+      version: number;
+    };
     NewEmailCodeDto: {
       /** Format: password */
       currentPassword?: string;
@@ -6537,6 +6586,12 @@ export interface components {
       target: number;
       weekdays: number[];
     };
+    SeatPhoneCodeDto: {
+      /** @enum {string} */
+      mode: "MOCK" | "YUNSHENG";
+      phone: string;
+      version: number;
+    };
     SelectOptionDto: {
       /**
        * @default GRAY
@@ -6775,6 +6830,7 @@ export interface components {
     };
     TelephonyBindingResponseDto: {
       allowManual: boolean;
+      allowPhoneChange: boolean;
       callbackNumber: string | null;
       displayName: string;
       enabled: boolean;
@@ -6960,12 +7016,15 @@ export interface components {
         | "MINUTES_EXHAUSTED"
         | "MEMBER_NOT_CONFIGURED"
         | null;
+      seat: components["schemas"]["MyTelephonySeatDto"] | null;
     };
     TelephonySettingsResponseDto: {
       lineReady: boolean;
       /** @enum {string} */
       mode: "MOCK" | "YUNSHENG";
       phoneFields: components["schemas"]["TelephonyPhoneFieldsDto"][];
+      /** @enum {string|null} */
+      phoneVerification: "SMS" | "SIMULATED" | null;
       plan: components["schemas"]["TelephonyPlanSummaryDto"] | null;
       usage: components["schemas"]["TelephonyUsageDto"];
       version: number;
@@ -7497,6 +7556,7 @@ export interface components {
     };
     UpdateTelephonyBindingDto: {
       allowManual?: boolean;
+      allowPhoneChange?: boolean;
       enabled: boolean;
       phone: string;
       version: number;
@@ -15640,6 +15700,56 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["TelephonyBindingResponseDto"];
+        };
+      };
+    };
+  };
+  TelephonyController_changeSeatPhone: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ChangeSeatPhoneDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TelephonyBindingResponseDto"];
+        };
+      };
+    };
+  };
+  TelephonyController_requestSeatCode: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SeatPhoneCodeDto"];
+      };
+    };
+    responses: {
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AcceptedResponseDto"];
         };
       };
     };

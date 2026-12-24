@@ -1,5 +1,6 @@
 import { Injectable, Inject } from '@nestjs/common';
 import type { Prisma } from '@crm/database';
+import type { VerificationPurpose } from '../../infrastructure/verification/verification-sender';
 
 import { randomUUID } from 'node:crypto';
 import { MailService } from '../mail/mail.service';
@@ -8,7 +9,7 @@ import { DatabaseService } from '../../infrastructure/database/database.service'
 
 export const AUTH_REPOSITORY = Symbol('AUTH_REPOSITORY');
 
-export type ChallengePurpose = 'REGISTER' | 'RESET_PASSWORD';
+export type ChallengePurpose = VerificationPurpose;
 export type ChallengeStatus = 'PENDING' | 'CONSUMED' | 'EXPIRED' | 'LOCKED';
 export type AccountStatus = 'ACTIVE' | 'DISABLED' | 'LOCKED';
 export type SessionKind = 'ACTIVE' | 'HISTORY';
@@ -17,6 +18,7 @@ export interface AuthChallenge {
   id: string;
   phone: string;
   purpose: ChallengePurpose;
+  scope?: string | null;
   codeHash: string;
   status: ChallengeStatus;
   attemptCount: number;
@@ -66,6 +68,7 @@ export interface AuthStore {
   findLatestChallenge(
     phone: string,
     purpose: ChallengePurpose,
+    scope?: string,
   ): Promise<AuthChallenge | null>;
   updateChallengeFailure(
     id: string,
@@ -137,8 +140,9 @@ export class PrismaAuthRepository implements AuthRepository {
   findLatestChallenge(
     phone: string,
     purpose: ChallengePurpose,
+    scope?: string,
   ): Promise<AuthChallenge | null> {
-    return this.store.findLatestChallenge(phone, purpose);
+    return this.store.findLatestChallenge(phone, purpose, scope);
   }
 
   updateChallengeFailure(
@@ -263,10 +267,11 @@ class PrismaAuthStore implements AuthStore {
   async findLatestChallenge(
     phone: string,
     purpose: ChallengePurpose,
+    scope?: string,
   ): Promise<AuthChallenge | null> {
     const challenge = await this.client.verificationChallenge.findFirst({
-      where: { phone, purpose },
-      orderBy: { createdAt: 'desc' },
+      where: { phone, purpose, scope: scope ?? null },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
     return challenge ? mapChallenge(challenge) : null;
   }
@@ -301,7 +306,7 @@ class PrismaAuthStore implements AuthStore {
 
   async consumeChallenge(id: string, consumedAt: Date): Promise<boolean> {
     const result = await this.client.verificationChallenge.updateMany({
-      where: { id, status: 'PENDING' },
+      where: { id, status: 'PENDING', expiresAt: { gt: consumedAt } },
       data: { status: 'CONSUMED', consumedAt },
     });
     return result.count === 1;

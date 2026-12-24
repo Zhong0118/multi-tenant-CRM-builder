@@ -14,6 +14,7 @@ import {
   IsUUID,
   Max,
   MaxLength,
+  Matches,
   Min,
   MinLength,
   ValidateIf,
@@ -82,6 +83,8 @@ export class TelephonySettingsResponseDto {
   plan!: TelephonyPlanSummaryDto | null;
   @ApiProperty({ type: TelephonyUsageDto }) usage!: TelephonyUsageDto;
   @ApiProperty() lineReady!: boolean;
+  @ApiProperty({ enum: ['SMS', 'SIMULATED'], nullable: true })
+  phoneVerification!: 'SMS' | 'SIMULATED' | null;
 }
 export class UpdateTelephonyBindingDto {
   @ApiProperty() @IsInt() @Min(0) version!: number;
@@ -89,6 +92,10 @@ export class UpdateTelephonyBindingDto {
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsBoolean()
   allowManual?: boolean;
+  @ApiPropertyOptional()
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsBoolean()
+  allowPhoneChange?: boolean;
   @ApiProperty() @IsBoolean() enabled!: boolean;
   @ApiProperty() @IsString() @MaxLength(20) phone!: string;
 }
@@ -99,6 +106,7 @@ export class TelephonyBindingResponseDto {
   @ApiProperty() version!: number;
   @ApiProperty() enabled!: boolean;
   @ApiProperty() allowManual!: boolean;
+  @ApiProperty() allowPhoneChange!: boolean;
   @ApiProperty() phone!: string;
   @ApiProperty({ enum: SEAT_STATUSES }) seatStatus!:
     'NONE' | 'PENDING' | 'READY' | 'FAILED';
@@ -124,7 +132,28 @@ export class TelephonyRuntimeFieldDto {
   /** This member's unfinished call to this record's current field value. */
   @ApiPropertyOptional({ type: String }) openCallId?: string;
 }
+export class SeatPhoneCodeDto {
+  @ApiProperty() @IsInt() @Min(1) version!: number;
+  @ApiProperty({ enum: TELEPHONY_MODES }) @IsIn(TELEPHONY_MODES) mode!:
+    'MOCK' | 'YUNSHENG';
+  @ApiProperty() @IsString() @MaxLength(20) phone!: string;
+}
+export class ChangeSeatPhoneDto extends SeatPhoneCodeDto {
+  @ApiProperty() @IsString() @Matches(/^\d{6}$/) code!: string;
+}
+
+export class MyTelephonySeatDto {
+  @ApiProperty() version!: number;
+  @ApiProperty() enabled!: boolean;
+  @ApiProperty() allowPhoneChange!: boolean;
+  @ApiProperty({ enum: SEAT_STATUSES }) status!: (typeof SEAT_STATUSES)[number];
+  @ApiProperty({ type: String, nullable: true }) callbackNumber!: string | null;
+  @ApiProperty({ enum: ['SMS', 'SIMULATED'], nullable: true })
+  phoneVerification!: 'SMS' | 'SIMULATED' | null;
+}
 export class TelephonyRuntimeResponseDto {
+  @ApiProperty({ type: MyTelephonySeatDto, nullable: true })
+  seat!: MyTelephonySeatDto | null;
   /** The company has a plan. */
   @ApiProperty() enabled!: boolean;
   @ApiProperty() allowManual!: boolean;

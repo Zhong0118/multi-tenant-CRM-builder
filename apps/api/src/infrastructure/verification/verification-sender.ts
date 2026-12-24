@@ -2,9 +2,11 @@ import { createHash, createHmac } from 'node:crypto';
 
 export const VERIFICATION_SENDER = Symbol('VERIFICATION_SENDER');
 
-export type VerificationPurpose = 'REGISTER' | 'RESET_PASSWORD';
+export type VerificationPurpose =
+  'REGISTER' | 'RESET_PASSWORD' | 'TELEPHONY_PHONE';
 
 export interface VerificationSender {
+  readonly seatDelivery?: 'SMS' | 'SIMULATED' | null;
   send(input: {
     phone: string;
     code: string;
@@ -19,6 +21,7 @@ export interface TencentSmsConfig {
   signName: string;
   registerTemplateId: string;
   resetTemplateId: string;
+  telephonyTemplateId?: string;
   region: string;
   timeoutMs?: number;
   fetcher?: typeof fetch;
@@ -26,6 +29,7 @@ export interface TencentSmsConfig {
 }
 
 class FixedCodeVerificationSender implements VerificationSender {
+  readonly seatDelivery = 'SIMULATED';
   constructor(private readonly expectedCode: string) {}
 
   send(input: {
@@ -51,18 +55,30 @@ class TencentSmsVerificationSender implements VerificationSender {
     this.now = config.now ?? Date.now;
   }
 
+  get seatDelivery() {
+    return /^\d+$/.test(this.config.telephonyTemplateId?.trim() ?? '')
+      ? ('SMS' as const)
+      : null;
+  }
+
   async send(input: {
     phone: string;
     code: string;
     purpose: VerificationPurpose;
   }): Promise<void> {
+    const templateId = {
+      REGISTER: this.config.registerTemplateId,
+      RESET_PASSWORD: this.config.resetTemplateId,
+      TELEPHONY_PHONE: this.seatDelivery
+        ? this.config.telephonyTemplateId?.trim()
+        : undefined,
+    }[input.purpose];
+    if (!templateId)
+      throw new Error('Verification SMS template is not configured');
     const payload = JSON.stringify({
       SmsSdkAppId: this.config.sdkAppId,
       SignName: this.config.signName,
-      TemplateId:
-        input.purpose === 'REGISTER'
-          ? this.config.registerTemplateId
-          : this.config.resetTemplateId,
+      TemplateId: templateId,
       TemplateParamSet: [input.code],
       PhoneNumberSet: [input.phone],
     });

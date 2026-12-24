@@ -62,6 +62,11 @@ const productionSchema = z
     TENCENT_SMS_SDK_APP_ID: z.string().trim().regex(/^\d+$/),
     TENCENT_SMS_SIGN_NAME: z.string().trim().min(1),
     TENCENT_SMS_REGISTER_TEMPLATE_ID: z.string().trim().regex(/^\d+$/),
+    TENCENT_SMS_TELEPHONY_TEMPLATE_ID: z
+      .string()
+      .trim()
+      .regex(/^\d*$/)
+      .optional(),
     TENCENT_SMS_RESET_TEMPLATE_ID: z.string().trim().regex(/^\d+$/),
   })
   .superRefine((env, ctx) => {

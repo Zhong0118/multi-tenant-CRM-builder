@@ -1,7 +1,11 @@
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
-import { YunshengProvider } from '../src/modules/integrations/telephony/telephony-provider';
+import { TelephonySeats } from '../src/modules/integrations/telephony/telephony-seats';
+import {
+  YunshengProvider,
+  YunshengError,
+} from '../src/modules/integrations/telephony/telephony-provider';
 import {
   createCriticalHarness,
   provisionCriticalFixture,
@@ -496,6 +500,146 @@ describe('tenant telephony', () => {
       .set('Cookie', f.employee.cookie)
       .set('Origin', origin)
       .send(body);
+  const authorizeChange = (version = 1, allowPhoneChange = true) =>
+    patch(base() + '/members/' + f.employee.memberId, {
+      version,
+      enabled: true,
+      allowPhoneChange,
+      allowManual: true,
+      phone: '13911113002',
+    });
+  const changeTarget = { mode: 'MOCK', version: 2, phone: '13812340111' };
+  const requestSeatCode = () => post('/my-seat/verification', changeTarget);
+  const confirmSeat = (code = '123456', input: object = changeTarget) =>
+    patch(base() + '/my-seat/phone', { ...input, code }, f.employee.cookie);
+
+  it('changes only the authorized seat, never the login number, and rejects stale dial confirmations', async () => {
+    await setup();
+    const account = () =>
+      h.adminDatabase.user.findUniqueOrThrow({
+        where: { id: f.employee.userId },
+        select: { phone: true, phoneVerifiedAt: true },
+      });
+    const original = await account();
+    expect(
+      (await post('/my-seat/verification', { ...changeTarget, version: 1 }))
+        .status,
+    ).toBe(403);
+    expect((await authorizeChange()).body).toMatchObject({
+      allowPhoneChange: true,
+    });
+    expect((await confirmSeat()).status).toBe(400);
+    expect((await requestSeatCode()).status).toBe(202);
+    expect((await requestSeatCode()).status).toBe(429);
+    expect(
+      (await confirmSeat('123456', { ...changeTarget, phone: '13812340112' }))
+        .status,
+    ).toBe(400);
+    expect((await confirmSeat('000001')).status).toBe(400);
+    expect((await confirmSeat()).body).toMatchObject({
+      version: 3,
+      enabled: true,
+      allowManual: true,
+      phone: changeTarget.phone,
+      seatStatus: 'READY',
+    });
+    expect((await confirmSeat()).status).toBe(409);
+    expect(
+      (await get(base() + '/runtime', f.employee.cookie)).body,
+    ).toMatchObject({
+      callerPhone: changeTarget.phone,
+      seat: { version: 3, status: 'READY' },
+    });
+    expect(await account()).toEqual(original);
+    expect((await dial()).status).toBe(409);
+    expect(
+      (
+        await dial({
+          confirmation: {
+            mode: 'MOCK',
+            callerPhone: changeTarget.phone,
+            calleePhone: '13812345678',
+          },
+        })
+      ).status,
+    ).toBe(201);
+  });
+
+  it('rejects a previously issued code after the administrator revokes and restores the permission', async () => {
+    await setup();
+    expect((await authorizeChange()).status).toBe(200);
+    expect((await requestSeatCode()).status).toBe(202);
+    expect((await authorizeChange(2, false)).status).toBe(200);
+    expect(
+      (await confirmSeat('123456', { ...changeTarget, version: 3 })).status,
+    ).toBe(403);
+    expect((await authorizeChange(3, true)).status).toBe(200);
+    expect(
+      (await confirmSeat('123456', { ...changeTarget, version: 4 })).status,
+    ).toBe(400);
+  });
+
+  it('keeps the current seat after a supplier refusal, and a consumed code cannot re-provision it', async () => {
+    await setup();
+    expect((await authorizeChange()).status).toBe(200);
+    expect((await requestSeatCode()).status).toBe(202);
+    const ensure = jest
+      .spyOn(h.app.get(TelephonySeats), 'ensure')
+      .mockRejectedValueOnce(new YunshengError('号码未开通'));
+    try {
+      expect((await confirmSeat()).body).toMatchObject({
+        fieldErrors: { seat: ['TELEPHONY_SEAT_FAILED'] },
+      });
+      expect((await confirmSeat()).status).toBe(400);
+      expect(ensure).toHaveBeenCalledTimes(1);
+      expect(
+        (await get(base() + '/runtime', f.employee.cookie)).body,
+      ).toMatchObject({
+        callerPhone: '13911113002',
+        available: true,
+        seat: { status: 'READY', version: 2 },
+      });
+    } finally {
+      ensure.mockRestore();
+    }
+  });
+
+  it('keeps an admin revocation that arrives while a verified replacement is provisioning', async () => {
+    await setup();
+    expect((await authorizeChange()).status).toBe(200);
+    expect((await requestSeatCode()).status).toBe(202);
+    const ensure = jest
+      .spyOn(h.app.get(TelephonySeats), 'ensure')
+      .mockImplementationOnce(async () => {
+        expect((await authorizeChange(2, false)).status).toBe(200);
+        return { seatId: 'MOCK-' + changeTarget.phone, callbackNumber: null };
+      });
+    try {
+      expect((await confirmSeat()).status).toBe(409);
+      expect(
+        (await get(base() + '/runtime', f.employee.cookie)).body,
+      ).toMatchObject({
+        callerPhone: '13911113002',
+        seat: { version: 3, allowPhoneChange: false },
+      });
+    } finally {
+      ensure.mockRestore();
+    }
+  });
+
+  it('cannot use development verification codes to bind a live line', async () => {
+    await setup('YUNSHENG');
+    expect((await authorizeChange()).status).toBe(200);
+    expect(
+      (
+        await post('/my-seat/verification', {
+          ...changeTarget,
+          mode: 'YUNSHENG',
+        })
+      ).status,
+    ).toBe(503);
+  });
+
   it('allows manual calls without configured fields and revokes access when the seat is turned off', async () => {
     await setup();
     const seat = base() + '/members/' + f.employee.memberId;
