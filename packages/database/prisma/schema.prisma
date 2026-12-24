@@ -1659,6 +1659,7 @@ model TelephonyMemberBinding {
   memberId         String       @map("member_id") @db.Uuid
   version          Int          @default(1)
   enabled          Boolean      @default(false)
+  allowManual      Boolean      @default(false) @map("allow_manual")
   seatId           String       @default("") @map("seat_id") @db.VarChar(100)
   seatCreatedAt    DateTime?    @map("seat_created_at") @db.Timestamptz(3)
   seatError        String?      @map("seat_error") @db.VarChar(200)
@@ -1688,10 +1689,12 @@ model TelephonyCall {
   tenantId        String          @map("tenant_id") @db.Uuid
   actorMemberId   String          @map("actor_member_id") @db.Uuid
   requestId       String          @map("request_id") @db.Uuid
-  objectId        String          @map("object_id") @db.Uuid
-  objectCode      String          @map("object_code") @db.VarChar(64)
-  recordId        String          @map("record_id") @db.Uuid
-  fieldKey        String          @map("field_key") @db.VarChar(64)
+  manual          Boolean         @default(false)
+  note            String?         @db.VarChar(1000)
+  objectId        String?         @map("object_id") @db.Uuid
+  objectCode      String?         @map("object_code") @db.VarChar(64)
+  recordId        String?         @map("record_id") @db.Uuid
+  fieldKey        String?         @map("field_key") @db.VarChar(64)
   mode            String          @db.VarChar(16)
   status          String          @default("REQUESTED") @db.VarChar(32)
   callerPhone     String          @map("caller_phone") @db.VarChar(20)
@@ -1711,7 +1714,7 @@ model TelephonyCall {
   updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
   tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   actor           TenantMember    @relation(fields: [tenantId, actorMemberId], references: [tenantId, id], onDelete: Restrict, onUpdate: NoAction)
-  record          Record          @relation(fields: [tenantId, objectId, recordId], references: [tenantId, objectId, id], onDelete: Restrict, onUpdate: NoAction)
+  record          Record?         @relation(fields: [tenantId, objectId, recordId], references: [tenantId, objectId, id], onDelete: Restrict, onUpdate: NoAction)
   activity        RecordActivity? @relation(fields: [tenantId, recordId, activityId], references: [tenantId, recordId, id], onDelete: NoAction, onUpdate: NoAction) // DB: ON DELETE SET NULL (activity_id)
 
   @@unique([tenantId, actorMemberId, requestId])

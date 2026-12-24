@@ -85,6 +85,10 @@ export class TelephonySettingsResponseDto {
 }
 export class UpdateTelephonyBindingDto {
   @ApiProperty() @IsInt() @Min(0) version!: number;
+  @ApiPropertyOptional()
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsBoolean()
+  allowManual?: boolean;
   @ApiProperty() @IsBoolean() enabled!: boolean;
   @ApiProperty() @IsString() @MaxLength(20) phone!: string;
 }
@@ -94,6 +98,7 @@ export class TelephonyBindingResponseDto {
   @ApiProperty() status!: string;
   @ApiProperty() version!: number;
   @ApiProperty() enabled!: boolean;
+  @ApiProperty() allowManual!: boolean;
   @ApiProperty() phone!: string;
   @ApiProperty({ enum: SEAT_STATUSES }) seatStatus!:
     'NONE' | 'PENDING' | 'READY' | 'FAILED';
@@ -122,6 +127,7 @@ export class TelephonyRuntimeFieldDto {
 export class TelephonyRuntimeResponseDto {
   /** The company has a plan. */
   @ApiProperty() enabled!: boolean;
+  @ApiProperty() allowManual!: boolean;
   /** The company has calls on record, so the call log stays reachable. */
   @ApiProperty() hasHistory!: boolean;
   @ApiProperty({ enum: TELEPHONY_MODES })
@@ -143,17 +149,47 @@ export class TelephonyCallConfirmationDto {
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(20) callerPhone!: string;
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(20) calleePhone!: string;
 }
-export class CreateTelephonyCallDto {
+export class ManualTelephonyCallDto {
   @ApiProperty({ format: 'uuid' }) @IsUUID() requestId!: string;
-  @ApiProperty() @IsString() @MinLength(1) @MaxLength(64) objectCode!: string;
-  @ApiProperty({ format: 'uuid' }) @IsUUID() recordId!: string;
-  @ApiProperty() @IsString() @MinLength(1) @MaxLength(64) fieldKey!: string;
   @ApiProperty({ type: TelephonyCallConfirmationDto })
   @IsDefined()
   @IsObject()
   @ValidateNested()
   @Type(() => TelephonyCallConfirmationDto)
   confirmation!: TelephonyCallConfirmationDto;
+}
+export class CreateTelephonyCallDto extends ManualTelephonyCallDto {
+  @ApiProperty() @IsString() @MinLength(1) @MaxLength(64) objectCode!: string;
+  @ApiProperty({ format: 'uuid' }) @IsUUID() recordId!: string;
+  @ApiProperty() @IsString() @MinLength(1) @MaxLength(64) fieldKey!: string;
+}
+export class LinkTelephonyCallDto {
+  @ApiProperty() @IsString() @MinLength(1) @MaxLength(64) objectCode!: string;
+  @ApiProperty({ format: 'uuid' }) @IsUUID() recordId!: string;
+  @ApiProperty() @IsString() @MinLength(1) @MaxLength(64) fieldKey!: string;
+}
+export class TelephonyNumberDto {
+  @ApiProperty() @IsString() @MaxLength(20) phone!: string;
+}
+export class TelephonyMatchDto extends LinkTelephonyCallDto {
+  @ApiProperty() objectName!: string;
+  @ApiProperty() title!: string;
+  @ApiProperty() recordNo!: string;
+}
+export class PhoneCreateTargetDto {
+  @ApiProperty() objectCode!: string;
+  @ApiProperty() objectName!: string;
+  @ApiProperty() fieldKey!: string;
+  @ApiProperty() fieldLabel!: string;
+}
+export class TelephonyMatchesDto {
+  @ApiProperty({ type: [TelephonyMatchDto] }) items!: TelephonyMatchDto[];
+  @ApiProperty({ type: [PhoneCreateTargetDto] })
+  createTargets!: PhoneCreateTargetDto[];
+}
+export class TelephonyNoteDto {
+  @ApiProperty() @IsString() @MaxLength(1000) note!: string;
+  @ApiProperty() @IsString() @MaxLength(1000) previousNote!: string;
 }
 export class TelephonyCallQueryDto {
   @ApiPropertyOptional({ default: 1 })
@@ -182,6 +218,10 @@ export class TelephonyCallQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsDateString() dateTo?: string;
 }
 export class TelephonyCallResponseDto {
+  @ApiProperty() manual!: boolean;
+  @ApiProperty() unlinked!: boolean;
+  @ApiProperty() canAnnotate!: boolean;
+  @ApiProperty({ type: String, nullable: true }) note!: string | null;
   @ApiProperty() id!: string;
   @ApiProperty() requestId!: string;
   @ApiProperty() actorMemberId!: string;

@@ -34,6 +34,11 @@ import { WorkspaceGuard } from '../../../common/tenancy/workspace.guard';
 import { SessionAuthGuard } from '../../auth/session-auth.guard';
 import {
   CreateTelephonyCallDto,
+  ManualTelephonyCallDto,
+  TelephonyNumberDto,
+  TelephonyMatchesDto,
+  LinkTelephonyCallDto,
+  TelephonyNoteDto,
   TelephonyBindingResponseDto,
   TelephonyBindingsResponseDto,
   TelephonyCallPageResponseDto,
@@ -99,6 +104,44 @@ export class TelephonyController {
     @Body() input: CreateTelephonyCallDto,
   ) {
     return this.telephony.createCall(context, input);
+  }
+  @Post('calls/manual')
+  @ApiCreatedResponse({ type: TelephonyCallResponseDto })
+  manualCall(
+    @CurrentTenant() context: TenantContext,
+    @Body() input: ManualTelephonyCallDto,
+  ) {
+    return this.telephony.createCall(context, input);
+  }
+  @Post('matches')
+  @HttpCode(200)
+  @ApiOkResponse({ type: TelephonyMatchesDto })
+  matches(
+    @CurrentTenant() context: TenantContext,
+    @Body() input: TelephonyNumberDto,
+  ) {
+    return this.telephony.matches(context, input.phone);
+  }
+  @Post('calls/:callId/link')
+  @HttpCode(200)
+  @ApiParam({ name: 'callId', format: 'uuid' })
+  @ApiOkResponse({ type: TelephonyCallResponseDto })
+  linkCall(
+    @CurrentTenant() context: TenantContext,
+    @Param('callId', ParseUUIDPipe) callId: string,
+    @Body() input: LinkTelephonyCallDto,
+  ) {
+    return this.telephony.linkCall(context, callId, input);
+  }
+  @Patch('calls/:callId/note')
+  @ApiParam({ name: 'callId', format: 'uuid' })
+  @ApiOkResponse({ type: TelephonyCallResponseDto })
+  updateNote(
+    @CurrentTenant() context: TenantContext,
+    @Param('callId', ParseUUIDPipe) callId: string,
+    @Body() input: TelephonyNoteDto,
+  ) {
+    return this.telephony.updateNote(context, callId, input);
   }
   @Get('calls')
   @ApiOkResponse({ type: TelephonyCallPageResponseDto })

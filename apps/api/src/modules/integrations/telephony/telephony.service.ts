@@ -16,10 +16,13 @@ import {
   type RecordResponse,
 } from '../../records/records.service';
 import type { RecordsRepository } from '../../records/records.repository';
+import { isPoolPreview } from '../../records/record-visibility';
 import {
-  requireVisibleRecord,
-  projectRecord,
-} from '../../records/record-command';
+  matchPhoneRecords,
+  readPhoneTarget,
+  requireConfigured,
+  requireManual,
+} from './telephony-targets';
 import { lockMembers } from '../../records/record-ownership-locks';
 import {
   allowance,
@@ -38,6 +41,10 @@ import {
 import { seatUsable, TelephonySeats, type Seat } from './telephony-seats';
 import type {
   CreateTelephonyCallDto,
+  ManualTelephonyCallDto,
+  TelephonyMatchesDto,
+  LinkTelephonyCallDto,
+  TelephonyNoteDto,
   TelephonyBindingResponseDto,
   TelephonyCallQueryDto,
   TelephonyCallResponseDto,
@@ -177,6 +184,7 @@ export class TelephonyService {
       status: member.status,
       version: binding?.version ?? 0,
       enabled: binding?.enabled ?? false,
+      allowManual: binding?.allowManual ?? false,
       phone: binding?.phone ?? '',
       callbackNumber,
       seatStatus: binding?.seatError
@@ -328,8 +336,15 @@ export class TelephonyService {
     });
     const displayName =
       before.member.displayName ?? before.member.user.displayName;
+    // Changing a local permission must not call the seat provisioning API.
+    const permissionOnly =
+      before.current?.enabled &&
+      input.enabled &&
+      before.current.phone === phone &&
+      input.allowManual !== undefined &&
+      before.current.allowManual !== input.allowManual;
     let seat: Seat | null = null;
-    if (input.enabled) {
+    if (input.enabled && !permissionOnly) {
       if (this.line.problems(before.line).length)
         unavailable('PLATFORM_NOT_READY');
       try {
@@ -393,8 +408,12 @@ export class TelephonyService {
       const data = {
         version: input.version + 1,
         enabled: input.enabled && !full,
+        allowManual:
+          input.enabled &&
+          !full &&
+          (input.allowManual ?? current?.allowManual ?? false),
         phone,
-        seatError: null,
+        seatError: permissionOnly ? current?.seatError : null,
         ...(seat
           ? {
               seatId: seat.seatId,
@@ -424,6 +443,7 @@ export class TelephonyService {
         requestId: randomUUID(),
         after: {
           enabled: binding.enabled,
+          allowManual: binding.allowManual,
           version: binding.version,
           seatId: binding.seatId || null,
         },
@@ -587,6 +607,9 @@ export class TelephonyService {
     return {
       enabled: Boolean(usage.planId),
       hasHistory: Boolean(history),
+      allowManual: Boolean(
+        usage.planId && binding?.enabled && binding.allowManual,
+      ),
       mode: line.mode,
       available: reason === null,
       reason,
@@ -597,11 +620,69 @@ export class TelephonyService {
     };
   }
 
-  async createCall(context: TenantContext, input: CreateTelephonyCallDto) {
-    const initial = await this.objects.resolveRuntimeSchema(
-      context,
-      input.objectCode,
-    );
+  async matches(context: TenantContext, value: string) {
+    const phone = normalizePhone(value);
+    const fields = await this.runner.withTenant(context, async (tx) => {
+      requireManual(await this.binding(tx, context));
+      if (!(await readUsage(tx, context.tenantId)).planId) notEnabled();
+      return fieldsOf(
+        await tx.telephonySettings.findUnique({
+          where: { tenantId: context.tenantId },
+        }),
+      );
+    });
+    const matches: TelephonyMatchesDto = { items: [], createTargets: [] };
+    for (const entry of fields) {
+      if (!entry.fieldKeys.length) continue;
+      try {
+        const initial = await this.objects.resolveRuntimeSchema(
+          context,
+          entry.objectCode,
+        );
+        const result = await this.repository.withTenant(context, (store) =>
+          matchPhoneRecords(
+            store,
+            initial,
+            context,
+            entry,
+            phone,
+            10 - matches.items.length,
+          ),
+        );
+        matches.items.push(...result.items);
+        matches.createTargets.push(...result.createTargets);
+      } catch (error) {
+        // Configured objects may have been archived or become inaccessible.
+        if (!(
+          error instanceof ApiException &&
+          [403, 404].includes(error.getStatus())
+        ))
+          throw error;
+      }
+    }
+    return matches;
+  }
+
+  private binding(tx: Prisma.TransactionClient, context: TenantContext) {
+    return tx.telephonyMemberBinding.findUnique({
+      where: {
+        tenantId_memberId: {
+          tenantId: context.tenantId,
+          memberId: context.memberId,
+        },
+      },
+    });
+  }
+
+  async createCall(
+    context: TenantContext,
+    input: CreateTelephonyCallDto | ManualTelephonyCallDto,
+  ) {
+    const target = 'objectCode' in input ? input : null;
+    const manual = target === null;
+    const initial = target
+      ? await this.objects.resolveRuntimeSchema(context, target.objectCode)
+      : null;
     const result = await this.repository.withTenantTransaction(
       context,
       async ({ tx, store }) => {
@@ -610,24 +691,10 @@ export class TelephonyService {
           `${context.tenantId}:telephony-call:${context.memberId}`,
         );
         await lockMembers(tx, context);
-        const resolved = await store.resolveCurrentObject(initial);
-        const record = projectRecord(
-          await requireVisibleRecord(
-            store,
-            resolved,
-            context,
-            input.recordId,
-            'READ',
-          ),
-          resolved,
-        );
-        const field = resolved.schema.fields.find(
-          (entry) =>
-            entry.fieldKey === input.fieldKey &&
-            ['PHONE', 'TEXT'].includes(entry.type),
-        );
-        if (!field || !Object.hasOwn(record.values, input.fieldKey))
-          throw new ApiException('FIELD_HIDDEN', 403);
+        const destination =
+          target && initial
+            ? await readPhoneTarget(store, initial, context, target)
+            : null;
         const existing = await tx.telephonyCall.findUnique({
           where: {
             tenantId_actorMemberId_requestId: {
@@ -639,9 +706,16 @@ export class TelephonyService {
         });
         if (existing) {
           if (
-            existing.recordId !== input.recordId ||
-            existing.objectCode !== input.objectCode ||
-            existing.fieldKey !== input.fieldKey
+            existing.manual !== manual ||
+            (target
+              ? existing.recordId !== target.recordId ||
+                existing.objectCode !== target.objectCode ||
+                existing.fieldKey !== target.fieldKey
+              : existing.calleePhone !==
+                  normalizePhone(input.confirmation.calleePhone) ||
+                existing.callerPhone !==
+                  normalizePhone(input.confirmation.callerPhone) ||
+                existing.mode !== input.confirmation.mode)
           )
             throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
               message: '幂等键已用于其他拨号请求。',
@@ -657,36 +731,26 @@ export class TelephonyService {
           tx.telephonySettings.findUnique({
             where: { tenantId: context.tenantId },
           }),
-          tx.telephonyMemberBinding.findUnique({
-            where: {
-              tenantId_memberId: {
-                tenantId: context.tenantId,
-                memberId: context.memberId,
-              },
-            },
-          }),
+          this.binding(tx, context),
         ]);
+        if (!target) requireManual(binding);
         const usage = await readUsage(tx, context.tenantId);
         const line = await this.line.read(tx);
         const reason = this.reason(usage, line, binding);
         if (!binding || !binding.phone)
           unavailable(reason ?? 'MEMBER_NOT_CONFIGURED');
-        if (
-          !fieldsOf(settings).some(
-            (entry) =>
-              entry.objectCode === input.objectCode &&
-              entry.fieldKeys.includes(input.fieldKey),
-          )
-        )
-          throw new ApiException('FIELD_HIDDEN', 403);
+        if (target) requireConfigured(fieldsOf(settings), target);
         // A replay above returns its durable target. Only a missing request must
         // still match the tuple explicitly reviewed by the client.
         const callerPhone = normalizePhone(binding.phone);
-        const calleePhone = normalizePhone(record.values[input.fieldKey]);
+        const confirmedPhone = normalizePhone(input.confirmation.calleePhone);
+        const calleePhone = destination
+          ? normalizePhone(destination.value)
+          : confirmedPhone;
         if (
           input.confirmation.mode !== line.mode ||
           normalizePhone(input.confirmation.callerPhone) !== callerPhone ||
-          normalizePhone(input.confirmation.calleePhone) !== calleePhone
+          confirmedPhone !== calleePhone
         )
           throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
             message: '拨打信息已变化，请重新核对后确认。',
@@ -698,14 +762,16 @@ export class TelephonyService {
             where: {
               tenantId: context.tenantId,
               actorMemberId: context.memberId,
-              recordId: input.recordId,
+              ...(target
+                ? { OR: [{ recordId: target.recordId }, { recordId: null }] }
+                : {}),
               calleePhone,
               status: { in: OPEN },
             },
           })
         )
           throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
-            message: '你对这条记录的这个号码还有一通未结束的电话。',
+            message: '这个号码还有一通未结束的电话，请在通话记录中查看。',
             fieldErrors: { call: ['TELEPHONY_CALL_OPEN'] },
           });
         const call = await tx.telephonyCall.create({
@@ -713,10 +779,11 @@ export class TelephonyService {
             tenantId: context.tenantId,
             actorMemberId: context.memberId,
             requestId: input.requestId,
-            objectId: resolved.schema.object.id,
-            objectCode: input.objectCode,
-            recordId: input.recordId,
-            fieldKey: input.fieldKey,
+            manual,
+            objectId: destination?.objectId,
+            objectCode: target?.objectCode,
+            recordId: target?.recordId,
+            fieldKey: target?.fieldKey,
             mode: line.mode,
             callerPhone,
             calleePhone,
@@ -731,7 +798,7 @@ export class TelephonyService {
           resourceType: 'telephony_call',
           resourceId: call.id,
           requestId: input.requestId,
-          after: { mode: call.mode },
+          after: { mode: call.mode, manual: call.manual },
         });
         return { call, fresh: true, line, bindingVersion: binding.version };
       },
@@ -801,6 +868,131 @@ export class TelephonyService {
     return this.project(context, call);
   }
 
+  async linkCall(
+    context: TenantContext,
+    callId: string,
+    input: LinkTelephonyCallDto,
+  ) {
+    const initial = await this.objects.resolveRuntimeSchema(
+      context,
+      input.objectCode,
+    );
+    const call = await this.repository.withTenantTransaction(
+      context,
+      async ({ tx, store }) => {
+        await lockMembers(tx, context);
+        const current = await this.lockCall(tx, context.tenantId, callId);
+        if (!current.manual || current.actorMemberId !== context.memberId)
+          throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
+        if (current.recordId) {
+          if (
+            current.recordId === input.recordId &&
+            current.objectCode === input.objectCode &&
+            current.fieldKey === input.fieldKey
+          )
+            return current;
+          throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
+            message: '这通电话已关联其他记录。',
+          });
+        }
+        requireManual(await this.binding(tx, context));
+        if (!(await readUsage(tx, context.tenantId)).planId) notEnabled();
+        requireConfigured(
+          fieldsOf(
+            await tx.telephonySettings.findUnique({
+              where: { tenantId: context.tenantId },
+            }),
+          ),
+          input,
+        );
+        const target = await readPhoneTarget(store, initial, context, input);
+        if (normalizePhone(target.value) !== current.calleePhone)
+          throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
+            message: '记录中的号码与话单不一致，请重新匹配。',
+          });
+        const saved = await tx.telephonyCall.update({
+          where: { id: callId },
+          data: {
+            objectId: target.objectId,
+            objectCode: target.objectCode,
+            recordId: target.recordId,
+            fieldKey: target.fieldKey,
+            activityId:
+              current.mode === 'YUNSHENG' && OUTCOMES.includes(current.status)
+                ? randomUUID()
+                : null,
+          },
+        });
+        // If the callback is still pending, merge() will insert the activity instead.
+        if (saved.activityId) await this.insertActivity(tx, saved);
+        await this.audit.append(tx, {
+          tenantId: context.tenantId,
+          actorType: 'USER',
+          actorId: context.userId,
+          action: 'telephony.call_linked',
+          resourceType: 'telephony_call',
+          resourceId: callId,
+          requestId: randomUUID(),
+          after: { recordId: target.recordId, fieldKey: target.fieldKey },
+        });
+        return saved;
+      },
+    );
+    return this.project(context, call);
+  }
+
+  async updateNote(
+    context: TenantContext,
+    callId: string,
+    input: TelephonyNoteDto,
+  ) {
+    const view = await this.callDetail(context, callId);
+    if (!view.canAnnotate)
+      throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
+    const initial = view.objectCode
+      ? await this.objects.resolveRuntimeSchema(context, view.objectCode)
+      : null;
+    const call = await this.repository.withTenantTransaction(
+      context,
+      async ({ tx, store }) => {
+        await lockMembers(tx, context);
+        const current = await this.lockCall(tx, context.tenantId, callId);
+        if (current.actorMemberId !== context.memberId)
+          throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
+        if (current.recordId !== view.recordId)
+          throw new ApiException('CONFIG_VERSION_CONFLICT', 409);
+        if (initial && view.recordId && view.fieldKey && view.objectCode)
+          await readPhoneTarget(store, initial, context, {
+            recordId: view.recordId,
+            fieldKey: view.fieldKey,
+            objectCode: view.objectCode,
+          });
+        const note = input.note.trim() || null;
+        if (current.note === note) return current;
+        if ((current.note ?? '') !== input.previousNote)
+          throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
+            message: '纪要已更新，请重新打开话单核对。',
+          });
+        const saved = await tx.telephonyCall.update({
+          where: { id: callId },
+          data: { note },
+        });
+        await this.audit.append(tx, {
+          tenantId: context.tenantId,
+          actorType: 'USER',
+          actorId: context.userId,
+          action: 'telephony.call_note_updated',
+          resourceType: 'telephony_call',
+          resourceId: callId,
+          requestId: randomUUID(),
+          after: { hasNote: !!note },
+        });
+        return saved;
+      },
+    );
+    return this.project(context, call);
+  }
+
   /**
    * Ends an open call by hand when no outcome will arrive (an ambiguous
    * submission or a missing callback). It never dials again; a late supplier
@@ -852,6 +1044,8 @@ export class TelephonyService {
     const historyRecord = query.recordId
       ? await this.records.detail(context, query.objectCode!, query.recordId)
       : null;
+    if (historyRecord && isPoolPreview(context, historyRecord))
+      throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
     const where: Prisma.TelephonyCallWhereInput = {
       tenantId: context.tenantId,
       ...(context.role !== 'TENANT_ADMIN' && !query.recordId
@@ -927,6 +1121,7 @@ export class TelephonyService {
     call: TelephonyCall,
     cache?: Map<string, Promise<RecordResponse | null>>,
   ) {
+    if (!call.objectCode || !call.recordId) return null;
     const key = `${call.objectCode}:${call.recordId}`;
     const cached = cache?.get(key);
     if (cached) return cached;
@@ -974,10 +1169,20 @@ export class TelephonyService {
       names ?? this.actorNames(context, [call.actorMemberId]),
     ]);
     const visible = Boolean(
-      record && Object.hasOwn(record.values, call.fieldKey),
+      call.recordId === null
+        ? call.actorMemberId === context.memberId ||
+            context.role === 'TENANT_ADMIN'
+        : record &&
+            !isPoolPreview(context, record) &&
+            call.fieldKey &&
+            Object.hasOwn(record.values, call.fieldKey),
     );
     return {
       id: call.id,
+      manual: call.manual,
+      unlinked: call.recordId === null,
+      canAnnotate: visible && call.actorMemberId === context.memberId,
+      note: visible ? call.note : null,
       requestId: call.requestId,
       actorMemberId: call.actorMemberId,
       actorName: actorNames.get(call.actorMemberId) ?? '',
@@ -1124,7 +1329,10 @@ export class TelephonyService {
     const status = final ? call.status : result.status;
     const createsOutcome = OUTCOMES.includes(status) && !final;
     const activityId =
-      call.mode === 'YUNSHENG' && createsOutcome && !call.activityId
+      call.recordId &&
+      call.mode === 'YUNSHENG' &&
+      createsOutcome &&
+      !call.activityId
         ? randomUUID()
         : call.activityId;
     const durationSeconds = !final
@@ -1146,7 +1354,16 @@ export class TelephonyService {
           : {}),
       },
     });
-    if (activityId && !call.activityId) {
+    if (activityId && !call.activityId) await this.insertActivity(tx, saved);
+    return saved;
+  }
+
+  private async insertActivity(
+    tx: Prisma.TransactionClient,
+    call: TelephonyCall,
+  ) {
+    const { activityId, status, durationSeconds } = call;
+    if (activityId && call.recordId) {
       // FK is deferred; the activity trigger recognizes this linked integration outcome and does not renew the pool.
       await tx.recordActivity.create({
         data: {
@@ -1154,6 +1371,8 @@ export class TelephonyService {
           tenantId: call.tenantId,
           recordId: call.recordId,
           actorMemberId: call.actorMemberId,
+          // A later link must not shift this call into another day's activity count.
+          createdAt: call.createdAt,
           activityType: 'CALL',
           content:
             status === 'CONNECTED'
@@ -1164,7 +1383,6 @@ export class TelephonyService {
         },
       });
     }
-    return saved;
   }
 }
 
