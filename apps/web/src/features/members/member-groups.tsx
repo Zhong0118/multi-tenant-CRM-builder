@@ -25,6 +25,7 @@ import {
   type MemberGroupInput,
   type MemberGroupsApi,
 } from "./member-groups-api";
+import { MemberGroupReporting } from "./member-group-reporting";
 import styles from "./members.module.css";
 
 export function MemberGroups({
@@ -41,6 +42,7 @@ export function MemberGroups({
   const [error, setError] = useState<string>();
   const [feedback, setFeedback] = useState<string>();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [lines, setLines] = useState<MemberGroup["reportingLines"]>([]);
   const groups = useQuery({
     queryKey: ["workspace", tenantCode, "member-groups"],
     queryFn: () => api.list(tenantCode),
@@ -49,6 +51,21 @@ export function MemberGroups({
   const items = groups.data?.items ?? [];
   const members = groups.data?.members ?? [];
   const activeGroup = editing && editing !== "new" ? editing : undefined;
+  const selected = new Set(selectedIds);
+  const groupMembers = members.filter(
+    (member) => selected.has(member.id) && member.role === "EMPLOYEE",
+  );
+  const previous = new Map(
+    activeGroup?.reportingLines?.map((line) => [
+      line.memberId,
+      line.supervisorMemberId,
+    ]),
+  );
+  const linesChanged =
+    lines.length !== previous.size ||
+    lines.some(
+      (line) => previous.get(line.memberId) !== line.supervisorMemberId,
+    );
   const refresh = () => {
     void client.invalidateQueries({
       queryKey: ["workspace", tenantCode, "member-groups"],
@@ -97,6 +114,7 @@ export function MemberGroups({
   function openEditor(group: MemberGroup | "new") {
     setError(undefined);
     setSelectedIds(group === "new" ? [] : group.memberIds);
+    setLines(group === "new" ? [] : (group.reportingLines ?? []));
     form.resetFields();
     form.setFieldsValue(
       group === "new"
@@ -110,7 +128,7 @@ export function MemberGroups({
     <section className={styles.groupPanel} aria-label="小组管理">
       <div className={styles.groupHeader}>
         <p className={styles.secondary}>
-          每位员工最多加入一个小组，组长由公司管理员指定。查看本组记录的权限需按业务表单独授予，保存立即生效。
+          每位员工最多加入一个小组。编辑小组可指定组长和直属主管。查看本组记录需按业务表单独授权。
         </p>
         <Button
           type="primary"
@@ -178,7 +196,17 @@ export function MemberGroups({
           {
             title: "成员",
             key: "count",
-            render: (_, group) => `${group.memberIds.length} 人`,
+            render: (_, group) => (
+              <>
+                {group.memberIds.length} 人
+                {!!group.reportingLines?.length && (
+                  <span className={styles.muted}>
+                    {" · "}
+                    {group.reportingLines.length} 人有主管
+                  </span>
+                )}
+              </>
+            ),
           },
           {
             title: "操作",
@@ -249,7 +277,7 @@ export function MemberGroups({
         }
       >
         <p className={styles.drawerNote}>
-          小组调整保存即生效，无需发布业务表。成员移入本组时会退出原小组。
+          小组调整保存即生效。成员调组后会退出原小组，原有上下级关系一并解除。
         </p>
         {error ? (
           <Alert type="error" showIcon title={error} className={styles.alert} />
@@ -263,6 +291,7 @@ export function MemberGroups({
               name: values.name.trim(),
               memberIds: values.memberIds ?? [],
               leaderMemberId: values.leaderMemberId ?? null,
+              ...(linesChanged && { reportingLines: lines }),
             })
           }
         >
@@ -283,10 +312,19 @@ export function MemberGroups({
             <Select
               aria-label="小组成员"
               mode="multiple"
+              maxTagCount={5}
               showSearch={{ optionFilterProp: "label" }}
               placeholder="选择员工"
               onChange={(ids: string[]) => {
                 setSelectedIds(ids);
+                const remaining = new Set(ids);
+                setLines((lines) =>
+                  lines.filter(
+                    (line) =>
+                      remaining.has(line.memberId) &&
+                      remaining.has(line.supervisorMemberId),
+                  ),
+                );
                 if (!ids.includes(form.getFieldValue("leaderMemberId")))
                   form.setFieldValue("leaderMemberId", null);
               }}
@@ -330,25 +368,27 @@ export function MemberGroups({
                     : Promise.reject(new Error("请选择在职员工担任组长")),
               },
             ]}
-            extra="可暂不指定组长；指定时需选择本组在职员工。本组查看范围需按业务表授权，修改范围和列权限独立设置。"
+            extra="组长需为本组在职员工，业务表和列权限另行设置。"
           >
             <Select
               aria-label="组长"
               placeholder="暂无组长，可稍后指定"
               allowClear
-              options={members
-                .filter(
-                  (member) =>
-                    selectedIds.includes(member.id) &&
-                    member.role === "EMPLOYEE",
-                )
-                .map((member) => ({
-                  value: member.id,
-                  label: `${member.displayName}${member.status !== "ACTIVE" ? "（已停用）" : ""}`,
-                  disabled: member.status !== "ACTIVE",
-                }))}
+              options={groupMembers.map((member) => ({
+                value: member.id,
+                label: `${member.displayName}${member.status !== "ACTIVE" ? "（已停用）" : ""}`,
+                disabled: member.status !== "ACTIVE",
+              }))}
             />
           </Form.Item>
+          <MemberGroupReporting
+            members={groupMembers.filter(
+              (member) => member.status === "ACTIVE",
+            )}
+            lines={lines}
+            onChange={setLines}
+            disabled={save.isPending}
+          />
         </Form>
       </Drawer>
       <Modal
@@ -368,7 +408,7 @@ export function MemberGroups({
         }}
       >
         <p>
-          成员账号和业务记录都会保留，成员变为未分组。原组长的本组查看权限将回退为仅本人负责。
+          成员账号和业务记录都会保留，成员变为未分组，组内汇报关系一并解除。原组长的本组查看权限将回退为仅本人负责。
         </p>
         {error ? <Alert type="error" showIcon title={error} /> : null}
       </Modal>

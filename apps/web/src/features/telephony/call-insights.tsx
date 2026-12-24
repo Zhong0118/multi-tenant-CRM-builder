@@ -2,12 +2,15 @@
 
 import { Button, Skeleton, Tooltip } from "antd";
 import { useQuery } from "@tanstack/react-query";
+import { formatDateTime } from "@/features/records/record-display-value";
 import {
   CALL_STATUS,
   telephonyApi,
   type CallTotals,
   type TelephonyReportQuery,
   type TelephonyCallQuery,
+  type TelephonySummary,
+  type TeamCallReport,
 } from "./telephony-api";
 import styles from "./calls-page.module.css";
 
@@ -63,7 +66,31 @@ export function CallInsights({
     );
   if (!summary.data)
     return <Skeleton active title={false} paragraph={{ rows: 2 }} />;
-  const { members, totals, mode } = summary.data;
+  return (
+    <CallMetrics
+      data={summary.data}
+      scope={scope}
+      status={status}
+      selectStatus={selectStatus}
+      selectMember={selectMember}
+      showMembers={isAdmin}
+    />
+  );
+}
+
+export function CallMetrics({
+  data,
+  scope,
+  status,
+  selectStatus,
+  selectMember,
+  showMembers,
+}: Pick<Props, "scope" | "status" | "selectStatus" | "selectMember"> & {
+  data: TelephonySummary | TeamCallReport;
+  showMembers: boolean;
+}) {
+  const { members, totals, mode } = data;
+  const direct = "items" in data;
   function metric(label: string, value: number, result: Result) {
     return (
       <button
@@ -125,14 +152,15 @@ export function CallInsights({
             ),
         )}
       </div>
-      {isAdmin && !scope.memberId && members.length > 0 && (
-        <details className={styles.team}>
+      {showMembers && !scope.memberId && members.length > 0 && (
+        <details className={styles.team} open={direct}>
           <summary>成员表现 · {members.length} 人</summary>
           <div className={styles.comparison}>
             <table aria-label="成员通话表现">
               <thead>
                 <tr>
                   <th>成员</th>
+                  {direct && <th>直属生效时间</th>}
                   <th>外呼</th>
                   <th>已接通</th>
                   <th>未接通</th>
@@ -152,6 +180,9 @@ export function CallInsights({
                         {row.displayName}
                       </button>
                     </th>
+                    {"since" in row && typeof row.since === "string" && (
+                      <td>{formatDateTime(row.since)}</td>
+                    )}
                     <td>{row.total}</td>
                     <td>{row.connected}</td>
                     <td>{row.missed}</td>

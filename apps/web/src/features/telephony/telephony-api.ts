@@ -19,6 +19,11 @@ export type CallTotals = Schemas["CallTotalsDto"];
 export type TelephonyReportQuery = NonNullable<
   operations["TelephonyController_summary"]["parameters"]["query"]
 >;
+export type TeamCallQuery = NonNullable<
+  operations["TelephonyController_team"]["parameters"]["query"]
+>;
+export type TelephonySummary = Schemas["TelephonySummaryDto"];
+export type TeamCallReport = Schemas["TeamCallReportDto"];
 export type TelephonyCallQuery = NonNullable<
   operations["TelephonyController_calls"]["parameters"]["query"]
 >;
@@ -143,6 +148,12 @@ export const telephonyApi = {
   summary: async (tenantCode: string, query: TelephonyReportQuery) =>
     dataOrThrow(
       await browserApiClient.GET(`${BASE}/summary`, {
+        params: { path: { tenantCode }, query },
+      }),
+    ),
+  team: async (tenantCode: string, query: TeamCallQuery) =>
+    dataOrThrow(
+      await browserApiClient.GET(`${BASE}/team`, {
         params: { path: { tenantCode }, query },
       }),
     ),

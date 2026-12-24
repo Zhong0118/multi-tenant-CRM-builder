@@ -196,8 +196,18 @@
   cursor: pointer;
 }
 
-.comparison {
+.teamHeading {
+  margin: 12px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.team .comparison {
   max-height: 300px;
+}
+
+.comparison {
   overflow: auto;
 }
 

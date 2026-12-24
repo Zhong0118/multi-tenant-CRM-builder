@@ -21,6 +21,7 @@ import { LoadError } from "@/features/ai-governance/view-feedback";
 import { formatDateTime } from "@/features/records/record-display-value";
 
 import { PhoneOutlined } from "@ant-design/icons";
+import { TeamCalls } from "./team-calls";
 import { CallInsights } from "./call-insights";
 import { MySeat } from "./my-seat";
 import { useWorkspacePhone, type PhoneIntent } from "./phone-workspace";
@@ -97,7 +98,10 @@ export function CallsPage({
   const phone = useWorkspacePhone();
   const runtime = useTelephonyRuntime(tenantCode);
   const [filters, setFilters] = useState<Filters>({});
-  const reviewing = filters.status === "LAST_MISSED";
+  const [view, setView] = useState("mine");
+  const canSupervise = !isAdmin && runtime.data?.hasDirectReports;
+  const team = canSupervise && view === "team";
+  const reviewing = !team && filters.status === "LAST_MISSED";
   const mode = filters.mode ?? runtime.data?.mode ?? "YUNSHENG";
   const ready = !!runtime.data || runtime.isError;
   const action = (call: TelephonyCall) => {
@@ -143,7 +147,7 @@ export function CallsPage({
   const calls = useQuery({
     queryKey: ["telephony-calls", tenantCode, memberId, query],
     queryFn: () => telephonyApi.calls(tenantCode, query),
-    enabled: ready,
+    enabled: ready && !team,
   });
   const members = useQuery({
     queryKey: ["telephony-members", tenantCode, memberId],
@@ -161,6 +165,16 @@ export function CallsPage({
       ? `/workspace/${tenantCode}/objects/${call.objectCode}/${call.recordId}`
       : null;
   const data = calls.data;
+  const scope = {
+    mode,
+    memberId: query.memberId,
+    dateFrom: query.dateFrom,
+    dateTo: query.dateTo,
+  };
+  const selectStatus = (status: Filters["status"]) =>
+    filter({ ...filters, status });
+  const selectMember = (memberId?: string) =>
+    filter({ ...filters, memberId, status: undefined });
 
   return (
     <Page width="reading">
@@ -186,27 +200,53 @@ export function CallsPage({
             )}
           </>
         }
-        count={data?.total}
-        description={isAdmin ? undefined : "只显示你拨出的电话。"}
+        count={team ? undefined : data?.total}
+        description={
+          team
+            ? "仅统计本次建立直属关系后的外呼。客户资料、号码、录音和纪要不在此展示。"
+            : isAdmin
+              ? undefined
+              : "只显示你拨出的电话。"
+        }
       />
       <PageToolbar
         ariaLabel="通话筛选"
         end={
-          <Button
-            type={reviewing ? "primary" : "default"}
-            aria-pressed={reviewing}
-            onClick={() =>
-              filter({
-                ...filters,
-                status: reviewing ? undefined : "LAST_MISSED",
-              })
-            }
-          >
-            回访建议
-          </Button>
+          !team && (
+            <Button
+              type={reviewing ? "primary" : "default"}
+              aria-pressed={reviewing}
+              onClick={() =>
+                filter({
+                  ...filters,
+                  status: reviewing ? undefined : "LAST_MISSED",
+                })
+              }
+            >
+              回访建议
+            </Button>
+          )
         }
         start={
           <>
+            {canSupervise && (
+              <Segmented
+                aria-label="查看范围"
+                value={view}
+                options={[
+                  { label: "我的通话", value: "mine" },
+                  { label: "直属团队", value: "team" },
+                ]}
+                onChange={(value) => {
+                  setView(value);
+                  filter({
+                    ...filters,
+                    memberId: undefined,
+                    status: undefined,
+                  });
+                }}
+              />
+            )}
             <Segmented
               aria-label="话单类型"
               value={mode}
@@ -247,7 +287,9 @@ export function CallsPage({
               onChange={(value?: Filters["status"]) =>
                 filter({ ...filters, status: value })
               }
-              options={RESULTS.map((value) => ({
+              options={RESULTS.filter(
+                (value) => !team || value !== "LAST_MISSED",
+              ).map((value) => ({
                 value,
                 label:
                   value === "LAST_MISSED"
@@ -294,30 +336,37 @@ export function CallsPage({
           </>
         }
       />
-      {ready && (
-        <CallInsights
+      {team ? (
+        <TeamCalls
           tenantCode={tenantCode}
           memberId={memberId}
-          isAdmin={isAdmin}
-          scope={{
-            mode,
-            memberId: query.memberId,
-            dateFrom: query.dateFrom,
-            dateTo: query.dateTo,
-          }}
-          status={filters.status}
-          selectStatus={(status) => filter({ ...filters, status })}
-          selectMember={(memberId) =>
-            filter({ ...filters, memberId, status: undefined })
-          }
+          scope={scope}
+          status={filters.status === "LAST_MISSED" ? undefined : filters.status}
+          page={page}
+          limit={LIMIT}
+          onPage={setPage}
+          selectStatus={selectStatus}
+          selectMember={selectMember}
         />
+      ) : (
+        ready && (
+          <CallInsights
+            tenantCode={tenantCode}
+            memberId={memberId}
+            isAdmin={isAdmin}
+            scope={scope}
+            status={filters.status}
+            selectStatus={selectStatus}
+            selectMember={selectMember}
+          />
+        )
       )}
       {reviewing && (
         <p className={styles.recallNote}>
           按成员和号码去重，仅显示最后一次外呼未接通的号码。点击回访后，确认号码再拨出。
         </p>
       )}
-      {calls.isError ? (
+      {team ? null : calls.isError ? (
         <LoadError error={calls.error} retry={() => void calls.refetch()} />
       ) : data && !data.items.length ? (
         <Empty

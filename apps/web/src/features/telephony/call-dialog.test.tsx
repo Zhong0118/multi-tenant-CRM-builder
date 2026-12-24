@@ -86,6 +86,85 @@ function show(overrides: Partial<TelephonyRuntime> = {}) {
 afterEach(() => vi.restoreAllMocks());
 
 describe("manual phone workspace", () => {
+  it("separates a supervisor's team results from personal call actions", async () => {
+    const totals = {
+      total: 1,
+      connected: 1,
+      missed: 0,
+      connectedSeconds: 46,
+      requested: 0,
+      accepted: 0,
+      unknown: 0,
+      failed: 0,
+      ended: 0,
+    };
+    vi.spyOn(telephonyApi, "runtime").mockResolvedValue({
+      ...runtime,
+      hasDirectReports: true,
+    });
+    vi.spyOn(telephonyApi, "summary").mockResolvedValue({
+      mode: "YUNSHENG",
+      totals,
+      members: [],
+    });
+    vi.spyOn(telephonyApi, "calls").mockResolvedValue({
+      page: 1,
+      limit: 20,
+      total: 1,
+      items: [call()],
+    });
+    const team = vi.spyOn(telephonyApi, "team").mockResolvedValue({
+      mode: "YUNSHENG",
+      totals,
+      total: 1,
+      members: [
+        {
+          ...totals,
+          memberId: "direct",
+          displayName: "张岚",
+          since: "2026-11-01T08:00:00Z",
+        },
+      ],
+      items: [
+        {
+          memberId: "direct",
+          status: "CONNECTED",
+          createdAt: "2026-11-03T08:00:00Z",
+          durationSeconds: 46,
+        },
+      ],
+    });
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <PhoneWorkspace>
+          <CallsPage tenantCode="acme" memberId="m" isAdmin={false} />
+        </PhoneWorkspace>
+      </QueryClientProvider>,
+    );
+    expect((await screen.findAllByText("华东客户")).length).toBeGreaterThan(0);
+    expect(team).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("直属团队"));
+    expect(
+      await screen.findByRole("table", { name: "直属团队外呼明细" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("华东客户")).not.toBeInTheDocument();
+    expect(screen.queryByText("回访建议")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "张岚" }));
+    await waitFor(() =>
+      expect(team).toHaveBeenLastCalledWith(
+        "acme",
+        expect.objectContaining({ memberId: "direct", mode: "YUNSHENG" }),
+      ),
+    );
+    fireEvent.click(await screen.findByText("我的通话"));
+    expect(await screen.findByText("回访建议")).toBeInTheDocument();
+    expect(screen.queryByText("张岚")).not.toBeInTheDocument();
+  });
+
   it("keeps the rate stable when drilling down and confirms a callback before dialing", async () => {
     vi.spyOn(telephonyApi, "runtime").mockResolvedValue({
       ...runtime,
