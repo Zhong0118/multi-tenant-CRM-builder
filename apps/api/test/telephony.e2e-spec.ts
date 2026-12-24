@@ -312,6 +312,72 @@ describe('tenant telephony', () => {
       }
     },
   );
+  it('locks the current personal follow-up on queue dial and preserves it until explicit completion', async () => {
+    await setup();
+    const task = await h.adminDatabase.recordFollowUp.create({
+      data: {
+        tenantId: f.tenantA.id,
+        recordId: f.ownedRecord.id,
+        assigneeMemberId: f.employee.memberId,
+        title: '安排回访',
+        dueAt: new Date(),
+      },
+    });
+    const target = { followUpId: task.id, followUpVersion: task.version };
+    expect((await dial({ followUpId: task.id })).status).toBe(400);
+    expect((await dial({ followUpVersion: task.version })).status).toBe(400);
+    expect(
+      (await dial({ ...target, followUpVersion: task.version + 1 })).status,
+    ).toBe(409);
+    const requestId = randomUUID();
+    expect((await dial({ ...target, requestId })).status).toBe(201);
+    const current = await h.adminDatabase.recordFollowUp.findUniqueOrThrow({
+      where: { id: task.id },
+    });
+    expect(current).toMatchObject({ status: 'OPEN', version: task.version });
+    await h.adminDatabase.recordFollowUp.update({
+      where: { id: task.id },
+      data: {
+        assigneeMemberId: f.otherEmployee.memberId,
+        version: { increment: 1 },
+      },
+    });
+    expect(
+      (await dial({ ...target, followUpVersion: task.version + 1 })).status,
+    ).toBe(409);
+    // A network retry still returns the first confirmed dial without placing a second call.
+    expect((await dial({ ...target, requestId })).status).toBe(201);
+    await h.adminDatabase.recordFollowUp.update({
+      where: { id: task.id },
+      data: {
+        assigneeMemberId: f.employee.memberId,
+        version: { increment: 1 },
+      },
+    });
+    await h.adminDatabase.objectPermission.create({
+      data: {
+        tenantId: f.tenantA.id,
+        objectId: f.object.id,
+        subjectType: 'MEMBER',
+        subjectMemberId: f.employee.memberId,
+        canRead: true,
+        canCreate: false,
+        canUpdate: false,
+        canDelete: false,
+        readScope: 'OWN',
+        updateScope: 'NONE',
+      },
+    });
+    expect(
+      (await dial({ ...target, followUpVersion: task.version + 2 })).status,
+    ).toBe(403);
+    expect(
+      await h.adminDatabase.telephonyCall.count({
+        where: { tenantId: f.tenantA.id },
+      }),
+    ).toBe(1);
+  });
+
   it('checks confirmation on the initial POST and normalizes equivalent phone prefixes', async () => {
     await setup();
     const stale = await dial({
@@ -582,6 +648,103 @@ describe('tenant telephony', () => {
       (await get(base() + '/summary?dateFrom=2026-12-25&dateTo=2026-12-22'))
         .status,
     ).toBe(400);
+  });
+
+  it('limits supervisory reporting to active direct assignments and never exposes phone or CRM details', async () => {
+    await setup();
+    const tenantId = f.tenantA.id;
+    const supervisor = f.employee.memberId;
+    const report = f.otherEmployee.memberId;
+    const team = (suffix = '') =>
+      get(base() + '/team?mode=MOCK' + suffix, f.employee.cookie);
+    const group = await h.adminDatabase.memberGroup.create({
+      data: { tenantId, name: '回访小组', leaderMemberId: supervisor },
+    });
+    await h.adminDatabase.tenantMember.updateMany({
+      where: { tenantId, id: { in: [supervisor, report] } },
+      data: { groupId: group.id },
+    });
+    expect((await team()).status).toBe(403); // Being a leader grants no phone access.
+    const since = new Date('2026-12-10T00:00:00Z');
+    await h.adminDatabase.tenantMember.update({
+      where: { id: report },
+      data: { supervisorMemberId: supervisor, supervisorSince: since },
+    });
+    const indirect = await h.adminDatabase.tenantMember.create({
+      data: {
+        tenantId,
+        userId: f.tenantBAdmin.userId,
+        role: 'EMPLOYEE',
+        groupId: group.id,
+        supervisorMemberId: report,
+        supervisorSince: since,
+      },
+    });
+    const row = (date: string, actorMemberId = report) => ({
+      tenantId,
+      actorMemberId,
+      manual: true,
+      mode: 'MOCK',
+      status: 'CONNECTED',
+      requestId: randomUUID(),
+      createdAt: new Date(date),
+      durationSeconds: 15,
+      calleePhone: '13800000001',
+      callerPhone: '13911113002',
+      seatId: '13911113002',
+      note: '私密纪要',
+      recordingUrl: 'https://example.com/private.mp3',
+    });
+    await h.adminDatabase.telephonyCall.createMany({
+      data: [
+        row('2026-12-09'),
+        row('2026-12-11', indirect.id),
+        row('2026-12-11', supervisor),
+        row('2026-12-11'),
+        {
+          ...row('2026-12-12'),
+          status: 'NOT_CONNECTED',
+          durationSeconds: null,
+        },
+        { ...row('2026-12-13'), mode: 'YUNSHENG' },
+      ],
+    });
+    expect(
+      (await get(base() + '/runtime', f.employee.cookie)).body,
+    ).toMatchObject({ hasDirectReports: true });
+    const scoped = await team('&status=CONNECTED');
+    expect(scoped.status).toBe(200);
+    expect(scoped.body).toMatchObject({
+      totals: { total: 2, connectedSeconds: 15, missed: 1 },
+      members: [{ memberId: report, since: since.toISOString(), total: 2 }],
+      total: 1,
+    });
+    expect(json(scoped).items).toEqual([
+      {
+        memberId: report,
+        createdAt: new Date('2026-12-11').toISOString(),
+        status: 'CONNECTED',
+        durationSeconds: 15,
+      },
+    ]);
+    expect((await team('&dateFrom=2026-12-12')).body).toMatchObject({
+      totals: { total: 1, missed: 1 },
+    });
+    expect((await team('&memberId=' + indirect.id)).status).toBe(403);
+    expect((await team('&memberId=' + f.tenantBAdmin.memberId)).status).toBe(
+      403,
+    );
+    expect(
+      (await get(base() + '/calls?memberId=' + report, f.employee.cookie)).body,
+    ).toMatchObject({ total: 1, items: [{ actorMemberId: supervisor }] });
+    await h.adminDatabase.tenantMember.update({
+      where: { id: report },
+      data: { supervisorMemberId: null, supervisorSince: null },
+    });
+    expect((await team()).status).toBe(403);
+    expect(
+      (await get(base() + '/runtime', f.employee.cookie)).body,
+    ).toMatchObject({ hasDirectReports: false });
   });
 
   const authorizeChange = (version = 1, allowPhoneChange = true) =>

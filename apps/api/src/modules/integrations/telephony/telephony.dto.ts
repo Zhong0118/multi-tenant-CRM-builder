@@ -152,6 +152,8 @@ export class MyTelephonySeatDto {
   phoneVerification!: 'SMS' | 'SIMULATED' | null;
 }
 export class TelephonyRuntimeResponseDto {
+  /** Available on the workspace runtime only, never a data-access grant. */
+  @ApiPropertyOptional() hasDirectReports?: boolean;
   @ApiProperty({ type: MyTelephonySeatDto, nullable: true })
   seat!: MyTelephonySeatDto | null;
   /** The company has a plan. */
@@ -188,6 +190,22 @@ export class ManualTelephonyCallDto {
   confirmation!: TelephonyCallConfirmationDto;
 }
 export class CreateTelephonyCallDto extends ManualTelephonyCallDto {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @ValidateIf(
+    (input: CreateTelephonyCallDto) =>
+      input.followUpId !== undefined || input.followUpVersion !== undefined,
+  )
+  @IsUUID()
+  followUpId?: string;
+  @ApiPropertyOptional({ minimum: 1 })
+  @ValidateIf(
+    (input: CreateTelephonyCallDto) =>
+      input.followUpId !== undefined || input.followUpVersion !== undefined,
+  )
+  @IsInt()
+  @Min(1)
+  @Max(2147483647)
+  followUpVersion?: number;
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(64) objectCode!: string;
   @ApiProperty({ format: 'uuid' }) @IsUUID() recordId!: string;
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(64) fieldKey!: string;
@@ -251,7 +269,7 @@ export class TelephonySummaryDto {
   @ApiProperty({ type: [MemberCallTotalsDto] }) members!: MemberCallTotalsDto[];
 }
 
-export class TelephonyCallQueryDto extends TelephonyReportQueryDto {
+class PagedCallReportQueryDto extends TelephonyReportQueryDto {
   @ApiPropertyOptional({ default: 1 })
   @Type(() => Number)
   @IsInt()
@@ -263,6 +281,32 @@ export class TelephonyCallQueryDto extends TelephonyReportQueryDto {
   @Min(1)
   @Max(100)
   limit: number = 20;
+}
+export class TeamCallQueryDto extends PagedCallReportQueryDto {
+  @ApiPropertyOptional({ enum: CALL_STATUSES })
+  @IsOptional()
+  @IsIn(CALL_STATUSES)
+  status?: string;
+}
+export class TeamCallMemberDto extends MemberCallTotalsDto {
+  @ApiProperty({ format: 'date-time' }) since!: string;
+}
+export class TeamCallItemDto {
+  @ApiProperty() memberId!: string;
+  @ApiProperty({ format: 'date-time' }) createdAt!: string;
+  @ApiProperty({ enum: CALL_STATUSES }) status!: string;
+  @ApiProperty({ type: Number, nullable: true }) durationSeconds!:
+    number | null;
+}
+export class TeamCallReportDto {
+  @ApiProperty({ enum: TELEPHONY_MODES })
+  mode!: (typeof TELEPHONY_MODES)[number];
+  @ApiProperty({ type: CallTotalsDto }) totals!: CallTotalsDto;
+  @ApiProperty({ type: [TeamCallMemberDto] }) members!: TeamCallMemberDto[];
+  @ApiProperty({ type: [TeamCallItemDto] }) items!: TeamCallItemDto[];
+  @ApiProperty() total!: number;
+}
+export class TelephonyCallQueryDto extends PagedCallReportQueryDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

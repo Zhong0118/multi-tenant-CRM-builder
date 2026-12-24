@@ -6,6 +6,8 @@ import type {
   CallTotalsDto,
   TelephonyReportQueryDto,
   TelephonyCallQueryDto,
+  TeamCallQueryDto,
+  TeamCallReportDto,
 } from './telephony.dto';
 
 /** The record timeline separately enforces record and field visibility. Global reports never inherit that exception. */
@@ -63,9 +65,19 @@ export async function summarizeCalls(
 ) {
   // Count calls, not activities or callbacks. One durable row per dial request.
   const mode = query.mode ?? 'YUNSHENG';
+  return {
+    mode,
+    ...(await aggregateCalls(tx, { ...reportScope(context, query), mode })),
+  };
+}
+
+async function aggregateCalls(
+  tx: Prisma.TransactionClient,
+  where: Prisma.TelephonyCallWhereInput,
+) {
   const rows = await tx.telephonyCall.groupBy({
     by: ['actorMemberId', 'status'],
-    where: { ...reportScope(context, query), mode },
+    where,
     _count: { _all: true },
     _sum: { durationSeconds: true },
   });
@@ -82,7 +94,111 @@ export async function summarizeCalls(
         result.connectedSeconds += row._sum.durationSeconds ?? 0;
     }
   }
-  return { mode, totals, members };
+  return { totals, members };
+}
+
+// No authority derives from being the group leader or supervising a supervisor.
+export async function directReports(
+  tx: Prisma.TransactionClient,
+  context: TenantContext,
+  take?: number,
+) {
+  if (context.role !== 'EMPLOYEE') return [];
+  const active = {
+    tenantId: context.tenantId,
+    role: 'EMPLOYEE' as const,
+    status: 'ACTIVE' as const,
+    user: { status: 'ACTIVE' as const },
+  };
+  const supervisor = await tx.tenantMember.findFirst({
+    where: { ...active, id: context.memberId, userId: context.userId },
+    select: { groupId: true },
+  });
+  if (!supervisor?.groupId) return [];
+  return tx.tenantMember.findMany({
+    where: {
+      ...active,
+      groupId: supervisor.groupId,
+      supervisorMemberId: context.memberId,
+      supervisorSince: { not: null },
+    },
+    select: {
+      id: true,
+      displayName: true,
+      supervisorSince: true,
+      user: { select: { displayName: true } },
+    },
+    take,
+  });
+}
+
+// A separate projection keeps raw numbers, notes, IDs, recording URLs and supplier
+// errors out of supervisor responses even when the underlying record is readable.
+export async function teamCallReport(
+  tx: Prisma.TransactionClient,
+  context: TenantContext,
+  query: TeamCallQueryDto,
+): Promise<TeamCallReportDto> {
+  const reports = (await directReports(tx, context)).filter(
+    (member) => !query.memberId || member.id === query.memberId,
+  );
+  if (!reports.length)
+    throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403, {
+      message: '当前没有可查看的直属成员，请刷新通话记录。',
+    });
+  const mode = query.mode ?? 'YUNSHENG';
+  const { tenantId, createdAt } = reportScope(context, query);
+  const where = {
+    tenantId,
+    mode,
+    createdAt,
+    OR: reports.map((member) => ({
+      actorMemberId: member.id,
+      createdAt: { gte: member.supervisorSince! },
+    })),
+  };
+  const { totals, members } = await aggregateCalls(tx, where);
+  const detail = { ...where, status: query.status };
+  const items = await tx.telephonyCall.findMany({
+    where: detail,
+    select: {
+      actorMemberId: true,
+      createdAt: true,
+      status: true,
+      durationSeconds: true,
+    },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    skip: (query.page - 1) * query.limit,
+    take: query.limit,
+  });
+  return {
+    mode,
+    totals,
+    members: reports
+      .map((member) => ({
+        memberId: member.id,
+        displayName: member.displayName ?? member.user.displayName ?? '成员',
+        since: member.supervisorSince!.toISOString(),
+        ...(members.get(member.id) ?? emptyTotals()),
+      }))
+      .sort(
+        (a, b) =>
+          b.connected - a.connected ||
+          b.total - a.total ||
+          a.memberId.localeCompare(b.memberId),
+      ),
+    items: items.map(
+      ({ actorMemberId, createdAt, status, durationSeconds }) => ({
+        memberId: actorMemberId,
+        createdAt: createdAt.toISOString(),
+        status,
+        durationSeconds,
+      }),
+    ),
+    total: query.status
+      ? await tx.telephonyCall.count({ where: detail })
+      : totals.total,
+  };
 }
 
 export async function lastMissedCalls(

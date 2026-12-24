@@ -50,6 +50,8 @@ import {
   TelephonyCallPageResponseDto,
   TelephonyCallQueryDto,
   TelephonyReportQueryDto,
+  TeamCallQueryDto,
+  TeamCallReportDto,
   TelephonySummaryDto,
   TelephonyCallResponseDto,
   TelephonyHookDto,
@@ -182,6 +184,14 @@ export class TelephonyController {
     @Query() query: TelephonyReportQueryDto,
   ) {
     return this.telephony.summary(context, query);
+  }
+  @Get('team')
+  @ApiOkResponse({ type: TeamCallReportDto })
+  team(
+    @CurrentTenant() context: TenantContext,
+    @Query() query: TeamCallQueryDto,
+  ) {
+    return this.telephony.team(context, query);
   }
   @Get('calls')
   @ApiOkResponse({ type: TelephonyCallPageResponseDto })

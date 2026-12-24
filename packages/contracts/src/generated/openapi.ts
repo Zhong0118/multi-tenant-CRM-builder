@@ -3620,6 +3620,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/telephony/team": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["TelephonyController_team"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/work-goals/{metric}": {
     parameters: {
       query?: never;
@@ -4500,6 +4516,7 @@ export interface components {
       leaderMemberId: string | null;
       memberIds: string[];
       name: string;
+      reportingLines?: components["schemas"]["ReportingLineDto"][];
     };
     CreateObjectDefinitionDto: {
       /** @example leads */
@@ -4576,6 +4593,9 @@ export interface components {
     CreateTelephonyCallDto: {
       confirmation: components["schemas"]["TelephonyCallConfirmationDto"];
       fieldKey: string;
+      /** Format: uuid */
+      followUpId?: string;
+      followUpVersion?: number;
       objectCode: string;
       /** Format: uuid */
       recordId: string;
@@ -5588,6 +5608,7 @@ export interface components {
       leaderMemberId: string | null;
       memberIds: string[];
       name: string;
+      reportingLines: components["schemas"]["ReportingLineDto"][];
       version: number;
     };
     MemberGroupListDto: {
@@ -6462,6 +6483,12 @@ export interface components {
     RenameAiConversationDto: {
       title: string;
     };
+    ReportingLineDto: {
+      /** Format: uuid */
+      memberId: string;
+      /** Format: uuid */
+      supervisorMemberId: string;
+    };
     ResetEmailPasswordDto: {
       /** Format: uuid */
       challengeId: string;
@@ -6868,6 +6895,44 @@ export interface components {
       today: string;
       totals: components["schemas"]["TeamActivityCountsDto"];
     };
+    TeamCallItemDto: {
+      /** Format: date-time */
+      createdAt: string;
+      durationSeconds: number | null;
+      memberId: string;
+      /** @enum {string} */
+      status:
+        | "REQUESTED"
+        | "ACCEPTED"
+        | "UNKNOWN"
+        | "CONNECTED"
+        | "NOT_CONNECTED"
+        | "ENDED"
+        | "FAILED";
+    };
+    TeamCallMemberDto: {
+      accepted: number;
+      connected: number;
+      connectedSeconds: number;
+      displayName: string;
+      ended: number;
+      failed: number;
+      memberId: string;
+      missed: number;
+      requested: number;
+      /** Format: date-time */
+      since: string;
+      total: number;
+      unknown: number;
+    };
+    TeamCallReportDto: {
+      items: components["schemas"]["TeamCallItemDto"][];
+      members: components["schemas"]["TeamCallMemberDto"][];
+      /** @enum {string} */
+      mode: "MOCK" | "YUNSHENG";
+      total: number;
+      totals: components["schemas"]["CallTotalsDto"];
+    };
     TelephonyBindingResponseDto: {
       allowManual: boolean;
       allowPhoneChange: boolean;
@@ -7044,6 +7109,7 @@ export interface components {
       callerPhone: string | null;
       enabled: boolean;
       fields: components["schemas"]["TelephonyRuntimeFieldDto"][];
+      hasDirectReports?: boolean;
       hasHistory: boolean;
       liveEnabled: boolean;
       /** @enum {string} */
@@ -7546,6 +7612,7 @@ export interface components {
       leaderMemberId: string | null;
       memberIds: string[];
       name: string;
+      reportingLines?: components["schemas"]["ReportingLineDto"][];
     };
     UpdateObjectDefinitionDto: {
       code?: string;
@@ -15894,6 +15961,42 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["TelephonySummaryDto"];
+        };
+      };
+    };
+  };
+  TelephonyController_team: {
+    parameters: {
+      query?: {
+        dateFrom?: string;
+        dateTo?: string;
+        limit?: number;
+        memberId?: string;
+        mode?: "MOCK" | "YUNSHENG";
+        page?: number;
+        status?:
+          | "REQUESTED"
+          | "ACCEPTED"
+          | "UNKNOWN"
+          | "CONNECTED"
+          | "NOT_CONNECTED"
+          | "ENDED"
+          | "FAILED";
+      };
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TeamCallReportDto"];
         };
       };
     };

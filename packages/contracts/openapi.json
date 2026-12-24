@@ -2505,6 +2505,13 @@
           "name": {
             "maxLength": 100,
             "type": "string"
+          },
+          "reportingLines": {
+            "items": {
+              "$ref": "#/components/schemas/ReportingLineDto"
+            },
+            "maxItems": 1000,
+            "type": "array"
           }
         },
         "required": ["name", "leaderMemberId", "memberIds"],
@@ -2688,6 +2695,14 @@
           },
           "fieldKey": {
             "type": "string"
+          },
+          "followUpId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "followUpVersion": {
+            "minimum": 1,
+            "type": "number"
           },
           "objectCode": {
             "type": "string"
@@ -5766,11 +5781,24 @@
           "name": {
             "type": "string"
           },
+          "reportingLines": {
+            "items": {
+              "$ref": "#/components/schemas/ReportingLineDto"
+            },
+            "type": "array"
+          },
           "version": {
             "type": "number"
           }
         },
-        "required": ["id", "name", "version", "leaderMemberId", "memberIds"],
+        "required": [
+          "id",
+          "name",
+          "version",
+          "leaderMemberId",
+          "memberIds",
+          "reportingLines"
+        ],
         "type": "object"
       },
       "MemberGroupListDto": {
@@ -8381,6 +8409,20 @@
         "required": ["title"],
         "type": "object"
       },
+      "ReportingLineDto": {
+        "properties": {
+          "memberId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "supervisorMemberId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["memberId", "supervisorMemberId"],
+        "type": "object"
+      },
       "ResetEmailPasswordDto": {
         "properties": {
           "challengeId": {
@@ -9648,6 +9690,119 @@
         "required": ["timezone", "today", "from", "to", "members", "totals"],
         "type": "object"
       },
+      "TeamCallItemDto": {
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "durationSeconds": {
+            "nullable": true,
+            "type": "number"
+          },
+          "memberId": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "REQUESTED",
+              "ACCEPTED",
+              "UNKNOWN",
+              "CONNECTED",
+              "NOT_CONNECTED",
+              "ENDED",
+              "FAILED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": ["memberId", "createdAt", "status", "durationSeconds"],
+        "type": "object"
+      },
+      "TeamCallMemberDto": {
+        "properties": {
+          "accepted": {
+            "type": "number"
+          },
+          "connected": {
+            "type": "number"
+          },
+          "connectedSeconds": {
+            "type": "number"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "ended": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "memberId": {
+            "type": "string"
+          },
+          "missed": {
+            "type": "number"
+          },
+          "requested": {
+            "type": "number"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          },
+          "unknown": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "total",
+          "connected",
+          "missed",
+          "connectedSeconds",
+          "requested",
+          "accepted",
+          "unknown",
+          "failed",
+          "ended",
+          "memberId",
+          "displayName",
+          "since"
+        ],
+        "type": "object"
+      },
+      "TeamCallReportDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TeamCallItemDto"
+            },
+            "type": "array"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/TeamCallMemberDto"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "enum": ["MOCK", "YUNSHENG"],
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/CallTotalsDto"
+          }
+        },
+        "required": ["mode", "totals", "members", "items", "total"],
+        "type": "object"
+      },
       "TelephonyBindingResponseDto": {
         "properties": {
           "allowManual": {
@@ -10246,6 +10401,9 @@
               "$ref": "#/components/schemas/TelephonyRuntimeFieldDto"
             },
             "type": "array"
+          },
+          "hasDirectReports": {
+            "type": "boolean"
           },
           "hasHistory": {
             "type": "boolean"
@@ -11786,6 +11944,13 @@
           "name": {
             "maxLength": 100,
             "type": "string"
+          },
+          "reportingLines": {
+            "items": {
+              "$ref": "#/components/schemas/ReportingLineDto"
+            },
+            "maxItems": 1000,
+            "type": "array"
           }
         },
         "required": ["name", "leaderMemberId", "memberIds", "expectedVersion"],
@@ -29902,6 +30067,108 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TelephonySummaryDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["telephony"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/telephony/team": {
+      "get": {
+        "operationId": "TelephonyController_team",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "memberId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dateFrom",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dateTo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "enum": ["MOCK", "YUNSHENG"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "REQUESTED",
+                "ACCEPTED",
+                "UNKNOWN",
+                "CONNECTED",
+                "NOT_CONNECTED",
+                "ENDED",
+                "FAILED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamCallReportDto"
                 }
               }
             },

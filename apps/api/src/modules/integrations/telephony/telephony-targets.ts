@@ -30,6 +30,7 @@ export async function readPhoneTarget(
   initial: ResolvedObjectSchema,
   context: TenantContext,
   { recordId, fieldKey, objectCode }: LinkTelephonyCallDto,
+  action: 'READ' | 'UPDATE' = 'READ',
 ) {
   const resolved = await store.resolveCurrentObject(initial);
   const record = projectRecord(
@@ -38,7 +39,7 @@ export async function readPhoneTarget(
       resolved,
       context,
       recordId,
-      'READ',
+      action,
       true,
     ),
     resolved,

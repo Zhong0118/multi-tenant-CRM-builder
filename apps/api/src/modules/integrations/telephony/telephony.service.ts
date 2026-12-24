@@ -10,6 +10,8 @@ import {
 } from '../../../infrastructure/rate-limit/rate-limiter';
 import {
   reportScope,
+  directReports,
+  teamCallReport,
   summarizeCalls,
   lastMissedCalls,
 } from './telephony-reports';
@@ -57,6 +59,7 @@ import type {
   TelephonyBindingResponseDto,
   TelephonyCallQueryDto,
   TelephonyReportQueryDto,
+  TeamCallQueryDto,
   TelephonySummaryDto,
   TelephonyCallResponseDto,
   TelephonyHookDto,
@@ -679,7 +682,7 @@ export class TelephonyService {
   async runtime(context: TenantContext, query: TelephonyRuntimeQueryDto) {
     if (query.recordId && !query.objectCode)
       throw new ApiException('VALIDATION_FAILED', 400);
-    const { settings, binding, open, usage, line, history } =
+    const { settings, binding, open, usage, line, history, hasDirectReports } =
       await this.runner.withTenant(context, async (tx) => ({
         settings: await tx.telephonySettings.findUnique({
           where: { tenantId: context.tenantId },
@@ -705,6 +708,8 @@ export class TelephonyService {
           : [],
         usage: await readUsage(tx, context.tenantId),
         line: await this.line.read(tx),
+        hasDirectReports:
+          !query.objectCode && (await directReports(tx, context, 1)).length > 0,
         history: await tx.telephonyCall.findFirst({
           where: { tenantId: context.tenantId },
           select: { id: true },
@@ -753,6 +758,7 @@ export class TelephonyService {
     return {
       enabled: Boolean(usage.planId),
       hasHistory: Boolean(history),
+      hasDirectReports,
       seat: binding && usage.planId ? this.seatView(binding, line) : null,
       allowManual: Boolean(
         usage.planId && binding?.enabled && binding.allowManual,
@@ -840,7 +846,13 @@ export class TelephonyService {
         await lockMembers(tx, context);
         const destination =
           target && initial
-            ? await readPhoneTarget(store, initial, context, target)
+            ? await readPhoneTarget(
+                store,
+                initial,
+                context,
+                target,
+                target.followUpId ? 'UPDATE' : 'READ',
+              )
             : null;
         const existing = await tx.telephonyCall.findUnique({
           where: {
@@ -880,6 +892,19 @@ export class TelephonyService {
           }),
           this.binding(tx, context),
         ]);
+        if (target?.followUpId) {
+          // Same lock order as a follow-up update: member, record, task.
+          const [task] = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM record_follow_ups
+            WHERE tenant_id = ${context.tenantId}::uuid AND id = ${target.followUpId}::uuid
+              AND record_id = ${target.recordId}::uuid AND assignee_member_id = ${context.memberId}::uuid
+              AND version = ${target.followUpVersion} AND status = 'OPEN'
+            FOR UPDATE`;
+          if (!task)
+            throw new ApiException('RECORD_VERSION_CONFLICT', 409, {
+              message: '这条跟进待办已发生变化，请刷新待办或跳过本条。',
+            });
+        }
         if (!target) requireManual(binding);
         const usage = await readUsage(tx, context.tenantId);
         const line = await this.line.read(tx);
@@ -945,7 +970,14 @@ export class TelephonyService {
           resourceType: 'telephony_call',
           resourceId: call.id,
           requestId: input.requestId,
-          after: { mode: call.mode, manual: call.manual },
+          after: {
+            mode: call.mode,
+            manual: call.manual,
+            ...(target?.followUpId && {
+              followUpId: target.followUpId,
+              followUpVersion: target.followUpVersion,
+            }),
+          },
         });
         return { call, fresh: true, line, bindingVersion: binding.version };
       },
@@ -1205,6 +1237,14 @@ export class TelephonyService {
             a.memberId.localeCompare(b.memberId),
         ),
     };
+  }
+
+  team(context: TenantContext, query: TeamCallQueryDto) {
+    return this.runner.withTenant(
+      context,
+      (tx) => teamCallReport(tx, context, query),
+      { isolationLevel: 'RepeatableRead' },
+    );
   }
 
   async listCalls(context: TenantContext, query: TelephonyCallQueryDto) {
