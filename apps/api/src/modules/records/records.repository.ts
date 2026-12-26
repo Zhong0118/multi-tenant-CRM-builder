@@ -295,7 +295,10 @@ export interface RecordsStore {
   } | null>;
   allocateRecordNo(objectId: string): Promise<bigint>;
   createRecord(record: DynamicRecord): Promise<DynamicRecord>;
-  listRecords(query: RecordListQuery): Promise<{
+  listRecords(
+    query: RecordListQuery,
+    stageTotal?: number,
+  ): Promise<{
     items: DynamicRecord[];
     total: number;
   }>;
@@ -797,7 +800,10 @@ class PrismaRecordsStore implements RecordsStore {
     return (await this.preserveStoredMoney([fromPrismaRecord(created)]))[0];
   }
 
-  async listRecords(query: RecordListQuery): Promise<{
+  async listRecords(
+    query: RecordListQuery,
+    stageTotal?: number,
+  ): Promise<{
     items: DynamicRecord[];
     total: number;
   }> {
@@ -811,20 +817,28 @@ class PrismaRecordsStore implements RecordsStore {
       query.followUpOwnerMemberId,
     );
     const sort = recordSortExpression(query.sort);
-    const [rows, counted] = await Promise.all([
+    // DESC NULLS LAST prevents ordered scans on the existing DESC indexes.
+    // Only task dates and dynamic fields can be missing.
+    const nulls =
+      typeof query.sort === 'string' && query.sort !== 'nextFollowUpAt'
+        ? Prisma.empty
+        : Prisma.sql`NULLS LAST`;
+    const [rows, total] = await Promise.all([
       this.transaction.$queryRaw<
         Array<{ id: string; version: number; nextFollowUpAt: Date | null }>
       >(Prisma.sql`
         SELECT r.id, r.version, (SELECT MIN(f.due_at) FROM record_follow_ups f WHERE ${tasks}) AS "nextFollowUpAt"
         FROM records r WHERE ${where}
-        ORDER BY ${sort} ${direction} NULLS LAST, r.id ${direction}
+        ORDER BY ${sort} ${direction} ${nulls}, r.id ${direction}
         OFFSET ${(query.page - 1) * query.limit} LIMIT ${query.limit}
       `),
-      this.transaction.$queryRaw<Array<{ count: number }>>(
-        Prisma.sql`SELECT COUNT(*)::int AS count FROM records r WHERE ${where}`,
-      ),
+      stageTotal ??
+        this.transaction
+          .$queryRaw<Array<{ count: number }>>(
+            Prisma.sql`SELECT COUNT(*)::int AS count FROM records r WHERE ${where}`,
+          )
+          .then(([row]) => row.count),
     ]);
-    const total = counted[0]?.count ?? 0;
     if (rows.length === 0) return { items: [], total };
     const records = await this.transaction.record.findMany({
       where: {
@@ -874,18 +888,33 @@ class PrismaRecordsStore implements RecordsStore {
     { ownerMemberId, ...query }: RecordReadPredicate,
     includePublic: boolean,
   ): Promise<Partial<PoolStageCounts>> {
-    const rows = await this.transaction.$queryRaw<
-      Array<{ stage: PoolStage | null; count: number }>
-    >(Prisma.sql`
+    // Public stages and all private stages (including legacy NULL) are
+    // disjoint. Give each branch its own indexable predicate, in one snapshot.
+    const base = listWhereSql(this.context.tenantId, query);
+    const isPublic = Prisma.sql`r.pool_stage IN (${Prisma.join(PUBLIC_POOL_STAGES)})`;
+    const counts = (scope: Prisma.Sql) => Prisma.sql`
       SELECT r.pool_stage AS stage, COUNT(*)::int AS count
-      FROM records r
-      WHERE ${listWhereSql(this.context.tenantId, query)}
-        AND CASE WHEN r.pool_stage IN (${Prisma.join(PUBLIC_POOL_STAGES)})
-          THEN ${includePublic} AND r.in_public_pool
-          ELSE ${recordOwnerSql(ownerMemberId, Prisma.sql`r.owner_member_id`)}
-        END
-      GROUP BY r.pool_stage
-    `);
+      FROM records r WHERE ${base} AND ${scope} GROUP BY r.pool_stage`;
+    const owner = recordOwnerSql(ownerMemberId, Prisma.sql`r.owner_member_id`);
+    // Text, JSON and quality filters need heap data. Splitting those scans
+    // reads the same pages twice, so aggregate them in one pass.
+    const filtered =
+      query.search ||
+      query.additionalSearch ||
+      query.filters.length ||
+      query.poolQuality;
+    const statement = !includePublic
+      ? counts(Prisma.sql`(${isPublic}) IS NOT TRUE AND ${owner}`)
+      : filtered
+        ? counts(
+            Prisma.sql`CASE WHEN ${isPublic} THEN r.in_public_pool ELSE ${owner} END`,
+          )
+        : Prisma.sql`${counts(Prisma.sql`(${isPublic}) IS NOT TRUE AND ${owner}`)}
+          UNION ALL ${counts(Prisma.sql`${isPublic} AND r.in_public_pool`)}`;
+    const rows =
+      await this.transaction.$queryRaw<
+        Array<{ stage: PoolStage | null; count: number }>
+      >(statement);
     return Object.fromEntries(
       rows.map(({ stage, count }) => [stage ?? 'LEGACY', count]),
     );

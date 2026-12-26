@@ -156,6 +156,99 @@ describe('generic record pool lifecycle HTTP', () => {
     if (!done()) throw new Error('No lock or completed request observed');
   };
 
+  it('sees a revocation published while the claim waits for the configuration gate', async () => {
+    const api = (method: 'post' | 'put', suffix: string, actor = f.admin) =>
+      request(h.app.getHttpServer())
+        [method](`/api/v1/workspaces/${f.tenantA.code}${suffix}`)
+        .set('Cookie', actor.cookie)
+        .set('Origin', 'http://localhost:3000');
+    const root = '/object-definitions';
+    const { object } = json<{ object: { id: string; version: number } }>(
+      await api('post', root)
+        .send({
+          code: 'prospects',
+          name: '候选客户',
+          titleFieldKey: 'name',
+          initialFields: [
+            { fieldKey: 'name', label: '姓名', type: 'TEXT', required: true },
+          ],
+        })
+        .expect(201),
+    );
+    const def = root + '/' + object.id;
+    const access = async (expectedVersion: number, canUpdate: boolean) =>
+      json<{ object: { version: number } }>(
+        await api('put', def + '/permissions')
+          .send({
+            expectedVersion,
+            canCreate: true,
+            canRead: true,
+            canUpdate,
+            canDelete: false,
+            readScope: 'OWN',
+            updateScope: canUpdate ? 'OWN' : 'NONE',
+            fields: { name: canUpdate ? 'EDIT' : 'READ_ONLY' },
+          })
+          .expect(200),
+      ).object.version;
+    const publish = (expectedVersion: number) =>
+      api('post', def + '/publications').send({ expectedVersion });
+    await publish(await access(object.version, true)).expect(201);
+    const db = h.adminDatabase;
+    const enabled = await db.objectDefinition.update({
+      where: { id: object.id },
+      data: { poolEnabled: true, poolLifecycleEnabled: true },
+    });
+    const row = await db.record.create({
+      data: {
+        objectId: object.id,
+        tenantId: f.tenantA.id,
+        recordNo: 1n,
+        title: '待领取',
+        data: { name: '待领取' },
+        inPublicPool: true,
+        poolStage: 'LEAD_POOL',
+      },
+    });
+    const next = await access(enabled.version, false);
+    const pending: Promise<number>[] = [];
+    try {
+      await db.$transaction(async (tx) => {
+        const [{ pid }] = await tx.$queryRaw<
+          { pid: number }[]
+        >`SELECT pg_backend_pid() AS pid FROM object_definitions WHERE id=${object.id}::uuid FOR UPDATE`;
+        pending.push(publish(next).then((r) => r.status));
+        const writer = await waitFor(pid, () => false);
+        expect(writer?.target).toBe('object');
+        pending.push(
+          api(
+            'post',
+            `/objects/prospects/records/${row.id}/ownership`,
+            f.employee,
+          )
+            .send({ action: 'CLAIM', version: row.version })
+            .then((r) => r.status),
+        );
+        expect((await waitFor(writer!.pid, () => false))?.target).toBe(
+          'configuration',
+        );
+      });
+    } finally {
+      await Promise.allSettled(pending);
+    }
+    expect(await Promise.all(pending)).toEqual([201, 403]);
+    expect(await state(row.id)).toMatchObject({
+      version: row.version,
+      ownerMemberId: null,
+      inPublicPool: true,
+    });
+    expect(
+      await db.auditLog.count({
+        where: { resourceId: row.id, action: 'record.ownership_claim' },
+      }),
+    ).toBe(0);
+  });
+
   it('denies a queued claim when the employee is disabled and reactivated behind the gate', async () => {
     await configure();
     const lead = await pool();
@@ -769,6 +862,21 @@ describe('generic record pool lifecycle HTTP', () => {
     expect(result.items).toHaveLength(1);
     expect(result.items[0].id).toBe(a.id);
     expect(result.poolCounts.PENDING_CONTACT).toBe(1);
+    expect(result).toMatchObject({ total: 1, poolCounts: { LEGACY: 2 } });
+    const mismatched = await get(
+      '/records?poolStage=PENDING_CONTACT&scope=pool',
+      f.employee,
+    ).expect(200);
+    expect(mismatched.body).toMatchObject({
+      total: 0,
+      items: [],
+      poolCounts: { PENDING_CONTACT: 1 },
+    });
+    const legacy = await get(
+      '/records?poolStage=LEGACY&scope=mine',
+      f.employee,
+    ).expect(200);
+    expect(legacy.body).toMatchObject({ total: 2, poolCounts: { LEGACY: 2 } });
     const own = await state(a.id);
     await ownership(
       own,

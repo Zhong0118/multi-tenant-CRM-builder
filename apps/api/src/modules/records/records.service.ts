@@ -25,6 +25,7 @@ import {
   lockRecordActivityTarget,
 } from './record-ownership-locks';
 import {
+  PUBLIC_POOL_STAGES,
   type PoolStageCounts,
   type PoolStage,
   type PoolOrigin,
@@ -235,16 +236,6 @@ export class RecordsService {
         sort: parseListSort(input.sort, resolved),
         direction: input.direction,
       };
-      const result = await store.listRecords(query);
-      // Public-pool previews do not expose the previous owner's communication history.
-      const activityRecordIds = result.items
-        .filter((record) => !isPoolPreview(context, record))
-        .map((record) => record.id);
-      const latest = await store.latestActivities(activityRecordIds);
-      const attachments = projection.includeAttachments
-        ? await fieldAttachments(store, context, resolved, result.items)
-        : undefined;
-      const activityVisible = new Set(activityRecordIds);
       let poolCounts: PoolStageCounts | undefined;
       // Pool badges deliberately span other stages. A scoped read must only return its matches.
       if (resolved.poolEnabled && !request.within) {
@@ -277,6 +268,25 @@ export class RecordsService {
           )),
         };
       }
+      // A single stage badge already counts the exact filtered page scope.
+      // An explicit public scope paired with a private stage is narrower.
+      const stage = query.poolStage;
+      const stageTotal =
+        stage &&
+        Boolean(query.inPublicPool) ===
+          PUBLIC_POOL_STAGES.some((key) => key === stage)
+          ? poolCounts?.[stage]
+          : undefined;
+      const result = await store.listRecords(query, stageTotal);
+      // Public-pool previews do not expose the previous owner's communication history.
+      const activityRecordIds = result.items
+        .filter((record) => !isPoolPreview(context, record))
+        .map((record) => record.id);
+      const latest = await store.latestActivities(activityRecordIds);
+      const attachments = projection.includeAttachments
+        ? await fieldAttachments(store, context, resolved, result.items)
+        : undefined;
+      const activityVisible = new Set(activityRecordIds);
       return {
         ...(timeZone ? { timeZone } : {}),
         ...(poolCounts ? { poolCounts } : {}),
