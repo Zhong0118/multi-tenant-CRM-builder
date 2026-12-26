@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | P0 · 运维 | 独立备份、故障告警、异机恢复 | 原机不可用时能取回密钥和原件、启动业务，报出实测数据损失窗口及恢复用时 |
 | P0 · 业务 | 离职和复职核验、误删恢复演练（本地通过） | 离职后访问按公司失效，工作有接收人。恢复甲公司的指定记录不覆盖乙公司的写入 |
-| P1 · 先测 | 公海并发与多租户相互影响 | 提交可重复的合成数据、锁等待证据和延迟分布，判断是否值得改锁 |
+| P1 · 先测 | 公海并发与多租户相互影响（本地通过） | [实测记录](audits/2026-12-27/pool-performance.md)覆盖百万行、锁等待和双租户干扰。跨表 P99 待追踪 |
 | P1 · 再开发 | 可恢复的后台导入 | 关闭网页或中断进程后能续跑，撤权后停止，重试不重建记录，结果与审计对得上 |
 | P2 · 按需 | 数据质量、历史转化、资源治理 | 用真实业务问题和前后对照决定是否扩展，保留小规模部署方式 |
 
@@ -38,7 +38,7 @@
 CRM_RECOVERY_DRILL=1 pnpm --filter @crm/api test:e2e --runInBand --runTestsByPath test/record-recovery.e2e-spec.ts
 ```
 
-业务表重新发布、删除后交接等情况需人工核对，当前没有强制覆盖入口。记录编号在软删除期间仍占用，导入查重条件不构成全表唯一约束。附件检查原件位置和大小，不验证等长文件的内容。物理数据丢失时须先在隔离实例[从备份恢复](deployment/disaster-recovery.md)，尚未提供跨实例自动合并。
+业务表重新发布、删除后交接、恢复可能改变关联记录公海保护等情况需人工核对，当前没有强制覆盖入口。记录编号在软删除期间仍占用，导入查重条件不构成全表唯一约束。附件检查原件位置和大小，不验证等长文件的内容。物理数据丢失时须先在隔离实例[从备份恢复](deployment/disaster-recovery.md)，尚未提供跨实例自动合并。
 
 ### 最小监控
 
@@ -60,33 +60,14 @@ CRM_RECOVERY_DRILL=1 pnpm --filter @crm/api test:e2e --runInBand --runTestsByPat
 
 ## P1　先测公海，再做可恢复导入
 
-### 公海等待已复现
+### 第三阶段实测与结论
 
-2026-12-27 在本机 PostgreSQL 15.19 临时空库应用至 0080，用合成数据、Nest HTTP、两名员工的会话和受限数据库角色执行。复用[公海生命周期夹具](../apps/api/test/record-pool-lifecycle.e2e-spec.ts)做一次定点实验和一次同记录竞争回归。
+**已完成本地性能基线与改造。** [对照数据、执行计划、复测命令](audits/2026-12-27/pool-performance.md)覆盖 PostgreSQL 18.4 下的公海领取、分阶段列表、RLS 临时表对照和甲公司导入期间乙公司的交互。
 
-1. 同表准备两条未领取记录 A、B。测试事务持有 A 的行锁，员工甲发起领取 A。由独立观察连接检查 `pg_stat_activity` 中的锁等待及 `pg_blocking_pids(pid)`，确认甲在 `records` 上等测试事务。
-2. 同公司的另一名员工乙领取 B，观察到乙被甲阻塞，等待语句指向 `object_definitions`。释放测试事务后两次请求均返回 201，各自负责人正确、版本加一、各一条领取审计。同一条记录的对照组仅一人成功（201、404 各一次）。
-3. [归属命令](../apps/api/src/modules/records/record-ownership-command.ts)先取租户配置共享锁，再锁成员和用户、对象定义行，最后锁目标记录。[对象定义行的 FOR NO KEY UPDATE](../apps/api/src/modules/records/record-ownership-locks.ts)与同模式[互斥](https://www.postgresql.org/docs/18/explicit-locking.html)。这解释了跨记录等待。人为延长的等待只能证明路径存在，不能推算生产延迟或优化收益。
-
-复测时只在隔离库执行。甲发出请求后，等下方查询显示甲被测试事务阻塞再启动乙。以 `blockers` 中的进程 ID 串起两次等待，不凭请求先后或墙钟耗时推断锁来源。
-
-```sql
-SELECT pid, pg_blocking_pids(pid) AS blockers, wait_event,
-       CASE WHEN query LIKE '%FROM object_definitions %' THEN 'object_definitions'
-            WHEN query LIKE '%FROM records %' THEN 'records'
-            ELSE 'other' END AS waiting_on
-FROM pg_stat_activity
-WHERE datname = current_database()
-  AND usename = 'crm_app' AND wait_event_type = 'Lock';
-```
-
-### 测量顺序
-
-[现有导入和列表数据](audits/product-renewal/business.md)覆盖 3 万条底库及一万行分批导入。[个人清单](audits/2026-11-24/ai-sales-daily/brief-performance.md)在 5 万条记录、并发 10 下预热后首屏 p95 为 196.17 ms。测试版本、负载、入口不同，应分别复测。
-
-1. 在与生产同主版本的 PostgreSQL 18 隔离库，从既有规模开始。分别测多人抢同一条、不同员工领同表不同记录、跨表、跨租户。另测同一员工连续操作和配置发布并发，分离成员锁、对象锁和记录锁的影响。[导入公海或指定负责人](../apps/api/src/modules/records/records.service.ts)也会锁对象定义行，需与普通导入分组测量。
-2. 固定数据分布、字段宽度、索引、连接池、预热和样本数。记录吞吐、成功与预期冲突、超时、死锁、锁等待、连接等待和 HTTP p50/p95/p99。尾部样本太少时列最大值与样本数。若同表不同记录的等待显著，先在对照分支评估缩小锁范围。要求抢同一记录仍只有一人成功，版本、归属期限、审计、撤权及发布一致性均通过回归。
-3. 固定乙公司的查询和领取负载，分别在甲公司空闲、持续导入时运行，报告乙的延迟变化和甲的完成时间。按结果扩至 10 万、100 万行，区分单租户大表与多租户总量。保留执行计划和缓冲区读数。RLS 对照只用隔离副本，保持角色、显式租户条件和返回数据一致。[row_security=off](https://www.postgresql.org/docs/18/ddl-rowsecurity.html) 会在策略过滤时抛错，不能直接当作关闭 RLS 的对照。
+1. PostgreSQL 15 和 18 均复现同表不同记录互相等待。[运行时对象读锁](../apps/api/src/modules/records/record-ownership-locks.ts)改为共享，保留配置写入、成员及目标记录的锁。8 路并发、每版本 1,600 次同表领取，吞吐从 280 到 383 请求/秒。争抢同一条时每轮只有一人成功。
+2. 单租户 100 万条、另一租户 10 万条。复用同范围阶段总数，优化索引和默认排序。公海首屏 P95 从 126.50 到 24.68 ms，动态字段筛选仍为 120.94 ms。生产启用前需应用 0082，校验索引有效性并留意写入成本。
+3. 未解决的尾延迟包括两张表同时领取时 P99 从 25.39 到 30.36 ms。同一成员仍有顺序约束。下一轮排查时同步采集事件循环延迟、数据库等待及慢请求，避免无依据扩大缓存或更改隔离策略。
+4. [原有导入基线](audits/product-renewal/business.md)保留。后台导入阶段复用双租户脚本，把连续上传扩展至中断、恢复、撤权，检查乙公司查询和领取是否受影响。
 
 ### 后台导入的第一版
 
