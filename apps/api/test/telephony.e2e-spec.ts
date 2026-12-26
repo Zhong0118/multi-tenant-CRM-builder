@@ -479,6 +479,15 @@ describe('tenant telephony', () => {
   it('restricts global history to own calls and redacts record metadata after read permission revocation', async () => {
     await setup();
     const call = await dial();
+    const recordingUrl = 'https://audio.example.com/previous-call.mp3';
+    await h.adminDatabase.telephonyCall.update({
+      where: { id: json(call).id },
+      data: { recordingUrl },
+    });
+    const path = `${base()}/calls/${json(call).id}`;
+    expect((await get(path, f.employee.cookie)).body).toMatchObject({
+      recordingUrl,
+    });
     expect(
       json(await get(`${base()}/calls`, f.otherEmployee.cookie)).total,
     ).toBe(0);
@@ -486,10 +495,8 @@ describe('tenant telephony', () => {
       where: { id: f.ownedRecord.id },
       data: { ownerMemberId: f.otherEmployee.memberId },
     });
-    const detail = await get(
-      `${base()}/calls/${json(call).id}`,
-      f.employee.cookie,
-    );
+    expect((await get(path)).body).toMatchObject({ recordingUrl });
+    const detail = await get(path, f.employee.cookie);
     expect(detail.status).toBe(200);
     expect(detail.body).toMatchObject({
       recordId: null,
