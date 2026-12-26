@@ -247,7 +247,10 @@ export type FieldAttachment = Omit<AttachmentDto, 'createdAt' | 'fieldId'> & {
 };
 
 export interface RecordsStore {
-  assertExportable(sessionId: string, records?: DynamicRecord[]): Promise<void>;
+  assertSessionAndRecords(
+    sessionId: string,
+    records?: DynamicRecord[],
+  ): Promise<void>;
   fieldAttachments(
     recordIds: string[],
     fieldIds: string[],
@@ -577,7 +580,10 @@ class PrismaRecordsStore implements RecordsStore {
     return resolved;
   }
 
-  async assertExportable(sessionId: string, records: DynamicRecord[] = []) {
+  async assertSessionAndRecords(
+    sessionId: string,
+    records: DynamicRecord[] = [],
+  ) {
     if (records.length) {
       const expected = records.map(
         ({ id, version, ownerMemberId, inPublicPool }) => ({

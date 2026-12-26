@@ -364,7 +364,7 @@ export class RecordsService {
     );
     const { resolved, input, result, visibleFields, memberNames } =
       await this.repository.withTenant(context, async (store) => {
-        await store.assertExportable(meta.sessionId);
+        await store.assertSessionAndRecords(meta.sessionId);
         const resolved = await store.resolveCurrentObject(preflight);
         if (!recordTransferActions(resolved.access).canExport)
           throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403, {
@@ -479,7 +479,7 @@ export class RecordsService {
         requestId: meta.requestId,
         ip: meta.ip,
       });
-      await store.assertExportable(meta.sessionId, result.items);
+      await store.assertSessionAndRecords(meta.sessionId, result.items);
       return {
         fileName: exportFileName(
           resolved.visibleSchema.object.name,
@@ -858,7 +858,7 @@ export class RecordsService {
     objectCode: string,
     recordId: string,
     input: { version: number },
-    meta: RequestMeta,
+    meta: RequestMeta & { sessionId: string },
   ): Promise<{ accepted: true }> {
     let resolved = await this.publishedObjects.resolveRuntimeSchema(
       context,
@@ -868,6 +868,7 @@ export class RecordsService {
       throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
     }
     return this.repository.withTenant(context, async (store) => {
+      await store.assertSessionAndRecords(meta.sessionId);
       resolved = await store.resolveCurrentObject(resolved);
       const current = await requireVisibleRecord(
         store,
@@ -886,15 +887,20 @@ export class RecordsService {
         deletedAt,
       );
       if (!deleted) throw new ApiException('RECORD_VERSION_CONFLICT', 409);
-      await store.appendAudit(
-        recordAudit(
-          context,
-          meta,
-          'record.deleted',
-          { ...current, deletedAt, version: current.version + 1 },
-          current,
-        ),
+      const event = recordAudit(
+        context,
+        meta,
+        'record.deleted',
+        { ...current, deletedAt, version: current.version + 1 },
+        current,
       );
+      await store.appendAudit({
+        ...event,
+        after: {
+          ...event.after,
+          publicationId: resolved.schema.publication.id,
+        },
+      });
       return { accepted: true };
     });
   }

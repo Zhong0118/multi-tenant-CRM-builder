@@ -2868,6 +2868,38 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/deleted-records": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["RecordRecoveryController_preview"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/deleted-records/restore": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["RecordRecoveryController_restore"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/filter-preview": {
     parameters: {
       query?: never;
@@ -4988,6 +5020,27 @@ export interface components {
       /** @description 系统排序字段或已启用的可排序业务字段键。 */
       field: string;
     };
+    DeletedRecordDto: {
+      attachments: number;
+      conflict: string | null;
+      deletedAt: string;
+      deletedBy: string | null;
+      deletionId: string | null;
+      hiddenRelations: number;
+      inPublicPool: boolean;
+      openFollowUps: number;
+      ownerName: string | null;
+      recordId: string;
+      recordNo: string;
+      relations: number;
+      title: string;
+      version: number;
+    };
+    DeletedRecordsPageDto: {
+      items: components["schemas"]["DeletedRecordDto"][];
+      publicationId: string;
+      total: number;
+    };
     DeleteMemberGroupDto: {
       expectedVersion: number;
     };
@@ -6509,6 +6562,31 @@ export interface components {
     RestoreObjectDto: {
       acknowledgeLegacyTimers?: boolean;
       expectedVersion: number;
+    };
+    RestoreRecordRefDto: {
+      /** Format: uuid */
+      deletionId: string;
+      /** Format: uuid */
+      recordId: string;
+      version: number;
+    };
+    RestoreRecordsDto: {
+      items: components["schemas"]["RestoreRecordRefDto"][];
+      /** Format: uuid */
+      publicationId: string;
+      reason: string;
+    };
+    RestoreResultDto: {
+      conflicts: number;
+      items: components["schemas"]["RestoreResultItemDto"][];
+      restored: number;
+      skipped: number;
+    };
+    RestoreResultItemDto: {
+      message?: string;
+      recordId: string;
+      /** @enum {string} */
+      status: "RESTORED" | "SKIPPED" | "CONFLICT";
     };
     RuntimeAutomationDto: {
       inputFields: components["schemas"]["AutomationInputFieldDto"][];
@@ -14322,6 +14400,58 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["RuntimeObjectNavigationResponseDto"][];
+        };
+      };
+    };
+  };
+  RecordRecoveryController_preview: {
+    parameters: {
+      query?: {
+        limit?: number;
+        page?: number;
+        search?: string;
+      };
+      header?: never;
+      path: {
+        objectCode: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeletedRecordsPageDto"];
+        };
+      };
+    };
+  };
+  RecordRecoveryController_restore: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        objectCode: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RestoreRecordsDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RestoreResultDto"];
         };
       };
     };

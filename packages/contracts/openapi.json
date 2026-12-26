@@ -3955,6 +3955,91 @@
         "required": ["accepted"],
         "type": "object"
       },
+      "DeletedRecordDto": {
+        "properties": {
+          "attachments": {
+            "type": "number"
+          },
+          "conflict": {
+            "nullable": true,
+            "type": "string"
+          },
+          "deletedAt": {
+            "type": "string"
+          },
+          "deletedBy": {
+            "nullable": true,
+            "type": "string"
+          },
+          "deletionId": {
+            "nullable": true,
+            "type": "string"
+          },
+          "hiddenRelations": {
+            "type": "number"
+          },
+          "inPublicPool": {
+            "type": "boolean"
+          },
+          "openFollowUps": {
+            "type": "number"
+          },
+          "ownerName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "recordId": {
+            "type": "string"
+          },
+          "recordNo": {
+            "type": "string"
+          },
+          "relations": {
+            "type": "number"
+          },
+          "title": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "recordId",
+          "deletionId",
+          "version",
+          "recordNo",
+          "title",
+          "deletedAt",
+          "deletedBy",
+          "ownerName",
+          "inPublicPool",
+          "openFollowUps",
+          "attachments",
+          "relations",
+          "hiddenRelations",
+          "conflict"
+        ],
+        "type": "object"
+      },
+      "DeletedRecordsPageDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeletedRecordDto"
+            },
+            "type": "array"
+          },
+          "publicationId": {
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": ["publicationId", "total", "items"],
+        "type": "object"
+      },
       "DeviceMailSettingsDto": {
         "properties": {
           "newDeviceMailEnabled": {
@@ -8482,6 +8567,83 @@
           }
         },
         "required": ["expectedVersion"],
+        "type": "object"
+      },
+      "RestoreRecordRefDto": {
+        "properties": {
+          "deletionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "recordId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1,
+            "type": "number"
+          }
+        },
+        "required": ["recordId", "deletionId", "version"],
+        "type": "object"
+      },
+      "RestoreRecordsDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RestoreRecordRefDto"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          },
+          "publicationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": ["publicationId", "reason", "items"],
+        "type": "object"
+      },
+      "RestoreResultDto": {
+        "properties": {
+          "conflicts": {
+            "type": "number"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RestoreResultItemDto"
+            },
+            "type": "array"
+          },
+          "restored": {
+            "type": "number"
+          },
+          "skipped": {
+            "type": "number"
+          }
+        },
+        "required": ["restored", "skipped", "conflicts", "items"],
+        "type": "object"
+      },
+      "RestoreResultItemDto": {
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "recordId": {
+            "type": "string"
+          },
+          "status": {
+            "enum": ["RESTORED", "SKIPPED", "CONFLICT"],
+            "type": "string"
+          }
+        },
+        "required": ["recordId", "status"],
         "type": "object"
       },
       "RuntimeAutomationDto": {
@@ -26318,6 +26480,127 @@
           }
         ],
         "tags": ["object-definitions"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/deleted-records": {
+      "get": {
+        "operationId": "RecordRecoveryController_preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "objectCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedRecordsPageDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["records"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/deleted-records/restore": {
+      "post": {
+        "operationId": "RecordRecoveryController_restore",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "objectCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreRecordsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoreResultDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["records"]
       }
     },
     "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/filter-preview": {

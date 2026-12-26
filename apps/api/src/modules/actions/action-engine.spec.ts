@@ -220,7 +220,7 @@ function resolved(
  * prove the engine never writes it (§14) and never moves `version`.
  */
 class MemoryStore implements RecordsStore {
-  async assertExportable() {}
+  async assertSessionAndRecords() {}
   fieldAttachments() {
     return Promise.resolve([]);
   }

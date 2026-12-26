@@ -254,7 +254,7 @@ class MemoryPublishedRepository implements PublishedObjectRepository {
 }
 
 class MemoryRecordsStore implements RecordsStore {
-  async assertExportable() {}
+  async assertSessionAndRecords() {}
   fieldAttachments() {
     return Promise.resolve([]);
   }

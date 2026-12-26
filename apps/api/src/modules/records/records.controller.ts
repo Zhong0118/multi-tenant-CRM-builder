@@ -227,19 +227,17 @@ export class RecordsController {
   @Delete(':recordId')
   @ApiOkResponse({ type: DeleteRecordResponseDto })
   remove(
+    @CurrentSession() session: SessionPrincipal,
     @CurrentTenant() context: TenantContext,
     @Param('objectCode') objectCode: string,
     @Param('recordId') recordId: string,
     @Body() dto: DeleteRecordDto,
     @Req() request: RequestWithId,
   ) {
-    return this.records.remove(
-      context,
-      objectCode,
-      recordId,
-      dto,
-      requestMeta(request),
-    );
+    return this.records.remove(context, objectCode, recordId, dto, {
+      ...requestMeta(request),
+      sessionId: session.sessionId,
+    });
   }
 }
 

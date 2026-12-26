@@ -217,7 +217,7 @@ interface PatchIntentInput {
  * workflow state and `version + 1` for the final source patch.
  */
 class MemoryStore implements RecordsStore {
-  async assertExportable() {}
+  async assertSessionAndRecords() {}
   fieldAttachments() {
     return Promise.resolve([]);
   }
