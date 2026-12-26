@@ -156,6 +156,58 @@ describe('tenant-scoped record recovery (HTTP + PostgreSQL)', () => {
     }
   });
 
+  it('isolates a restoration which would re-protect another record', async () => {
+    const db = h.adminDatabase;
+    const tenantId = f.tenantA.id;
+    const evidence = f.ownedRecord.id,
+      plain = f.otherRecord.id,
+      customer = f.rollbackRecord.id;
+    const link = randomUUID();
+    try {
+      await db.$executeRaw`INSERT INTO record_relations(id,tenant_id,source_record_id,target_record_id) VALUES (${link}::uuid,${tenantId}::uuid,${evidence}::uuid,${customer}::uuid)`;
+      await remove(evidence);
+      await remove(plain);
+      const { items, publicationId } = await preview();
+      // A different object's protection rules can change after preview.
+      await db.objectDefinition.update({
+        where: { id: f.rollbackObject.id },
+        data: {
+          poolEnabled: true,
+          poolLifecycleEnabled: true,
+          poolProtectionRules: [
+            { sourceObjectCode: 'leads', statusKeys: ['new'] },
+          ],
+        },
+      });
+      const before = await db.record.findUniqueOrThrow({
+        where: { id: customer },
+      });
+      const refs = items.map(({ recordId, deletionId, version }) => ({
+        recordId,
+        deletionId: deletionId!,
+        version,
+      }));
+      const result = await restore(publicationId, refs).expect(200);
+      expect(result.body).toMatchObject({ restored: 1, conflicts: 1 });
+      expect((await preview()).items).toMatchObject([
+        {
+          recordId: evidence,
+          conflict: '恢复可能改变关联记录的公海保护，需人工核对',
+        },
+      ]);
+      expect(
+        await db.record.findUniqueOrThrow({ where: { id: customer } }),
+      ).toEqual(before);
+      expect(
+        await db.auditLog.count({
+          where: { tenantId, action: 'record.restored', resourceId: evidence },
+        }),
+      ).toBe(0);
+    } finally {
+      await db.$executeRaw`DELETE FROM record_relations WHERE tenant_id=${tenantId}::uuid AND id=${link}::uuid`;
+    }
+  });
+
   it('reconciles every selected record, unrelated writes and retries across tenants', async () => {
     const size = process.env.CRM_RECOVERY_DRILL === '1' ? 3000 : 5;
     const db = h.adminDatabase;

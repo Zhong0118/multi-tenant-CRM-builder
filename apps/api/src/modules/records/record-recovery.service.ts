@@ -43,6 +43,7 @@ type Candidate = {
   invalidAssignee: boolean;
   relations: number;
   hiddenRelations: number;
+  protectionRisk: boolean;
 };
 
 async function requireAdmin(
@@ -70,6 +71,7 @@ async function candidates(
   tx: Tx,
   tenantId: string,
   objectId: string,
+  objectCode: string,
   ids: string[],
 ) {
   return tx.$queryRaw<Candidate[]>`
@@ -81,7 +83,7 @@ async function candidates(
       a.id AS "deletionId", a.publication AS "publicationId",
       coalesce(actor.display_name, au.display_name) AS "deletedBy",
       f.total AS "openFollowUps", f.invalid AS "invalidAssignee",
-      links.total AS relations, links.hidden AS "hiddenRelations"
+      links.total AS relations, links.hidden AS "hiddenRelations", links.protection AS "protectionRisk"
     FROM records r
     LEFT JOIN tenant_members owner ON owner.tenant_id=r.tenant_id AND owner.id=r.owner_member_id
     LEFT JOIN users ou ON ou.id=owner.user_id
@@ -103,9 +105,18 @@ async function candidates(
       WHERE task.tenant_id=r.tenant_id AND task.record_id=r.id AND task.status='OPEN'
     ) f
     CROSS JOIN LATERAL (
-      SELECT count(*)::int AS total, count(*) FILTER (WHERE other.deleted_at IS NOT NULL)::int AS hidden
+      -- Clearing deleted_at is a new evidence event for the pool trigger.
+      -- Include deleted neighbours too: a batch might restore both endpoints.
+      SELECT count(*)::int AS total, count(*) FILTER (WHERE other.deleted_at IS NOT NULL)::int AS hidden,
+        coalesce(bool_or(
+          ((target.pool_enabled AND target.pool_lifecycle_enabled) OR other.pool_stage='PROTECTED')
+          AND r.status_key IS NOT NULL
+          AND target.pool_protection_rules @> jsonb_build_array(jsonb_build_object(
+            'sourceObjectCode', ${objectCode}::text, 'statusKeys', jsonb_build_array(r.status_key)))
+        ),false) AS protection
       FROM record_relations rel JOIN records other ON other.tenant_id=rel.tenant_id
         AND other.id=CASE WHEN rel.source_record_id=r.id THEN rel.target_record_id ELSE rel.source_record_id END
+      JOIN object_definitions target ON target.tenant_id=other.tenant_id AND target.id=other.object_id
       WHERE rel.tenant_id=r.tenant_id AND (rel.source_record_id=r.id OR rel.target_record_id=r.id)
     ) links
     WHERE r.tenant_id=${tenantId}::uuid AND r.object_id=${objectId}::uuid
@@ -161,6 +172,7 @@ async function inspect(
     tx,
     context.tenantId,
     object.schema.object.id,
+    object.schema.object.code,
     ids,
   );
   const files = await originalChecks(
@@ -186,6 +198,7 @@ async function inspect(
       expiresAt,
       poolStage,
       invalidAssignee,
+      protectionRisk,
       statusKey,
       deletedAt,
       ...item
@@ -213,6 +226,8 @@ async function inspect(
       conflict = '公共池配置已变化';
     else if (expiresAt && expiresAt.getTime() <= Date.now())
       conflict = '归属期限已到，需核对公共池';
+    else if (protectionRisk)
+      conflict = '恢复可能改变关联记录的公海保护，需人工核对';
     else if (invalidAssignee) conflict = '待办负责人已停用';
     else if (files.missing.has(row.recordId))
       conflict = '附件原件缺失或大小不符';
