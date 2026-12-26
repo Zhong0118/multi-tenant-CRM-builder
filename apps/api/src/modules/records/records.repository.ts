@@ -31,6 +31,7 @@ import { ApiException } from '../../common/errors/api.exception';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@crm/database';
 
+import { assertCurrentSession } from '../../common/tenancy/assert-current-session';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { DatabaseContextRunner } from '../../infrastructure/database/context-runner';
 import type { AuditEvent } from '../audit/audit-event';
@@ -246,6 +247,7 @@ export type FieldAttachment = Omit<AttachmentDto, 'createdAt' | 'fieldId'> & {
 };
 
 export interface RecordsStore {
+  assertExportable(sessionId: string, records?: DynamicRecord[]): Promise<void>;
   fieldAttachments(
     recordIds: string[],
     fieldIds: string[],
@@ -573,6 +575,36 @@ class PrismaRecordsStore implements RecordsStore {
     if (!isReadable(resolved.schema, resolved.access))
       throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
     return resolved;
+  }
+
+  async assertExportable(sessionId: string, records: DynamicRecord[] = []) {
+    if (records.length) {
+      const expected = records.map(
+        ({ id, version, ownerMemberId, inPublicPool }) => ({
+          id,
+          version,
+          owner: ownerMemberId,
+          pool: inPublicPool ?? false,
+        }),
+      );
+      // Match the selected rows in one read, without loading their values twice
+      // or holding locks on up to 5,000 customers throughout CSV rendering.
+      const [matched] = await this.transaction.$queryRaw<{ count: number }[]>`
+        SELECT count(*)::int AS count
+        FROM jsonb_to_recordset(${JSON.stringify(expected)}::jsonb)
+          AS e(id uuid, version int, owner uuid, pool boolean)
+        JOIN records r ON r.id = e.id AND r.version = e.version
+          AND r.owner_member_id IS NOT DISTINCT FROM e.owner
+          AND r.in_public_pool = e.pool
+        WHERE r.tenant_id = ${this.context.tenantId}::uuid
+          AND r.object_id = ${records[0].objectId}::uuid AND r.deleted_at IS NULL`;
+      if (matched?.count !== expected.length) {
+        throw new ApiException('RECORD_VERSION_CONFLICT', 409, {
+          message: '导出期间记录已变更，请刷新后重新导出。',
+        });
+      }
+    }
+    await assertCurrentSession(this.transaction, this.context, sessionId);
   }
 
   async lockImportMatching(objectId: string): Promise<void> {

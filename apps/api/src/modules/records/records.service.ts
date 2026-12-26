@@ -14,6 +14,7 @@ import {
   type RecordViewQueryInput,
 } from './record-list-query';
 import { Inject, Injectable } from '@nestjs/common';
+import { isDeepStrictEqual } from 'node:util';
 
 import { isPoolPreview } from './record-visibility';
 import { initialPoolPlacement } from './record-pool-placement';
@@ -355,86 +356,113 @@ export class RecordsService {
     context: TenantContext,
     objectCode: string,
     request: RecordViewQueryInput,
-    meta: RequestMeta,
+    meta: RequestMeta & { sessionId: string },
   ): Promise<RecordExportFile> {
-    let resolved = await this.publishedObjects.resolveRuntimeSchema(
+    const preflight = await this.publishedObjects.resolveRuntimeSchema(
       context,
       objectCode,
     );
-    return this.repository.withTenant(context, async (store) => {
-      resolved = await store.resolveCurrentObject(resolved);
-      if (!recordTransferActions(resolved.access).canExport)
-        throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403, {
-          message: '没有下载此业务表数据的权限。',
-        });
-      const input =
-        (await resolveStoredViewInput(store, resolved, request.viewId)) ??
-        request;
-      const query: RecordListQuery = {
-        ...(await resolveRecordReadPredicate(
-          context,
+    const { resolved, input, result, visibleFields, memberNames } =
+      await this.repository.withTenant(context, async (store) => {
+        await store.assertExportable(meta.sessionId);
+        const resolved = await store.resolveCurrentObject(preflight);
+        if (!recordTransferActions(resolved.access).canExport)
+          throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403, {
+            message: '没有下载此业务表数据的权限。',
+          });
+        const input =
+          (await resolveStoredViewInput(store, resolved, request.viewId)) ??
+          request;
+        const query: RecordListQuery = {
+          ...(await resolveRecordReadPredicate(
+            context,
+            resolved,
+            store,
+            input,
+            this.clock(),
+          )),
+          page: 1,
+          limit: RECORD_EXPORT_MAX_ROWS + 1,
+          sort: parseListSort(input.sort, resolved),
+          direction: input.direction,
+        };
+        const result = await store.listRecords(query);
+        if (result.total > RECORD_EXPORT_MAX_ROWS) {
+          throw new ApiException('RECORD_EXPORT_LIMIT', 400, {
+            fieldErrors: {
+              export: [
+                `当前 ${result.total} 条，超过 ${RECORD_EXPORT_MAX_ROWS} 条上限。`,
+              ],
+            },
+          });
+        }
+        const visibleFields = resolveExportFields(
           resolved,
-          store,
-          input,
-          this.clock(),
-        )),
-        page: 1,
-        limit: RECORD_EXPORT_MAX_ROWS + 1,
-        sort: parseListSort(input.sort, resolved),
-        direction: input.direction,
-      };
-      const result = await store.listRecords(query);
-      if (result.total > RECORD_EXPORT_MAX_ROWS) {
-        throw new ApiException('RECORD_EXPORT_LIMIT', 400, {
-          fieldErrors: {
-            export: [
-              `当前 ${result.total} 条，超过 ${RECORD_EXPORT_MAX_ROWS} 条上限。`,
-            ],
+          input.columns,
+          request.viewId !== undefined,
+        );
+        const memberIds = [
+          ...new Set(
+            result.items.flatMap((record) => {
+              const ids = record.ownerMemberId ? [record.ownerMemberId] : [];
+              for (const field of visibleFields) {
+                if (field.type !== 'MEMBER') continue;
+                const value = record.values[field.fieldKey];
+                if (typeof value === 'string') ids.push(value);
+              }
+              return ids;
+            }),
+          ),
+        ];
+        const memberNames = await store.listMemberNames(memberIds);
+        return { resolved, input, result, visibleFields, memberNames };
+      });
+    // Do not make a pending revocation wait for CSV rendering.
+    const csv = buildRecordExportCsv({
+      fields: visibleFields.map((field) => ({
+        fieldKey: field.fieldKey,
+        label: field.label,
+        type: field.type,
+        config: field.config,
+      })),
+      records: result.items.map((record) => ({
+        recordNo: record.recordNo.toString(),
+        ownerMemberId: record.ownerMemberId,
+        values: projectVisibleValues(
+          resolved.schema,
+          {
+            ...resolved.access,
+            fields: recordFieldAccess(resolved.access, record),
           },
+          record.values,
+        ),
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt,
+      })),
+      memberNames,
+    });
+    return this.repository.withTenant(context, async (store) => {
+      const current = await store.resolveCurrentObject(resolved);
+      if (!isDeepStrictEqual(current.access, resolved.access)) {
+        throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403, {
+          message: '导出期间权限已变更，请刷新后重新导出。',
         });
       }
-      const visibleFields = resolveExportFields(
-        resolved,
-        input.columns,
-        request.viewId !== undefined,
-      );
-      const memberIds = [
-        ...new Set(
-          result.items.flatMap((record) => {
-            const ids = record.ownerMemberId ? [record.ownerMemberId] : [];
-            for (const field of visibleFields) {
-              if (field.type !== 'MEMBER') continue;
-              const value = record.values[field.fieldKey];
-              if (typeof value === 'string') ids.push(value);
-            }
-            return ids;
-          }),
-        ),
-      ];
-      const memberNames = await store.listMemberNames(memberIds);
-      const csv = buildRecordExportCsv({
-        fields: visibleFields.map((field) => ({
-          fieldKey: field.fieldKey,
-          label: field.label,
-          type: field.type,
-          config: field.config,
-        })),
-        records: result.items.map((record) => ({
-          recordNo: record.recordNo.toString(),
-          ownerMemberId: record.ownerMemberId,
-          values: projectVisibleValues(
-            resolved.schema,
-            {
-              ...resolved.access,
-              fields: recordFieldAccess(resolved.access, record),
-            },
-            record.values,
-          ),
-          createdAt: record.createdAt,
-          updatedAt: record.updatedAt,
-        })),
-        memberNames,
-      });
+      if (
+        current.schema.publication.id !== resolved.schema.publication.id ||
+        current.poolEnabled !== resolved.poolEnabled ||
+        (request.viewId &&
+          !isDeepStrictEqual(
+            input,
+            await resolveStoredViewInput(store, current, request.viewId),
+          ))
+      ) {
+        throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
+          message: '导出期间业务表或视图已变更，请刷新后重新导出。',
+        });
+      }
+      // The audit records authorization to return this file, not delivery
+      // to a device. A failed final check rolls back the audit as well.
       await store.appendAudit({
         tenantId: context.tenantId,
         actorType: 'USER',
@@ -443,6 +471,7 @@ export class RecordsService {
         resourceType: 'object',
         resourceId: resolved.schema.object.id,
         after: {
+          stage: 'generated',
           objectCode,
           rowCount: result.items.length,
           total: result.total,
@@ -450,6 +479,7 @@ export class RecordsService {
         requestId: meta.requestId,
         ip: meta.ip,
       });
+      await store.assertExportable(meta.sessionId, result.items);
       return {
         fileName: exportFileName(
           resolved.visibleSchema.object.name,
