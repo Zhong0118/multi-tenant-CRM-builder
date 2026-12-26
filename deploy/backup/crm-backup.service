@@ -1,0 +1,21 @@
+[Unit]
+Description=Capture, encrypt and verify a CRM recovery point
+Wants=network-online.target
+After=network-online.target
+OnFailure=crm-backup-monitor.service
+
+[Service]
+Type=oneshot
+User=crm-backup
+StateDirectory=crm-backup
+StateDirectoryMode=0700
+UMask=0077
+Environment=BACKUP_STATE_DIR=/var/lib/crm-backup
+EnvironmentFile=/etc/crm-backup/capture.env
+WorkingDirectory=/opt/crm/scripts/deployment
+ExecStart=/usr/bin/node backup.mjs run
+TimeoutStartSec=45min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict

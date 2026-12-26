@@ -1,0 +1,10 @@
+[Unit]
+Description=Hourly CRM recovery point
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

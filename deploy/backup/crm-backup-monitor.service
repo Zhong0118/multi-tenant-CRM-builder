@@ -1,0 +1,20 @@
+[Unit]
+Description=Check CRM recovery point age, disk space and API readiness
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=crm-backup
+StateDirectory=crm-backup
+StateDirectoryMode=0700
+UMask=0077
+Environment=BACKUP_STATE_DIR=/var/lib/crm-backup
+EnvironmentFile=/etc/crm-backup/monitor.env
+WorkingDirectory=/opt/crm/scripts/deployment
+ExecStart=/usr/bin/node backup-monitor.mjs
+TimeoutStartSec=45s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
