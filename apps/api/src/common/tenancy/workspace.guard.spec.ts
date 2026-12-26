@@ -17,7 +17,7 @@ describe('WorkspaceGuard', () => {
   it('attaches a verified tenant context', async () => {
     const request = {
       params: { tenantCode: 'company-one' },
-      auth: { user: { id: 'user-1' } },
+      auth: { user: { id: 'user-1' }, sessionCreatedAt: new Date() },
     };
     const guard = new WorkspaceGuard({
       resolve: jest.fn().mockResolvedValue(active),
@@ -37,7 +37,7 @@ describe('WorkspaceGuard', () => {
   it('rejects a disabled membership distinctly', async () => {
     const request = {
       params: { tenantCode: 'company-one' },
-      auth: { user: { id: 'user-1' } },
+      auth: { user: { id: 'user-1' }, sessionCreatedAt: new Date() },
     };
     const guard = new WorkspaceGuard({
       resolve: jest

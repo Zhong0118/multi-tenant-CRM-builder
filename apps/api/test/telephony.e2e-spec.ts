@@ -874,6 +874,39 @@ describe('tenant telephony', () => {
     }
   });
 
+  it('invalidates a first seat approval if the member leaves and returns while provisioning', async () => {
+    await setup();
+    const memberId = f.otherEmployee.memberId;
+    const path = `/api/v1/workspaces/${f.tenantA.code}/members/${memberId}`;
+    const ensure = jest
+      .spyOn(h.app.get(TelephonySeats), 'ensure')
+      .mockImplementationOnce(async () => {
+        await request(h.app.getHttpServer())
+          .post(path + '/offboarding')
+          .set('Origin', origin)
+          .set('Cookie', f.admin.cookie)
+          .send({ recipientMemberId: f.admin.memberId })
+          .expect(201);
+        await patch(path, { status: 'ACTIVE' }).expect(200);
+        return { seatId: 'MOCK-13911113003', callbackNumber: null };
+      });
+    try {
+      await patch(base() + '/members/' + memberId, {
+        version: 0,
+        enabled: true,
+        phone: '13911113003',
+      }).expect(409);
+      expect(ensure).toHaveBeenCalledTimes(1);
+      expect(
+        await h.adminDatabase.telephonyMemberBinding.count({
+          where: { tenantId: f.tenantA.id, memberId },
+        }),
+      ).toBe(0);
+    } finally {
+      ensure.mockRestore();
+    }
+  });
+
   it('cannot use development verification codes to bind a live line', async () => {
     await setup('YUNSHENG');
     expect((await authorizeChange()).status).toBe(200);

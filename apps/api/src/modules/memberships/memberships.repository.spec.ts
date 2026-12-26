@@ -100,7 +100,7 @@ it('skips a membership whose company is hidden from the member', async () => {
     {} as AuditService,
   );
 
-  await expect(repository.listWorkspaces('user')).resolves.toEqual([
+  await expect(repository.listWorkspaces('user', new Date())).resolves.toEqual([
     {
       tenantId: 'tenant-active',
       tenantCode: 'active',

@@ -171,10 +171,17 @@ export interface MembershipStore {
   }): Promise<{ id: string; status: 'PENDING' }>;
   findMember(id: string): Promise<TenantMemberSummary | null>;
   countActiveAdmins(): Promise<number>;
+  wasOffboarded(id: string): Promise<boolean>;
   updateMemberStatus(
     id: string,
     status: 'ACTIVE' | 'DISABLED',
-  ): Promise<TenantMemberSummary>;
+    resetAccess: boolean,
+  ): Promise<{
+    member: TenantMemberSummary;
+    seatDisabled: boolean;
+    blockedObjects: number;
+    hiddenFields: number;
+  }>;
   listPublishedObjectAccess(
     memberId: string,
     objectId?: string,
@@ -200,7 +207,10 @@ export interface MembershipsRepository {
     context: TenantContext,
     work: (store: MembershipStore) => Promise<T>,
   ): Promise<T>;
-  listWorkspaces(userId: string): Promise<WorkspaceSummary[]>;
+  listWorkspaces(
+    userId: string,
+    sessionCreatedAt: Date,
+  ): Promise<WorkspaceSummary[]>;
 }
 
 @Injectable()
@@ -213,8 +223,11 @@ export class MembershipsService {
     private readonly tokenGenerator: () => string,
   ) {}
 
-  listWorkspaces(userId: string): Promise<WorkspaceSummary[]> {
-    return this.repository.listWorkspaces(userId);
+  listWorkspaces(
+    userId: string,
+    sessionCreatedAt: Date,
+  ): Promise<WorkspaceSummary[]> {
+    return this.repository.listWorkspaces(userId, sessionCreatedAt);
   }
 
   async listMembers(context: TenantContext, page: MemberPageQuery) {
@@ -332,9 +345,11 @@ export class MembershipsService {
       await this.requireCurrentAdmin(store, context, [memberId]);
       const member = await store.findMember(memberId);
       if (!member) throw new ApiException('MEMBERSHIP_INACTIVE', 404);
+      if (member.status === status) return member;
       if (
         status === 'DISABLED' &&
         member.role === 'TENANT_ADMIN' &&
+        (await store.isUsableMember(memberId)) &&
         (await store.countActiveAdmins()) <= 1
       ) {
         throw new ApiException('TENANT_ADMIN_REQUIRED', 409);
@@ -346,7 +361,20 @@ export class MembershipsService {
             message: '成员仍有记录或待办，请先使用离职交接。',
           });
       }
-      const changed = await store.updateMemberStatus(memberId, status);
+      // Recheck older departures too. A temporary suspension keeps the member's role
+      // and per-object configuration, while a leaver needs fresh authorization.
+      const accessReset =
+        status === 'ACTIVE' && (await store.wasOffboarded(memberId));
+      const before = {
+        status: member.status,
+        role: member.role,
+        groupId: member.groupId ?? null,
+      };
+      const { member: changed, ...effects } = await store.updateMemberStatus(
+        memberId,
+        status,
+        accessReset,
+      );
       await store.appendAudit({
         tenantId: context.tenantId,
         actorType: 'USER',
@@ -354,8 +382,8 @@ export class MembershipsService {
         action: 'membership.status_changed',
         resourceType: 'tenant_member',
         resourceId: memberId,
-        before: { status: member.status },
-        after: { status },
+        before,
+        after: { status, role: changed.role, accessReset, ...effects },
         requestId: meta.requestId,
         ip: meta.ip,
       });
@@ -434,6 +462,7 @@ export class MembershipsService {
   async previewOffboarding(context: TenantContext, memberId: string) {
     this.assertAdmin(context);
     return this.repository.withTenant(context, async (store) => {
+      await this.requireCurrentAdmin(store, context, [memberId]);
       if (!(await store.findMember(memberId)))
         throw new ApiException('MEMBERSHIP_INACTIVE', 404);
       return {
@@ -469,13 +498,22 @@ export class MembershipsService {
           message: '请选择另一位在职公司管理员接收全部记录和待办。',
         });
       if (
-        member.status === 'ACTIVE' &&
         member.role === 'TENANT_ADMIN' &&
+        (await store.isUsableMember(memberId)) &&
         (await store.countActiveAdmins()) <= 1
       )
         throw new ApiException('TENANT_ADMIN_REQUIRED', 409);
       const counts = await store.transferWork(memberId, recipientMemberId);
-      await store.updateMemberStatus(memberId, 'DISABLED');
+      const before = {
+        status: member.status,
+        role: member.role,
+        groupId: member.groupId ?? null,
+      };
+      const { member: changed, ...effects } = await store.updateMemberStatus(
+        memberId,
+        'DISABLED',
+        true,
+      );
       await store.appendAudit({
         tenantId: context.tenantId,
         actorType: 'USER',
@@ -483,8 +521,15 @@ export class MembershipsService {
         action: 'membership.offboarded',
         resourceType: 'tenant_member',
         resourceId: memberId,
-        before: { status: member.status },
-        after: { status: 'DISABLED', recipientMemberId, ...counts },
+        before,
+        after: {
+          status: 'DISABLED',
+          role: changed.role,
+          accessReset: true,
+          recipientMemberId,
+          ...counts,
+          ...effects,
+        },
         ...meta,
       });
       return counts;

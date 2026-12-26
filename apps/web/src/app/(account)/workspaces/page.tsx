@@ -65,7 +65,7 @@ export default async function WorkspacesPage({
             type="warning"
             showIcon
             title="无法进入该工作区"
-            description="请确认公司是否已启用，或联系公司管理员核对你的成员身份。"
+            description="请确认公司和成员身份是否已启用。若管理员刚恢复你的成员身份，请退出账号后重新登录。"
           />
         )}
         {workspaces.length ? (

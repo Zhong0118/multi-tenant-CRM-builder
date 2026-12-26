@@ -121,7 +121,9 @@ export function InvitationList({
           ? inviteGuide
           : error
             ? "请检查网络连接后刷新。"
-            : "把注册手机号发给公司管理员。收到新邀请后，这里会自动更新。"}
+            : history.length
+              ? "如果管理员已恢复你的成员身份，请退出账号后重新登录。"
+              : "把注册手机号发给公司管理员。收到新邀请后，这里会自动更新。"}
       </InvitationHeader>
       <div className={styles.body}>
         {error ? <Alert type="error" showIcon title={error} /> : null}
