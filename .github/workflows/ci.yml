@@ -131,8 +131,11 @@ jobs:
       - name: Run workspace tests
         run: pnpm test
 
-      - name: Check recovery point integrity and failure cleanup
-        run: node --test scripts/deployment/recovery-point.test.mjs
+      - name: Check recovery point integrity, backup and alerts
+        run: |
+          bash -n scripts/deployment/local-recovery-drill.sh
+          bash -n scripts/deployment/restore-empty-drill-db.sh
+          node --test scripts/deployment/*.test.mjs
 
       - name: Check natural language filter scoring and preview permissions
         run: |
