@@ -1,7 +1,10 @@
 // Opt in on a disposable, migrated database. All timed requests use the real HTTP API.
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import {
   createCriticalHarness,
+  type CriticalHarness,
+  type CriticalFixture,
   closeCriticalHarness,
   provisionCriticalFixture,
 } from '../helpers/critical-fixture';
@@ -112,7 +115,107 @@ it('measures two tenants, public stages and an owner-scoped JSON filter', async 
           }),
       );
     }
+    if (process.env.CRM_BENCH_IMPORT === '1')
+      await measureImportContention(h, f);
   } finally {
     await closeCriticalHarness(h);
   }
 });
+
+async function measureImportContention(h: CriticalHarness, f: CriticalFixture) {
+  const server = h.app.getHttpServer();
+  const path = (company: string) =>
+    `/api/v1/workspaces/${company}/objects/leads/records`;
+  const original = size / 100;
+  let claimed = 0;
+  const measure = async () => {
+    const start = performance.now();
+    const result = await request(server)
+      .get(path(f.tenantB.code))
+      .set('Cookie', f.tenantBAdmin.cookie)
+      .query({ scope: 'pool', poolStage: 'LEAD_POOL', limit: 20 })
+      .expect(200);
+    const list = performance.now() - start;
+    const { items, total } = result.body as {
+      items: { id: string; version: number }[];
+      total: number;
+    };
+    expect(total).toBe(original - claimed);
+    const t = performance.now();
+    await request(server)
+      .post(path(f.tenantB.code) + '/' + items[0].id + '/ownership')
+      .set('Cookie', f.tenantBAdmin.cookie)
+      .set('Origin', 'http://localhost:3000')
+      .send({ action: 'CLAIM', version: items[0].version })
+      .expect(201);
+    claimed++;
+    return { list, claim: performance.now() - t };
+  };
+  for (let i = 0; i < 5; i++) await measure();
+  for (const mode of ['idle', 'plain', 'pool', 'assigned']) {
+    const batchId = randomUUID();
+    const importRows = async () => {
+      if (mode === 'idle') return 0;
+      const start = performance.now();
+      for (let batch = 0; batch < 6; batch++) {
+        const response = await request(server)
+          .post(path(f.tenantA.code) + '/import')
+          .set('Cookie', f.admin.cookie)
+          .set('Origin', 'http://localhost:3000')
+          .send({
+            batchId,
+            ...(mode === 'pool' && { importToPool: true }),
+            ...(mode === 'assigned' && { ownerMemberId: f.employee.memberId }),
+            rows: Array.from({ length: 100 }, (_, i) => ({
+              rowNumber: batch * 100 + i + 2,
+              values: { name: mode + '-' + batch + '-' + i },
+            })),
+          })
+          .expect(201);
+        expect(response.body).toMatchObject({
+          created: 100,
+          skipped: 0,
+          failed: 0,
+        });
+      }
+      return performance.now() - start;
+    };
+    const samples: { list: number; claim: number }[] = [];
+    let importMs = 0;
+    const run = importRows().then((ms) => {
+      importMs = ms;
+    });
+    const start = performance.now();
+    let during = 0;
+    const probe = async () => {
+      for (let i = 0; i < 50; i++) {
+        samples.push(await measure());
+        if (mode !== 'idle' && !importMs) during++;
+      }
+    };
+    const results = await Promise.allSettled([probe(), run]);
+    for (const result of results)
+      if (result.status === 'rejected') throw result.reason;
+    const end = performance.now();
+    const stats = (field: 'list' | 'claim') => {
+      const times = samples.map((s) => s[field]).sort((a, b) => a - b);
+      return { p50: times[24], p95: times[47], max: times[49] };
+    };
+    console.log(
+      'NEIGHBOR_BENCH ' +
+        JSON.stringify({
+          mode,
+          importMs,
+          during,
+          elapsed: end - start,
+          list: stats('list'),
+          claim: stats('claim'),
+        }),
+    );
+  }
+  expect(
+    await h.adminDatabase.auditLog.count({
+      where: { tenantId: f.tenantB.id, action: 'record.ownership_claim' },
+    }),
+  ).toBe(claimed);
+}
