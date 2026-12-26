@@ -44,6 +44,7 @@ const COMPANY_ACTIONS = [
   "record.created",
   "record.updated",
   "record.deleted",
+  "record.restored",
   "record.exported",
   "record.relation_added",
   "record.relation_removed",

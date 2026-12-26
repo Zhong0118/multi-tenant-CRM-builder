@@ -31,6 +31,7 @@ import {
   PlusOutlined,
   SearchOutlined,
   SettingOutlined,
+  HistoryOutlined,
   TableOutlined,
   UploadOutlined,
   UserSwitchOutlined,
@@ -121,6 +122,7 @@ import {
   RecordCommunicationDrawer,
   RecordCommunicationPreview,
 } from "./record-communication-drawer";
+import { RecordRecoveryDrawer } from "./record-recovery";
 import { RecordRowActions } from "./record-row-actions";
 
 import rl from "./record-list.module.css";
@@ -217,6 +219,7 @@ export function RecordList({
   const [error, setError] = useState<string>();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
 
   let rule = query.filterRule;
@@ -648,6 +651,7 @@ export function RecordList({
   const tooManyToEdit = selectedCount > 100;
   const tooManyToAssign = selectedCount > MAX_OWNER_ASSIGNMENT_RECORDS;
   const canAssign = canFilterByOwner && schema.actions.canUpdate;
+  const canRestore = canAssign && schema.actions.canDelete;
   const draft: RecordViewDraft = {
     filterRule: activeRule,
     queryOptions: {
@@ -686,6 +690,16 @@ export function RecordList({
             icon: <DownloadOutlined aria-hidden />,
             disabled: page.total === 0 || exporting.isPending,
             onClick: () => exporting.mutate(),
+          },
+        ]
+      : []),
+    ...(canRestore
+      ? [
+          {
+            key: "recovery",
+            label: "回收站",
+            icon: <HistoryOutlined aria-hidden />,
+            onClick: () => setRecoveryOpen(true),
           },
         ]
       : []),
@@ -1449,6 +1463,22 @@ export function RecordList({
           </div>
         </footer>
 
+        {recoveryOpen && canRestore && (
+          <RecordRecoveryDrawer
+            key={listPath}
+            tenantCode={tenantCode}
+            objectCode={objectCode}
+            objectName={schema.object.name}
+            timeZone={page.timeZone ?? undefined}
+            onClose={() => setRecoveryOpen(false)}
+            onRestored={async () => {
+              await queryClient.invalidateQueries({
+                queryKey: ["workspace", tenantCode, "records", objectCode],
+              });
+              router.refresh();
+            }}
+          />
+        )}
         {importOpen && !canImport && (
           <Alert type="warning" showIcon title="当前已无导入权限" />
         )}

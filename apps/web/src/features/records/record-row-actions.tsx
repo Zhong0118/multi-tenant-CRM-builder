@@ -159,6 +159,7 @@ export function RecordRowActions({
         }}
       >
         <p>删除后业务列表不再显示，审计历史仍会保留。</p>
+        <p>管理员可在本表的「更多操作」中查看回收站。</p>
       </Modal>
       <Modal
         open={confirm === "release"}

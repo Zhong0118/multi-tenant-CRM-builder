@@ -38,6 +38,11 @@ const FIELD_LABELS: Record<string, string> = {
   assigneeMemberId: "负责人",
   ownerMemberId: "负责人",
   recordId: "记录",
+  recordNo: "记录编号",
+  deletedAt: "删除时间",
+  deletionId: "删除审计",
+  publicationId: "发布版本",
+  accessReset: "重置个人授权",
   objectCode: "业务表代码",
 };
 
