@@ -61,6 +61,7 @@ export class WorkspaceGuard implements CanActivate {
     }
     request.workspace = workspace;
     request.tenantContext = {
+      sessionCreatedAt,
       userId: workspace.userId,
       tenantId: workspace.tenantId,
       tenantCode: workspace.tenantCode,

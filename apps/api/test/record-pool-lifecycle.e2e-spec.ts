@@ -133,6 +133,126 @@ describe('generic record pool lifecycle HTTP', () => {
     expect(created.poolStage).toBe('LEAD_POOL');
     expect(created.ownerMemberId).toBeNull();
   });
+
+  const waiter = async (blocker: number) => {
+    const [row] = await h.adminDatabase.$queryRaw<
+      { pid: number; target: string }[]
+    >`
+        SELECT pid, CASE WHEN wait_event = 'advisory' THEN 'configuration'
+          WHEN query LIKE '%FROM object_definitions%' THEN 'object'
+          WHEN query LIKE '%FROM records%' THEN 'record' ELSE 'other' END AS target
+        FROM pg_stat_activity WHERE datname = current_database()
+          AND usename = 'crm_app' AND ${blocker}::int = ANY(pg_blocking_pids(pid))
+        LIMIT 1`;
+    return row;
+  };
+  const waitFor = async (blocker: number, done: () => boolean) => {
+    const deadline = Date.now() + 3000;
+    while (!done() && Date.now() < deadline) {
+      const blocked = await waiter(blocker);
+      if (blocked) return blocked;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    if (!done()) throw new Error('No lock or completed request observed');
+  };
+
+  it('denies a queued claim when the employee is disabled and reactivated behind the gate', async () => {
+    await configure();
+    const lead = await pool();
+    let attempt: Promise<number> | undefined;
+    await h.adminDatabase.$transaction(async (tx) => {
+      const [{ pid }] = await tx.$queryRaw<
+        { pid: number }[]
+      >`SELECT pg_backend_pid() AS pid, pg_advisory_xact_lock(hashtextextended(${f.tenantA.id} || ':object-configuration',0))::text`;
+      attempt = ownership(lead, 'CLAIM', {}, f.employee).then((r) => r.status);
+      expect((await waitFor(pid, () => false))?.target).toBe('configuration');
+      for (const status of ['DISABLED', 'ACTIVE'] as const)
+        await tx.tenantMember.update({
+          where: { id: f.employee.memberId },
+          data: { status },
+        });
+    });
+    expect(await attempt).toBe(403);
+    expect(await state(lead.id)).toMatchObject({
+      version: lead.version,
+      ownerMemberId: null,
+      inPublicPool: true,
+    });
+    expect(
+      await h.adminDatabase.auditLog.count({
+        where: { resourceId: lead.id, action: 'record.ownership_claim' },
+      }),
+    ).toBe(0);
+  });
+  it('lets a different employee claim another row while the first claim holds the configuration gate', async () => {
+    await configure();
+    const first = await pool();
+    const second = await pool();
+    const db = h.adminDatabase;
+    const calls: Promise<number>[] = [];
+    let observed: string | undefined;
+    try {
+      await db.$transaction(
+        async (tx) => {
+          const [{ pid }] = await tx.$queryRaw<
+            { pid: number }[]
+          >`SELECT pg_backend_pid() AS pid FROM records WHERE id=${first.id}::uuid FOR UPDATE`;
+          calls.push(
+            ownership(first, 'CLAIM', {}, f.employee).then((r) => r.status),
+          );
+          const waiting = await waitFor(pid, () => false);
+          expect(waiting?.target).toBe('record');
+          let complete = false;
+          calls.push(
+            ownership(second, 'CLAIM', {}, f.otherEmployee).then((r) => {
+              complete = true;
+              return r.status;
+            }),
+          );
+          observed = (await waitFor(waiting!.pid, () => complete))?.target;
+          if (observed) return;
+          // Even a database writer outside the advisory gate must wait.
+          expect(
+            await db.$queryRaw`SELECT id FROM object_definitions WHERE id=${f.object.id}::uuid FOR NO KEY UPDATE SKIP LOCKED`,
+          ).toEqual([]);
+          // Queue the configuration writer last. A queued exclusive advisory
+          // lock would otherwise also block new readers.
+          calls.push(configure({ contactTtlHours: 48 }).then((r) => r.status));
+          expect((await waitFor(waiting!.pid, () => false))?.target).toBe(
+            'configuration',
+          );
+        },
+        { timeout: 10000 },
+      );
+    } finally {
+      await Promise.allSettled(calls);
+    }
+    expect(observed).toBeUndefined();
+    expect(await Promise.all(calls)).toEqual([201, 201, 200]);
+    const third = await pool();
+    await ownership(third, 'CLAIM', {}, f.employee).expect(201);
+    for (const [row, member, hours] of [
+      [first, f.employee, 24],
+      [second, f.otherEmployee, 24],
+      [third, f.employee, 48],
+    ] as const) {
+      const stored = await state(row.id);
+      expect(stored.ownerMemberId).toBe(member.memberId);
+      expect(stored.version).toBe(row.version + 1);
+      expect(
+        stored.ownershipExpiresAt!.getTime() - stored.poolClaimedAt!.getTime(),
+      ).toBe(hours * 3600_000);
+      expect(
+        await db.auditLog.count({
+          where: {
+            tenantId: f.tenantA.id,
+            resourceId: row.id,
+            action: 'record.ownership_claim',
+          },
+        }),
+      ).toBe(1);
+    }
+  });
   it('resolves a claim racing the lead creator as a conflict, never a deadlock', async () => {
     // The winner's second write re-checks every foreign key on its own fresh
     // row version, including created_by → the creator's member row, which the
