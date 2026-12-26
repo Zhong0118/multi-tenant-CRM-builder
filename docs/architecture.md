@@ -130,3 +130,4 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 - [回收](../apps/api/src/modules/records/record-pool-scheduler.ts)、[通知](../apps/api/src/modules/notifications/notification-scheduler.ts)和[邮箱](../apps/api/src/modules/mail/mail.module.ts)在 API 进程按分钟触发。进程内防重入不等价于集群只跑一次。多副本部署须验证数据库锁、去重、租约和积压恢复，不能用 Worker 连通日志推断任务已处理。
 - `/api/v1/health` 与 `/api/v1/health/ready` 区分存活与依赖就绪。定位异常先用请求编号关联 HTTP 日志和审计。短信、邮件、模型和电话须分别验收，配置完整不等于调用成功。
 - [完整恢复点](../scripts/deployment/recovery-point.mjs)使用同一 PostgreSQL 快照导出数据库并列出有效原件，按版本路径复制附件、工作区文件和头像，逐项校验。独立的[逻辑备份](../scripts/deployment/backup.sh)仅覆盖数据库。两者复用[空库单事务恢复](../scripts/deployment/restore-empty-drill-db.sh)，角色和密钥按[操作手册](deployment/internal-trial-runbook.md#backup-and-restore-drill)分开保管与验证。版本指针回退不会自动撤销数据库迁移。
+- [定时备份与离线恢复](deployment/disaster-recovery.md)在应用进程外运行。restic 加密上传、按快照 ID 全量回读并核对原件后，另存可独立取回的验证回执。源库离线时用清单中的 PostgreSQL 集群标识排除原集群。巡检按已验证的快照时间判断过期，发出告警和恢复通知，健康时可向外部接收器发送心跳。

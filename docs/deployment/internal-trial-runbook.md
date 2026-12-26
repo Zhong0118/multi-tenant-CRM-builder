@@ -158,6 +158,8 @@ Invitation delivery and verification are not externally tested. Keep the bootstr
 
 ## Backup and restore drill
 
+定时备份、异机仓库、故障告警、原机失联后的恢复和本地复现见[整机恢复手册](disaster-recovery.md)。新建完整恢复点需备份角色能执行 `pg_control_system()`，用于离线演练时排除原集群。下文保留发布前停写采集及原库在线时的身份核对流程。
+
 ### Database and file recovery point
 
 Use [recovery-point.mjs](../../scripts/deployment/recovery-point.mjs) on a trusted maintenance host with Node 24, Bash, and PostgreSQL 18 clients. Supply host-reachable libpq URIs without Prisma's `schema` parameter. For password-free command lines use a private `PGPASSFILE` and URIs without embedded passwords. Keep dumps, logs, and the private volume mounts outside the checkout and build context. The tool creates plaintext recovery points. Encrypt them and keep the printed manifest digest in a separate trusted backup index.
