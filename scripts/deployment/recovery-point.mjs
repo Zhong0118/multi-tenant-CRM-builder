@@ -35,6 +35,17 @@ function required(name) {
   return process.env[name];
 }
 
+// PostgreSQL system identifiers exceed JavaScript's safe integer range.
+function systemIdentifier(value) {
+  if (
+    typeof value !== "string" ||
+    !/^[1-9][0-9]{0,19}$/.test(value) ||
+    BigInt(value) > 0xffffffffffffffffn
+  )
+    throw new Error("Missing or invalid source PostgreSQL system identifier");
+  return value;
+}
+
 const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const keyPattern = new RegExp(
   `^(?:attachments/(?:files/)?${uuid}/${uuid}|avatars/${uuid}/${uuid}\\.webp)$`,
@@ -106,15 +117,17 @@ async function capture(point) {
   const lines = createInterface({ input: sql.stdout })[Symbol.asyncIterator]();
   try {
     sql.stdin.write(
-      "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL row_security=off; SELECT pg_export_snapshot();\n",
+      "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL row_security=off; SELECT pg_catalog.pg_export_snapshot(), system_identifier::text FROM pg_catalog.pg_control_system();\n",
     );
-    const { value: snapshot } = await lines.next();
-    if (snapshot === undefined) {
+    const { value } = await lines.next();
+    if (value === undefined) {
       const failure = await done;
       if (failure) throw failure;
     }
+    const [snapshot, identifier] = (value ?? "").split("|");
     if (!/^[0-9A-F]+-[0-9A-F]+-[0-9]+$/i.test(snapshot))
       throw new Error("Cannot export PostgreSQL snapshot");
+    const sourceSystemIdentifier = systemIdentifier(identifier);
     const output = await open(join(point, "database.dump"), "wx", 0o600);
     try {
       await completed(
@@ -138,7 +151,7 @@ async function capture(point) {
     for await (const line of lines) files.push(JSON.parse(line));
     const failure = await done;
     if (failure) throw failure;
-    return files;
+    return { rows: files, sourceSystemIdentifier };
   } finally {
     sql.stdin.destroy();
     sql.kill();
@@ -154,7 +167,7 @@ async function createPoint() {
   await mkdir(root, { recursive: true, mode: 0o700 });
   const temp = await mkdtemp(join(root, ".pending-"));
   try {
-    const rows = await capture(temp);
+    const { rows, sourceSystemIdentifier } = await capture(temp);
     const files = [];
     for (const [path, size] of rows) {
       assertOriginalPath(path);
@@ -164,9 +177,11 @@ async function createPoint() {
     }
     const database = await sha(join(temp, "database.dump"));
     const manifest = join(temp, "manifest.json");
-    await writeFile(manifest, JSON.stringify({ version: 1, database, files }), {
-      mode: 0o600,
-    });
+    await writeFile(
+      manifest,
+      JSON.stringify({ version: 1, sourceSystemIdentifier, database, files }),
+      { mode: 0o600 },
+    );
     const digest = await sha(manifest);
     const point = join(
       root,
@@ -183,17 +198,25 @@ async function createPoint() {
   }
 }
 
-export async function verifyPoint(point, digest, target) {
+async function verifiedManifest(point, digest) {
   const manifest = await checkedFile(point, "manifest.json");
   const data = await readFile(manifest);
   if (createHash("sha256").update(data).digest("hex") !== digest)
     throw new Error("Manifest checksum mismatch");
-  const { version, database, files } = JSON.parse(data);
-  if (version !== 1 || !Array.isArray(files))
+  const manifestData = JSON.parse(data);
+  if (manifestData.version !== 1 || !Array.isArray(manifestData.files))
     throw new Error("Unsupported manifest");
+  return manifestData;
+}
+
+async function verifiedDump(point, database) {
   const dump = await checkedFile(point, "database.dump");
   if ((await sha(dump)) !== database)
     throw new Error("Database checksum mismatch");
+  return dump;
+}
+
+async function verifyOriginals(point, files, target) {
   if (target) await mkdir(target, { mode: 0o700 }); // No merge into existing volumes.
   try {
     if (target)
@@ -210,32 +233,88 @@ export async function verifyPoint(point, digest, target) {
       if ((await sha(output)) !== sha256)
         throw new Error("Original checksum mismatch: " + path);
     }
-    return dump;
   } catch (e) {
     if (target) await rm(target, { recursive: true, force: true });
     throw e;
   }
 }
 
+export async function verifyPoint(point, digest, target) {
+  const { database, files } = await verifiedManifest(point, digest);
+  const dump = await verifiedDump(point, database);
+  await verifyOriginals(point, files, target);
+  return dump;
+}
+
+function offlineTarget() {
+  const url = new URL(required("DRILL_DATABASE_URL"));
+  if (
+    !["postgres:", "postgresql:"].includes(url.protocol) ||
+    !["127.0.0.1", "[::1]"].includes(url.hostname) ||
+    !url.port ||
+    !/^\/(?:drill_[a-zA-Z0-9_]+|[a-zA-Z0-9_]+_drill)$/.test(url.pathname) ||
+    url.search ||
+    url.hash
+  )
+    throw new Error(
+      "Use a loopback URI with explicit port, drill database and no query parameters",
+    );
+  return url;
+}
+
 async function main(command) {
   process.umask(0o077);
   if (command === "create") return createPoint();
-  if (!["verify", "drill"].includes(command))
-    throw new Error("Expected create, verify or drill");
-  const target =
-    command === "drill" ? resolve(required("DRILL_STORAGE_DIR")) : undefined;
-  const dump = await verifyPoint(
-    resolve(required("RECOVERY_POINT")),
-    required("RECOVERY_SHA256"),
-    target,
-  );
-  if (target) {
-    const child = spawn(
-      join(import.meta.dirname, "restore-empty-drill-db.sh"),
-      [],
-      { stdio: "inherit", env: { ...process.env, BACKUP_FILE: dump } },
+  if (
+    !["verify", "drill", "drill-offline", "--offline-source"].includes(command)
+  )
+    throw new Error("Expected create, verify, drill or drill-offline");
+  const point = resolve(required("RECOVERY_POINT"));
+  const digest = required("RECOVERY_SHA256");
+  if (command === "verify") {
+    await verifyPoint(point, digest);
+  } else if (command === "--offline-source") {
+    // The shell entry point also checks the proof when invoked directly.
+    if (point !== required("RECOVERY_POINT"))
+      throw new Error("Expected an absolute, normalized recovery point path");
+    const url = offlineTarget();
+    if (url.password || url.href !== required("DRILL_DATABASE_URL"))
+      throw new Error(
+        "Expected a canonical drill URI without credentials in argv",
+      );
+    const { sourceSystemIdentifier, database } = await verifiedManifest(
+      point,
+      digest,
     );
+    const source = systemIdentifier(sourceSystemIdentifier);
+    await verifiedDump(point, database);
+    console.log(source);
+    return;
+  } else {
+    const target = resolve(required("DRILL_STORAGE_DIR"));
+    const env = { ...process.env };
+    const offline = command === "drill-offline";
+    if (offline) {
+      const url = offlineTarget();
+      if (url.password) {
+        env.PGPASSWORD = decodeURIComponent(url.password);
+        url.password = "";
+      }
+      env.RECOVERY_POINT = point;
+      env.DRILL_DATABASE_URL = url.href;
+      const manifest = await verifiedManifest(point, digest);
+      systemIdentifier(manifest.sourceSystemIdentifier);
+      // The shell guard verifies the dump against this same digest.
+      await verifyOriginals(point, manifest.files, target);
+    } else {
+      env.BACKUP_FILE = await verifyPoint(point, digest, target);
+    }
     try {
+      const child = spawn(
+        join(import.meta.dirname, "restore-empty-drill-db.sh"),
+        offline ? ["--offline"] : [],
+        { stdio: "inherit", env },
+      );
       await completed(child, "restore");
     } catch (e) {
       await rm(target, { recursive: true, force: true });
