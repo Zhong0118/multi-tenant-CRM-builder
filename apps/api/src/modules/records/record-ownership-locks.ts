@@ -8,6 +8,7 @@ import {
 } from '../objects/published-object.service';
 import { resolvePublishedObjectInTransaction } from '../objects/published-object-transaction';
 import { Prisma } from '@crm/database';
+import type { configOf } from './record-pool-config';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { ApiException } from '../../common/errors/api.exception';
 
@@ -21,17 +22,22 @@ export async function lockObject(
   // A config writer takes its stronger lock up front, never via an upgrade.
   const lock =
     mode === 'update' ? Prisma.sql`FOR NO KEY UPDATE` : Prisma.sql`FOR SHARE`;
-  const rows = await tx.$queryRaw<
-    Array<{ id: string }>
-  >`SELECT id FROM object_definitions WHERE tenant_id = ${context.tenantId}::uuid AND code = ${code} AND status = 'ACTIVE' AND deleted_at IS NULL AND active_publication_id IS NOT NULL ${lock}`;
-  if (!rows.length) {
+  const [object] = await tx.$queryRaw<
+    Array<{ id: string } & Required<Parameters<typeof configOf>[0]>>
+  >`
+    SELECT id, pool_enabled AS "poolEnabled", pool_config_version AS "poolConfigVersion",
+      pool_lifecycle_enabled AS "poolLifecycleEnabled", pool_ownership_ttl_hours AS "poolOwnershipTtlHours",
+      pool_contact_ttl_hours AS "poolContactTtlHours", pool_follow_up_ttl_hours AS "poolFollowUpTtlHours",
+      pool_labels AS "poolLabels", pool_protection_rules AS "poolProtectionRules"
+    FROM object_definitions
+    WHERE tenant_id = ${context.tenantId}::uuid AND code = ${code}
+      AND status = 'ACTIVE' AND deleted_at IS NULL AND active_publication_id IS NOT NULL ${lock}`;
+  if (!object) {
     // Preserve the common resolver's authorization-aware archived explanation.
     await resolvePublishedObjectInTransaction(tx, context, code);
     throw new ApiException('OBJECT_NOT_FOUND', 404);
   }
-  return tx.objectDefinition.findFirstOrThrow({
-    where: { id: rows[0].id, tenantId: context.tenantId },
-  });
+  return object;
 }
 
 export async function lockMembers(

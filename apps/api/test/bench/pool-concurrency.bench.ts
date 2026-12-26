@@ -10,9 +10,10 @@ import {
 } from '../helpers/critical-fixture';
 
 jest.setTimeout(150_000);
+const tail = process.env.CRM_BENCH_CLAIM_TAIL === '1';
 const clients = 8,
   warmup = 5,
-  rounds = 40;
+  rounds = tail ? 200 : 40;
 
 function summary(values: number[]) {
   const sorted = [...values].sort((a, b) => a - b);
@@ -107,6 +108,8 @@ it('compares independent and contended HTTP claims with the same concurrency', a
       'two-tables',
       'two-tenants',
     ]) {
+      if (tail && scenario !== 'same-table' && scenario !== 'two-tables')
+        continue;
       const groups = Array.from({ length: warmup + rounds }, () => {
         const common = randomUUID();
         return Array.from({ length: clients }, (_, i) => {

@@ -54,18 +54,23 @@ export async function applyOwnershipChange(
     throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
   if (input.action === 'ASSIGN' && input.ownerMemberId)
     await assertAssignableOwner(tx, context, objectCode, input.ownerMemberId);
-  const locked = await tx.$queryRaw<
-    Array<{ id: string }>
-  >`SELECT id FROM records WHERE tenant_id = ${context.tenantId}::uuid AND object_id = ${object.id}::uuid AND id = ${recordId}::uuid AND deleted_at IS NULL FOR UPDATE`;
-  if (!locked.length) throw new ApiException('RECORD_NOT_FOUND', 404);
-  const record = await tx.record.findFirstOrThrow({
-    where: {
-      tenantId: context.tenantId,
-      id: recordId,
-      objectId: object.id,
-      deletedAt: null,
-    },
-  });
+  // Read the current state from the locked row, without fetching the JSON
+  // payload or doing another round trip after waiting on a competing claim.
+  const [record] = await tx.$queryRaw<
+    {
+      version: number;
+      ownerMemberId: string | null;
+      inPublicPool: boolean;
+      poolStage: string | null;
+      poolOrigin: string | null;
+      ownershipExpiresAt: Date | null;
+    }[]
+  >`
+    SELECT version, owner_member_id AS "ownerMemberId", in_public_pool AS "inPublicPool",
+      pool_stage AS "poolStage", pool_origin AS "poolOrigin", ownership_expires_at AS "ownershipExpiresAt"
+    FROM records WHERE tenant_id = ${context.tenantId}::uuid AND object_id = ${object.id}::uuid
+      AND id = ${recordId}::uuid AND deleted_at IS NULL FOR UPDATE`;
+  if (!record) throw new ApiException('RECORD_NOT_FOUND', 404);
   const change = ownershipChange(
     context,
     resolved.access,
