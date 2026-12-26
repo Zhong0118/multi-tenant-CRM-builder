@@ -29,7 +29,7 @@
 
 ## 身份到数据的权限链
 
-1. [SessionAuthGuard](../apps/api/src/modules/auth/session-auth.guard.ts) 取得会话主体。平台控制器使用 [PlatformAdminGuard](../apps/api/src/common/auth/platform-admin.guard.ts)。工作空间调用由 [WorkspaceGuard](../apps/api/src/common/tenancy/workspace.guard.ts) 用用户和路径代码解析租户、成员、角色，要求两者均为 ACTIVE。
+1. [SessionAuthGuard](../apps/api/src/modules/auth/session-auth.guard.ts) 取得会话主体。平台控制器使用 [PlatformAdminGuard](../apps/api/src/common/auth/platform-admin.guard.ts)。工作空间调用由 [WorkspaceGuard](../apps/api/src/common/tenancy/workspace.guard.ts) 用用户和路径代码解析租户、成员、角色，要求两者均为 ACTIVE。[迁移 0081](../packages/database/prisma/migrations/0081_membership_session_cutoff/migration.sql) 在成员从停用恢复时用数据库时间写入 `sessions_valid_after`。该公司只接受严格晚于此时间的会话，工作区列表和成员头像读取也遵守此限制。首次加入和同账号的其他公司不受影响。迁移不追溯此前已经复职的成员。
 2. [DatabaseContextRunner](../apps/api/src/infrastructure/database/context-runner.ts) 在事务中用参数化 `set_config(..., true)` 设置 `app.user_id` 和按需设置 `app.tenant_id`。后续 SQL 必须使用同一事务客户端。应用连接用 `crm_app`。管理员连接只用于有授权的迁移、运维和测试准备。
 3. PostgreSQL RLS 与复合外键限制租户交叉读写。对象读写再由[有效权限](../apps/api/src/modules/objects/effective-access.ts)组合当前对象发布、成员覆盖和[组长与负责人范围](../apps/api/src/modules/objects/record-read-scope.ts)。列表、导出、聚合复用[读取条件](../apps/api/src/modules/records/record-list-query.ts)。混合范围的查询字段取可见交集，返回值按每条记录的归属裁剪。
 4. [平台日志仓储](../apps/api/src/modules/platform-operations/platform-operations.repository.ts) 在分页、计数和分面前限制平台事件，平台首页同样受限。[公司审计](../apps/api/src/modules/platform-operations/company-audit.service.ts) 要求租户管理员和具体租户，并处理 AI 私密请求。两条入口不可复用未经裁剪的查询。现有数据库平台审计策略仍比 REST 可见范围宽。
@@ -39,9 +39,11 @@
 
 | 路径 | 状态、持久化与回归依据 |
 | --- | --- |
-| auth → invitations → memberships | User 与 Tenant 通过 TenantMember 建立多对多关系。邀请接受与名册变更串行处理。离职交接把负责记录与未完工作移交在职管理员，保留完成历史，再停用原成员。测试见 onboarding、work-assignment |
+| auth → invitations → memberships | User 与 Tenant 通过 TenantMember 建立多对多关系。邀请接受与名册变更串行处理。离职交接把负责记录与未完工作移交在职管理员，保留完成历史，再停用原成员。临时停用和正式离职按[交接规则](guides/member-record-transfers.md#成员停用离职和复职)分别处理。测试见 member-offboarding、membership-session、work-assignment |
 | business-templates → objects → 发布 | 模板版本和对象发布分别记录来源。应用时为目标公司分配对象和字段标识。对象草稿引用字段、默认视图、权限、流程和自动化，发布分析校验依赖，运行时解析不可变快照。停用保留历史，并检查引用和计时器。测试见 workflow-template-inheritance、object-publication、object-lifecycle |
 | records → RecordCommand → RecordsStore | 稳定列保留租户、对象、负责人、编号、工作流、版本和删除状态，动态值落 `records.data`。对象内编号与版本约束独立，冲突不能自动覆盖。管理员在[单条建档](../apps/api/src/modules/records/record-pool-placement.ts)、导入和[改派](../apps/api/src/modules/records/record-command.ts)时都按新负责人本人的读写范围校验。导入按批检查接手人，批改按行用保存点隔离失败。测试见 member-group-access、dynamic-records、record-views |
+| 删除 → [回收站](../apps/api/src/modules/records/record-recovery.service.ts) | 删除审计绑定发布 ID。恢复仅修改本租户本表仍处于指定删除版本的行。持配置共享锁，复查管理员身份，按 ID 顺序锁行，匹配删除审计、版本和发布时间，检查原归属、待办和附件。清空删除标记、递增版本、逐条写入带原因和原删除审计 ID 的 `record.restored` 同批提交。关联、任务、附件沿用原记录 ID，不重放动作。见 record-recovery |
+| [CSV 导出](../apps/api/src/modules/records/records.service.ts) | 事务内按权限取数，释放锁后生成文件，再开事务核对有效权限、发布、视图、记录版本与归属、[原会话](../apps/api/src/common/tenancy/assert-current-session.ts)。失败回滚成功审计。成功时 `record.exported` 的 `stage=generated` 表示允许返回文件，不证明客户端已收取。见 record-export-revocation |
 | 公海 → 领取或分配 → 活动与跟进 | [归属策略](../apps/api/src/modules/records/record-ownership.ts)校验动作、版本、阶段、负责人和期限。[锁定逻辑](../apps/api/src/modules/records/record-ownership-locks.ts)检查实际接手人的可写范围。完成跟进并登记成功联系可在同一事务新增活动、推进阶段并关闭待办。数据库保护触发器可推进记录版本，需回读最终值 |
 | workflows / automations → actions → 领域命令 | [Action Engine](../apps/api/src/modules/actions/action-engine.ts)处理创建、更新、分配、建立关系、创建跟进。执行时核验来源、目标、状态和角色，动作整体提交或回滚。员工可经流程向仅有创建权限的表提交记录，归属本人不额外授予读取或改派权。见 action-engine、cross-table-automation。[工作流运行时](../apps/api/src/modules/workflows/workflow-runtime.service.ts)仅对写冲突重试整个事务，最多三次。失败事务之外补记审计仍依赖后续写入可用 |
 | 工作台 → dashboards → work | 管理员可保存草稿、预览、发布，选择角色默认值。[引擎](../apps/api/src/modules/dashboards/dashboard-engine.ts)按受众和当前权限构造计划，[执行器](../apps/api/src/modules/dashboards/dashboards.repository.ts)在租户事务执行。对比仅适用于绑定时段的指标。下钻要求仍可见的指定工作台、当前发布 ID 和对应组件，复用汇总筛选。状态分布还须传入已发布选项，分组字段由快照确定，翻页位置绑定该选项。日报与团队动态使用员工默认工作台的适用指标 |
