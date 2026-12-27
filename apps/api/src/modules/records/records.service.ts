@@ -40,7 +40,7 @@ import {
   createRecordActivityWithContactCommand,
   projectActivity,
   projectRecord,
-  recordAudit,
+  retireRecord,
   requireVisibleRecord,
   updateRecordCommand,
   validateRecordActivityInput,
@@ -727,27 +727,7 @@ export class RecordsService {
       if (current.version !== input.version) {
         throw new ApiException('RECORD_VERSION_CONFLICT', 409);
       }
-      const deletedAt = this.clock().toISOString();
-      const deleted = await store.softDeleteRecord(
-        recordId,
-        input.version,
-        deletedAt,
-      );
-      if (!deleted) throw new ApiException('RECORD_VERSION_CONFLICT', 409);
-      const event = recordAudit(
-        context,
-        meta,
-        'record.deleted',
-        { ...current, deletedAt, version: current.version + 1 },
-        current,
-      );
-      await store.appendAudit({
-        ...event,
-        after: {
-          ...event.after,
-          publicationId: resolved.schema.publication.id,
-        },
-      });
+      await retireRecord(store, context, resolved, current, this.clock(), meta);
       return { accepted: true };
     });
   }

@@ -45,6 +45,7 @@ const COMPANY_ACTIONS = [
   "record.created",
   "record.updated",
   "record.deleted",
+  "record.merged",
   "record.restored",
   "record.exported",
   "record.import_submit",

@@ -4169,6 +4169,78 @@
         "required": ["itemKey", "editedValue"],
         "type": "object"
       },
+      "DuplicatePageDto": {
+        "properties": {
+          "hasMore": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DuplicatePairDto"
+            },
+            "type": "array"
+          },
+          "publicationId": {
+            "type": "string"
+          }
+        },
+        "required": ["publicationId", "hasMore", "items"],
+        "type": "object"
+      },
+      "DuplicatePairDto": {
+        "properties": {
+          "first": {
+            "$ref": "#/components/schemas/DuplicateSummaryDto"
+          },
+          "match": {
+            "type": "string"
+          },
+          "other": {
+            "$ref": "#/components/schemas/DuplicateSummaryDto"
+          }
+        },
+        "required": ["match", "first", "other"],
+        "type": "object"
+      },
+      "DuplicateScanDto": {
+        "properties": {
+          "fieldKey": {
+            "type": "string"
+          },
+          "page": {
+            "type": "number"
+          },
+          "publicationNumber": {
+            "type": "number"
+          }
+        },
+        "required": ["fieldKey", "publicationNumber", "page"],
+        "type": "object"
+      },
+      "DuplicateSummaryDto": {
+        "properties": {
+          "blockers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "recordId": {
+            "type": "string"
+          },
+          "recordNo": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": ["recordId", "recordNo", "title", "version", "blockers"],
+        "type": "object"
+      },
       "EmailAddressDto": {
         "properties": {
           "email": {
@@ -6255,6 +6327,41 @@
           }
         },
         "required": ["accepted"],
+        "type": "object"
+      },
+      "MergeRecordsDto": {
+        "properties": {
+          "duplicate": {
+            "$ref": "#/components/schemas/BatchUpdateRecordItemDto"
+          },
+          "fieldKey": {
+            "type": "string"
+          },
+          "keep": {
+            "$ref": "#/components/schemas/BatchUpdateRecordItemDto"
+          },
+          "publicationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "takeFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "publicationId",
+          "fieldKey",
+          "keep",
+          "duplicate",
+          "takeFields",
+          "reason"
+        ],
         "type": "object"
       },
       "MyTelephonySeatDto": {
@@ -27251,6 +27358,108 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RecordPoolConfigResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["records"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/record-duplicates/merge": {
+      "post": {
+        "operationId": "RecordDuplicatesController_merge",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "objectCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeRecordsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["records"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/record-duplicates/scan": {
+      "post": {
+        "operationId": "RecordDuplicatesController_scan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "objectCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuplicateScanDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicatePageDto"
                 }
               }
             },

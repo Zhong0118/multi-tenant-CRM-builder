@@ -123,6 +123,7 @@ import {
   RecordCommunicationDrawer,
   RecordCommunicationPreview,
 } from "./record-communication-drawer";
+import { duplicateFields, RecordDuplicatesDrawer } from "./record-duplicates";
 import { RecordRecoveryDrawer } from "./record-recovery";
 import { RecordRowActions } from "./record-row-actions";
 
@@ -220,6 +221,7 @@ export function RecordList({
   const [error, setError] = useState<string>();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
+  const [duplicatesOpen, setDuplicatesOpen] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [importOpen, setImportOpen] = useState<false | "file" | "jobs">(false);
   const [watchScope, setWatchScope] = useState<string>();
@@ -655,6 +657,11 @@ export function RecordList({
   const tooManyToAssign = selectedCount > MAX_OWNER_ASSIGNMENT_RECORDS;
   const canAssign = canFilterByOwner && schema.actions.canUpdate;
   const canRestore = canAssign && schema.actions.canDelete;
+  const canMerge =
+    canRestore &&
+    schema.scopes.read === "ALL" &&
+    schema.scopes.update === "ALL" &&
+    duplicateFields(schema).length > 0;
   const draft: RecordViewDraft = {
     filterRule: activeRule,
     queryOptions: {
@@ -693,6 +700,16 @@ export function RecordList({
             icon: <DownloadOutlined aria-hidden />,
             disabled: page.total === 0 || exporting.isPending,
             onClick: () => exporting.mutate(),
+          },
+        ]
+      : []),
+    ...(canMerge
+      ? [
+          {
+            key: "duplicates",
+            label: "查重与合并",
+            icon: <SearchOutlined aria-hidden />,
+            onClick: () => setDuplicatesOpen(true),
           },
         ]
       : []),
@@ -1477,6 +1494,24 @@ export function RecordList({
           </div>
         </footer>
 
+        {duplicatesOpen && canMerge && (
+          <RecordDuplicatesDrawer
+            key={listPath + ":" + schema.publication.number}
+            tenantCode={tenantCode}
+            schema={schema}
+            members={members}
+            api={api}
+            timeZone={page.timeZone ?? undefined}
+            onClose={() => setDuplicatesOpen(false)}
+            onMerged={async () => {
+              selection.close();
+              await queryClient.invalidateQueries({
+                queryKey: ["workspace", tenantCode, "records", objectCode],
+              });
+              router.refresh();
+            }}
+          />
+        )}
         {recoveryOpen && canRestore && (
           <RecordRecoveryDrawer
             key={listPath}

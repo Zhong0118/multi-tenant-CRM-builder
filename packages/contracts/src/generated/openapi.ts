@@ -2948,6 +2948,38 @@ export interface paths {
     patch: operations["RecordPoolController_updateConfig"];
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/record-duplicates/merge": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["RecordDuplicatesController_merge"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/record-duplicates/scan": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["RecordDuplicatesController_scan"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/record-views": {
     parameters: {
       query?: never;
@@ -5161,6 +5193,28 @@ export interface components {
       /** @enum {string} */
       itemKey: "note" | "followUp" | "fields";
     };
+    DuplicatePageDto: {
+      hasMore: boolean;
+      items: components["schemas"]["DuplicatePairDto"][];
+      publicationId: string;
+    };
+    DuplicatePairDto: {
+      first: components["schemas"]["DuplicateSummaryDto"];
+      match: string;
+      other: components["schemas"]["DuplicateSummaryDto"];
+    };
+    DuplicateScanDto: {
+      fieldKey: string;
+      page: number;
+      publicationNumber: number;
+    };
+    DuplicateSummaryDto: {
+      blockers: string[];
+      recordId: string;
+      recordNo: string;
+      title: string;
+      version: number;
+    };
     EmailAddressDto: {
       /** Format: email */
       email: string;
@@ -5850,6 +5904,15 @@ export interface components {
     MembershipActionResponseDto: {
       /** @example true */
       accepted: boolean;
+    };
+    MergeRecordsDto: {
+      duplicate: components["schemas"]["BatchUpdateRecordItemDto"];
+      fieldKey: string;
+      keep: components["schemas"]["BatchUpdateRecordItemDto"];
+      /** Format: uuid */
+      publicationId: string;
+      reason: string;
+      takeFields: string[];
     };
     MyTelephonySeatDto: {
       allowPhoneChange: boolean;
@@ -14762,6 +14825,58 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["RecordPoolConfigResponseDto"];
+        };
+      };
+    };
+  };
+  RecordDuplicatesController_merge: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        objectCode: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MergeRecordsDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RecordResponseDto"];
+        };
+      };
+    };
+  };
+  RecordDuplicatesController_scan: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        objectCode: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DuplicateScanDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DuplicatePageDto"];
         };
       };
     };

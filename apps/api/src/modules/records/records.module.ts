@@ -1,3 +1,5 @@
+import { RecordDuplicatesService } from './record-duplicates.service';
+import { RecordDuplicatesController } from './record-duplicates.controller';
 import { RecordImportJobsService } from './record-import-jobs.service';
 import { RecordImportJobsController } from './record-import-jobs.controller';
 import { RecordRecoveryController } from './record-recovery.controller';
@@ -27,6 +29,7 @@ import {
   imports: [AuditModule, AuthModule, MembershipsModule, ObjectsModule],
   controllers: [
     RecordRecoveryController,
+    RecordDuplicatesController,
     RecordImportJobsController,
     RecordsController,
     RecordPoolController,
@@ -34,6 +37,7 @@ import {
   ],
   providers: [
     RecordRecoveryService,
+    RecordDuplicatesService,
     RecordImportJobsService,
     RecordsService,
     RecordViewsService,

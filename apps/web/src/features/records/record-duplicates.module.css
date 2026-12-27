@@ -1,0 +1,85 @@
+.stack {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--text-primary);
+}
+.toolbar,
+.actions,
+.pairs li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.toolbar {
+  flex-wrap: wrap;
+}
+.actions {
+  justify-content: flex-end;
+}
+.select {
+  flex: 1;
+  min-width: 120px;
+}
+.hint,
+.warning {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.65;
+  font-weight: 400;
+}
+.warning {
+  color: var(--color-warning, #965406);
+}
+.pairs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pairs li {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-default);
+  overflow-wrap: anywhere;
+}
+.compare {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  text-align: left;
+  font-size: 13px;
+}
+.compare th,
+.compare td {
+  vertical-align: top;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--border-default);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.compare thead {
+  background: var(--bg-surface-subtle);
+}
+.compare th {
+  font-weight: 500;
+}
+.compare th:first-child {
+  width: 20%;
+  color: var(--text-secondary);
+}
+.compare td[data-choice="true"] {
+  background: var(--bg-selected, #edf7f5);
+}
+.compare td :global(.ant-checkbox-wrapper) {
+  font-size: inherit;
+}
+@media (max-width: 540px) {
+  .compare th,
+  .compare td {
+    padding: 8px 4px;
+  }
+  .toolbar {
+    gap: 6px;
+  }
+}

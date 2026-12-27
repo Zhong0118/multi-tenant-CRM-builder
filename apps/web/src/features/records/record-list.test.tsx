@@ -340,6 +340,22 @@ it("offers the table's call action only on dialable records outside the employee
   }
 });
 
+it("opens duplicate review only in an administrator's table menu", async () => {
+  const editable = { ...schema, actions: { ...schema.actions, canDelete: true } };
+  const employee = renderList(vi.fn(), DEFAULT_RECORD_QUERY, { schema: editable });
+  fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+  await screen.findByRole("menuitem", { name: "导出当前结果" });
+  expect(screen.queryByText("查重与合并")).toBeNull();
+  employee.unmount();
+  renderList(vi.fn(), DEFAULT_RECORD_QUERY, {
+    schema: editable,
+    canFilterByOwner: true,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "查重与合并" }));
+  await screen.findByText("开始查重");
+});
+
 describe("RecordList batch deletion", () => {
   it("does not let an older list response restore deleted rows or totals", async () => {
     let finishOldRead!: (value: RecordPage) => void;
