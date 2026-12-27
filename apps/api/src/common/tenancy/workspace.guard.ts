@@ -21,6 +21,7 @@ export interface WorkspaceResolver {
   resolve(
     userId: string,
     tenantCode: string,
+    sessionCreatedAt: Date,
   ): Promise<WorkspaceResolution | null>;
 }
 
@@ -38,14 +39,19 @@ export class WorkspaceGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<WorkspaceRequest>();
     const userId = request.auth?.user.id;
+    const sessionCreatedAt = request.auth?.sessionCreatedAt;
     const tenantCodeValue = request.params.tenantCode;
     const tenantCode = Array.isArray(tenantCodeValue)
       ? tenantCodeValue[0]
       : tenantCodeValue;
-    if (!userId || !tenantCode)
+    if (!userId || !tenantCode || !sessionCreatedAt)
       throw new ApiException('WORKSPACE_FORBIDDEN', 403);
 
-    const workspace = await this.resolver.resolve(userId, tenantCode);
+    const workspace = await this.resolver.resolve(
+      userId,
+      tenantCode,
+      sessionCreatedAt,
+    );
     if (!workspace) throw new ApiException('WORKSPACE_FORBIDDEN', 403);
     if (workspace.memberStatus !== 'ACTIVE') {
       throw new ApiException('MEMBERSHIP_INACTIVE', 403);
@@ -55,6 +61,7 @@ export class WorkspaceGuard implements CanActivate {
     }
     request.workspace = workspace;
     request.tenantContext = {
+      sessionCreatedAt,
       userId: workspace.userId,
       tenantId: workspace.tenantId,
       tenantCode: workspace.tenantCode,

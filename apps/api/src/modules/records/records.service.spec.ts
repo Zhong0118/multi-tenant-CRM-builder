@@ -53,7 +53,7 @@ const employee: TenantContext = {
 };
 
 const otherMemberId = '018f47a2-4b5c-7d8e-9f01-333333333333';
-const meta = { requestId: 'req-record', ip: '127.0.0.1' };
+const meta = { requestId: 'req-record', ip: '127.0.0.1', sessionId: 'session' };
 
 function publishedSchema(): PublishedObjectSchema {
   return {
@@ -254,6 +254,7 @@ class MemoryPublishedRepository implements PublishedObjectRepository {
 }
 
 class MemoryRecordsStore implements RecordsStore {
+  async assertSessionAndRecords() {}
   fieldAttachments() {
     return Promise.resolve([]);
   }
@@ -962,7 +963,7 @@ describe('RecordsService', () => {
     expect(store.lastAggregateQuery).toMatchObject({
       search: 'Saved view match',
     });
-    expect(resolveRecordView).toHaveBeenCalledTimes(3);
+    expect(resolveRecordView).toHaveBeenCalledTimes(4);
   });
 
   it('resolves follow-up scope at the transaction and shares one DST cutoff across nested rules', async () => {
@@ -2877,6 +2878,36 @@ describe('RecordsService', () => {
     expect(file.csv).toContain('alpha@example.com');
     expect(file.csv).not.toContain('机密标记');
     expect(file.csv.split('\r\n')[0]).not.toContain('姓名');
+  });
+
+  it('withholds a prepared CSV when field access changes before release', async () => {
+    const { service, store } = fixture();
+    await create(service, admin, '客户', employee.memberId, {
+      email: 'alpha@example.com',
+    });
+    jest.spyOn(store, 'listMemberNames').mockImplementationOnce(() => {
+      jest.spyOn(store, 'resolveCurrentObject').mockImplementation((previous) =>
+        Promise.resolve({
+          ...previous,
+          access: {
+            ...previous.access,
+            fields: { ...previous.access.fields, email: 'HIDDEN' },
+          },
+        }),
+      );
+      return Promise.resolve(new Map<string, string>());
+    });
+    await expect(
+      service.exportCsv(
+        employee,
+        'leads',
+        { sort: 'updatedAt', direction: 'desc' },
+        meta,
+      ),
+    ).rejects.toMatchObject({ code: 'OBJECT_ACTION_FORBIDDEN' });
+    expect(store.audits.some((a) => a.action === 'record.exported')).toBe(
+      false,
+    );
   });
 
   it('rejects an export that exceeds the row cap', async () => {

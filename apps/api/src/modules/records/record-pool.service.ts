@@ -131,7 +131,7 @@ export class RecordPoolService {
     return this.runner.withTenant(context, async (tx) => {
       await lockObjectConfiguration(tx, context.tenantId);
       await lockMembers(tx, context);
-      const object = await lockObject(tx, context, objectCode);
+      const object = await lockObject(tx, context, objectCode, 'update');
       if (object.poolConfigVersion !== input.version)
         throw new ApiException('RECORD_VERSION_CONFLICT', 409);
       if (

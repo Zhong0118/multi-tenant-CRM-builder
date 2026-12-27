@@ -1,0 +1,500 @@
+import { randomUUID } from 'node:crypto';
+import request from 'supertest';
+import { RecordsService } from '../src/modules/records/records.service';
+import type {
+  DeletedRecordsPageDto,
+  RestoreResultDto,
+  RestoreRecordRefDto,
+} from '../src/modules/records/dto/record-recovery.dto';
+import {
+  closeCriticalHarness,
+  createCriticalHarness,
+  provisionCriticalFixture,
+  publishObject,
+  type CriticalFixture,
+  type CriticalHarness,
+} from './helpers/critical-fixture';
+
+jest.setTimeout(180_000);
+
+describe('tenant-scoped record recovery (HTTP + PostgreSQL)', () => {
+  let h: CriticalHarness;
+  let f: CriticalFixture;
+  beforeAll(async () => {
+    h = await createCriticalHarness();
+  });
+  beforeEach(async () => {
+    f = await provisionCriticalFixture(h);
+  });
+  afterAll(async () => {
+    await closeCriticalHarness(h);
+  });
+  const base = (tenant = f.tenantA) =>
+    '/api/v1/workspaces/' + tenant.code + '/objects/leads/';
+  const http = (
+    method: 'get' | 'post' | 'delete' | 'patch',
+    url: string,
+    cookie = f.admin.cookie,
+  ) =>
+    request(h.app.getHttpServer())
+      [method](url)
+      .set('Cookie', cookie)
+      .set('Origin', 'http://localhost:3000');
+  const preview = async (search = '', page = 1) =>
+    (
+      await http('get', base() + 'deleted-records')
+        .query({ search, page, limit: 100 })
+        .expect(200)
+    ).body as DeletedRecordsPageDto;
+  const restore = (
+    publicationId: string,
+    items: RestoreRecordRefDto[],
+    cookie = f.admin.cookie,
+    tenant = f.tenantA,
+  ) =>
+    http('post', base(tenant) + 'deleted-records/restore', cookie).send({
+      publicationId,
+      items,
+      reason: '撤销本次误删',
+    });
+  const remove = (id: string, version = 1) =>
+    http('delete', base() + 'records/' + id)
+      .send({ version })
+      .expect(200);
+
+  it('only restores an exact deletion once, preserving tasks, links and original files', async () => {
+    const db = h.adminDatabase;
+    const tenantId = f.tenantA.id;
+    const id = f.ownedRecord.id;
+    const other = f.otherRecord.id;
+    try {
+      await db.recordFollowUp.create({
+        data: {
+          tenantId,
+          recordId: id,
+          assigneeMemberId: f.employee.memberId,
+          title: '回访',
+          dueAt: new Date(),
+        },
+      });
+      await db.$executeRaw`INSERT INTO record_relations (id,tenant_id,source_record_id,target_record_id) VALUES (${randomUUID()}::uuid,${tenantId}::uuid,${id}::uuid,${other}::uuid)`;
+      await db.$executeRaw`INSERT INTO record_attachments (id,tenant_id,record_id,filename,byte_size,content,created_by_member_id) VALUES (${randomUUID()}::uuid,${tenantId}::uuid,${id}::uuid,'test.txt',3,'abc',${f.employee.memberId}::uuid)`;
+      await remove(id);
+      await http('get', base() + 'deleted-records', f.employee.cookie).expect(
+        403,
+      );
+      const { items, publicationId } = await preview();
+      expect(items).toHaveLength(1);
+      const row = items[0];
+      expect(row).toMatchObject({
+        recordId: id,
+        version: 2,
+        attachments: 1,
+        openFollowUps: 1,
+        relations: 1,
+        conflict: null,
+      });
+      const ref = { recordId: id, version: 2, deletionId: row.deletionId! };
+      await restore(publicationId, [ref], f.employee.cookie).expect(403);
+      await restore(publicationId, [ref, ref]).expect(400);
+      const foreign = await restore(
+        publicationId,
+        [ref],
+        f.tenantBAdmin.cookie,
+        f.tenantB,
+      ).expect(200);
+      expect(foreign.body).toMatchObject({ restored: 0, skipped: 1 });
+      expect(
+        (await restore(randomUUID(), [ref]).expect(200)).body,
+      ).toMatchObject({ conflicts: 1 });
+      expect(
+        (
+          await restore(publicationId, [
+            { ...ref, deletionId: randomUUID() },
+          ]).expect(200)
+        ).body,
+      ).toMatchObject({ conflicts: 1 });
+      // A file can disappear after preview. Never restore a dangling reference.
+      const missing = randomUUID();
+      await db.$executeRaw`INSERT INTO record_attachments (id,tenant_id,record_id,filename,byte_size,storage_key,created_by_member_id) VALUES (${missing}::uuid,${tenantId}::uuid,${id}::uuid,'missing.txt',3,${tenantId + '/' + missing},${f.employee.memberId}::uuid)`;
+      expect(
+        (await restore(publicationId, [ref]).expect(200)).body,
+      ).toMatchObject({
+        restored: 0,
+        conflicts: 1,
+        items: [{ message: '附件原件缺失或大小不符' }],
+      });
+      await db.$executeRaw`DELETE FROM record_attachments WHERE tenant_id=${tenantId}::uuid AND id=${missing}::uuid`;
+      const pair = await Promise.all([
+        restore(publicationId, [ref]).expect(200),
+        restore(publicationId, [ref]).expect(200),
+      ]);
+      expect(
+        pair.map((x) => (x.body as RestoreResultDto).restored).sort(),
+      ).toEqual([0, 1]);
+      await http('get', base() + 'records/' + id, f.employee.cookie).expect(
+        200,
+      );
+      expect(
+        await db.auditLog.count({
+          where: { tenantId, action: 'record.restored', resourceId: id },
+        }),
+      ).toBe(1);
+      await remove(id, 3);
+      expect(
+        (await restore(publicationId, [ref]).expect(200)).body,
+      ).toMatchObject({ conflicts: 1 });
+      expect((await preview()).items[0]).toMatchObject({
+        version: 4,
+        attachments: 1,
+        openFollowUps: 1,
+        relations: 1,
+      });
+    } finally {
+      await db.$executeRaw`DELETE FROM record_relations WHERE tenant_id=${tenantId}::uuid`;
+      await db.$executeRaw`DELETE FROM record_attachments WHERE tenant_id=${tenantId}::uuid`;
+    }
+  });
+
+  it('shows the deletion history after handover but rejects the changed record', async () => {
+    const id = f.ownedRecord.id;
+    await remove(id);
+    const { items, publicationId } = await preview();
+    const deletionId = items[0].deletionId!;
+    await http(
+      'post',
+      `/api/v1/workspaces/${f.tenantA.code}/members/${f.employee.memberId}/offboarding`,
+    )
+      .send({ recipientMemberId: f.admin.memberId })
+      .expect(201);
+    const [changed] = (await preview()).items;
+    expect(changed).toMatchObject({
+      ownerName: 'Critical Employee',
+      deletedBy: 'Critical Admin',
+      deletionId: null,
+      conflict: '记录已变更或缺少匹配的删除审计',
+    });
+    // Neither the old reference nor a forged reference with the new version works.
+    for (const version of [items[0].version, changed.version]) {
+      const res = await restore(publicationId, [
+        { recordId: id, version, deletionId },
+      ]).expect(200);
+      expect(res.body).toMatchObject({ restored: 0, conflicts: 1 });
+    }
+    const transferred = await h.adminDatabase.record.findUniqueOrThrow({
+      where: { id },
+    });
+    expect(transferred.ownerMemberId).toBe(f.admin.memberId);
+    expect(transferred.deletedAt).toBeInstanceOf(Date);
+  });
+
+  it.each(['valid', 'lost', 'permanent'] as const)(
+    'rechecks protected ownership on restore with %s evidence',
+    async (scenario) => {
+      const db = h.adminDatabase;
+      const tenantId = f.tenantA.id;
+      const id = f.ownedRecord.id;
+      const source = f.rollbackRecord.id;
+      const link = randomUUID();
+      const permanent = scenario === 'permanent';
+      await db.objectDefinition.update({
+        where: { id: f.object.id },
+        data: {
+          poolEnabled: true,
+          poolLifecycleEnabled: true,
+          poolProtectionRules: permanent
+            ? []
+            : [
+                {
+                  sourceObjectCode: f.rollbackObject.code,
+                  statusKeys: ['open'],
+                },
+              ],
+        },
+      });
+      try {
+        if (permanent) {
+          await db.record.update({
+            where: { id },
+            data: { poolStage: 'PROTECTED', poolProtectedAt: new Date() },
+          });
+        } else {
+          await h.runtimeDatabase.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT set_config('app.user_id',${f.admin.userId},true), set_config('app.tenant_id',${tenantId},true)`;
+            await tx.$executeRaw`INSERT INTO record_relations(id,tenant_id,source_record_id,target_record_id)
+              VALUES (${link}::uuid,${tenantId}::uuid,${source}::uuid,${id}::uuid)`;
+          });
+        }
+        const before = await db.record.findUniqueOrThrow({ where: { id } });
+        expect(before).toMatchObject({
+          poolStage: 'PROTECTED',
+          protectionNeedsReview: false,
+        });
+        await remove(id, before.version);
+        const { items, publicationId } = await preview();
+        if (scenario === 'lost') {
+          await http(
+            'delete',
+            `/api/v1/workspaces/${f.tenantA.code}/objects/deals/records/${source}`,
+          )
+            .send({ version: f.rollbackRecord.version })
+            .expect(200);
+        }
+        const { version, deletionId } = items[0];
+        const result = await restore(publicationId, [
+          { recordId: id, version, deletionId: deletionId! },
+        ]).expect(200);
+        expect(result.body).toMatchObject({ restored: 1, conflicts: 0 });
+        expect(await db.record.findUnique({ where: { id } })).toMatchObject({
+          deletedAt: null,
+          ownerMemberId: before.ownerMemberId,
+          poolStage: 'PROTECTED',
+          ownershipExpiresAt: null,
+          protectionNeedsReview: scenario === 'lost',
+        });
+        const review = await db.auditLog.count({
+          where: {
+            tenantId,
+            resourceId: id,
+            action: 'record.pool_protection_changed',
+            after: { path: ['protectionNeedsReview'], equals: true },
+          },
+        });
+        expect(review).toBe(scenario === 'lost' ? 1 : 0);
+      } finally {
+        await db.$executeRaw`DELETE FROM record_relations WHERE tenant_id=${tenantId}::uuid AND id=${link}::uuid`;
+      }
+    },
+  );
+
+  it('isolates a restoration which would re-protect another record', async () => {
+    const db = h.adminDatabase;
+    const tenantId = f.tenantA.id;
+    const evidence = f.ownedRecord.id,
+      plain = f.otherRecord.id,
+      customer = f.rollbackRecord.id;
+    const link = randomUUID();
+    try {
+      await db.$executeRaw`INSERT INTO record_relations(id,tenant_id,source_record_id,target_record_id) VALUES (${link}::uuid,${tenantId}::uuid,${evidence}::uuid,${customer}::uuid)`;
+      await remove(evidence);
+      await remove(plain);
+      const { items, publicationId } = await preview();
+      // A different object's protection rules can change after preview.
+      await db.objectDefinition.update({
+        where: { id: f.rollbackObject.id },
+        data: {
+          poolEnabled: true,
+          poolLifecycleEnabled: true,
+          poolProtectionRules: [
+            { sourceObjectCode: 'leads', statusKeys: ['new'] },
+          ],
+        },
+      });
+      const before = await db.record.findUniqueOrThrow({
+        where: { id: customer },
+      });
+      const refs = items.map(({ recordId, deletionId, version }) => ({
+        recordId,
+        deletionId: deletionId!,
+        version,
+      }));
+      const result = await restore(publicationId, refs).expect(200);
+      expect(result.body).toMatchObject({ restored: 1, conflicts: 1 });
+      expect((await preview()).items).toMatchObject([
+        {
+          recordId: evidence,
+          conflict: '恢复可能改变关联记录的公海保护，需人工核对',
+        },
+      ]);
+      expect(
+        await db.record.findUniqueOrThrow({ where: { id: customer } }),
+      ).toEqual(before);
+      expect(
+        await db.auditLog.count({
+          where: { tenantId, action: 'record.restored', resourceId: evidence },
+        }),
+      ).toBe(0);
+    } finally {
+      await db.$executeRaw`DELETE FROM record_relations WHERE tenant_id=${tenantId}::uuid AND id=${link}::uuid`;
+    }
+  });
+
+  it('reconciles every selected record, unrelated writes and retries across tenants', async () => {
+    const size = process.env.CRM_RECOVERY_DRILL === '1' ? 3000 : 5;
+    const db = h.adminDatabase;
+    const tenantId = f.tenantA.id;
+    const objectId = f.object.id;
+    const ids = Array.from({ length: size }, () => randomUUID());
+    await db.record.createMany({
+      data: ids.map((id, i) => ({
+        id,
+        tenantId,
+        objectId,
+        ownerMemberId: f.employee.memberId,
+        recordNo: BigInt(4 + i),
+        title: '演练-' + i,
+        data: { name: '演练-' + i },
+        statusKey: 'new',
+      })),
+    });
+    await db.recordCounter.updateMany({
+      where: { tenantId, objectId },
+      data: { nextRecordNo: { increment: size } },
+    });
+    const context = {
+      tenantId,
+      tenantCode: f.tenantA.code,
+      userId: f.admin.userId,
+      memberId: f.admin.memberId,
+      role: 'TENANT_ADMIN' as const,
+    };
+    const service = h.app.get(RecordsService);
+    const { id: sessionId } = await db.session.findFirstOrThrow({
+      where: { userId: f.admin.userId },
+    });
+    const orders = await publishObject(db, {
+      tenantId: f.tenantB.id,
+      publisherMemberId: f.tenantBAdmin.memberId,
+      code: 'orders',
+      name: '订单',
+      fields: [
+        {
+          key: 'name',
+          label: '订单名称',
+          type: 'TEXT',
+          required: true,
+          access: 'EDIT',
+        },
+      ],
+      access: {
+        canCreate: true,
+        canRead: true,
+        canUpdate: true,
+        readScope: 'ALL',
+        updateScope: 'ALL',
+      },
+      now: new Date(),
+    });
+    await db.recordCounter.create({
+      data: { tenantId: f.tenantB.id, objectId: orders.id, nextRecordNo: 1n },
+    });
+    for (let i = 0; i < size; i += 4) {
+      await Promise.all(
+        ids
+          .slice(i, i + 4)
+          .map((id) =>
+            service.remove(
+              context,
+              'leads',
+              id,
+              { version: 1 },
+              { requestId: 'drill-' + id, sessionId },
+            ),
+          ),
+      );
+    }
+    await remove(f.otherRecord.id);
+    const batches: RestoreRecordRefDto[][] = [];
+    let publicationId = '';
+    for (let n = 1; n <= Math.ceil(size / 100); n++) {
+      const page = await preview('演练-', n);
+      publicationId = page.publicationId;
+      expect(page.total).toBe(size);
+      batches.push(
+        page.items.map(({ recordId, deletionId, version }) => ({
+          recordId,
+          deletionId: deletionId!,
+          version,
+        })),
+      );
+    }
+    expect(new Set(batches.flat().map((i) => i.recordId))).toEqual(
+      new Set(ids),
+    );
+    const changed = ids[0];
+    await db.record.update({
+      where: { id: changed },
+      data: { version: { increment: 1 }, ownerMemberId: f.admin.memberId },
+    });
+    await http('patch', base() + 'records/' + f.ownedRecord.id)
+      .send({ version: 1, values: { name: '正常跟进' } })
+      .expect(200);
+    const started = Date.now();
+    const run = async () => {
+      const totals = { restored: 0, skipped: 0, conflicts: 0 };
+      for (const batch of batches) {
+        const result = (await restore(publicationId, batch).expect(200))
+          .body as RestoreResultDto;
+        expect(result.items).toHaveLength(batch.length);
+        totals.restored += result.restored;
+        totals.skipped += result.skipped;
+        totals.conflicts += result.conflicts;
+      }
+      return totals;
+    };
+    const [result, created] = await Promise.all([
+      run(),
+      http(
+        'post',
+        '/api/v1/workspaces/' + f.tenantB.code + '/objects/orders/records',
+        f.tenantBAdmin.cookie,
+      )
+        .send({ values: { name: 'B-新订单' } })
+        .expect(201),
+    ]);
+    expect(result).toEqual({ restored: size - 1, skipped: 0, conflicts: 1 });
+    if (size === 3000)
+      console.log({
+        size,
+        batches: batches.length,
+        restoreMs: Date.now() - started,
+        ...result,
+      });
+    expect(await run()).toEqual({
+      restored: 0,
+      skipped: size - 1,
+      conflicts: 1,
+    });
+    const remaining = await db.record.findMany({
+      where: { tenantId, deletedAt: { not: null } },
+      select: { id: true },
+    });
+    expect(new Set(remaining.map((r) => r.id))).toEqual(
+      new Set([f.otherRecord.id, changed]),
+    );
+    expect(
+      await db.record.count({
+        where: { tenantId, objectId, version: 3, deletedAt: null },
+      }),
+    ).toBe(size - 1);
+    expect(
+      await db.record.findUnique({ where: { id: f.ownedRecord.id } }),
+    ).toMatchObject({ title: '正常跟进' });
+    expect(
+      await db.record.findUnique({
+        where: { id: (created.body as { id: string }).id },
+      }),
+    ).toMatchObject({
+      tenantId: f.tenantB.id,
+      objectId: orders.id,
+      title: 'B-新订单',
+      version: 1,
+    });
+    expect(
+      await db.auditLog.count({
+        where: { tenantId, action: 'record.restored', reason: '撤销本次误删' },
+      }),
+    ).toBe(size - 1);
+    expect(
+      await db.auditLog.count({
+        where: { tenantId, action: 'record.deleted' },
+      }),
+    ).toBe(size + 1);
+    expect(
+      await db.recordTransitionHistory.count({ where: { tenantId } }),
+    ).toBe(0);
+    expect(
+      await db.recordAutomationExecution.count({ where: { tenantId } }),
+    ).toBe(0);
+  });
+});

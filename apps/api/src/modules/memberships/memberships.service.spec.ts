@@ -156,10 +156,23 @@ class MemoryMembershipStore implements MembershipStore {
     this.adminRosterLocked = true;
     return Promise.resolve();
   }
-  async updateMemberStatus(id: string, status: 'ACTIVE' | 'DISABLED') {
+  wasOffboarded(id: string) {
+    return Promise.resolve(
+      this.audits.some(
+        (event) =>
+          event.resourceId === id && event.action === 'membership.offboarded',
+      ),
+    );
+  }
+  async updateMemberStatus(
+    id: string,
+    status: 'ACTIVE' | 'DISABLED',
+    resetAccess: boolean,
+  ) {
     const member = (await this.findMember(id))!;
     member.status = status;
-    return member;
+    if (resetAccess) member.role = 'EMPLOYEE';
+    return { member, seatDisabled: false, blockedObjects: 0, hiddenFields: 0 };
   }
   findInvitation() {
     return Promise.resolve(null);
@@ -281,16 +294,18 @@ describe('MembershipsService', () => {
 
   it('keeps inactive memberships visible in the personal workspace list', async () => {
     const { service } = serviceFor();
-    await expect(service.listWorkspaces('user-1')).resolves.toEqual([
-      expect.objectContaining({
-        tenantCode: 'active',
-        memberStatus: 'ACTIVE',
-      }),
-      expect.objectContaining({
-        tenantCode: 'disabled',
-        memberStatus: 'DISABLED',
-      }),
-    ]);
+    await expect(service.listWorkspaces('user-1', new Date())).resolves.toEqual(
+      [
+        expect.objectContaining({
+          tenantCode: 'active',
+          memberStatus: 'ACTIVE',
+        }),
+        expect.objectContaining({
+          tenantCode: 'disabled',
+          memberStatus: 'DISABLED',
+        }),
+      ],
+    );
   });
 
   it('passes stable cursor pagination to the invitation store', async () => {
@@ -416,6 +431,30 @@ describe('member lifecycle', () => {
     expect(store.targetMember.role).toBe('TENANT_ADMIN');
     expect(store.member.role).toBe('EMPLOYEE');
     expect(store.audits.at(-1)?.action).toBe('membership.admin_handoff');
+  });
+  it('does not revive an administrator on return from formal offboarding', async () => {
+    const { service, store } = serviceFor();
+    const id = store.targetMember.id;
+    store.targetMember.role = 'TENANT_ADMIN';
+    store.activeAdminCount = 2;
+    await service.offboard(admin, id, admin.memberId, {
+      requestId: 'departure',
+    });
+    expect(store.targetMember).toMatchObject({
+      role: 'EMPLOYEE',
+      status: 'DISABLED',
+    });
+    expect(store.audits.at(-1)).toMatchObject({
+      before: { role: 'TENANT_ADMIN', status: 'ACTIVE' },
+      after: { role: 'EMPLOYEE', status: 'DISABLED', accessReset: true },
+    });
+    await service.changeMemberStatus(admin, id, 'ACTIVE', {
+      requestId: 'return',
+    });
+    expect(store.targetMember).toMatchObject({
+      role: 'EMPLOYEE',
+      status: 'ACTIVE',
+    });
   });
   it('requires handover when disabling owned work and rejects an unauthorized recipient', async () => {
     const store = new MemoryMembershipStore();

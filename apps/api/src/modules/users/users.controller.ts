@@ -66,7 +66,12 @@ export class UsersController {
     @CurrentSession() current: SessionPrincipal,
     @Query('tenantCode') tenantCode?: string,
   ) {
-    return this.users.profile(current.user.id, tenantCode);
+    return this.users.profile(
+      current.user.id,
+      tenantCode
+        ? { tenantCode, sessionCreatedAt: current.sessionCreatedAt }
+        : undefined,
+    );
   }
   @Patch('me/profile')
   @ApiOkResponse({ type: AccountProfileDto })
@@ -80,7 +85,7 @@ export class UsersController {
   @Get('me/memberships')
   @ApiOkResponse({ type: AccountMembershipDto, isArray: true })
   memberships(@CurrentSession() current: SessionPrincipal) {
-    return this.users.memberships(current.user.id);
+    return this.users.memberships(current.user.id, current.sessionCreatedAt);
   }
   @Patch('me/memberships/:memberId/job-title')
   @ApiParam({ name: 'memberId', format: 'uuid' })
@@ -96,6 +101,7 @@ export class UsersController {
       memberId,
       dto.jobTitle,
       metadata(req),
+      current.sessionCreatedAt,
     );
   }
   @Put('me/avatar')
@@ -141,7 +147,12 @@ export class UsersController {
     @Param('version', ParseUUIDPipe) version: string,
     @Res() res: Response,
   ) {
-    const bytes = await this.avatars.read(current.user, userId, version);
+    const bytes = await this.avatars.read(
+      current.user,
+      userId,
+      version,
+      current.sessionCreatedAt,
+    );
     res
       .set({
         'Content-Type': 'image/webp',

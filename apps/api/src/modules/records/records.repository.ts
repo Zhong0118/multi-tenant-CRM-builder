@@ -31,7 +31,12 @@ import { ApiException } from '../../common/errors/api.exception';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@crm/database';
 
+import { assertCurrentSession } from '../../common/tenancy/assert-current-session';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
+import {
+  matchesLockedActor,
+  type LockedMembership,
+} from '../../common/tenancy/session-membership';
 import { DatabaseContextRunner } from '../../infrastructure/database/context-runner';
 import type { AuditEvent } from '../audit/audit-event';
 import { AuditService } from '../audit/audit.service';
@@ -246,6 +251,10 @@ export type FieldAttachment = Omit<AttachmentDto, 'createdAt' | 'fieldId'> & {
 };
 
 export interface RecordsStore {
+  assertSessionAndRecords(
+    sessionId: string,
+    records?: DynamicRecord[],
+  ): Promise<void>;
   fieldAttachments(
     recordIds: string[],
     fieldIds: string[],
@@ -274,12 +283,14 @@ export interface RecordsStore {
     objectId: string,
     batchId: string,
     rowNumbers: number[],
+    hashes?: Map<number, string>,
   ): Promise<Set<number>>;
   saveImportedRecordId(
     objectId: string,
     batchId: string,
     rowNumber: number,
     recordId: string,
+    hash?: string,
   ): Promise<void>;
   memberExists(memberId: string): Promise<boolean>;
   lockActiveOwners(ownerId: string | null, objectCode?: string): Promise<void>;
@@ -290,7 +301,10 @@ export interface RecordsStore {
   } | null>;
   allocateRecordNo(objectId: string): Promise<bigint>;
   createRecord(record: DynamicRecord): Promise<DynamicRecord>;
-  listRecords(query: RecordListQuery): Promise<{
+  listRecords(
+    query: RecordListQuery,
+    stageTotal?: number,
+  ): Promise<{
     items: DynamicRecord[];
     total: number;
   }>;
@@ -575,6 +589,39 @@ class PrismaRecordsStore implements RecordsStore {
     return resolved;
   }
 
+  async assertSessionAndRecords(
+    sessionId: string,
+    records: DynamicRecord[] = [],
+  ) {
+    if (records.length) {
+      const expected = records.map(
+        ({ id, version, ownerMemberId, inPublicPool }) => ({
+          id,
+          version,
+          owner: ownerMemberId,
+          pool: inPublicPool ?? false,
+        }),
+      );
+      // Match the selected rows in one read, without loading their values twice
+      // or holding locks on up to 5,000 customers throughout CSV rendering.
+      const [matched] = await this.transaction.$queryRaw<{ count: number }[]>`
+        SELECT count(*)::int AS count
+        FROM jsonb_to_recordset(${JSON.stringify(expected)}::jsonb)
+          AS e(id uuid, version int, owner uuid, pool boolean)
+        JOIN records r ON r.id = e.id AND r.version = e.version
+          AND r.owner_member_id IS NOT DISTINCT FROM e.owner
+          AND r.in_public_pool = e.pool
+        WHERE r.tenant_id = ${this.context.tenantId}::uuid
+          AND r.object_id = ${records[0].objectId}::uuid AND r.deleted_at IS NULL`;
+      if (matched?.count !== expected.length) {
+        throw new ApiException('RECORD_VERSION_CONFLICT', 409, {
+          message: '导出期间记录已变更，请刷新后重新导出。',
+        });
+      }
+    }
+    await assertCurrentSession(this.transaction, this.context, sessionId);
+  }
+
   async lockImportMatching(objectId: string): Promise<void> {
     const key = `record-import:${this.context.tenantId}:${objectId}`;
     await this.transaction
@@ -618,13 +665,27 @@ class PrismaRecordsStore implements RecordsStore {
     objectId: string,
     batchId: string,
     rowNumbers: number[],
+    hashes?: Map<number, string>,
   ): Promise<Set<number>> {
-    const rows = await this.transaction.$queryRaw<Array<{ rowNumber: number }>>`
-      SELECT row_number AS "rowNumber" FROM record_import_rows
+    const rows = await this.transaction.$queryRaw<
+      Array<{ rowNumber: number; hash: string | null }>
+    >`
+      SELECT row_number AS "rowNumber",input_hash AS hash FROM record_import_rows
       WHERE tenant_id = ${this.context.tenantId}::uuid AND object_id = ${objectId}::uuid
         AND member_id = ${this.context.memberId}::uuid AND batch_id = ${batchId}::uuid
         AND row_number = ANY(${rowNumbers}::int[])
     `;
+    // Pre-0083 receipts only identify the source line. Current Web and
+    // Worker requests also verify the input before reusing a receipt.
+    if (
+      hashes &&
+      rows.some((row) => row.hash && hashes.get(row.rowNumber) !== row.hash)
+    ) {
+      throw new ApiException('RECORD_IMPORT_INVALID', 409, {
+        message:
+          '同一文件中已处理行的内容或归属发生变化，请保留原对照或仅导入未处理行。',
+      });
+    }
     return new Set(rows.map((row) => row.rowNumber));
   }
 
@@ -633,10 +694,11 @@ class PrismaRecordsStore implements RecordsStore {
     batchId: string,
     rowNumber: number,
     recordId: string,
+    hash?: string,
   ): Promise<void> {
     await this.transaction.$executeRaw`
-      INSERT INTO record_import_rows (tenant_id, object_id, member_id, batch_id, row_number, record_id)
-      VALUES (${this.context.tenantId}::uuid, ${objectId}::uuid, ${this.context.memberId}::uuid, ${batchId}::uuid, ${rowNumber}, ${recordId}::uuid)
+      INSERT INTO record_import_rows (tenant_id, object_id, member_id, batch_id, row_number, record_id, input_hash)
+      VALUES (${this.context.tenantId}::uuid, ${objectId}::uuid, ${this.context.memberId}::uuid, ${batchId}::uuid, ${rowNumber}, ${recordId}::uuid, ${hash ?? null})
     `;
   }
 
@@ -683,10 +745,13 @@ class PrismaRecordsStore implements RecordsStore {
       ...new Set([this.context.memberId, ...(ownerId ? [ownerId] : [])]),
     ].sort()) {
       const rows = await this.transaction.$queryRaw<
-        Array<{ id: string; role: string }>
-      >`SELECT m.id,m.role FROM tenant_members m JOIN users u ON u.id=m.user_id WHERE m.tenant_id = ${this.context.tenantId}::uuid AND m.id = ${id}::uuid AND m.status = 'ACTIVE' AND u.status='ACTIVE' FOR NO KEY UPDATE OF m`;
+        LockedMembership[]
+      >`SELECT m.role, m.sessions_valid_after AS cutoff FROM tenant_members m JOIN users u ON u.id=m.user_id WHERE m.tenant_id = ${this.context.tenantId}::uuid AND m.id = ${id}::uuid AND m.status = 'ACTIVE' AND u.status='ACTIVE' FOR NO KEY UPDATE OF m`;
       if (!rows.length) throw new ApiException('OWNER_INVALID', 400);
-      if (id === this.context.memberId && rows[0].role !== this.context.role)
+      if (
+        id === this.context.memberId &&
+        !matchesLockedActor(this.context, rows[0])
+      )
         throw new ApiException('WORKSPACE_FORBIDDEN', 403);
     }
     if (ownerId && objectCode)
@@ -759,7 +824,10 @@ class PrismaRecordsStore implements RecordsStore {
     return (await this.preserveStoredMoney([fromPrismaRecord(created)]))[0];
   }
 
-  async listRecords(query: RecordListQuery): Promise<{
+  async listRecords(
+    query: RecordListQuery,
+    stageTotal?: number,
+  ): Promise<{
     items: DynamicRecord[];
     total: number;
   }> {
@@ -773,20 +841,28 @@ class PrismaRecordsStore implements RecordsStore {
       query.followUpOwnerMemberId,
     );
     const sort = recordSortExpression(query.sort);
-    const [rows, counted] = await Promise.all([
+    // DESC NULLS LAST prevents ordered scans on the existing DESC indexes.
+    // Only task dates and dynamic fields can be missing.
+    const nulls =
+      typeof query.sort === 'string' && query.sort !== 'nextFollowUpAt'
+        ? Prisma.empty
+        : Prisma.sql`NULLS LAST`;
+    const [rows, total] = await Promise.all([
       this.transaction.$queryRaw<
         Array<{ id: string; version: number; nextFollowUpAt: Date | null }>
       >(Prisma.sql`
         SELECT r.id, r.version, (SELECT MIN(f.due_at) FROM record_follow_ups f WHERE ${tasks}) AS "nextFollowUpAt"
         FROM records r WHERE ${where}
-        ORDER BY ${sort} ${direction} NULLS LAST, r.id ${direction}
+        ORDER BY ${sort} ${direction} ${nulls}, r.id ${direction}
         OFFSET ${(query.page - 1) * query.limit} LIMIT ${query.limit}
       `),
-      this.transaction.$queryRaw<Array<{ count: number }>>(
-        Prisma.sql`SELECT COUNT(*)::int AS count FROM records r WHERE ${where}`,
-      ),
+      stageTotal ??
+        this.transaction
+          .$queryRaw<Array<{ count: number }>>(
+            Prisma.sql`SELECT COUNT(*)::int AS count FROM records r WHERE ${where}`,
+          )
+          .then(([row]) => row.count),
     ]);
-    const total = counted[0]?.count ?? 0;
     if (rows.length === 0) return { items: [], total };
     const records = await this.transaction.record.findMany({
       where: {
@@ -836,18 +912,33 @@ class PrismaRecordsStore implements RecordsStore {
     { ownerMemberId, ...query }: RecordReadPredicate,
     includePublic: boolean,
   ): Promise<Partial<PoolStageCounts>> {
-    const rows = await this.transaction.$queryRaw<
-      Array<{ stage: PoolStage | null; count: number }>
-    >(Prisma.sql`
+    // Public stages and all private stages (including legacy NULL) are
+    // disjoint. Give each branch its own indexable predicate, in one snapshot.
+    const base = listWhereSql(this.context.tenantId, query);
+    const isPublic = Prisma.sql`r.pool_stage IN (${Prisma.join(PUBLIC_POOL_STAGES)})`;
+    const counts = (scope: Prisma.Sql) => Prisma.sql`
       SELECT r.pool_stage AS stage, COUNT(*)::int AS count
-      FROM records r
-      WHERE ${listWhereSql(this.context.tenantId, query)}
-        AND CASE WHEN r.pool_stage IN (${Prisma.join(PUBLIC_POOL_STAGES)})
-          THEN ${includePublic} AND r.in_public_pool
-          ELSE ${recordOwnerSql(ownerMemberId, Prisma.sql`r.owner_member_id`)}
-        END
-      GROUP BY r.pool_stage
-    `);
+      FROM records r WHERE ${base} AND ${scope} GROUP BY r.pool_stage`;
+    const owner = recordOwnerSql(ownerMemberId, Prisma.sql`r.owner_member_id`);
+    // Text, JSON and quality filters need heap data. Splitting those scans
+    // reads the same pages twice, so aggregate them in one pass.
+    const filtered =
+      query.search ||
+      query.additionalSearch ||
+      query.filters.length ||
+      query.poolQuality;
+    const statement = !includePublic
+      ? counts(Prisma.sql`(${isPublic}) IS NOT TRUE AND ${owner}`)
+      : filtered
+        ? counts(
+            Prisma.sql`CASE WHEN ${isPublic} THEN r.in_public_pool ELSE ${owner} END`,
+          )
+        : Prisma.sql`${counts(Prisma.sql`(${isPublic}) IS NOT TRUE AND ${owner}`)}
+          UNION ALL ${counts(Prisma.sql`${isPublic} AND r.in_public_pool`)}`;
+    const rows =
+      await this.transaction.$queryRaw<
+        Array<{ stage: PoolStage | null; count: number }>
+      >(statement);
     return Object.fromEntries(
       rows.map(({ stage, count }) => [stage ?? 'LEGACY', count]),
     );

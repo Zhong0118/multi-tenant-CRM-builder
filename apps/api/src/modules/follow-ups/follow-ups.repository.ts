@@ -11,6 +11,10 @@ import type { Prisma } from '@crm/database';
 import { ApiException } from '../../common/errors/api.exception';
 import { DatabaseContextRunner } from '../../infrastructure/database/context-runner';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
+import {
+  matchesLockedActor,
+  type LockedMembership,
+} from '../../common/tenancy/session-membership';
 import { AuditService } from '../audit/audit.service';
 import type { RecordsRepository } from '../records/records.repository';
 import { RECORDS_REPOSITORY } from '../records/records.service';
@@ -497,14 +501,13 @@ export class FollowUpsRepository {
           ),
         ].sort()) {
           const members = await tx.$queryRaw<
-            Array<{ id: string; role: string }>
-          >`SELECT m.id, m.role FROM tenant_members m JOIN users u ON u.id=m.user_id WHERE m.tenant_id=${context.tenantId}::uuid AND m.id=${memberId}::uuid AND m.status='ACTIVE' AND u.status='ACTIVE' FOR NO KEY UPDATE OF m`;
+            LockedMembership[]
+          >`SELECT m.role, m.sessions_valid_after AS cutoff FROM tenant_members m JOIN users u ON u.id=m.user_id WHERE m.tenant_id=${context.tenantId}::uuid AND m.id=${memberId}::uuid AND m.status='ACTIVE' AND u.status='ACTIVE' FOR NO KEY UPDATE OF m`;
           if (
             !members.length ||
-            members[0].role !==
-              (memberId === context.memberId
-                ? context.role
-                : recipientScope?.expectedRole)
+            (memberId === context.memberId
+              ? !matchesLockedActor(context, members[0])
+              : members[0].role !== recipientScope?.expectedRole)
           )
             throw new ApiException('WORKSPACE_FORBIDDEN', 403);
         }

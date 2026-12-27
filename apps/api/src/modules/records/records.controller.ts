@@ -23,6 +23,8 @@ import {
 } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 
+import { CurrentSession } from '../../common/auth/current-user.decorator';
+import type { SessionPrincipal } from '../auth/session.service';
 import { CurrentTenant } from '../../common/tenancy/tenant-context.decorator';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { WorkspaceGuard } from '../../common/tenancy/workspace.guard';
@@ -76,18 +78,18 @@ export class RecordsController {
   @ApiProduces('text/csv')
   @ApiOkResponse({ description: '当前筛选结果的 CSV 文件。' })
   async exportCsv(
+    @CurrentSession() session: SessionPrincipal,
     @CurrentTenant() context: TenantContext,
     @Param('objectCode') objectCode: string,
     @Query() query: RecordListQueryDto,
     @Req() request: RequestWithId,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const file = await this.records.exportCsv(
-      context,
-      objectCode,
-      query,
-      requestMeta(request),
-    );
+    const file = await this.records.exportCsv(context, objectCode, query, {
+      ...requestMeta(request),
+      sessionId: session.sessionId,
+    });
+    response.setHeader('Cache-Control', 'private, no-store');
     response.setHeader(
       'Content-Disposition',
       `attachment; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
@@ -225,19 +227,17 @@ export class RecordsController {
   @Delete(':recordId')
   @ApiOkResponse({ type: DeleteRecordResponseDto })
   remove(
+    @CurrentSession() session: SessionPrincipal,
     @CurrentTenant() context: TenantContext,
     @Param('objectCode') objectCode: string,
     @Param('recordId') recordId: string,
     @Body() dto: DeleteRecordDto,
     @Req() request: RequestWithId,
   ) {
-    return this.records.remove(
-      context,
-      objectCode,
-      recordId,
-      dto,
-      requestMeta(request),
-    );
+    return this.records.remove(context, objectCode, recordId, dto, {
+      ...requestMeta(request),
+      sessionId: session.sessionId,
+    });
   }
 }
 

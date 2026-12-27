@@ -1,3 +1,7 @@
+import { RecordImportJobsService } from './record-import-jobs.service';
+import { RecordImportJobsController } from './record-import-jobs.controller';
+import { RecordRecoveryController } from './record-recovery.controller';
+import { RecordRecoveryService } from './record-recovery.service';
 import { Module } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 
@@ -21,8 +25,16 @@ import {
 
 @Module({
   imports: [AuditModule, AuthModule, MembershipsModule, ObjectsModule],
-  controllers: [RecordsController, RecordPoolController, RecordViewsController],
+  controllers: [
+    RecordRecoveryController,
+    RecordImportJobsController,
+    RecordsController,
+    RecordPoolController,
+    RecordViewsController,
+  ],
   providers: [
+    RecordRecoveryService,
+    RecordImportJobsService,
     RecordsService,
     RecordViewsService,
     RecordPoolService,

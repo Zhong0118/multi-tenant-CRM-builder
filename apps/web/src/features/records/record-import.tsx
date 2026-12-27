@@ -34,9 +34,12 @@ import {
   readImportFile,
   importBatchId,
   importFailureCsv,
+  downloadImportCsv,
   importRowError,
   type ImportFile,
 } from "./record-import-file";
+import { submitImportJob } from "./record-import-job";
+import { ImportJobs } from "./record-import-jobs";
 import { summarizeImport } from "./record-import-batches";
 import {
   IMPORT_MANUAL_SKIP,
@@ -75,6 +78,8 @@ import {
 
 export interface RecordImportDrawerProps {
   assistEnabled?: boolean;
+  startOnJobs?: boolean;
+  onWatchJobs?: () => void;
   memberKey?: string | null;
   tenantCode: string;
   schema: RuntimeObjectSchema;
@@ -87,8 +92,20 @@ export interface RecordImportDrawerProps {
   onCompleted: (result: RecordImportResult) => void;
 }
 
-export function RecordImportDrawer({
+export function RecordImportDrawer(props: RecordImportDrawerProps) {
+  const { tenantCode, memberKey, schema } = props;
+  return (
+    <RecordImportSession
+      key={JSON.stringify([tenantCode, memberKey, schema.object.code])}
+      {...props}
+    />
+  );
+}
+
+function RecordImportSession({
   assistEnabled = false,
+  startOnJobs = false,
+  onWatchJobs,
   memberKey,
   tenantCode,
   schema,
@@ -128,7 +145,10 @@ export function RecordImportDrawer({
   const [sheetName, setSheetName] = useState("");
   const [matchLocked, setMatchLocked] = useState(false);
   const [selectedMatchFields, setMatchFields] = useState<string[]>([]);
-  const [busy, setBusy] = useState<"check" | "import">();
+  const [busy, setBusy] = useState<"check" | "import" | "stage">();
+  const [attempt, setAttempt] = useState<string>();
+  const [showJobs, setShowJobs] = useState(startOnJobs);
+  const [submittedId, setSubmittedId] = useState<string>();
   const [loadingFile, setLoadingFile] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [checkResult, setChecked] = useState<RecordImportResult>();
@@ -441,6 +461,7 @@ export function RecordImportDrawer({
       : readyPlan!;
     let latest = result ?? summarizeImport([]);
     if (dryRun) {
+      setAttempt(undefined);
       setChecked(undefined);
       setReadyPlan(undefined);
     }
@@ -506,6 +527,62 @@ export function RecordImportDrawer({
     }
   }
 
+  async function background() {
+    if (
+      !memberKey ||
+      !checked ||
+      !readyPlan ||
+      !eligible ||
+      revoked ||
+      running.current ||
+      assist.isPending() ||
+      importStarted
+    )
+      return;
+    const jobId = attempt ?? crypto.randomUUID();
+    running.current = true;
+    setAttempt(jobId);
+    setSummary(undefined);
+    setBusy("stage");
+    const total = readyPlan.rows.length;
+    setProgress({ done: 0, total });
+    try {
+      const job = await submitImportJob({
+        scope: { tenantCode, objectCode: schema.object.code },
+        jobId,
+        plan: readyPlan,
+        checked,
+        mapping,
+        publicationNumber: schema.publication.number,
+        shouldStop: () => stopped.current,
+        onProgress: (done) => setProgress({ done, total }),
+      });
+      if (stopped.current || !job) return;
+      if (job.status === "CANCELLED") {
+        setAttempt(undefined);
+        setSummary("原任务已取消，请重新检查后导入。");
+        setChecked(undefined);
+        return;
+      }
+      onWatchJobs?.();
+      setSubmittedId(job.id);
+      void onFile(undefined, "auto");
+      setShowJobs(true);
+    } catch (caught) {
+      if (stopped.current) return;
+      const error = toApiError(caught);
+      if (error.status === 403) setRevoked(true);
+      setSummary(
+        error.status >= 500
+          ? "未收到完整回执。继续提交会沿用本次任务，也可在「后台任务」查看状态。"
+          : error.message,
+      );
+    } finally {
+      running.current = false;
+      if (!stopped.current) setBusy(undefined);
+    }
+  }
+
   function close() {
     stopped.current = true;
     ++readRequest.current;
@@ -523,11 +600,17 @@ export function RecordImportDrawer({
     asking.current = true;
     const left = parsed.rows.length - completedRows.size;
     void modal.confirm({
-      title: importStarted ? "停止导入并关闭？" : "放弃这次导入？",
-      content: importStarted
-        ? `已导入的行会保留，剩下 ${left} 行没有导入。`
-        : "已选的文件和列对照还没有导入，关闭后需要重新选择。",
-      okText: importStarted ? "关闭" : "放弃",
+      title: attempt
+        ? "关闭后台导入？"
+        : importStarted
+          ? "停止导入并关闭？"
+          : "放弃这次导入？",
+      content: attempt
+        ? "已提交的任务会继续执行，未提交的任务不会写入记录。关闭后可在「后台任务」查看状态。"
+        : importStarted
+          ? `已导入的行会保留，剩下 ${left} 行没有导入。`
+          : "已选的文件和列对照还没有导入，关闭后需要重新选择。",
+      okText: attempt || importStarted ? "关闭" : "放弃",
       okButtonProps: { danger: true },
       autoFocusButton: "cancel",
       cancelText: "继续导入",
@@ -585,6 +668,7 @@ export function RecordImportDrawer({
     }
   }
   function clearCheck(keepCreated = false) {
+    setAttempt(undefined);
     setReadyPlan(undefined);
     setChecked(undefined);
     setResult((previous) =>
@@ -691,21 +775,14 @@ export function RecordImportDrawer({
   }
 
   const displayedResult = checked ?? result;
+  const canStage = !!memberKey && !importStarted && eligible > 0;
+  const preferBackground = canStage && eligible > 100;
   function downloadFailures() {
     if (!parsed || !displayedResult) return;
-    const url = URL.createObjectURL(
-      new Blob(
-        [importFailureCsv(parsed, displayedResult.items, schema.fields)],
-        {
-          type: "text/csv;charset=utf-8",
-        },
-      ),
+    downloadImportCsv(
+      importFailureCsv(parsed, displayedResult.items, schema.fields),
+      "导入失败明细.csv",
     );
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "导入失败明细.csv";
-    link.click();
-    URL.revokeObjectURL(url);
   }
 
   if (revoked)
@@ -724,12 +801,65 @@ export function RecordImportDrawer({
         />
       </Drawer>
     );
+  if (showJobs && memberKey)
+    return (
+      <Drawer
+        open
+        size="min(100vw, 620px)"
+        title="后台导入任务"
+        aria-label="后台导入任务"
+        onClose={requestClose}
+        footer={
+          <div className={importStyles.footer}>
+            <Button onClick={requestClose}>关闭</Button>
+            <Button
+              type="primary"
+              onClick={() => {
+                setSubmittedId(undefined);
+                setShowJobs(false);
+              }}
+            >
+              {parsed ? "返回导入" : "导入其他文件"}
+            </Button>
+          </div>
+        }
+      >
+        {modalHolder}
+        <ImportJobs
+          scope={{ tenantCode, objectCode: schema.object.code }}
+          memberKey={memberKey}
+          timeZone={timeZone}
+          submittedId={submittedId}
+          onRevoked={() => setRevoked(true)}
+        />
+      </Drawer>
+    );
   return (
     <Drawer
+      extra={
+        memberKey && (
+          <Button
+            disabled={!!busy || loadingFile || assist.pending}
+            onClick={() => {
+              onWatchJobs?.();
+              setShowJobs(true);
+            }}
+          >
+            后台任务
+          </Button>
+        )
+      }
       footer={
         <div className={importStyles.footer}>
-          {emptyMarkerCount > 0 && (
-            <span>已把 {emptyMarkerCount} 格 NaN/#N/A 按空值处理</span>
+          {busy === "stage" ? (
+            <span role="status">
+              暂存 {progress.done} / {progress.total}{" "}
+              行，提交成功前请保持页面打开
+            </span>
+          ) : (
+            emptyMarkerCount > 0 && (
+              <span>已把 {emptyMarkerCount} 格 NaN/#N/A 按空值处理</span>
+            )
           )}
           <Button type={allDone ? "primary" : "default"} onClick={requestClose}>
             {allDone ? "完成" : "关闭"}
@@ -739,22 +869,35 @@ export function RecordImportDrawer({
               type={eligible > 0 ? "default" : "primary"}
               aria-label={importStarted ? "检查剩余行" : "检查数据"}
               loading={busy === "check"}
-              disabled={
-                !canCheck || !!busy || loadingFile || assist.pending
-              }
+              disabled={!canCheck || !!busy || loadingFile || assist.pending}
               onClick={() => void run(true)}
             >
               {importStarted ? "检查剩余行" : "检查数据"}
             </Button>
           )}
-          {eligible > 0 ? (
+          {canStage && (
             <Button
-              type="primary"
+              type={preferBackground || attempt ? "primary" : "default"}
+              disabled={!!busy || assist.pending}
+              aria-label={attempt && !busy ? "继续提交" : undefined}
+              loading={busy === "stage"}
+              onClick={() => void background()}
+            >
+              {busy === "stage"
+                ? "正在提交"
+                : attempt
+                  ? "继续提交"
+                  : `后台导入 ${eligible} 行`}
+            </Button>
+          )}
+          {eligible > 0 && !attempt ? (
+            <Button
+              type={preferBackground ? "default" : "primary"}
               loading={busy === "import"}
               disabled={!!busy || assist.pending || revoked}
               onClick={() => void run(false)}
             >
-              确认导入 {eligible} 行
+              {canStage ? "直接导入" : "确认导入"} {eligible} 行
             </Button>
           ) : null}
         </div>
@@ -1111,7 +1254,10 @@ export function RecordImportDrawer({
                                 resetResult(importStarted);
                               }}
                               onAdopt={(value) =>
-                                assist.adopt({ column: "C" + (index + 1), value })
+                                assist.adopt({
+                                  column: "C" + (index + 1),
+                                  value,
+                                })
                               }
                             />
                           )}
@@ -1137,9 +1283,7 @@ export function RecordImportDrawer({
                                 采用
                               </Button>
                               {targetField?.type === "TEXTAREA" && (
-                                <span>
-                                  仅保留业务内容，文件校对信息请跳过
-                                </span>
+                                <span>仅保留业务内容，文件校对信息请跳过</span>
                               )}
                             </small>
                           )}
@@ -1376,6 +1520,11 @@ export function RecordImportDrawer({
                         }
                       />
                     ) : null}
+                    {canStage && (
+                      <p className={importStyles.note}>
+                        选择后台导入，提交成功后即可关闭页面。直接导入期间请留在本页。
+                      </p>
+                    )}
                     <SkippedColumns
                       parsed={parsed!}
                       mapping={mapping}
@@ -1413,7 +1562,7 @@ export function RecordImportDrawer({
             ) : null}
           </section>
         ) : null}
-        {busy && progress.total > 0 ? (
+        {busy && busy !== "stage" && progress.total > 0 ? (
           <div className={importStyles.progress}>
             <Progress
               percent={Math.round((progress.done / progress.total) * 100)}

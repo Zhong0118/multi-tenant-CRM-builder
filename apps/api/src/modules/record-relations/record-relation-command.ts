@@ -9,6 +9,10 @@ import type { Prisma } from '@crm/database';
 
 import { ApiException } from '../../common/errors/api.exception';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
+import {
+  matchesLockedActor,
+  type LockedMembership,
+} from '../../common/tenancy/session-membership';
 import type { WorkflowActionAuditMetadata } from '../audit/audit-event';
 import type { AuditService } from '../audit/audit.service';
 import type { PublishedObjectService } from '../objects/published-object.service';
@@ -99,9 +103,9 @@ export async function lockRelationActor(
   context: TenantContext,
 ): Promise<void> {
   const actors = await tx.$queryRaw<
-    Array<{ role: string }>
-  >`SELECT m.role FROM tenant_members m JOIN users u ON u.id=m.user_id WHERE m.tenant_id=${context.tenantId}::uuid AND m.id=${context.memberId}::uuid AND m.user_id=${context.userId}::uuid AND m.status='ACTIVE' AND u.status='ACTIVE' FOR NO KEY UPDATE OF m`;
-  if (actors.length !== 1 || actors[0].role !== context.role)
+    LockedMembership[]
+  >`SELECT m.role, m.sessions_valid_after AS cutoff FROM tenant_members m JOIN users u ON u.id=m.user_id WHERE m.tenant_id=${context.tenantId}::uuid AND m.id=${context.memberId}::uuid AND m.user_id=${context.userId}::uuid AND m.status='ACTIVE' AND u.status='ACTIVE' FOR NO KEY UPDATE OF m`;
+  if (actors.length !== 1 || !matchesLockedActor(context, actors[0]))
     throw new ApiException('WORKSPACE_FORBIDDEN', 403);
 }
 

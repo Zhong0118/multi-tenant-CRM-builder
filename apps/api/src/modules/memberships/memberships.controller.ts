@@ -73,7 +73,10 @@ export class MembershipsController {
   @UseGuards(SessionAuthGuard)
   @ApiOkResponse({ type: WorkspaceSummaryResponseDto, isArray: true })
   workspaces(@CurrentSession() current: SessionPrincipal) {
-    return this.memberships.listWorkspaces(current.user.id);
+    return this.memberships.listWorkspaces(
+      current.user.id,
+      current.sessionCreatedAt,
+    );
   }
 
   @Get('workspaces/:tenantCode')

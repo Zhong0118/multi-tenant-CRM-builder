@@ -60,7 +60,7 @@ const CONFIRM_COPY: Record<
   }),
   disable: () => ({
     title: "停用这位成员？",
-    body: "该成员现有会话将在下一次工作空间请求时失效，可以随时恢复。",
+    body: "名下还有记录或未完成待办时，请先交接。停用会保留角色、小组和个人权限，解除直属汇报关系并关闭外呼。恢复使用后需重新登录，外呼需重新授权。",
     ok: "停用",
     danger: true,
   }),
@@ -75,15 +75,15 @@ export function MemberRowMenu({
   tenantCode,
   member,
   isSelf,
-  protectsFinalAdmin,
+  oneAdminLeft,
   onStatusChange,
   onChanged,
   onError,
 }: {
   tenantCode: string;
   member: TenantMember;
-  isSelf: boolean;
-  protectsFinalAdmin: boolean;
+  isSelf: boolean | undefined;
+  oneAdminLeft: boolean;
   onStatusChange: (status: "ACTIVE" | "DISABLED") => void;
   onChanged: () => void;
   /** Where an error from the menu itself goes (dialogs show their own). */
@@ -163,6 +163,10 @@ export function MemberRowMenu({
     if (done) setConfirm(undefined);
   }
 
+  // The signed-in admin is the only usable one. A different admin can
+  // still have an ACTIVE membership after their account has been disabled.
+  const unavailableAdmin = oneAdminLeft && isSelf === false;
+  const protectsFinalAdmin = oneAdminLeft && !unavailableAdmin;
   const finalAdminReason = protectsFinalAdmin
     ? "（需保留至少一位在职管理员）"
     : "";
@@ -180,7 +184,7 @@ export function MemberRowMenu({
           },
         ]
       : []),
-    ...(active
+    ...(active && !unavailableAdmin
       ? [
           { type: "divider" as const },
           {
@@ -317,7 +321,10 @@ export function MemberRowMenu({
           项未完成待办，然后停用此成员。实际数量以提交时为准，已完成待办保留原负责人。
         </p>
         <p>
-          为确保所有业务表的数据可继续处理，接收人须为另一位在职公司管理员。归档或已删除记录的待办也会保留并交接；需恢复记录后处理。
+          接收人须为另一位在职公司管理员。已删除记录会一同交接，恢复前需人工核对归属。个人文件和 AI 会话不会转交。
+        </p>
+        <p>
+          将撤销管理员和组长身份、退出小组并解除汇报关系。原有的个人权限例外会收紧，涉及的表禁止访问，涉及的列改为隐藏。关闭 CRM 外呼不会取消供应商坐席或停止计费。
         </p>
         <Select
           style={{ width: "100%" }}

@@ -136,6 +136,9 @@ describe('Published record filters against PostgreSQL', () => {
         memberId: f.admin.memberId,
         role: 'TENANT_ADMIN',
       };
+      const session = await db.session.findFirstOrThrow({
+        where: { userId: actor.userId },
+      });
       const cases: Array<[string, string, unknown, string[]]> = [
         ['amount', 'gt', '9007199254740993.01', [b]],
         [
@@ -191,6 +194,7 @@ describe('Published record filters against PostgreSQL', () => {
         });
         expect(count.value).toBe(String(expected.length));
         const csv = await service.exportCsv(actor, 'leads', query, {
+          sessionId: session.id,
           requestId: randomUUID(),
         });
         expect(csv.rowCount).toBe(expected.length);

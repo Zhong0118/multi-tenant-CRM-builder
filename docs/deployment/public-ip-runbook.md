@@ -34,7 +34,7 @@ Next.js 会把浏览器 API 地址编译进前端。必须运行 `Internal Trial
 
 ## 切换
 
-切换前备份数据库、附件及当前私密配置，确认源提交 CI 已通过。使用已有数据库，不再执行首次 provision 或重置。
+切换前备份数据库、附件及当前私密配置，确认源提交 CI 已通过。使用已有数据库，不再执行首次 provision 或重置。以下命令只切换入口。若同时升级或回退应用版本，请按[后台导入进程说明](internal-trial-runbook.md#后台导入进程)停写、核对迁移并同步切换 Worker。
 
 ```sh
 sudo docker compose --env-file .env.internal-trial \
@@ -58,4 +58,4 @@ sudo docker compose --env-file .env.internal-trial \
 
 切换访问域名后需要重新登录，旧 localhost Cookie 不应跨主机复用。
 
-若需回退，恢复切换前私密配置和旧 RELEASE_ID，使用 `compose.production.yaml` + `compose.internal-test.yaml` 重建 API/Web/Caddy，再按旧手册建立 SSH 隧道。不要删除任何数据卷。
+若仅回退入口，恢复切换前的入口配置并保留兼容的应用版本。若需回退应用，先通过[会话兼容性检查](internal-trial-runbook.md#回退前的会话兼容性)，再选择已核验的 RELEASE_ID。使用 `compose.production.yaml` + `compose.internal-test.yaml` 重建 API/Web/Caddy，再按旧手册建立 SSH 隧道。不要删除任何数据卷。

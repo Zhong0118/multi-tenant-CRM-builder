@@ -17,6 +17,7 @@ export type SessionTokenGenerator = () => string;
 
 export interface SessionPrincipal {
   sessionId: string;
+  sessionCreatedAt: Date;
   user: AuthenticatedUser;
 }
 
@@ -88,6 +89,7 @@ export class SessionService {
 
     return {
       sessionId: found.session.id,
+      sessionCreatedAt: found.session.createdAt,
       user: {
         id: found.user.id,
         phone: found.user.phone,

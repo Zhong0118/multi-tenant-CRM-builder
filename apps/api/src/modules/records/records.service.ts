@@ -14,23 +14,22 @@ import {
   type RecordViewQueryInput,
 } from './record-list-query';
 import { Inject, Injectable } from '@nestjs/common';
+import { isDeepStrictEqual } from 'node:util';
 
 import { isPoolPreview } from './record-visibility';
 import { initialPoolPlacement } from './record-pool-placement';
+import { lockRecordActivityTarget } from './record-ownership-locks';
 import {
-  assertAssignableOwner,
-  lockMembers,
-  lockObject,
-  lockRecordActivityTarget,
-} from './record-ownership-locks';
-import {
+  PUBLIC_POOL_STAGES,
   type PoolStageCounts,
   type PoolStage,
   type PoolOrigin,
   type PoolQuality,
-  ownershipDeadline,
 } from './record-ownership';
-import { runRecordImport } from './record-import';
+import {
+  importRecordBatch,
+  type ImportBatchInput,
+} from './record-import-command';
 
 import { ApiException } from '../../common/errors/api.exception';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
@@ -146,7 +145,6 @@ export interface RecordExportFile {
 }
 
 export const RECORD_BATCH_MAX_ITEMS = 100;
-export const RECORD_IMPORT_MAX_ROWS = 500;
 
 export interface RecordBatchUpdateItemInput {
   recordId: string;
@@ -234,16 +232,6 @@ export class RecordsService {
         sort: parseListSort(input.sort, resolved),
         direction: input.direction,
       };
-      const result = await store.listRecords(query);
-      // Public-pool previews do not expose the previous owner's communication history.
-      const activityRecordIds = result.items
-        .filter((record) => !isPoolPreview(context, record))
-        .map((record) => record.id);
-      const latest = await store.latestActivities(activityRecordIds);
-      const attachments = projection.includeAttachments
-        ? await fieldAttachments(store, context, resolved, result.items)
-        : undefined;
-      const activityVisible = new Set(activityRecordIds);
       let poolCounts: PoolStageCounts | undefined;
       // Pool badges deliberately span other stages. A scoped read must only return its matches.
       if (resolved.poolEnabled && !request.within) {
@@ -276,6 +264,25 @@ export class RecordsService {
           )),
         };
       }
+      // A single stage badge already counts the exact filtered page scope.
+      // An explicit public scope paired with a private stage is narrower.
+      const stage = query.poolStage;
+      const stageTotal =
+        stage &&
+        Boolean(query.inPublicPool) ===
+          PUBLIC_POOL_STAGES.some((key) => key === stage)
+          ? poolCounts?.[stage]
+          : undefined;
+      const result = await store.listRecords(query, stageTotal);
+      // Public-pool previews do not expose the previous owner's communication history.
+      const activityRecordIds = result.items
+        .filter((record) => !isPoolPreview(context, record))
+        .map((record) => record.id);
+      const latest = await store.latestActivities(activityRecordIds);
+      const attachments = projection.includeAttachments
+        ? await fieldAttachments(store, context, resolved, result.items)
+        : undefined;
+      const activityVisible = new Set(activityRecordIds);
       return {
         ...(timeZone ? { timeZone } : {}),
         ...(poolCounts ? { poolCounts } : {}),
@@ -355,86 +362,113 @@ export class RecordsService {
     context: TenantContext,
     objectCode: string,
     request: RecordViewQueryInput,
-    meta: RequestMeta,
+    meta: RequestMeta & { sessionId: string },
   ): Promise<RecordExportFile> {
-    let resolved = await this.publishedObjects.resolveRuntimeSchema(
+    const preflight = await this.publishedObjects.resolveRuntimeSchema(
       context,
       objectCode,
     );
-    return this.repository.withTenant(context, async (store) => {
-      resolved = await store.resolveCurrentObject(resolved);
-      if (!recordTransferActions(resolved.access).canExport)
-        throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403, {
-          message: '没有下载此业务表数据的权限。',
-        });
-      const input =
-        (await resolveStoredViewInput(store, resolved, request.viewId)) ??
-        request;
-      const query: RecordListQuery = {
-        ...(await resolveRecordReadPredicate(
-          context,
+    const { resolved, input, result, visibleFields, memberNames } =
+      await this.repository.withTenant(context, async (store) => {
+        await store.assertSessionAndRecords(meta.sessionId);
+        const resolved = await store.resolveCurrentObject(preflight);
+        if (!recordTransferActions(resolved.access).canExport)
+          throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403, {
+            message: '没有下载此业务表数据的权限。',
+          });
+        const input =
+          (await resolveStoredViewInput(store, resolved, request.viewId)) ??
+          request;
+        const query: RecordListQuery = {
+          ...(await resolveRecordReadPredicate(
+            context,
+            resolved,
+            store,
+            input,
+            this.clock(),
+          )),
+          page: 1,
+          limit: RECORD_EXPORT_MAX_ROWS + 1,
+          sort: parseListSort(input.sort, resolved),
+          direction: input.direction,
+        };
+        const result = await store.listRecords(query);
+        if (result.total > RECORD_EXPORT_MAX_ROWS) {
+          throw new ApiException('RECORD_EXPORT_LIMIT', 400, {
+            fieldErrors: {
+              export: [
+                `当前 ${result.total} 条，超过 ${RECORD_EXPORT_MAX_ROWS} 条上限。`,
+              ],
+            },
+          });
+        }
+        const visibleFields = resolveExportFields(
           resolved,
-          store,
-          input,
-          this.clock(),
-        )),
-        page: 1,
-        limit: RECORD_EXPORT_MAX_ROWS + 1,
-        sort: parseListSort(input.sort, resolved),
-        direction: input.direction,
-      };
-      const result = await store.listRecords(query);
-      if (result.total > RECORD_EXPORT_MAX_ROWS) {
-        throw new ApiException('RECORD_EXPORT_LIMIT', 400, {
-          fieldErrors: {
-            export: [
-              `当前 ${result.total} 条，超过 ${RECORD_EXPORT_MAX_ROWS} 条上限。`,
-            ],
+          input.columns,
+          request.viewId !== undefined,
+        );
+        const memberIds = [
+          ...new Set(
+            result.items.flatMap((record) => {
+              const ids = record.ownerMemberId ? [record.ownerMemberId] : [];
+              for (const field of visibleFields) {
+                if (field.type !== 'MEMBER') continue;
+                const value = record.values[field.fieldKey];
+                if (typeof value === 'string') ids.push(value);
+              }
+              return ids;
+            }),
+          ),
+        ];
+        const memberNames = await store.listMemberNames(memberIds);
+        return { resolved, input, result, visibleFields, memberNames };
+      });
+    // Do not make a pending revocation wait for CSV rendering.
+    const csv = buildRecordExportCsv({
+      fields: visibleFields.map((field) => ({
+        fieldKey: field.fieldKey,
+        label: field.label,
+        type: field.type,
+        config: field.config,
+      })),
+      records: result.items.map((record) => ({
+        recordNo: record.recordNo.toString(),
+        ownerMemberId: record.ownerMemberId,
+        values: projectVisibleValues(
+          resolved.schema,
+          {
+            ...resolved.access,
+            fields: recordFieldAccess(resolved.access, record),
           },
+          record.values,
+        ),
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt,
+      })),
+      memberNames,
+    });
+    return this.repository.withTenant(context, async (store) => {
+      const current = await store.resolveCurrentObject(resolved);
+      if (!isDeepStrictEqual(current.access, resolved.access)) {
+        throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403, {
+          message: '导出期间权限已变更，请刷新后重新导出。',
         });
       }
-      const visibleFields = resolveExportFields(
-        resolved,
-        input.columns,
-        request.viewId !== undefined,
-      );
-      const memberIds = [
-        ...new Set(
-          result.items.flatMap((record) => {
-            const ids = record.ownerMemberId ? [record.ownerMemberId] : [];
-            for (const field of visibleFields) {
-              if (field.type !== 'MEMBER') continue;
-              const value = record.values[field.fieldKey];
-              if (typeof value === 'string') ids.push(value);
-            }
-            return ids;
-          }),
-        ),
-      ];
-      const memberNames = await store.listMemberNames(memberIds);
-      const csv = buildRecordExportCsv({
-        fields: visibleFields.map((field) => ({
-          fieldKey: field.fieldKey,
-          label: field.label,
-          type: field.type,
-          config: field.config,
-        })),
-        records: result.items.map((record) => ({
-          recordNo: record.recordNo.toString(),
-          ownerMemberId: record.ownerMemberId,
-          values: projectVisibleValues(
-            resolved.schema,
-            {
-              ...resolved.access,
-              fields: recordFieldAccess(resolved.access, record),
-            },
-            record.values,
-          ),
-          createdAt: record.createdAt,
-          updatedAt: record.updatedAt,
-        })),
-        memberNames,
-      });
+      if (
+        current.schema.publication.id !== resolved.schema.publication.id ||
+        current.poolEnabled !== resolved.poolEnabled ||
+        (request.viewId &&
+          !isDeepStrictEqual(
+            input,
+            await resolveStoredViewInput(store, current, request.viewId),
+          ))
+      ) {
+        throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
+          message: '导出期间业务表或视图已变更，请刷新后重新导出。',
+        });
+      }
+      // The audit records authorization to return this file, not delivery
+      // to a device. A failed final check rolls back the audit as well.
       await store.appendAudit({
         tenantId: context.tenantId,
         actorType: 'USER',
@@ -443,6 +477,7 @@ export class RecordsService {
         resourceType: 'object',
         resourceId: resolved.schema.object.id,
         after: {
+          stage: 'generated',
           objectCode,
           rowCount: result.items.length,
           total: result.total,
@@ -450,6 +485,7 @@ export class RecordsService {
         requestId: meta.requestId,
         ip: meta.ip,
       });
+      await store.assertSessionAndRecords(meta.sessionId, result.items);
       return {
         fileName: exportFileName(
           resolved.visibleSchema.object.name,
@@ -503,182 +539,23 @@ export class RecordsService {
   async importRows(
     context: TenantContext,
     objectCode: string,
-    input: {
-      rows: RecordImportRowInput[];
-      importToPool?: boolean;
-      ownerMemberId?: string | null;
-      batchId?: string;
-      dryRun?: boolean;
-      matchFields?: string[];
-    },
+    input: ImportBatchInput,
     meta: RequestMeta,
   ): Promise<RecordImportResponse> {
-    if (
-      input.importToPool !== undefined &&
-      typeof input.importToPool !== 'boolean'
-    )
-      throw new ApiException('VALIDATION_FAILED', 400);
-    if (input.importToPool && input.ownerMemberId !== undefined)
-      throw new ApiException('VALIDATION_FAILED', 400, {
-        message: '导入公共池和指定负责人不能同时选择。',
-      });
-    if (
-      context.role !== 'TENANT_ADMIN' &&
-      (input.ownerMemberId !== undefined || input.importToPool)
-    ) {
-      throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
-    }
-    let resolved = await this.publishedObjects.resolveRuntimeSchema(
+    const previous = await this.publishedObjects.resolveRuntimeSchema(
       context,
       objectCode,
     );
-    if (!recordTransferActions(resolved.access).canImport) {
-      throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403, {
-        message: '没有导入此业务表数据的权限。',
-      });
-    }
-    if (input.rows.length === 0 || input.rows.length > RECORD_IMPORT_MAX_ROWS) {
-      throw new ApiException('RECORD_IMPORT_INVALID', 400, {
-        fieldErrors: {
-          rows: [`一次最多导入 ${RECORD_IMPORT_MAX_ROWS} 行。`],
-        },
-      });
-    }
-    const matchFields = input.matchFields ?? [];
-    if (
-      matchFields.length > 3 ||
-      new Set(matchFields).size !== matchFields.length ||
-      matchFields.some((key) => {
-        const field = resolved.schema.fields.find(
-          (candidate) => candidate.fieldKey === key,
-        );
-        return (
-          !field ||
-          !['EDIT', 'CREATE_ONLY'].includes(resolved.access.fields[key]) ||
-          !queryFields(resolved).some(
-            (candidate) => candidate.fieldKey === key,
-          ) ||
-          field.type === 'MEMBER' ||
-          field.type === 'MULTI_SELECT' ||
-          input.rows.some(
-            (row) => !Object.prototype.hasOwnProperty.call(row.values, key),
-          )
-        );
-      })
-    ) {
-      throw new ApiException('RECORD_IMPORT_INVALID', 400, {
-        fieldErrors: {
-          matchFields: ['请选择最多三个已映射的新建时可填写的标量字段。'],
-        },
-      });
-    }
-    return this.repository.withTenantTransaction(
-      context,
-      async ({ store, tx }) => {
-        resolved = await store.resolveCurrentObject(resolved);
-        if (!recordTransferActions(resolved.access).canImport)
-          throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403, {
-            message: '没有导入此业务表数据的权限。',
-          });
-        if (
-          matchFields.some(
-            (key) =>
-              !['EDIT', 'CREATE_ONLY'].includes(resolved.access.fields[key]) ||
-              !queryFields(resolved).some((field) => field.fieldKey === key),
-          )
-        )
-          throw new ApiException('RECORD_IMPORT_INVALID', 400);
-        // Acquire member locks before import advisory locks and record counters,
-        // matching ordinary creates and ownership assignment.
-        if (!input.dryRun) {
-          await store.lockActiveOwners(
-            context.role === 'EMPLOYEE'
-              ? context.memberId
-              : (input.ownerMemberId ?? null),
-          );
-        }
-        let ownershipExpiresAt: string | null = null;
-        let poolStage: PoolStage | undefined;
-        let poolClaimedAt: string | null = null;
-        if (input.importToPool || input.ownerMemberId) {
-          await lockMembers(tx, context, input.ownerMemberId ?? undefined);
-          const object = await lockObject(tx, context, objectCode);
-          if (
-            input.importToPool &&
-            (!object.poolEnabled || !object.poolLifecycleEnabled)
-          )
-            throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403, {
-              message: '请先为此业务表启用新版公共池流转。',
-            });
-          if (input.importToPool) poolStage = 'LEAD_POOL';
-          if (input.ownerMemberId) {
-            await assertAssignableOwner(
-              tx,
-              context,
-              objectCode,
-              input.ownerMemberId,
-            );
-            if (object.poolEnabled && object.poolLifecycleEnabled) {
-              poolStage = 'PENDING_CONTACT';
-              poolClaimedAt = this.clock().toISOString();
-              ownershipExpiresAt = ownershipDeadline(
-                object.poolContactTtlHours,
-                this.clock(),
-              )!.toISOString();
-            }
-          }
-        }
-        if (input.ownerMemberId && !poolStage) {
-          if (input.dryRun) {
-            const member = await tx.tenantMember.findFirst({
-              where: {
-                id: input.ownerMemberId,
-                tenantId: context.tenantId,
-                status: 'ACTIVE',
-                user: { status: 'ACTIVE' },
-              },
-            });
-            if (!member) throw new ApiException('OWNER_INVALID', 400);
-          } else {
-            await lockMembers(tx, context, input.ownerMemberId);
-            const object = await lockObject(tx, context, objectCode);
-            ownershipExpiresAt =
-              ownershipDeadline(
-                object.poolOwnershipTtlHours,
-                this.clock(),
-              )?.toISOString() ?? null;
-          }
-        }
-        const placement =
-          context.role === 'EMPLOYEE' && !input.dryRun
-            ? await initialPoolPlacement(
-                store,
-                context,
-                objectCode,
-                undefined,
-                this.clock(),
-              )
-            : {
-                ownershipExpiresAt,
-                poolStage,
-                poolOrigin: poolStage ? ('LEAD_POOL' as const) : undefined,
-                poolClaimedAt,
-                inPublicPool: input.importToPool,
-              };
-        return runRecordImport(
-          {
-            store,
-            resolved,
-            context,
-            ownerMemberId: input.ownerMemberId,
-            ...placement,
-            meta,
-            clock: this.clock,
-            idGenerator: this.idGenerator,
-          },
-          input,
-        );
-      },
+    return this.repository.withTenantTransaction(context, async (session) =>
+      importRecordBatch(
+        session,
+        context,
+        await session.store.resolveCurrentObject(previous),
+        input,
+        meta,
+        this.clock,
+        this.idGenerator,
+      ),
     );
   }
 
@@ -828,7 +705,7 @@ export class RecordsService {
     objectCode: string,
     recordId: string,
     input: { version: number },
-    meta: RequestMeta,
+    meta: RequestMeta & { sessionId: string },
   ): Promise<{ accepted: true }> {
     let resolved = await this.publishedObjects.resolveRuntimeSchema(
       context,
@@ -838,6 +715,7 @@ export class RecordsService {
       throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
     }
     return this.repository.withTenant(context, async (store) => {
+      await store.assertSessionAndRecords(meta.sessionId);
       resolved = await store.resolveCurrentObject(resolved);
       const current = await requireVisibleRecord(
         store,
@@ -856,15 +734,20 @@ export class RecordsService {
         deletedAt,
       );
       if (!deleted) throw new ApiException('RECORD_VERSION_CONFLICT', 409);
-      await store.appendAudit(
-        recordAudit(
-          context,
-          meta,
-          'record.deleted',
-          { ...current, deletedAt, version: current.version + 1 },
-          current,
-        ),
+      const event = recordAudit(
+        context,
+        meta,
+        'record.deleted',
+        { ...current, deletedAt, version: current.version + 1 },
+        current,
       );
+      await store.appendAudit({
+        ...event,
+        after: {
+          ...event.after,
+          publicationId: resolved.schema.publication.id,
+        },
+      });
       return { accepted: true };
     });
   }

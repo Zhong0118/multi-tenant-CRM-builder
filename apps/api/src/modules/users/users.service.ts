@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@crm/database';
 import { DatabaseService } from '../../infrastructure/database/database.service';
 import { ApiException } from '../../common/errors/api.exception';
+import { sessionMembershipFilter } from '../../common/tenancy/session-membership';
 import { AuditService } from '../audit/audit.service';
 import { emailPresentation } from '../auth/email-identity';
 import { MailService } from '../mail/mail.service';
@@ -21,7 +22,10 @@ export class UsersService {
     private readonly audit: AuditService,
     private readonly mail: MailService,
   ) {}
-  async profile(id: string, tenantCode?: string) {
+  async profile(
+    id: string,
+    workspace?: { tenantCode: string; sessionCreatedAt: Date },
+  ) {
     return this.db.transaction(async (tx) => {
       await setUser(tx, id);
       const user = await tx.user.findUniqueOrThrow({
@@ -37,13 +41,14 @@ export class UsersService {
           emailUndeliverableAt: true,
         },
       });
-      const member = tenantCode
+      const member = workspace
         ? await tx.tenantMember.findFirst({
             where: {
               userId: id,
               status: 'ACTIVE',
               user: { status: 'ACTIVE' },
-              tenant: { code: tenantCode, status: 'ACTIVE' },
+              tenant: { code: workspace.tenantCode, status: 'ACTIVE' },
+              ...sessionMembershipFilter(workspace.sessionCreatedAt),
             },
             select: { jobTitle: true },
           })
@@ -70,11 +75,16 @@ export class UsersService {
     });
     return this.profile(id);
   }
-  async memberships(id: string) {
+  async memberships(id: string, sessionCreatedAt: Date) {
     return this.db.transaction(async (tx) => {
       await setUser(tx, id);
       const rows = await tx.tenantMember.findMany({
-        where: { userId: id, status: 'ACTIVE', tenant: { status: 'ACTIVE' } },
+        where: {
+          userId: id,
+          status: 'ACTIVE',
+          tenant: { status: 'ACTIVE' },
+          ...sessionMembershipFilter(sessionCreatedAt),
+        },
         include: {
           tenant: { select: { name: true, code: true } },
           user: { select: { displayName: true } },
@@ -99,6 +109,7 @@ export class UsersService {
     memberId: string,
     title: string,
     meta: ProfileMeta,
+    sessionCreatedAt: Date,
   ) {
     return this.db.transaction(async (tx) => {
       await setUser(tx, userId);
@@ -112,6 +123,7 @@ export class UsersService {
       const [active] = await tx.$queryRaw<{ job_title: string | null }[]>`
         SELECT m.job_title FROM tenant_members m JOIN tenants t ON t.id=m.tenant_id JOIN users u ON u.id=m.user_id
         WHERE m.id=${memberId}::uuid AND m.tenant_id=${own.tenantId}::uuid AND m.user_id=${userId}::uuid
+        AND (m.sessions_valid_after IS NULL OR m.sessions_valid_after < ${sessionCreatedAt})
         AND m.status='ACTIVE' AND t.status='ACTIVE' AND u.status='ACTIVE' FOR UPDATE OF m FOR SHARE OF u`;
       if (!active) throw new ApiException('MEMBERSHIP_INACTIVE', 403);
       const jobTitle = title || null;

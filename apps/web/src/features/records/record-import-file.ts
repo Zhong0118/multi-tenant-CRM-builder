@@ -299,7 +299,22 @@ export function importFailureCsv(
         ...(byNumber.get(item.rowNumber) ?? []),
       ]),
   ];
+  return importCsv(rows);
+}
+
+export function importCsv(rows: string[][]): string {
   const escape = (value: string) =>
     `"${(/^[\s]*[=+@-]/.test(value) ? "'" + value : value).replaceAll('"', '""')}"`;
   return "\uFEFF" + rows.map((row) => row.map(escape).join(",")).join("\r\n");
+}
+
+export function downloadImportCsv(content: string, name: string) {
+  const url = URL.createObjectURL(
+    new Blob([content], { type: "text/csv;charset=utf-8" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
 }

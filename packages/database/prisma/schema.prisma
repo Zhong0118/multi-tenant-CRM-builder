@@ -346,6 +346,7 @@ model TenantMember {
   userId                    String                       @map("user_id") @db.Uuid
   role                      MemberRole
   status                    MemberStatus                 @default(ACTIVE)
+  sessionsValidAfter        DateTime?                    @map("sessions_valid_after") @db.Timestamptz(3)
   employeeNo                String?                      @map("employee_no") @db.VarChar(64)
   joinedAt                  DateTime?                    @map("joined_at") @db.Timestamptz(3)
   createdAt                 DateTime                     @default(now()) @map("created_at") @db.Timestamptz(3)

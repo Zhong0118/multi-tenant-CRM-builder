@@ -1,3 +1,4 @@
+import { inRecoveryMode } from '../../config/recovery-mode';
 import {
   Injectable,
   Logger,
@@ -18,6 +19,7 @@ import {
 import { join } from 'node:path';
 import { DatabaseService } from '../../infrastructure/database/database.service';
 import { ApiException } from '../../common/errors/api.exception';
+import { sessionMembershipFilter } from '../../common/tenancy/session-membership';
 import type { AuthenticatedUser } from '../../common/tenancy/tenant-context';
 import { avatarUrl, encodeAvatar } from './avatar-codec';
 import { appendAccountAudit } from './account-audit';
@@ -41,6 +43,7 @@ export class AvatarService implements OnModuleInit {
     );
   }
   async onModuleInit() {
+    if (inRecoveryMode()) return;
     const dirs = await readdir(this.root, { withFileTypes: true }).catch(
       (e: unknown) => {
         if (isMissing(e)) return [];
@@ -127,13 +130,19 @@ export class AvatarService implements OnModuleInit {
     if (previous) await this.discard(join(dir, previous + '.webp'));
     return { avatarUrl: avatarUrl(userId, version) };
   }
-  async read(viewer: AuthenticatedUser, userId: string, version: string) {
+  async read(
+    viewer: AuthenticatedUser,
+    userId: string,
+    version: string,
+    sessionCreatedAt: Date,
+  ) {
     const current = await this.db.transaction(async (tx) => {
       await setUser(tx, viewer.id);
       if (viewer.id !== userId && !viewer.isPlatformAdmin) {
         const own = await tx.tenantMember.findMany({
           where: {
             userId: viewer.id,
+            ...sessionMembershipFilter(sessionCreatedAt),
             status: 'ACTIVE',
             user: { status: 'ACTIVE' },
             tenant: { status: 'ACTIVE' },
@@ -154,6 +163,7 @@ export class AvatarService implements OnModuleInit {
                 members: {
                   some: {
                     userId: viewer.id,
+                    ...sessionMembershipFilter(sessionCreatedAt),
                     status: 'ACTIVE',
                     user: { status: 'ACTIVE' },
                   },

@@ -56,6 +56,7 @@ describe('SessionService authentication', () => {
 
     await expect(service.authenticate(rawToken, now)).resolves.toEqual({
       sessionId: 'session-1',
+      sessionCreatedAt: createSession().createdAt,
       user: {
         id: 'user-1',
         phone: '+8613800138000',

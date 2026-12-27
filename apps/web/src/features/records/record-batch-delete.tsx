@@ -159,7 +159,7 @@ export function RecordBatchDeleteDrawer({
           title={`将删除当前勾选的 ${records.length} 条记录`}
         />
         <Typography.Paragraph>
-          删除后记录将从业务表中隐藏，请核对勾选范围后确认。每条记录独立处理，失败项会保留并说明原因。
+          删除后记录将从业务表中隐藏，请核对勾选范围后确认。每条记录独立处理，失败项会保留并说明原因。误删后可在本表的回收站核对恢复。
         </Typography.Paragraph>
         {exceedsLimit && (
           <Alert

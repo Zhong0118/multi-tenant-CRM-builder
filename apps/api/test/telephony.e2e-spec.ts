@@ -479,6 +479,15 @@ describe('tenant telephony', () => {
   it('restricts global history to own calls and redacts record metadata after read permission revocation', async () => {
     await setup();
     const call = await dial();
+    const recordingUrl = 'https://audio.example.com/previous-call.mp3';
+    await h.adminDatabase.telephonyCall.update({
+      where: { id: json(call).id },
+      data: { recordingUrl },
+    });
+    const path = `${base()}/calls/${json(call).id}`;
+    expect((await get(path, f.employee.cookie)).body).toMatchObject({
+      recordingUrl,
+    });
     expect(
       json(await get(`${base()}/calls`, f.otherEmployee.cookie)).total,
     ).toBe(0);
@@ -486,10 +495,8 @@ describe('tenant telephony', () => {
       where: { id: f.ownedRecord.id },
       data: { ownerMemberId: f.otherEmployee.memberId },
     });
-    const detail = await get(
-      `${base()}/calls/${json(call).id}`,
-      f.employee.cookie,
-    );
+    expect((await get(path)).body).toMatchObject({ recordingUrl });
+    const detail = await get(path, f.employee.cookie);
     expect(detail.status).toBe(200);
     expect(detail.body).toMatchObject({
       recordId: null,
@@ -869,6 +876,39 @@ describe('tenant telephony', () => {
         callerPhone: '13911113002',
         seat: { version: 3, allowPhoneChange: false },
       });
+    } finally {
+      ensure.mockRestore();
+    }
+  });
+
+  it('invalidates a first seat approval if the member leaves and returns while provisioning', async () => {
+    await setup();
+    const memberId = f.otherEmployee.memberId;
+    const path = `/api/v1/workspaces/${f.tenantA.code}/members/${memberId}`;
+    const ensure = jest
+      .spyOn(h.app.get(TelephonySeats), 'ensure')
+      .mockImplementationOnce(async () => {
+        await request(h.app.getHttpServer())
+          .post(path + '/offboarding')
+          .set('Origin', origin)
+          .set('Cookie', f.admin.cookie)
+          .send({ recipientMemberId: f.admin.memberId })
+          .expect(201);
+        await patch(path, { status: 'ACTIVE' }).expect(200);
+        return { seatId: 'MOCK-13911113003', callbackNumber: null };
+      });
+    try {
+      await patch(base() + '/members/' + memberId, {
+        version: 0,
+        enabled: true,
+        phone: '13911113003',
+      }).expect(409);
+      expect(ensure).toHaveBeenCalledTimes(1);
+      expect(
+        await h.adminDatabase.telephonyMemberBinding.count({
+          where: { tenantId: f.tenantA.id, memberId },
+        }),
+      ).toBe(0);
     } finally {
       ensure.mockRestore();
     }

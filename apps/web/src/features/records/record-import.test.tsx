@@ -14,7 +14,10 @@ import type { RuntimeObjectSchema } from "@/features/objects/object-types";
 
 import type { RecordApi } from "./record-api";
 import { importBatchId } from "./record-import-file";
+import * as importFiles from "./record-import-file";
 import * as assistApi from "./record-import-assist-api";
+import { importJobApi, type ImportJob } from "./record-import-job-api";
+import { ImportProgress } from "./record-import-jobs";
 import { RecordImportDrawer } from "./record-import";
 
 const schema = {
@@ -112,6 +115,7 @@ function setup(
   admin = false,
   poolConfig?: import("./record-pool-api").RecordPoolConfig,
   assistEnabled = false,
+  memberKey?: string,
 ) {
   const onCompleted = vi.fn();
   const onClose = vi.fn();
@@ -122,6 +126,7 @@ function setup(
     <QueryClientProvider client={client}>
       <RecordImportDrawer
         tenantCode="northwind"
+        memberKey={memberKey}
         schema={objectSchema}
         canChooseOwner={admin}
         assistEnabled={assistEnabled}
@@ -148,6 +153,137 @@ async function checkAndImport() {
   fireEvent.click(await screen.findByRole("button", { name: /确认导入/ }));
 }
 describe("RecordImportDrawer", () => {
+  it("continues staging the checked plan after a lost receipt and reopens the same job", async () => {
+    const api = recordApi();
+    const setupJob = () =>
+      setup(api, schema, false, undefined, false, "member");
+    const base: ImportJob = {
+      id: "a056fc76-f11e-49b1-b501-e3ee9f511db7",
+      total: 2,
+      created: 0,
+      skipped: 0,
+      failed: 0,
+      staged: 0,
+      status: "STAGING",
+      retryable: false,
+      createdAt: "2026-12-27T04:00:00Z",
+      updatedAt: "2026-12-27T04:00:00Z",
+    };
+    let job = base;
+    const create = vi
+      .spyOn(importJobApi, "create")
+      .mockImplementation(async (_scope, { jobId }) => {
+        job = { ...job, id: jobId };
+        return job;
+      });
+    const stage = vi
+      .spyOn(importJobApi, "stage")
+      .mockImplementation(async () => {
+        job = { ...job, staged: 2 };
+        throw new Error("lost response");
+      });
+    const control = vi
+      .spyOn(importJobApi, "control")
+      .mockImplementation(async (_scope, _id, action) => {
+        job = { ...job, status: action === "pause" ? "PAUSED" : "QUEUED" };
+        return job;
+      });
+    const list = vi
+      .spyOn(importJobApi, "list")
+      .mockImplementation(async () => [job]);
+    try {
+      const first = setupJob();
+      chooseFile("姓名\n示例甲\n示例乙");
+      await screen.findByLabelText("映射 姓名");
+      fireEvent.click(screen.getByRole("button", { name: "检查数据" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "后台导入 2 行" }),
+      );
+      await screen.findByText(/未收到完整回执/);
+      expect(control).not.toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: /直接导入/ })).toBeNull();
+      fireEvent.click(await screen.findByRole("button", { name: "继续提交" }));
+      await screen.findByText(/已提交，可以关闭页面/);
+      expect(create.mock.calls[0][1]).toEqual(create.mock.calls[1][1]);
+      expect(stage).toHaveBeenCalledTimes(1);
+      expect(api.importRows).toHaveBeenCalledTimes(1);
+      expect(control.mock.calls[0][2]).toBe("submit");
+      fireEvent.click(await screen.findByRole("button", { name: "暂停" }));
+      await screen.findByText("已暂停");
+      first.unmount();
+      setupJob();
+      fireEvent.click(screen.getByRole("button", { name: "后台任务" }));
+      fireEvent.click(await screen.findByRole("button", { name: "继续导入" }));
+      await screen.findByText("排队中");
+      expect(control.mock.calls.map(([, id, action]) => [id, action])).toEqual([
+        [job.id, "submit"],
+        [job.id, "pause"],
+        [job.id, "resume"],
+      ]);
+      expect(list).toHaveBeenCalledWith(
+        { tenantCode: "northwind", objectCode: "customers" },
+        expect.anything(),
+      );
+    } finally {
+      create.mockRestore();
+      stage.mockRestore();
+      control.mockRestore();
+      list.mockRestore();
+    }
+  });
+
+  it("downloads a formula-safe row report and clears the drawer if the next request is forbidden", async () => {
+    const list = vi.spyOn(importJobApi, "list").mockResolvedValue([
+      {
+        id: "84acec87-3c8e-4e89-aa53-46267db943f5",
+        status: "COMPLETED",
+        staged: 2,
+        total: 2,
+        created: 1,
+        failed: 1,
+        skipped: 0,
+        retryable: false,
+        createdAt: "2026-12-27T04:00:00Z",
+        updatedAt: "2026-12-27T04:00:00Z",
+      },
+    ]);
+    const results = vi
+      .spyOn(importJobApi, "results")
+      .mockResolvedValueOnce([
+        { rowNumber: 2, status: "CREATED" },
+        { rowNumber: 4, status: "FAILED", message: "=example" },
+      ])
+      .mockRejectedValueOnce({
+        status: 403,
+        code: "OBJECT_ACTION_FORBIDDEN",
+        requestId: "test",
+        message: "撤权",
+      });
+    const save = vi
+      .spyOn(importFiles, "downloadImportCsv")
+      .mockImplementation(() => {});
+    try {
+      setup(recordApi(), schema, false, undefined, false, "member");
+      fireEvent.click(screen.getByRole("button", { name: "后台任务" }));
+      const get = await screen.findByRole("button", { name: "下载结果" });
+      fireEvent.click(get);
+      await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(get).toBeEnabled());
+      expect(save).toHaveBeenCalledWith(
+        expect.stringContaining(`"4","失败","'=example"`),
+        "导入结果-84acec87.csv",
+      );
+      fireEvent.click(get);
+      await screen.findByText("当前已无导入权限，请关闭抽屉");
+      expect(screen.queryByText("已完成")).toBeNull();
+      expect(save).toHaveBeenCalledTimes(1);
+    } finally {
+      save.mockRestore();
+      results.mockRestore();
+      list.mockRestore();
+    }
+  });
+
   it("uses admin-only fields for local header detection and mapping while excluding them from AI", async () => {
     const call = vi
       .spyOn(assistApi, "requestImportAssist")
@@ -1320,4 +1456,54 @@ it("keeps a confirmed row locked to its original write when the remaining mappin
     Array.from({ length: 2 }, () => [{ rowNumber: 3, values: { name: "乙" } }]),
   );
   expect(new Set(requests.map((req) => req.batchId)).size).toBe(1);
+});
+
+it("keeps the table in sync while the import drawer is closed", async () => {
+  const scope = { tenantCode: "demo", objectCode: "clients" };
+  const job: ImportJob = {
+    id: "job",
+    status: "RUNNING",
+    created: 1,
+    failed: 0,
+    skipped: 0,
+    total: 2,
+    staged: 2,
+    createdAt: "2026-12-27T04:00:00Z",
+    updatedAt: "2026-12-27T04:00:00Z",
+    retryable: false,
+  };
+  const list = vi.spyOn(importJobApi, "list").mockResolvedValue([job]);
+  const client = new QueryClient();
+  const recordsKey = ["workspace", "demo", "records", "clients"];
+  client.setQueryData(recordsKey, { total: 1 });
+  const onOpen = vi.fn(),
+    onIdle = vi.fn();
+  const view = render(
+    <QueryClientProvider client={client}>
+      <ImportProgress
+        scope={scope}
+        memberKey="m"
+        onOpen={onOpen}
+        onIdle={onIdle}
+      />
+    </QueryClientProvider>,
+  );
+  try {
+    fireEvent.click(
+      await screen.findByRole("button", { name: "后台导入 1/2" }),
+    );
+    expect(onOpen).toHaveBeenCalledOnce();
+    list.mockResolvedValue([{ ...job, status: "COMPLETED", created: 2 }]);
+    await act(async () => {
+      await client.refetchQueries({
+        queryKey: ["workspace", "demo", "importJobs"],
+      });
+    });
+    await waitFor(() => expect(onIdle).toHaveBeenCalled());
+    expect(client.getQueryState(recordsKey)?.isInvalidated).toBe(true);
+  } finally {
+    view.unmount();
+    list.mockRestore();
+    client.clear();
+  }
 });

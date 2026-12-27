@@ -29,13 +29,90 @@ async function fixture(t) {
   await mkdir(point);
   await writeFile(join(input, tenant, id), "hello");
   await writeFile(join(point, "database.dump"), "dump");
-  const manifest = async (files) => {
-    const value = JSON.stringify({ version: 1, database: sha("dump"), files });
+  const manifest = async (files, sourceSystemIdentifier) => {
+    const value = JSON.stringify({
+      version: 1,
+      sourceSystemIdentifier,
+      database: sha("dump"),
+      files,
+    });
     await writeFile(join(point, "manifest.json"), value);
     return sha(value);
   };
   return { root, point, input, id, tenant, path, manifest };
 }
+
+const sourceId = "7654321098765432101";
+const drillUrl = "postgresql://owner:private@127.0.0.1:5432/drill_crm";
+
+function offline({ root, point }, digest, url = drillUrl) {
+  return spawnSync(
+    process.execPath,
+    [join(import.meta.dirname, "recovery-point.mjs"), "drill-offline"],
+    {
+      env: {
+        PATH: root + ":" + process.env.PATH,
+        RECOVERY_POINT: point,
+        RECOVERY_SHA256: digest,
+        DRILL_STORAGE_DIR: join(root, "restored"),
+        DRILL_DATABASE_URL: url,
+      },
+      encoding: "utf8",
+      timeout: 5000,
+    },
+  );
+}
+
+test("offline drills require authenticated cluster evidence and a dedicated loopback target", async (t) => {
+  const f = await fixture(t);
+  const legacy = await f.manifest([]);
+  await verifyPoint(f.point, legacy);
+  assert.match(
+    offline(f, legacy).stderr,
+    /source PostgreSQL system identifier/,
+  );
+  assert.match(
+    offline(f, await f.manifest([], Number(sourceId))).stderr,
+    /identifier/,
+  );
+  const digest = await f.manifest([], sourceId);
+  for (const uri of [
+    drillUrl.replace("127.0.0.1", "192.0.2.5"),
+    drillUrl.replace("drill_crm", "crm"),
+    drillUrl + "?hostaddr=192.0.2.5",
+  ]) {
+    const result = offline(f, digest, uri);
+    assert.match(result.stderr, /loopback URI/);
+    assert.doesNotMatch(result.stderr, /private/);
+  }
+  await f.manifest([], "7654321098765432102");
+  assert.match(offline(f, digest).stderr, /Manifest checksum mismatch/);
+});
+
+test("offline restore refuses the source cluster and cleans the private copy", async (t) => {
+  const f = await fixture(t);
+  const digest = await f.manifest([], sourceId);
+  await writeFile(
+    join(f.root, "psql"),
+    `#!/bin/sh
+case "$*" in
+  *private*) echo "password on command line" >&2; exit 1;;
+  *pg_control_system*) echo ${sourceId};;
+  *) echo "drill_crm|127.0.0.1|5432";;
+esac
+`,
+    { mode: 0o700 },
+  );
+  await writeFile(join(f.root, "pg_restore"), "#!/bin/sh\nexit 1\n", {
+    mode: 0o700,
+  });
+  const result = offline(f, digest);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /different PostgreSQL cluster/);
+  await assert.rejects(readdir(join(f.root, "restored")), /ENOENT/);
+  await writeFile(join(f.point, "database.dump"), "changed");
+  assert.match(offline(f, digest).stderr, /Database checksum mismatch/);
+});
 
 test("checks every byte before restoring into a new private root", async (t) => {
   const { root, point, input, path, manifest } = await fixture(t);

@@ -1,3 +1,4 @@
+import { inRecoveryMode } from '../../config/recovery-mode';
 import {
   Injectable,
   Logger,
@@ -9,12 +10,13 @@ import { MailService } from './mail.service';
 import { MailTransport } from './mail-transport';
 
 @Injectable()
-class MailScheduler implements OnModuleInit, OnModuleDestroy {
+export class MailScheduler implements OnModuleInit, OnModuleDestroy {
   private timer?: ReturnType<typeof setInterval>;
   private running = false;
   private readonly logger = new Logger(MailScheduler.name);
   constructor(private readonly mail: MailService) {}
   onModuleInit() {
+    if (inRecoveryMode()) return;
     this.timer = setInterval(() => void this.tick(), 60_000);
     this.timer.unref();
   }

@@ -439,8 +439,9 @@ export class TelephonyService {
     const where = {
       tenantId_memberId: { tenantId: context.tenantId, memberId },
     };
+    const target = input.enabled ? memberId : undefined;
     const before = await this.runner.withTenant(context, async (tx) => {
-      await lockMembers(tx, context);
+      await lockMembers(tx, context, target);
       const member = await tx.tenantMember.findFirst({
         where: { tenantId: context.tenantId, id: memberId },
         include: { user: { select: { displayName: true } } },
@@ -461,6 +462,23 @@ export class TelephonyService {
         : null;
       return { member, current, line, scope };
     });
+    // The first seat has no binding version to invalidate. A suspension and
+    // return during supplier I/O must invalidate that in-flight grant too.
+    const lockForSave = async (tx: Prisma.TransactionClient) => {
+      await this.lock(tx, `${context.tenantId}:telephony`);
+      await lockMembers(tx, context, target);
+      if (
+        input.enabled &&
+        !(await tx.tenantMember.count({
+          where: {
+            tenantId: context.tenantId,
+            id: memberId,
+            sessionsValidAfter: before.member.sessionsValidAfter,
+          },
+        }))
+      )
+        throw new ApiException('CONFIG_VERSION_CONFLICT', 409);
+    };
     if (selfChange && before.scope)
       await this.auth.consumeSeatCode(phone, before.scope, selfChange.code);
     const displayName =
@@ -496,7 +514,7 @@ export class TelephonyService {
           });
         const seatError = error.reason.slice(0, 200);
         await this.runner.withTenant(context, async (tx) => {
-          await this.lock(tx, `${context.tenantId}:telephony`);
+          await lockForSave(tx);
           const latest = await tx.telephonyMemberBinding.findUnique({ where });
           const line = await this.line.read(tx);
           if (
@@ -523,8 +541,7 @@ export class TelephonyService {
       }
     }
     const saved = await this.runner.withTenant(context, async (tx) => {
-      await this.lock(tx, `${context.tenantId}:telephony`);
-      await lockMembers(tx, context);
+      await lockForSave(tx);
       const current = await tx.telephonyMemberBinding.findUnique({ where });
       if ((current?.version ?? 0) !== input.version)
         throw new ApiException('CONFIG_VERSION_CONFLICT', 409);

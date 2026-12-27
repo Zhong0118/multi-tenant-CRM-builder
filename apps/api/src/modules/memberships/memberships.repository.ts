@@ -2,7 +2,7 @@ import { avatarUrl } from '../users/avatar-codec';
 import { transferSettings } from '../objects/effective-access';
 import type { PublishedFieldAccess } from '../objects/object-schema';
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from '@crm/database';
+import { Prisma } from '@crm/database';
 
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import type {
@@ -10,6 +10,7 @@ import type {
   WorkspaceResolver,
 } from '../../common/tenancy/workspace.guard';
 import { ApiException } from '../../common/errors/api.exception';
+import { sessionMembershipFilter } from '../../common/tenancy/session-membership';
 import { DatabaseService } from '../../infrastructure/database/database.service';
 import { AuditService } from '../audit/audit.service';
 import { lockObjectConfiguration } from '../objects/object-configuration-lock';
@@ -52,11 +53,14 @@ export class PrismaMembershipsRepository
     });
   }
 
-  listWorkspaces(userId: string): Promise<WorkspaceSummary[]> {
+  listWorkspaces(
+    userId: string,
+    sessionCreatedAt: Date,
+  ): Promise<WorkspaceSummary[]> {
     return this.database.transaction(async (transaction) => {
       await transaction.$queryRawUnsafe(SET_USER, userId);
       const members = await transaction.tenantMember.findMany({
-        where: { userId },
+        where: { userId, ...sessionMembershipFilter(sessionCreatedAt) },
         include: { tenant: true },
         orderBy: [{ tenant: { name: 'asc' } }, { id: 'asc' }],
       });
@@ -86,11 +90,12 @@ export class PrismaMembershipsRepository
   resolve(
     userId: string,
     tenantCode: string,
+    sessionCreatedAt: Date,
   ): Promise<WorkspaceResolution | null> {
     return this.database.transaction(async (transaction) => {
       await transaction.$queryRawUnsafe(SET_USER, userId);
       const memberships = await transaction.tenantMember.findMany({
-        where: { userId },
+        where: { userId, ...sessionMembershipFilter(sessionCreatedAt) },
       });
       for (const member of memberships) {
         await transaction.$queryRawUnsafe(SET_TENANT, member.tenantId);
@@ -176,34 +181,28 @@ class PrismaMembershipStore implements MembershipStore {
     });
   }
 
-  async updateMemberRole(id: string, role: 'TENANT_ADMIN' | 'EMPLOYEE') {
-    if (role === 'TENANT_ADMIN') {
-      const previous = await this.transaction.tenantMember.findFirst({
-        where: { id, tenantId: this.tenantId },
+  private async revokeGroupAccess(id: string, leaveGroup: boolean) {
+    // Bump the roster version to prevent a stale group editor from regranting
+    // reporting lines on suspension or restoring a former leader on departure.
+    await this.transaction.memberGroup.updateMany({
+      where: { tenantId: this.tenantId, members: { some: { id } } },
+      data: { version: { increment: 1 } },
+    });
+    await this.revokeReportingLines(id);
+    if (leaveGroup) {
+      await this.transaction.memberGroup.updateMany({
+        where: { tenantId: this.tenantId, leaderMemberId: id },
+        data: { leaderMemberId: null },
       });
-      if (previous?.groupId) {
-        await this.revokeReportingLines(id);
-        await this.transaction.memberGroup.updateMany({
-          where: { id: previous.groupId, tenantId: this.tenantId },
-          data: { version: { increment: 1 } },
-        });
-        await this.transaction.memberGroup.updateMany({
-          where: {
-            id: previous.groupId,
-            tenantId: this.tenantId,
-            leaderMemberId: id,
-          },
-          data: { leaderMemberId: null },
-        });
-        await this.transaction.tenantMember.update({
-          where: { id, tenantId: this.tenantId },
-          data: { groupId: null },
-        });
-      }
     }
+  }
+
+  async updateMemberRole(id: string, role: 'TENANT_ADMIN' | 'EMPLOYEE') {
+    const promoted = role === 'TENANT_ADMIN';
+    if (promoted) await this.revokeGroupAccess(id, true);
     const member = await this.transaction.tenantMember.update({
       where: { id, tenantId: this.tenantId },
-      data: { role },
+      data: { role, ...(promoted ? { groupId: null } : {}) },
     });
     return { ...member, displayName: member.displayName ?? undefined };
   }
@@ -416,6 +415,7 @@ class PrismaMembershipStore implements MembershipStore {
           userId: member.userId,
           tenantId: member.tenantId,
           role: member.role,
+          groupId: member.groupId,
           status: member.status,
           displayName: member.displayName ?? undefined,
           jobTitle: member.jobTitle,
@@ -429,35 +429,108 @@ class PrismaMembershipStore implements MembershipStore {
         tenantId: this.tenantId,
         role: 'TENANT_ADMIN',
         status: 'ACTIVE',
+        user: { status: 'ACTIVE' },
       },
     });
+  }
+
+  async wasOffboarded(id: string) {
+    // Ignore duplicate DISABLED actions. An intervening return supersedes a
+    // historical departure, so a later suspension preserves newly approved rights.
+    const event = await this.transaction.auditLog.findFirst({
+      where: {
+        tenantId: this.tenantId,
+        resourceType: 'tenant_member',
+        resourceId: id,
+        OR: [
+          { action: 'membership.offboarded' },
+          {
+            action: 'membership.status_changed',
+            after: { path: ['status'], equals: 'ACTIVE' },
+          },
+        ],
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { action: true },
+    });
+    return event?.action === 'membership.offboarded';
   }
 
   async updateMemberStatus(
     id: string,
     status: 'ACTIVE' | 'DISABLED',
-  ): Promise<TenantMemberSummary> {
-    if (status === 'DISABLED') {
-      // An old form must not restore a revoked grant after reactivation.
-      await this.transaction.memberGroup.updateMany({
-        where: {
-          tenantId: this.tenantId,
-          members: { some: { id, status: 'ACTIVE' } },
-        },
-        data: { version: { increment: 1 } },
-      });
-      await this.revokeReportingLines(id);
+    resetAccess: boolean,
+  ) {
+    const tenantId = this.tenantId;
+    if (status === 'DISABLED' || resetAccess)
+      await this.revokeGroupAccess(id, resetAccess);
+
+    // Local authorization only. Keep the supplier seat, historical calls and
+    // billing intact; stale phone-change challenges carry the old binding version.
+    const seat = await this.transaction.telephonyMemberBinding.updateMany({
+      where: {
+        tenantId,
+        memberId: id,
+        OR: [
+          { enabled: true },
+          { allowManual: true },
+          { allowPhoneChange: true },
+        ],
+      },
+      data: {
+        enabled: false,
+        allowManual: false,
+        allowPhoneChange: false,
+        version: { increment: 1 },
+      },
+    });
+    let blockedObjects = 0;
+    let hiddenFields = 0;
+    if (resetAccess) {
+      // Removing overrides would also remove restrictions where employee
+      // defaults are more permissive. Keep existing exceptions closed for review.
+      blockedObjects = (
+        await this.transaction.objectPermission.updateMany({
+          where: { tenantId, subjectType: 'MEMBER', subjectMemberId: id },
+          data: {
+            canCreate: false,
+            canRead: false,
+            canUpdate: false,
+            canDelete: false,
+            canImport: false,
+            canExport: false,
+            readScope: 'NONE',
+            updateScope: 'NONE',
+            groupFieldAccess: Prisma.DbNull,
+          },
+        })
+      ).count;
+      hiddenFields = (
+        await this.transaction.memberFieldPermission.updateMany({
+          where: { tenantId, memberId: id },
+          data: { access: 'HIDDEN' },
+        })
+      ).count;
     }
     const member = await this.transaction.tenantMember.update({
-      where: { id },
-      data: { status },
+      where: { id, tenantId },
+      data: {
+        status,
+        ...(resetAccess ? { role: 'EMPLOYEE' as const, groupId: null } : {}),
+      },
+      select: {
+        id: true,
+        userId: true,
+        tenantId: true,
+        role: true,
+        status: true,
+      },
     });
     return {
-      id: member.id,
-      userId: member.userId,
-      tenantId: member.tenantId,
-      role: member.role,
-      status: member.status,
+      member,
+      seatDisabled: seat.count > 0,
+      blockedObjects,
+      hiddenFields,
     };
   }
 

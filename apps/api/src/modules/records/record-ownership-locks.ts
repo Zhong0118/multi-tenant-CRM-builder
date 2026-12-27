@@ -7,26 +7,41 @@ import {
   type ResolvedObjectSchema,
 } from '../objects/published-object.service';
 import { resolvePublishedObjectInTransaction } from '../objects/published-object-transaction';
-import type { Prisma } from '@crm/database';
+import { Prisma } from '@crm/database';
+import type { configOf } from './record-pool-config';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
+import {
+  matchesLockedActor,
+  type LockedMembership,
+} from '../../common/tenancy/session-membership';
 import { ApiException } from '../../common/errors/api.exception';
 
 export async function lockObject(
   tx: Prisma.TransactionClient,
   context: TenantContext,
   code: string,
+  mode: 'read' | 'update' = 'read',
 ) {
-  const rows = await tx.$queryRaw<
-    Array<{ id: string }>
-  >`SELECT id FROM object_definitions WHERE tenant_id = ${context.tenantId}::uuid AND code = ${code} AND status = 'ACTIVE' AND deleted_at IS NULL AND active_publication_id IS NOT NULL FOR NO KEY UPDATE`;
-  if (!rows.length) {
+  // Runtime commands read the configuration and serialize on the record.
+  // A config writer takes its stronger lock up front, never via an upgrade.
+  const lock =
+    mode === 'update' ? Prisma.sql`FOR NO KEY UPDATE` : Prisma.sql`FOR SHARE`;
+  const [object] = await tx.$queryRaw<
+    Array<{ id: string } & Required<Parameters<typeof configOf>[0]>>
+  >`
+    SELECT id, pool_enabled AS "poolEnabled", pool_config_version AS "poolConfigVersion",
+      pool_lifecycle_enabled AS "poolLifecycleEnabled", pool_ownership_ttl_hours AS "poolOwnershipTtlHours",
+      pool_contact_ttl_hours AS "poolContactTtlHours", pool_follow_up_ttl_hours AS "poolFollowUpTtlHours",
+      pool_labels AS "poolLabels", pool_protection_rules AS "poolProtectionRules"
+    FROM object_definitions
+    WHERE tenant_id = ${context.tenantId}::uuid AND code = ${code}
+      AND status = 'ACTIVE' AND deleted_at IS NULL AND active_publication_id IS NOT NULL ${lock}`;
+  if (!object) {
     // Preserve the common resolver's authorization-aware archived explanation.
     await resolvePublishedObjectInTransaction(tx, context, code);
     throw new ApiException('OBJECT_NOT_FOUND', 404);
   }
-  return tx.objectDefinition.findFirstOrThrow({
-    where: { id: rows[0].id, tenantId: context.tenantId },
-  });
+  return object;
 }
 
 export async function lockMembers(
@@ -41,8 +56,8 @@ export async function lockMembers(
     ...new Set([context.memberId, ...(target ? [target] : [])]),
   ].sort()) {
     const rows = await tx.$queryRaw<
-      Array<{ id: string; role: string; userId: string }>
-    >`SELECT m.id, m.role, m.user_id AS "userId" FROM tenant_members m JOIN users u ON u.id = m.user_id JOIN tenants t ON t.id = m.tenant_id WHERE m.tenant_id = ${context.tenantId}::uuid AND m.id = ${id}::uuid AND m.status = 'ACTIVE' AND u.status = 'ACTIVE' AND t.status = 'ACTIVE' FOR NO KEY UPDATE OF m, u`;
+      Array<LockedMembership & { userId: string }>
+    >`SELECT m.role, m.user_id AS "userId", m.sessions_valid_after AS cutoff FROM tenant_members m JOIN users u ON u.id = m.user_id JOIN tenants t ON t.id = m.tenant_id WHERE m.tenant_id = ${context.tenantId}::uuid AND m.id = ${id}::uuid AND m.status = 'ACTIVE' AND u.status = 'ACTIVE' AND t.status = 'ACTIVE' FOR NO KEY UPDATE OF m, u`;
     if (!rows.length)
       throw new ApiException(
         id === context.memberId ? 'WORKSPACE_FORBIDDEN' : 'OWNER_INVALID',
@@ -50,7 +65,8 @@ export async function lockMembers(
       );
     if (
       id === context.memberId &&
-      (rows[0].role !== context.role || rows[0].userId !== context.userId)
+      (rows[0].userId !== context.userId ||
+        !matchesLockedActor(context, rows[0]))
     )
       throw new ApiException('WORKSPACE_FORBIDDEN', 403);
   }

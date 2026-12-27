@@ -58,14 +58,11 @@ type GroupedRun = {
   ) => void;
 };
 
-export async function runGroupedImport({
+export function groupImportRows({
   plan,
   checked,
   previousCreated = [],
-  request,
-  shouldStop,
-  onProgress,
-}: GroupedRun): Promise<RecordImportResult> {
+}: Pick<GroupedRun, "plan" | "checked" | "previousCreated">) {
   const rows = [...plan.rows].sort((a, b) => a.rowNumber - b.rowNumber);
   const dryRun = !checked;
   const checkedByRow = new Map(
@@ -119,6 +116,23 @@ export async function runGroupedImport({
     }
   }
 
+  return { rows, groups, known };
+}
+
+export async function runGroupedImport({
+  plan,
+  checked,
+  previousCreated = [],
+  request,
+  shouldStop,
+  onProgress,
+}: GroupedRun): Promise<RecordImportResult> {
+  const { rows, groups, known } = groupImportRows({
+    plan,
+    checked,
+    previousCreated,
+  });
+  const dryRun = !checked;
   function result() {
     return summarizeImport(
       [...known.values()].sort((a, b) => a.rowNumber - b.rowNumber),

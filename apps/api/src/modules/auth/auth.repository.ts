@@ -363,13 +363,14 @@ class PrismaAuthStore implements AuthStore {
     input: Omit<AuthSession, 'id' | 'deviceCookie'>,
     device?: LoginDeviceInput,
   ): Promise<AuthSession> {
-    const known = await rememberDevice(
-      this.client,
-      input.userId,
-      input.createdAt,
-      { ...device, ip: input.ip },
-    );
-    const session = await this.client.session.create({ data: input });
+    // Session creation and the membership reactivation cutoff must use the
+    // same database clock, even if the API hosts disagree about the time.
+    const { createdAt, ...data } = input;
+    const known = await rememberDevice(this.client, input.userId, createdAt, {
+      ...device,
+      ip: input.ip,
+    });
+    const session = await this.client.session.create({ data });
     if (known.notification && this.mail?.available) {
       const user = await this.client.user.findUniqueOrThrow({
         where: { id: input.userId },
