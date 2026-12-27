@@ -90,6 +90,8 @@ pnpm --filter @crm/database prisma:migrate:deploy
 pnpm dev
 ```
 
+`pnpm dev` 同时启动独立的导入进程。分开启动 Web 和 API 时，另用 `pnpm --filter @crm/worker dev` 启动消费者。导入任务需要迁移 0083 和受限角色 `crm_app`。详见[导入进程说明](../deployment/internal-trial-runbook.md#后台导入进程)。
+
 打开 [Web](http://localhost:3000)、[API 存活检查](http://localhost:3001/api/v1/health)、[依赖就绪检查](http://localhost:3001/api/v1/health/ready) 或[非生产 API 文档](http://localhost:3001/api/docs)。本地验证码见自己配置的 `DEV_VERIFICATION_CODE`，生产必须接入真实短信服务。
 
 先在注册页验证本地测试账号，再在新终端中为它授权。将 `LOCAL_ADMIN_PHONE` 设置成刚注册的测试号码。

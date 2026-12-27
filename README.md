@@ -31,7 +31,7 @@
 ![员工工作台把已逾期、今日和近期跟进与任务、目标放在同一屏](docs/screenshots/employee.png)
 
 - **跟进和交接**　从[待办](docs/screenshots/follow-ups.png)进入[记录动态](docs/screenshots/record-detail.png)，跟进结果与原记录关联。公海预览限制沟通历史，领取后重新核验。停用成员前可交接负责记录和未完工作。
-- **一张表，多种用法**　[业务表设计器](docs/screenshots/designer.png)管理表单顺序、列表、权限和流程。员工可从[业务列表](docs/screenshots/records.png)搜索、筛选、保存个人视图，在[显示设置](docs/screenshots/record-columns.webp)查找可用列，按授权进行批量操作和导入导出。
+- **一张表，多种用法**　[业务表设计器](docs/screenshots/designer.png)管理表单顺序、列表、权限和流程。员工可从[业务列表](docs/screenshots/records.png)搜索、筛选、保存个人视图，在[显示设置](docs/screenshots/record-columns.webp)查找可用列，按授权进行批量操作和导入导出。[后台导入](docs/guides/member-record-transfers.md#后台导入)提交成功后可以关页，重开业务表查看进度和逐行结果。
 - **图片和文件列**　给任意业务表[配置附件列](docs/product.md#图片和文件列)，用单图展示封面、多图整理样张、文件名列管理文档。点开图片，左右切图，上下按当前筛选顺序切换记录。
 - **文件与知识库**　管理员收录已生效的公司制度。员工可在公司库和[自己的知识库](docs/guides/local-development.md#收录与查找条款)用关键词或合同编号查找条款，点开片段核对版本、章节和 PDF 页码。企业授权后还可[混合检索](docs/guides/local-development.md#可选的语义检索)，用「客户反悔想退钱，这事谁批？」找到退款审批规定。资料管理者选择允许建向量索引的版本。记录附件始终按当前权限读取。
 - **带出处的回答**　公司单独授权文字模型后，员工能在助手和「帮我写」里[选择原文提问](docs/guides/local-development.md#查知识库并核对回答)。回答附可点击的文件版本与位置，条款冲突时并列核对。撤回原件后，重开会话会隐藏失效引用。[查看 AI、文件与知识库实景图册](docs/screenshots/ai/README.md)
@@ -50,7 +50,7 @@
 | [API](apps/api/) | NestJS 模块化单体。执行权限解析、领域命令、并发控制、审计和定时扫描 |
 | [数据库](packages/database/) | Prisma、PostgreSQL 18。受限角色、事务内租户上下文与 RLS，配置发布为不可变快照 |
 | [契约](packages/contracts/) 与 [模板](packages/tenant-templates/) | DTO 生成 OpenAPI 和 TypeScript 契约，模板初始化与租户运行数据分开 |
-| [部署](deploy/) | Docker Compose、Caddy 和 Redis。当前生产拓扑运行 Web 与 API，[Worker](apps/worker/) 尚未承载业务队列 |
+| [部署](deploy/) | Docker Compose、Caddy 和 Redis。[导入 Worker](apps/api/src/import-worker.ts)独立运行，和 API 复用同一镜像与写入规则 |
 
 ## 第一次启动
 

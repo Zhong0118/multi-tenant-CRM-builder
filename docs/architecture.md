@@ -1,6 +1,6 @@
 # 架构与数据流
 
-当前部署单元是 Web 与 API，共用一套 PostgreSQL 和 Redis。工作台、工作流和后台扫描沿用已有进程与事务。下文中的模块名对应 [API 领域模块](../apps/api/src/modules/)，Web 功能名对应 [features](../apps/web/src/features/)。
+部署单元包括 Web、API 与独立的导入 Worker。API 和 Worker 共用 PostgreSQL，Redis 用于 API 限流和租约。下文中的模块名对应 [API 领域模块](../apps/api/src/modules/)，Web 功能名对应 [features](../apps/web/src/features/)。
 
 [产品与权限](product.md) · [接手和验证](../HANDOFF.md) · [架构决策](adr/) · [审查证据](audits/product-renewal/baseline.md)
 
@@ -13,6 +13,7 @@
                                                        ├─ Redis 限流
                                                        ├─ 附件、工作区原件、头像
                                                        └─ 按部署启用的短信、邮件、AI、电话
+导入 Worker ─────────────────────────────────────→ PostgreSQL 18
 构建时  API DTO → OpenAPI → @crm/contracts → Web
 运行时  API、Web → @crm/contracts 中的共享校验与类型
 维护时  migrate / provision → 管理连接与受限角色授权
@@ -25,7 +26,7 @@
 | [契约](../packages/contracts/) | API 生成 OpenAPI JSON 与 TypeScript，手写协议覆盖组合筛选、视图列、工作台筛选和部分 AI 协议 | HTTP DTO、持久化快照和浏览器编辑态有不同兼容要求。生成文件由 `pnpm contracts:generate` 维护，`contracts:check` 检查漂移 |
 | [数据库](../packages/database/) | Prisma 客户端、迁移、SQL 策略、触发器和集成测试 | [Prisma 模型](../packages/database/prisma/schema.prisma)省略了部分手写 SQL 表。关系、附件、工作区文件和导入去重还要看[迁移](../packages/database/prisma/migrations/) |
 | [模板](../apps/api/src/modules/business-templates/) | 读取配置、保存草稿、校验并生成模板版本、应用和记录来源 | `packages/tenant-templates` 是预留包。模板内容由 API 和数据库管理。演示脚本及公司名称不参与平台对象识别 |
-| [Worker](../apps/worker/src/main.ts) | 开发时独立启动，连接 Redis，处理退出信号 | 未注册业务队列，生产 Compose 未声明此服务。公海回收、消息和邮件扫描由 API 执行 |
+| [Worker](../apps/api/src/import-worker.ts) | 独立 Node 进程，使用 API 镜像和受限数据库连接。[开发脚本](../apps/worker/package.json)转发到同一入口 | 只处理[后台导入](#后台导入)。公海回收、消息和邮件扫描仍由 API 执行 |
 
 ## 身份到数据的权限链
 
@@ -60,6 +61,15 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 [模型计量](../apps/api/src/modules/ai/governance/model-meter.ts)按单次请求预留额度。[传输层](../apps/api/src/modules/ai/governance/model-transport.ts)在发送前拒绝地址、拦截非公网解析结果或无法完成 DNS 解析时，账本保留 `unsent` 记录，释放预留，公司和员工的用量均不增加。上游拒绝、重定向或无法确认是否已送达的网络故障保留原结算规则，缺少回执时可能按预留量估算。[本地诊断](guides/local-development.md#模型域名预检)不需要密钥。
 
 表内的测试短名对应 [API E2E](../apps/api/test/)。RLS、触发器、并发和不可变性另见[数据库集成](../packages/database/test/integration/)。
+
+### 后台导入
+
+- 浏览器负责解析、列映射、预检与按归属分组。客户端把同一文件及工作表的稳定批次标识和每次提交尝试的任务标识分开。API 在[任务入口](../apps/api/src/modules/records/record-import-jobs.service.ts)逐批重做预检，校验源行唯一、分片连续、分片内容摘要、发布版本和总数。预检排除项只记行号和状态。整批暂存完成后，显式提交才进入队列。
+- [迁移 0083](../packages/database/prisma/migrations/0083_record_import_jobs/migration.sql)按租户和用户对任务及源行强制 RLS，API 另核对当前成员与业务表。跨租户调度函数只返回身份上下文、任务和租约标识。每次领取一个任务的一批，用 `SKIP LOCKED` 跳过忙任务。成功后将剩余批次重新排到其他已到期任务之后。不同任务轮转，同一租户多个任务仍可能占较多资源。
+- [消费者](../apps/api/src/modules/records/record-import-worker.ts)每批获取配置共享锁、任务行锁和成员锁，核对持有者、租约、在职状态、复职截止时间、角色、权限和不可变发布版本。授权以原成员身份和任务创建时间为依据，关页或会话自然过期不影响后台执行。控制和下载另要求当前登录会话。暂停和取消在批次边界生效。
+- [同步与后台共用的导入命令](../apps/api/src/modules/records/record-import-command.ts)复用建档、归属、查重、编号与审计。在同一事务中写入行账本、业务记录、逐行结果、任务审计及进度。行账本按租户、对象、成员、文件批次、源行号唯一。当前 Web 和后台启用 `verifyReplay` 核对已有摘要，迁移前无摘要的凭据及未启用该选项的旧同步客户端保留行号去重。
+- 处理一行后清空暂存值，取消或确定不能继续的任务清空剩余值。每次轮询顺带清理最多 5 个过期任务及明细，停机期间清理会延后。完成和取消保留 7 天，其他任务以最后进展或控制操作起算 24 小时。成功行账本和审计独立保留。
+- 租约 30 秒。异常回滚后按 2 秒、4 秒退避，连续 3 次失败后由原操作人手动重试。权限、归属或发布版本冲突中止，需重新预检。部署和停机见[运维说明](deployment/internal-trial-runbook.md#后台导入进程)，演练见[实测记录](audits/2026-12-27/import-jobs.md)。
 
 ### 记录附件字段
 
