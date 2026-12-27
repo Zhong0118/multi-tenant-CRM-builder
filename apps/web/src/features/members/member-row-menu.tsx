@@ -75,15 +75,15 @@ export function MemberRowMenu({
   tenantCode,
   member,
   isSelf,
-  protectsFinalAdmin,
+  oneAdminLeft,
   onStatusChange,
   onChanged,
   onError,
 }: {
   tenantCode: string;
   member: TenantMember;
-  isSelf: boolean;
-  protectsFinalAdmin: boolean;
+  isSelf: boolean | undefined;
+  oneAdminLeft: boolean;
   onStatusChange: (status: "ACTIVE" | "DISABLED") => void;
   onChanged: () => void;
   /** Where an error from the menu itself goes (dialogs show their own). */
@@ -163,6 +163,10 @@ export function MemberRowMenu({
     if (done) setConfirm(undefined);
   }
 
+  // The signed-in admin is the only usable one. A different admin can
+  // still have an ACTIVE membership after their account has been disabled.
+  const unavailableAdmin = oneAdminLeft && isSelf === false;
+  const protectsFinalAdmin = oneAdminLeft && !unavailableAdmin;
   const finalAdminReason = protectsFinalAdmin
     ? "（需保留至少一位在职管理员）"
     : "";
@@ -180,7 +184,7 @@ export function MemberRowMenu({
           },
         ]
       : []),
-    ...(active
+    ...(active && !unavailableAdmin
       ? [
           { type: "divider" as const },
           {

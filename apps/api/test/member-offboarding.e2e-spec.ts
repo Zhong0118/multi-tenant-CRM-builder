@@ -214,7 +214,7 @@ describe('membership grants after offboarding (HTTP + PostgreSQL)', () => {
   it('does not count a globally disabled account as the last remaining administrator', async () => {
     const db = h.adminDatabase;
     const userId = f.tenantBAdmin.userId;
-    await db.tenantMember.create({
+    const { id } = await db.tenantMember.create({
       data: { tenantId: f.tenantA.id, userId, role: 'TENANT_ADMIN' },
     });
     await db.user.update({
@@ -226,6 +226,15 @@ describe('membership grants after offboarding (HTTP + PostgreSQL)', () => {
       .expect((res) =>
         expect(res.body).toMatchObject({ code: 'TENANT_ADMIN_REQUIRED' }),
       );
+    await write('post', 'members/' + id + '/offboarding', {
+      recipientMemberId: f.admin.memberId,
+    }).expect(201);
+    expect(
+      await db.tenantMember.findUniqueOrThrow({ where: { id } }),
+    ).toMatchObject({
+      role: 'EMPLOYEE',
+      status: 'DISABLED',
+    });
   });
 
   it('also removes privileges on a legacy departure, without undoing later re-approval', async () => {

@@ -448,8 +448,8 @@ export function MemberTable({
         <MemberRowMenu
           tenantCode={tenantCode}
           member={member}
-          isSelf={member.id === viewerMemberId}
-          protectsFinalAdmin={
+          isSelf={viewerMemberId ? member.id === viewerMemberId : undefined}
+          oneAdminLeft={
             member.status === "ACTIVE" &&
             member.role === "TENANT_ADMIN" &&
             activeAdminCount <= 1

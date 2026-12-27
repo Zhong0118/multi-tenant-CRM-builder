@@ -248,6 +248,44 @@ describe("MemberTable", () => {
     ).toBeInTheDocument();
   });
 
+  it("lets the sole active admin offboard a different admin whose account is disabled", async () => {
+    const page = {
+      ...initialMemberPage,
+      items: [
+        members[0],
+        {
+          ...members[0],
+          id: "other-admin",
+          userId: "other",
+          displayName: "原管理员",
+        },
+      ],
+    };
+    const api = memberApi();
+    vi.mocked(api.listMembers).mockResolvedValue(page);
+    renderWithQuery(
+      <MemberTable
+        tenantCode="northwind"
+        viewerRole="TENANT_ADMIN"
+        viewerMemberId="member-admin"
+        initialMemberPage={page}
+        initialInvitationPage={{ items: [] }}
+        api={api}
+      />,
+    );
+    fireEvent.click(screen.getByLabelText("更多操作 原管理员"));
+    expect(
+      (await screen.findByText("离职交接")).closest('[role="menuitem"]'),
+    ).not.toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByText("移交管理员")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("更多操作 陈管理员"));
+    expect(
+      (await screen.findByText("离职交接（需保留至少一位在职管理员）")).closest(
+        '[role="menuitem"]',
+      ),
+    ).toHaveAttribute("aria-disabled", "true");
+  });
+
   it("invites a member by phone and role", async () => {
     const api = memberApi();
     const onInvitationCreated = vi.fn();
