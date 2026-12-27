@@ -1,3 +1,5 @@
+import { RecordImportJobsService } from './record-import-jobs.service';
+import { RecordImportJobsController } from './record-import-jobs.controller';
 import { RecordRecoveryController } from './record-recovery.controller';
 import { RecordRecoveryService } from './record-recovery.service';
 import { Module } from '@nestjs/common';
@@ -25,12 +27,14 @@ import {
   imports: [AuditModule, AuthModule, MembershipsModule, ObjectsModule],
   controllers: [
     RecordRecoveryController,
+    RecordImportJobsController,
     RecordsController,
     RecordPoolController,
     RecordViewsController,
   ],
   providers: [
     RecordRecoveryService,
+    RecordImportJobsService,
     RecordsService,
     RecordViewsService,
     RecordPoolService,

@@ -3380,6 +3380,70 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/records/import-jobs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["RecordImportJobsController_list"];
+    put?: never;
+    post: operations["RecordImportJobsController_create"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/records/import-jobs/{jobId}/control": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["RecordImportJobsController_control"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/records/import-jobs/{jobId}/parts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["RecordImportJobsController_stage"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/records/import-jobs/{jobId}/results": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["RecordImportJobsController_results"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/schema": {
     parameters: {
       query?: never;
@@ -4536,6 +4600,16 @@ export interface components {
       recordId: string;
       title: string;
     };
+    CreateImportJobDto: {
+      /** Format: uuid */
+      batchId: string;
+      /** Format: uuid */
+      jobId: string;
+      mapping: string[];
+      matchFields: string[];
+      publicationNumber: number;
+      total: number;
+    };
     CreateInvitationDto: {
       displayName?: string;
       /** @example 13800138000 */
@@ -5423,6 +5497,56 @@ export interface components {
       /** @enum {string} */
       status: "ACTIVE" | "DISABLED";
     };
+    ImportJobControlDto: {
+      /** @enum {string} */
+      action: "submit" | "pause" | "resume" | "cancel";
+    };
+    ImportJobDto: {
+      created: number;
+      /** Format: date-time */
+      createdAt: string;
+      failed: number;
+      /** Format: uuid */
+      id: string;
+      message?: string;
+      retryable: boolean;
+      skipped: number;
+      staged: number;
+      /** @enum {string} */
+      status:
+        | "STAGING"
+        | "QUEUED"
+        | "RUNNING"
+        | "PAUSED"
+        | "COMPLETED"
+        | "FAILED"
+        | "CANCELLED";
+      total: number;
+      /** Format: date-time */
+      updatedAt: string;
+    };
+    ImportJobPartDto: {
+      importToPool?: boolean;
+      /** Format: uuid */
+      ownerMemberId?: string | null;
+      part: number;
+      rows: components["schemas"]["ImportJobRowDto"][];
+    };
+    ImportJobResultDto: {
+      message?: string;
+      rowNumber: number;
+      /** @enum {string} */
+      status: "CREATED" | "SKIPPED" | "FAILED" | "PENDING";
+    };
+    ImportJobRowDto: {
+      /** @enum {string} */
+      excluded?: "SKIPPED" | "FAILED";
+      /** @description 源文件中的原始数据行号，切换表头和按负责人分组时保持不变。 */
+      rowNumber: number;
+      values: {
+        [key: string]: unknown;
+      };
+    };
     ImportRecordRowDto: {
       /** @description 源文件中的原始数据行号，切换表头和按负责人分组时保持不变。 */
       rowNumber: number;
@@ -5446,6 +5570,8 @@ export interface components {
        */
       ownerMemberId?: string | null;
       rows: components["schemas"]["ImportRecordRowDto"][];
+      /** @description 复用文件批次和行号时核对映射值、归属与查重字段。旧客户端省略时沿用行号去重。 */
+      verifyReplay?: boolean;
     };
     InitialFieldDefinitionDto: {
       config?: components["schemas"]["FieldConfigDto"];
@@ -15612,6 +15738,131 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["RecordImportResponseDto"];
+        };
+      };
+    };
+  };
+  RecordImportJobsController_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        objectCode: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportJobDto"][];
+        };
+      };
+    };
+  };
+  RecordImportJobsController_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        objectCode: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateImportJobDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportJobDto"];
+        };
+      };
+    };
+  };
+  RecordImportJobsController_control: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        jobId: string;
+        objectCode: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ImportJobControlDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportJobDto"];
+        };
+      };
+    };
+  };
+  RecordImportJobsController_stage: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        jobId: string;
+        objectCode: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ImportJobPartDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportJobDto"];
+        };
+      };
+    };
+  };
+  RecordImportJobsController_results: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        jobId: string;
+        objectCode: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportJobResultDto"][];
         };
       };
     };

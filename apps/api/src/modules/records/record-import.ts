@@ -37,6 +37,7 @@ export async function runRecordImport(
   input: {
     rows: RecordImportRowInput[];
     batchId?: string;
+    verifyReplay?: boolean;
     dryRun?: boolean;
     matchFields?: string[];
   },
@@ -60,8 +61,26 @@ export async function runRecordImport(
     if (fields.length) await store.lockImportMatching(objectId);
     if (batchId) await store.lockImportBatch(objectId, batchId);
   }
+  const hashes = batchId
+    ? new Map(
+        rows.map(({ rowNumber, values }) => [
+          rowNumber,
+          inputHash({
+            values,
+            owner: command.ownerMemberId ?? null,
+            pool: command.inPublicPool ?? false,
+            fields,
+          }),
+        ]),
+      )
+    : undefined;
   const imported = batchId
-    ? await store.findImportedRows(objectId, batchId, rowNumbers)
+    ? await store.findImportedRows(
+        objectId,
+        batchId,
+        rowNumbers,
+        input.verifyReplay ? hashes : undefined,
+      )
     : undefined;
   const candidates = new Map<string, Candidate>();
   const planned: (RecordImportResultItem | Pending)[] = [];
@@ -130,6 +149,7 @@ export async function runRecordImport(
           batchId,
           rowNumber,
           duplicateId,
+          hashes?.get(rowNumber),
         );
       items.push({
         rowNumber,
@@ -160,6 +180,7 @@ export async function runRecordImport(
           batchId,
           rowNumber,
           record.id,
+          hashes?.get(rowNumber),
         );
       if (key) known.set(key, record.id);
       items.push({
@@ -177,4 +198,21 @@ export async function runRecordImport(
     failed: items.filter((item) => item.status === 'FAILED').length,
     items,
   };
+}
+
+// Keys may change order after JSONB persistence. Keep array order significant.
+export function inputHash(value: unknown) {
+  return createHash('sha256')
+    .update(
+      JSON.stringify(value, (_, v: unknown): unknown =>
+        v && typeof v === 'object' && !Array.isArray(v)
+          ? Object.fromEntries(
+              Object.entries(v).sort(([a], [b]) =>
+                a < b ? -1 : a > b ? 1 : 0,
+              ),
+            )
+          : v,
+      ),
+    )
+    .digest('hex');
 }

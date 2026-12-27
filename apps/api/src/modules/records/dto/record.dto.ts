@@ -316,6 +316,14 @@ export class ImportRecordRowDto {
 }
 
 export class ImportRecordsDto {
+  @ApiPropertyOptional({
+    description:
+      '复用文件批次和行号时核对映射值、归属与查重字段。旧客户端省略时沿用行号去重。',
+  })
+  @IsOptional()
+  @IsBoolean()
+  verifyReplay?: boolean;
+
   @ApiPropertyOptional() @IsOptional() @IsBoolean() importToPool?: boolean;
   @ApiPropertyOptional({
     type: String,

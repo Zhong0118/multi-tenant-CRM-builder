@@ -279,12 +279,14 @@ export interface RecordsStore {
     objectId: string,
     batchId: string,
     rowNumbers: number[],
+    hashes?: Map<number, string>,
   ): Promise<Set<number>>;
   saveImportedRecordId(
     objectId: string,
     batchId: string,
     rowNumber: number,
     recordId: string,
+    hash?: string,
   ): Promise<void>;
   memberExists(memberId: string): Promise<boolean>;
   lockActiveOwners(ownerId: string | null, objectCode?: string): Promise<void>;
@@ -659,13 +661,27 @@ class PrismaRecordsStore implements RecordsStore {
     objectId: string,
     batchId: string,
     rowNumbers: number[],
+    hashes?: Map<number, string>,
   ): Promise<Set<number>> {
-    const rows = await this.transaction.$queryRaw<Array<{ rowNumber: number }>>`
-      SELECT row_number AS "rowNumber" FROM record_import_rows
+    const rows = await this.transaction.$queryRaw<
+      Array<{ rowNumber: number; hash: string | null }>
+    >`
+      SELECT row_number AS "rowNumber",input_hash AS hash FROM record_import_rows
       WHERE tenant_id = ${this.context.tenantId}::uuid AND object_id = ${objectId}::uuid
         AND member_id = ${this.context.memberId}::uuid AND batch_id = ${batchId}::uuid
         AND row_number = ANY(${rowNumbers}::int[])
     `;
+    // Pre-0083 receipts only identify the source line. Current Web and
+    // Worker requests also verify the input before reusing a receipt.
+    if (
+      hashes &&
+      rows.some((row) => row.hash && hashes.get(row.rowNumber) !== row.hash)
+    ) {
+      throw new ApiException('RECORD_IMPORT_INVALID', 409, {
+        message:
+          '同一文件中已处理行的内容或归属发生变化，请保留原对照或仅导入未处理行。',
+      });
+    }
     return new Set(rows.map((row) => row.rowNumber));
   }
 
@@ -674,10 +690,11 @@ class PrismaRecordsStore implements RecordsStore {
     batchId: string,
     rowNumber: number,
     recordId: string,
+    hash?: string,
   ): Promise<void> {
     await this.transaction.$executeRaw`
-      INSERT INTO record_import_rows (tenant_id, object_id, member_id, batch_id, row_number, record_id)
-      VALUES (${this.context.tenantId}::uuid, ${objectId}::uuid, ${this.context.memberId}::uuid, ${batchId}::uuid, ${rowNumber}, ${recordId}::uuid)
+      INSERT INTO record_import_rows (tenant_id, object_id, member_id, batch_id, row_number, record_id, input_hash)
+      VALUES (${this.context.tenantId}::uuid, ${objectId}::uuid, ${this.context.memberId}::uuid, ${batchId}::uuid, ${rowNumber}, ${recordId}::uuid, ${hash ?? null})
     `;
   }
 

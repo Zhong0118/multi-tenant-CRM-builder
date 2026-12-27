@@ -2468,6 +2468,46 @@
         "required": ["objectCode", "recordId", "title", "dueAt"],
         "type": "object"
       },
+      "CreateImportJobDto": {
+        "properties": {
+          "batchId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "jobId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "mapping": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "matchFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "publicationNumber": {
+            "type": "number"
+          },
+          "total": {
+            "maximum": 10000,
+            "type": "number"
+          }
+        },
+        "required": [
+          "jobId",
+          "batchId",
+          "publicationNumber",
+          "total",
+          "mapping",
+          "matchFields"
+        ],
+        "type": "object"
+      },
       "CreateInvitationDto": {
         "properties": {
           "displayName": {
@@ -5209,6 +5249,137 @@
         "required": ["id", "displayName", "status", "role", "groupId"],
         "type": "object"
       },
+      "ImportJobControlDto": {
+        "properties": {
+          "action": {
+            "enum": ["submit", "pause", "resume", "cancel"],
+            "type": "string"
+          }
+        },
+        "required": ["action"],
+        "type": "object"
+      },
+      "ImportJobDto": {
+        "properties": {
+          "created": {
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "skipped": {
+            "type": "number"
+          },
+          "staged": {
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "STAGING",
+              "QUEUED",
+              "RUNNING",
+              "PAUSED",
+              "COMPLETED",
+              "FAILED",
+              "CANCELLED"
+            ],
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "total",
+          "staged",
+          "created",
+          "skipped",
+          "failed",
+          "createdAt",
+          "updatedAt",
+          "retryable"
+        ],
+        "type": "object"
+      },
+      "ImportJobPartDto": {
+        "properties": {
+          "importToPool": {
+            "type": "boolean"
+          },
+          "ownerMemberId": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "part": {
+            "type": "number"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ImportJobRowDto"
+            },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
+        "required": ["part", "rows"],
+        "type": "object"
+      },
+      "ImportJobResultDto": {
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "rowNumber": {
+            "type": "number"
+          },
+          "status": {
+            "enum": ["CREATED", "SKIPPED", "FAILED", "PENDING"],
+            "type": "string"
+          }
+        },
+        "required": ["rowNumber", "status"],
+        "type": "object"
+      },
+      "ImportJobRowDto": {
+        "properties": {
+          "excluded": {
+            "enum": ["SKIPPED", "FAILED"],
+            "type": "string"
+          },
+          "rowNumber": {
+            "description": "源文件中的原始数据行号，切换表头和按负责人分组时保持不变。",
+            "minimum": 2,
+            "type": "number"
+          },
+          "values": {
+            "additionalProperties": true,
+            "type": "object"
+          }
+        },
+        "required": ["rowNumber", "values"],
+        "type": "object"
+      },
       "ImportRecordRowDto": {
         "properties": {
           "rowNumber": {
@@ -5256,6 +5427,10 @@
               "$ref": "#/components/schemas/ImportRecordRowDto"
             },
             "type": "array"
+          },
+          "verifyReplay": {
+            "description": "复用文件批次和行号时核对映射值、归属与查重字段。旧客户端省略时沿用行号去重。",
+            "type": "boolean"
           }
         },
         "required": ["rows"],
@@ -27780,6 +27955,269 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RecordImportResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["records"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/records/import-jobs": {
+      "get": {
+        "operationId": "RecordImportJobsController_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "objectCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ImportJobDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["records"]
+      },
+      "post": {
+        "operationId": "RecordImportJobsController_create",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "objectCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateImportJobDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportJobDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["records"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/records/import-jobs/{jobId}/control": {
+      "post": {
+        "operationId": "RecordImportJobsController_control",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "objectCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportJobControlDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportJobDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["records"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/records/import-jobs/{jobId}/parts": {
+      "post": {
+        "operationId": "RecordImportJobsController_stage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "objectCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportJobPartDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportJobDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["records"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/records/import-jobs/{jobId}/results": {
+      "get": {
+        "operationId": "RecordImportJobsController_results",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "objectCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "jobId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ImportJobResultDto"
+                  },
+                  "type": "array"
                 }
               }
             },

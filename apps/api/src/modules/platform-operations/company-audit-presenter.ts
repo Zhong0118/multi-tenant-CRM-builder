@@ -174,7 +174,9 @@ export async function presentCompanyAudit(
     ...idsOf(OBJECT_RESOURCES),
     ...records.map((item) => item.objectId),
     ...rows.flatMap((row) =>
-      row.resourceType === 'record' ? [payloadString(row, 'objectId')] : [],
+      row.resourceType === 'record' || row.resourceType === 'record_import_job'
+        ? [payloadString(row, 'objectId')]
+        : [],
     ),
   ]);
   const fieldObjectIds = unique(
@@ -283,6 +285,13 @@ export async function presentCompanyAudit(
       };
     };
     switch (row.resourceType) {
+      case 'record_import_job':
+        return {
+          resourceName: '导入任务 #' + id.slice(0, 8),
+          objectName:
+            objectNameById.get(payloadString(row, 'objectId') ?? '') ?? null,
+          recordTitle: null,
+        };
       case 'record': {
         const { record } = objectOfRecord(id);
         const objectId = recordObjectId(row, recordById);
