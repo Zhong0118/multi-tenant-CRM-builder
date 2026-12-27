@@ -6,6 +6,12 @@ import type { AttachmentDto } from '../attachments/attachments.dto';
 import type { PublishedFieldAccess } from '../objects/object-schema';
 import { parseListSort, queryFields } from './record-filter';
 import {
+  assertEmptyGroup,
+  resolveListGroup,
+  type RecordGroupCount,
+  type RecordGroupInput,
+} from './record-list-group';
+import {
   canReadPublicPool,
   resolveListOwner,
   resolveRecordReadPredicate,
@@ -102,6 +108,7 @@ export interface RecordResponse {
 }
 
 export interface RecordPageResponse {
+  groups?: RecordGroupCount[];
   timeZone?: string;
   poolCounts?: PoolStageCounts;
   items: RecordResponse[];
@@ -198,11 +205,12 @@ export class RecordsService {
   async list(
     context: TenantContext,
     objectCode: string,
-    request: RecordViewQueryInput & {
-      page: number;
-      limit: number;
-      within?: RecordListScope;
-    },
+    request: RecordViewQueryInput &
+      RecordGroupInput & {
+        page: number;
+        limit: number;
+        within?: RecordListScope;
+      },
     projection: RecordProjection = {},
   ): Promise<RecordPageResponse> {
     let resolved = await this.publishedObjects.resolveRuntimeSchema(
@@ -229,6 +237,7 @@ export class RecordsService {
         )),
         page,
         limit,
+        group: resolveListGroup(request, resolved, timeZone),
         sort: parseListSort(input.sort, resolved),
         direction: input.direction,
       };
@@ -274,6 +283,7 @@ export class RecordsService {
           ? poolCounts?.[stage]
           : undefined;
       const result = await store.listRecords(query, stageTotal);
+      if (result.total === 0) assertEmptyGroup(query.group, resolved);
       // Public-pool previews do not expose the previous owner's communication history.
       const activityRecordIds = result.items
         .filter((record) => !isPoolPreview(context, record))
@@ -285,6 +295,7 @@ export class RecordsService {
       const activityVisible = new Set(activityRecordIds);
       return {
         ...(timeZone ? { timeZone } : {}),
+        ...(result.groups ? { groups: result.groups } : {}),
         ...(poolCounts ? { poolCounts } : {}),
         items: result.items.map((record) => ({
           ...projectRecord(record, resolved),
@@ -361,14 +372,14 @@ export class RecordsService {
   async exportCsv(
     context: TenantContext,
     objectCode: string,
-    request: RecordViewQueryInput,
+    request: RecordViewQueryInput & RecordGroupInput,
     meta: RequestMeta & { sessionId: string },
   ): Promise<RecordExportFile> {
     const preflight = await this.publishedObjects.resolveRuntimeSchema(
       context,
       objectCode,
     );
-    const { resolved, input, result, visibleFields, memberNames } =
+    const { resolved, input, result, visibleFields, memberNames, group } =
       await this.repository.withTenant(context, async (store) => {
         await store.assertSessionAndRecords(meta.sessionId);
         const resolved = await store.resolveCurrentObject(preflight);
@@ -379,13 +390,19 @@ export class RecordsService {
         const input =
           (await resolveStoredViewInput(store, resolved, request.viewId)) ??
           request;
+        const timeZone = request.groupMonth
+          ? await store.getTenantTimezone?.()
+          : undefined;
+        const group = resolveListGroup(request, resolved, timeZone ?? null);
         const query: RecordListQuery = {
+          group,
           ...(await resolveRecordReadPredicate(
             context,
             resolved,
             store,
             input,
             this.clock(),
+            timeZone,
           )),
           page: 1,
           limit: RECORD_EXPORT_MAX_ROWS + 1,
@@ -393,6 +410,7 @@ export class RecordsService {
           direction: input.direction,
         };
         const result = await store.listRecords(query);
+        if (result.total === 0) assertEmptyGroup(group, resolved);
         if (result.total > RECORD_EXPORT_MAX_ROWS) {
           throw new ApiException('RECORD_EXPORT_LIMIT', 400, {
             fieldErrors: {
@@ -421,7 +439,7 @@ export class RecordsService {
           ),
         ];
         const memberNames = await store.listMemberNames(memberIds);
-        return { resolved, input, result, visibleFields, memberNames };
+        return { resolved, input, result, visibleFields, memberNames, group };
       });
     // Do not make a pending revocation wait for CSV rendering.
     const csv = buildRecordExportCsv({
@@ -457,6 +475,8 @@ export class RecordsService {
       if (
         current.schema.publication.id !== resolved.schema.publication.id ||
         current.poolEnabled !== resolved.poolEnabled ||
+        (group?.type === 'DATETIME' &&
+          group.timeZone !== (await store.getTenantTimezone?.())) ||
         (request.viewId &&
           !isDeepStrictEqual(
             input,

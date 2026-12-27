@@ -6528,6 +6528,10 @@ export interface components {
       /** @enum {string} */
       status: "UPDATED" | "FAILED";
     };
+    RecordGroupCountDto: {
+      count: number;
+      key: string | null;
+    };
     RecordImportErrorDto: {
       code: string;
       /** @description 导致该行失败的字段键，便于在导入回执里定位到具体列。 */
@@ -6586,6 +6590,8 @@ export interface components {
       version: number;
     };
     RecordPageResponseDto: {
+      /** @description 当前筛选及月份下所有非零分组的记录数，不受分页和组内聚焦影响。 */
+      groups?: components["schemas"]["RecordGroupCountDto"][];
       items: components["schemas"]["RecordResponseDto"][];
       limit: number;
       page: number;
@@ -15023,6 +15029,12 @@ export interface operations {
         direction?: "asc" | "desc";
         /** @description 版本 1 筛选树，支持 all / any 分组及已发布字段。兼容原扁平筛选。 */
         filters?: string;
+        /** @description 按当前可查询的单选、日期或日期时间字段分组。 */
+        groupField?: string;
+        /** @description 日期分组必填，按公司时区选择月份 YYYY-MM。 */
+        groupMonth?: string;
+        /** @description 聚焦单选值、空字符串（未填写）或同月日期 YYYY-MM-DD。只缩小分页结果，不改变分组计数。 */
+        groupValue?: string;
         limit?: number;
         /** @description 按负责人筛选；管理员可选公司成员，拥有本组查看权限的组长仅可选本组成员。unassigned 表示未指定负责人，仅管理员可选。 */
         ownerMemberId?: string & (string | "unassigned");
@@ -15812,6 +15824,12 @@ export interface operations {
         direction?: "asc" | "desc";
         /** @description 版本 1 筛选树，支持 all / any 分组及已发布字段。兼容原扁平筛选。 */
         filters?: string;
+        /** @description 按当前可查询的单选、日期或日期时间字段分组。 */
+        groupField?: string;
+        /** @description 日期分组必填，按公司时区选择月份 YYYY-MM。 */
+        groupMonth?: string;
+        /** @description 聚焦单选值、空字符串（未填写）或同月日期 YYYY-MM-DD。只缩小分页结果，不改变分组计数。 */
+        groupValue?: string;
         limit?: number;
         /** @description 按负责人筛选；管理员可选公司成员，拥有本组查看权限的组长仅可选本组成员。unassigned 表示未指定负责人，仅管理员可选。 */
         ownerMemberId?: string & (string | "unassigned");

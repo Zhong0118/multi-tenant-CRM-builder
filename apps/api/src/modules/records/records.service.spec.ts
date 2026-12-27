@@ -3538,6 +3538,12 @@ describe('GROUP list, aggregate, export and membership changes', () => {
       service.list(employee, 'leads', { ...query, sort: 'email' }),
     ).rejects.toBeDefined();
     publishedRepository.record.memberOverride!.groupFieldAccess = {
+      lead_status: 'HIDDEN',
+    };
+    await expect(
+      service.list(employee, 'leads', { ...query, groupField: 'lead_status' }),
+    ).rejects.toMatchObject({ code: 'RECORD_FILTER_INVALID' });
+    publishedRepository.record.memberOverride!.groupFieldAccess = {
       name: 'HIDDEN',
     };
     expect(

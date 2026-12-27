@@ -8243,6 +8243,20 @@
         "required": ["recordId", "status"],
         "type": "object"
       },
+      "RecordGroupCountDto": {
+        "properties": {
+          "count": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "key": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": ["key", "count"],
+        "type": "object"
+      },
       "RecordImportErrorDto": {
         "properties": {
           "code": {
@@ -8399,6 +8413,13 @@
       },
       "RecordPageResponseDto": {
         "properties": {
+          "groups": {
+            "description": "当前筛选及月份下所有非零分组的记录数，不受分页和组内聚焦影响。",
+            "items": {
+              "$ref": "#/components/schemas/RecordGroupCountDto"
+            },
+            "type": "array"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/RecordResponseDto"
@@ -27912,6 +27933,36 @@
             }
           },
           {
+            "description": "按当前可查询的单选、日期或日期时间字段分组。",
+            "in": "query",
+            "name": "groupField",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "日期分组必填，按公司时区选择月份 YYYY-MM。",
+            "in": "query",
+            "name": "groupMonth",
+            "required": false,
+            "schema": {
+              "example": "2026-12",
+              "type": "string"
+            }
+          },
+          {
+            "description": "聚焦单选值、空字符串（未填写）或同月日期 YYYY-MM-DD。只缩小分页结果，不改变分组计数。",
+            "in": "query",
+            "name": "groupValue",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
             "in": "path",
             "name": "tenantCode",
             "required": true,
@@ -28185,6 +28236,36 @@
                 "type": "string"
               },
               "type": "array"
+            }
+          },
+          {
+            "description": "按当前可查询的单选、日期或日期时间字段分组。",
+            "in": "query",
+            "name": "groupField",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "日期分组必填，按公司时区选择月份 YYYY-MM。",
+            "in": "query",
+            "name": "groupMonth",
+            "required": false,
+            "schema": {
+              "example": "2026-12",
+              "type": "string"
+            }
+          },
+          {
+            "description": "聚焦单选值、空字符串（未填写）或同月日期 YYYY-MM-DD。只缩小分页结果，不改变分组计数。",
+            "in": "query",
+            "name": "groupValue",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
             }
           },
           {

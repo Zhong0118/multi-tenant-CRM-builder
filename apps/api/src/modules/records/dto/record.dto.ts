@@ -130,6 +130,33 @@ export class RecordListQueryDto {
   @Matches(FIELD_KEY_REFERENCE_PATTERN, { each: true })
   @MaxLength(64, { each: true })
   columns?: string[];
+
+  @ApiPropertyOptional({
+    maxLength: 64,
+    description: '按当前可查询的单选、日期或日期时间字段分组。',
+  })
+  @IsOptional()
+  @Matches(FIELD_KEY_REFERENCE_PATTERN)
+  @MaxLength(64)
+  groupField?: string;
+
+  @ApiPropertyOptional({
+    description: '日期分组必填，按公司时区选择月份 YYYY-MM。',
+    example: '2026-12',
+  })
+  @IsOptional()
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/)
+  groupMonth?: string;
+
+  @ApiPropertyOptional({
+    maxLength: 64,
+    description:
+      '聚焦单选值、空字符串（未填写）或同月日期 YYYY-MM-DD。只缩小分页结果，不改变分组计数。',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  groupValue?: string;
 }
 
 export class CreateRecordDto {
@@ -260,7 +287,21 @@ export class RecordResponseDto {
   @ApiProperty({ format: 'date-time' }) updatedAt!: string;
 }
 
+export class RecordGroupCountDto {
+  @ApiProperty({ type: String, nullable: true })
+  key!: string | null;
+  @ApiProperty({ type: 'integer', minimum: 1 })
+  count!: number;
+}
+
 export class RecordPageResponseDto {
+  @ApiPropertyOptional({
+    type: RecordGroupCountDto,
+    isArray: true,
+    description:
+      '当前筛选及月份下所有非零分组的记录数，不受分页和组内聚焦影响。',
+  })
+  groups?: RecordGroupCountDto[];
   @ApiPropertyOptional({
     type: String,
     description:
