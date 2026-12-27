@@ -65,8 +65,8 @@ async function requireAdmin(
   return object;
 }
 
-// The audit row proves the exact deletion. Do not return audit JSON or use it
-// to rewrite the current record. Record numbers stay unique even while deleted.
+// A handover changes the owner and version even in the recycle bin. The
+// deletion still identifies both people, but only an exact version can restore.
 async function candidates(
   tx: Tx,
   tenantId: string,
@@ -80,22 +80,22 @@ async function candidates(
       coalesce(owner.display_name, ou.display_name) AS "ownerName",
       r.in_public_pool AS "inPublicPool", r.ownership_expires_at AS "expiresAt",
       r.pool_stage AS "poolStage", r.status_key AS "statusKey",
-      a.id AS "deletionId", a.publication AS "publicationId",
+      CASE WHEN a.version=r.version::text THEN a.id END AS "deletionId", a.publication AS "publicationId",
       coalesce(actor.display_name, au.display_name) AS "deletedBy",
       f.total AS "openFollowUps", f.invalid AS "invalidAssignee",
       links.total AS relations, links.hidden AS "hiddenRelations", links.protection AS "protectionRisk"
     FROM records r
-    LEFT JOIN tenant_members owner ON owner.tenant_id=r.tenant_id AND owner.id=r.owner_member_id
-    LEFT JOIN users ou ON ou.id=owner.user_id
     LEFT JOIN LATERAL (
-      SELECT id, actor_id, after->>'publicationId' AS publication
+      SELECT id, actor_id, after->>'publicationId' AS publication,
+        after->>'version' AS version, after->>'ownerMemberId' AS owner_id
       FROM audit_logs WHERE tenant_id=r.tenant_id AND resource_type='record'
         AND resource_id=r.id AND action='record.deleted' AND actor_type='USER'
         AND after->>'objectId'=r.object_id::text AND after->>'recordNo'=r.record_no::text
-        AND after->>'version'=r.version::text
         AND after->>'deletedAt'=to_char(r.deleted_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
       ORDER BY created_at DESC,id DESC LIMIT 1
     ) a ON true
+    LEFT JOIN tenant_members owner ON owner.tenant_id=r.tenant_id AND owner.id::text=a.owner_id
+    LEFT JOIN users ou ON ou.id=owner.user_id
     LEFT JOIN tenant_members actor ON actor.tenant_id=r.tenant_id AND actor.user_id=a.actor_id
     LEFT JOIN users au ON au.id=actor.user_id
     CROSS JOIN LATERAL (
@@ -350,12 +350,13 @@ export class RecordRecoveryService {
         );
         await assertCurrentSession(tx, context, sessionId);
         if (eligible.length) {
+          const restoredIds = eligible.map((r) => r.recordId);
           const changed = await tx.record.updateMany({
             where: {
               tenantId,
               objectId,
               deletedAt: { not: null },
-              id: { in: eligible.map((r) => r.recordId) },
+              id: { in: restoredIds },
             },
             data: { deletedAt: null, version: { increment: 1 } },
           });
@@ -382,6 +383,19 @@ export class RecordRecoveryService {
               requestId: meta.requestId,
               ip: meta.ip,
             });
+          }
+          // The deletion trigger only refreshes neighbours. Once visible, the
+          // target can recheck its own evidence and audit any review change.
+          // Permanent protections without rules keep their original state.
+          if (object.poolEnabled && object.poolLifecycleEnabled) {
+            await tx.$queryRaw`
+              SELECT public.refresh_record_pool_protection(r.tenant_id, r.id, false)::text
+              FROM records r
+              JOIN object_definitions o ON o.tenant_id=r.tenant_id AND o.id=r.object_id
+              WHERE r.tenant_id=${tenantId}::uuid AND r.object_id=${objectId}::uuid
+                AND r.id=ANY(${restoredIds}::uuid[]) AND r.pool_stage='PROTECTED'
+                AND jsonb_array_length(o.pool_protection_rules)>0
+              ORDER BY r.id`;
           }
         }
         return {

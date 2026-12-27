@@ -156,6 +156,117 @@ describe('tenant-scoped record recovery (HTTP + PostgreSQL)', () => {
     }
   });
 
+  it('shows the deletion history after handover but rejects the changed record', async () => {
+    const id = f.ownedRecord.id;
+    await remove(id);
+    const { items, publicationId } = await preview();
+    const deletionId = items[0].deletionId!;
+    await http(
+      'post',
+      `/api/v1/workspaces/${f.tenantA.code}/members/${f.employee.memberId}/offboarding`,
+    )
+      .send({ recipientMemberId: f.admin.memberId })
+      .expect(201);
+    const [changed] = (await preview()).items;
+    expect(changed).toMatchObject({
+      ownerName: 'Critical Employee',
+      deletedBy: 'Critical Admin',
+      deletionId: null,
+      conflict: '记录已变更或缺少匹配的删除审计',
+    });
+    // Neither the old reference nor a forged reference with the new version works.
+    for (const version of [items[0].version, changed.version]) {
+      const res = await restore(publicationId, [
+        { recordId: id, version, deletionId },
+      ]).expect(200);
+      expect(res.body).toMatchObject({ restored: 0, conflicts: 1 });
+    }
+    const transferred = await h.adminDatabase.record.findUniqueOrThrow({
+      where: { id },
+    });
+    expect(transferred.ownerMemberId).toBe(f.admin.memberId);
+    expect(transferred.deletedAt).toBeInstanceOf(Date);
+  });
+
+  it.each(['valid', 'lost', 'permanent'] as const)(
+    'rechecks protected ownership on restore with %s evidence',
+    async (scenario) => {
+      const db = h.adminDatabase;
+      const tenantId = f.tenantA.id;
+      const id = f.ownedRecord.id;
+      const source = f.rollbackRecord.id;
+      const link = randomUUID();
+      const permanent = scenario === 'permanent';
+      await db.objectDefinition.update({
+        where: { id: f.object.id },
+        data: {
+          poolEnabled: true,
+          poolLifecycleEnabled: true,
+          poolProtectionRules: permanent
+            ? []
+            : [
+                {
+                  sourceObjectCode: f.rollbackObject.code,
+                  statusKeys: ['open'],
+                },
+              ],
+        },
+      });
+      try {
+        if (permanent) {
+          await db.record.update({
+            where: { id },
+            data: { poolStage: 'PROTECTED', poolProtectedAt: new Date() },
+          });
+        } else {
+          await h.runtimeDatabase.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT set_config('app.user_id',${f.admin.userId},true), set_config('app.tenant_id',${tenantId},true)`;
+            await tx.$executeRaw`INSERT INTO record_relations(id,tenant_id,source_record_id,target_record_id)
+              VALUES (${link}::uuid,${tenantId}::uuid,${source}::uuid,${id}::uuid)`;
+          });
+        }
+        const before = await db.record.findUniqueOrThrow({ where: { id } });
+        expect(before).toMatchObject({
+          poolStage: 'PROTECTED',
+          protectionNeedsReview: false,
+        });
+        await remove(id, before.version);
+        const { items, publicationId } = await preview();
+        if (scenario === 'lost') {
+          await http(
+            'delete',
+            `/api/v1/workspaces/${f.tenantA.code}/objects/deals/records/${source}`,
+          )
+            .send({ version: f.rollbackRecord.version })
+            .expect(200);
+        }
+        const { version, deletionId } = items[0];
+        const result = await restore(publicationId, [
+          { recordId: id, version, deletionId: deletionId! },
+        ]).expect(200);
+        expect(result.body).toMatchObject({ restored: 1, conflicts: 0 });
+        expect(await db.record.findUnique({ where: { id } })).toMatchObject({
+          deletedAt: null,
+          ownerMemberId: before.ownerMemberId,
+          poolStage: 'PROTECTED',
+          ownershipExpiresAt: null,
+          protectionNeedsReview: scenario === 'lost',
+        });
+        const review = await db.auditLog.count({
+          where: {
+            tenantId,
+            resourceId: id,
+            action: 'record.pool_protection_changed',
+            after: { path: ['protectionNeedsReview'], equals: true },
+          },
+        });
+        expect(review).toBe(scenario === 'lost' ? 1 : 0);
+      } finally {
+        await db.$executeRaw`DELETE FROM record_relations WHERE tenant_id=${tenantId}::uuid AND id=${link}::uuid`;
+      }
+    },
+  );
+
   it('isolates a restoration which would re-protect another record', async () => {
     const db = h.adminDatabase;
     const tenantId = f.tenantA.id;
