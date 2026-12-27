@@ -1,13 +1,7 @@
 "use client";
 
-import {
-  AppstoreOutlined,
-  DownOutlined,
-  FileImageOutlined,
-  LayoutOutlined,
-  TableOutlined,
-} from "@ant-design/icons";
-import { Button, Dropdown, Select } from "antd";
+import { FileImageOutlined } from "@ant-design/icons";
+import { Button } from "antd";
 import { useState, type ReactNode } from "react";
 
 import {
@@ -23,71 +17,9 @@ import type {
 
 import type { DynamicFieldMember } from "./dynamic-field";
 import { recordFields } from "./record-access";
-import type {
-  RecordDisplayPrefs,
-  RecordPresentation,
-} from "./record-display-prefs";
+import type { RecordPresentation } from "./record-display-prefs";
 import { displayValue, RecordOwner } from "./record-display-value";
 import styles from "./record-gallery.module.css";
-
-const presentations = {
-  table: { label: "表格", icon: <TableOutlined /> },
-  gallery: { label: "画册", icon: <AppstoreOutlined /> },
-  split: { label: "分栏", icon: <LayoutOutlined /> },
-} satisfies Record<RecordPresentation, { label: string; icon: ReactNode }>;
-
-export function RecordPresentationPicker({
-  mode,
-  covers,
-  cover,
-  onChange,
-}: {
-  mode: RecordPresentation;
-  covers: PublishedFieldView[];
-  cover?: PublishedFieldView;
-  onChange: (prefs: Partial<RecordDisplayPrefs>) => void;
-}) {
-  const current = presentations[mode];
-  return (
-    <>
-      <Dropdown
-        trigger={["click"]}
-        menu={{
-          selectedKeys: [mode],
-          items: (Object.keys(presentations) as RecordPresentation[]).map(
-            (key) => ({
-              key,
-              ...presentations[key],
-              onClick: () => onChange({ presentation: key }),
-            }),
-          ),
-        }}
-      >
-        <Button
-          aria-label={`切换展示方式，当前${current.label}`}
-          icon={current.icon}
-        >
-          {current.label}
-          <DownOutlined />
-        </Button>
-      </Dropdown>
-      {mode !== "table" && covers.length > 1 && (
-        <Select
-          className={styles.coverSelect}
-          aria-label="画册封面字段"
-          prefix={<FileImageOutlined />}
-          value={cover?.fieldKey}
-          onChange={(coverField) => onChange({ coverField })}
-          popupMatchSelectWidth={false}
-          options={covers.map(({ fieldKey, label }) => ({
-            value: fieldKey,
-            label,
-          }))}
-        />
-      )}
-    </>
-  );
-}
 
 export function RecordGallery({
   mode,
@@ -219,7 +151,7 @@ export function RecordGallery({
     <div className={styles[mode]} data-cover={Boolean(cover)}>
       <ul
         className={styles.list}
-        aria-label={`${schema.object.name}记录${presentations[mode].label}`}
+        aria-label={`${schema.object.name}记录${split ? "分栏" : "画册"}`}
       >
         {rows.map((row) => (
           <li

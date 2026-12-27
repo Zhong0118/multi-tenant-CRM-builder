@@ -43,6 +43,10 @@
   min-height: 32px;
 }
 
+.presentationField {
+  width: 154px;
+}
+
 .conditionRow {
   min-height: 36px;
   padding: 8px 0 10px;
@@ -738,6 +742,14 @@ th[data-resizing="true"] .columnResizer::after {
 }
 
 @media (max-width: 575px) {
+  .presentationField {
+    width: 120px;
+  }
+
+  .presentationField :global(.ant-select-prefix) {
+    display: none;
+  }
+
   .viewRow {
     flex-direction: column;
     align-items: stretch;

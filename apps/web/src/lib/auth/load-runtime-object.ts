@@ -168,7 +168,7 @@ export async function loadRecordPage(
     if (code === "OBJECT_ACTION_FORBIDDEN")
       throw new ObjectAccessRestrictedError();
     if (
-      (query.viewId || query.filterRule) &&
+      (query.viewId || query.filterRule || query.group) &&
       (code === "RECORD_FILTER_INVALID" ||
         code === "RECORD_SORT_INVALID" ||
         code === "VALIDATION_FAILED" ||

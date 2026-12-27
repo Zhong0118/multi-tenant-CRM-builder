@@ -84,7 +84,9 @@ import {
 } from "./record-batch-delete";
 import { recordCardFields } from "./record-card-fields";
 import { CellReaderProvider, RecordCellValue } from "./record-cell";
-import { RecordGallery, RecordPresentationPicker } from "./record-gallery";
+import { RecordGallery } from "./record-gallery";
+import { RecordPresentationPicker } from "./record-presentation-picker";
+import { RecordGroupedView } from "./record-grouped-view";
 import { RecordListTable } from "./record-list-table";
 import { CallDialog } from "@/features/telephony/call-dialog";
 import { useRecordCalling } from "@/features/telephony/use-record-calling";
@@ -292,6 +294,7 @@ export function RecordList({
   const exporting = useMutation({
     mutationFn: () =>
       api.export(tenantCode, objectCode, {
+        ...(query.group && { group: query.group }),
         ...(request.viewId &&
           !layout.layoutDraft &&
           (layout.namedLayout || !layout.personalPrefs.columns.length) && {
@@ -334,7 +337,12 @@ export function RecordList({
   function selectView(view: RecordView | undefined) {
     layout.discardDraft();
     setFilterEdit(undefined);
-    navigateQuery({ ...queryDefaults, limit: route.limit, viewId: view?.id });
+    navigateQuery({
+      ...queryDefaults,
+      limit: route.limit,
+      group: route.group,
+      viewId: view?.id,
+    });
   }
   function apply(next: RecordQuery, fromSearch = false) {
     if (!viewReady) return;
@@ -524,6 +532,19 @@ export function RecordList({
   const owned = schema.scopes.read === "OWN";
   const groupRead = schema.scopes.read === "GROUP";
   const queryableFields = queryFields(schema);
+  const groupedField = queryableFields.find(
+    (field) => field.fieldKey === query.group?.groupField,
+  );
+  const focused =
+    query.group?.groupMonth !== undefined ||
+    query.group?.groupValue !== undefined;
+  function changeGroup(group: RecordQuery["group"]) {
+    navigateQuery({ ...request, group, page: 1 });
+  }
+  const checkbox = (row: RecordSummary) =>
+    selection.rowSelection && (
+      <Checkbox {...selection.cardCheckboxProps(row)} />
+    );
   const optionFilterFields = queryableFields.filter(
     (field) =>
       (field.type === "SINGLE_SELECT" || field.type === "MULTI_SELECT") &&
@@ -720,7 +741,13 @@ export function RecordList({
       ? [
           {
             key: "export",
-            label: "导出当前结果",
+            label: query.group?.groupMonth
+              ? query.group.groupValue
+                ? "导出当天记录"
+                : "导出所选月份"
+              : focused
+                ? "导出当前分组"
+                : "导出当前结果",
             icon: <DownloadOutlined aria-hidden />,
             disabled: page.total === 0 || exporting.isPending,
             onClick: () => exporting.mutate(),
@@ -846,7 +873,7 @@ export function RecordList({
                 objectCode={objectCode}
                 objectName={schema.object.name}
                 view={activeView}
-                ready={viewReady && records.isSuccess}
+                ready={!focused && viewReady && records.isSuccess}
                 listTotal={page.total}
                 appliedList={
                   cleanView
@@ -999,6 +1026,10 @@ export function RecordList({
             ) : null}
             <RecordPresentationPicker
               mode={mode}
+              group={query.group}
+              fields={queryableFields}
+              timeZone={timeZone}
+              onGroup={changeGroup}
               covers={covers}
               cover={cover}
               onChange={layout.settings.onChange}
@@ -1228,7 +1259,10 @@ export function RecordList({
                 清除
               </Button>
             ) : null}
-            <div className={rl.mobileSort} data-gallery={mode !== "table"}>
+            <div
+              className={rl.mobileSort}
+              data-gallery={mode !== "table" || !!query.group}
+            >
               <Select
                 aria-label="卡片排序字段"
                 value={query.sort}
@@ -1268,7 +1302,8 @@ export function RecordList({
         <section
           className={rl.data}
           data-gallery={
-            mode !== "table" && !records.isError && page.items.length > 0
+            !records.isError &&
+            (!!query.group || (mode !== "table" && page.items.length > 0))
           }
           aria-label={`${schema.object.name}记录表`}
           data-header-tone={
@@ -1292,6 +1327,24 @@ export function RecordList({
                 </Button>
               }
             />
+          ) : query.group && groupedField ? (
+            <RecordGroupedView
+              group={query.group}
+              field={groupedField}
+              schema={schema}
+              page={page}
+              fields={ordered}
+              currentMemberId={currentMemberId}
+              members={members}
+              showOwner={layout.showOwner}
+              timeZone={timeZone}
+              loading={records.isFetching || !viewReady}
+              onGroup={changeGroup}
+              recordPath={recordPath}
+              go={go}
+              rowMenu={rowMenu}
+              checkbox={checkbox}
+            />
           ) : mode !== "table" ? (
             page.items.length ? (
               <RecordGallery
@@ -1313,11 +1366,7 @@ export function RecordList({
                 timeZone={timeZone}
                 go={go}
                 recordPath={recordPath}
-                checkbox={(row) =>
-                  selection.rowSelection && (
-                    <Checkbox {...selection.cardCheckboxProps(row)} />
-                  )
-                }
+                checkbox={checkbox}
                 rowMenu={rowMenu}
               />
             ) : (
@@ -1443,7 +1492,7 @@ export function RecordList({
               })}
             </ul>
           )}
-          {mode === "table" && (
+          {!query.group && mode === "table" && (
             <RecordListTable
               schema={schema}
               layout={layout.table}
@@ -1644,12 +1693,12 @@ export function RecordList({
                 tenantCode,
                 "records",
                 objectCode,
-                query,
+                request,
               ];
               await queryClient.cancelQueries({ queryKey: key, exact: true });
               // A query refetch can pause indefinitely offline. This explicit
               // refresh must settle so deletion feedback remains dismissible.
-              const result = await api.list(tenantCode, objectCode, query);
+              const result = await api.list(tenantCode, objectCode, request);
               queryClient.setQueryData(key, result);
               router.refresh();
             }}

@@ -14,6 +14,7 @@ import {
   SYSTEM_RECORD_SORT_FIELDS,
 } from "@/features/objects/object-types";
 
+import { queryFields } from "./record-access";
 import {
   POOL_STAGES,
   type PoolStageFilter,
@@ -27,6 +28,8 @@ export class RecordViewUnavailableError extends Error {
 }
 
 export interface RecordQuery {
+  /** Transient board/calendar scope, independent of a saved view's filter tree. */
+  group?: { groupField: string; groupMonth?: string; groupValue?: string };
   viewId?: string;
   baseViewId?: string;
   filterRule?: FilterRule;
@@ -120,7 +123,19 @@ export function parseRecordQuery(
       }
     : DEFAULT_RECORD_QUERY;
 
+  const groupField = single(params.groupField);
+  const groupMonth = single(params.groupMonth);
+  const groupValue = single(params.groupValue);
+  if (
+    (groupField === undefined && (groupMonth !== undefined || groupValue !== undefined)) ||
+    (groupField !== undefined && (!groupField || groupField.length > 64)) ||
+    (groupMonth !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(groupMonth)) ||
+    (groupValue !== undefined && groupValue.length > 64)
+  )
+    throw new RecordViewUnavailableError();
+
   const paging = {
+    ...(groupField && { group: { groupField, groupMonth, groupValue } }),
     page: positiveInteger(single(params.page)) ?? defaults.page,
     limit: Math.min(
       positiveInteger(single(params.limit)) ?? defaults.limit,
@@ -213,6 +228,16 @@ export function restrictRecordQuery(
   query: RecordQuery,
   schema: RuntimeObjectSchema,
 ): RecordQuery {
+  if (query.group) {
+    const { groupField, groupMonth } = query.group;
+    const field = queryFields(schema).find((f) => f.fieldKey === groupField);
+    if (
+      groupMonth
+        ? field?.type !== "DATE" && field?.type !== "DATETIME"
+        : field?.type !== "SINGLE_SELECT"
+    )
+      throw new RecordViewUnavailableError();
+  }
   // GROUP is an access ceiling; opening a table still starts with the leader's own records.
   if (
     schema.scopes.read === "GROUP" &&
@@ -267,6 +292,12 @@ export function recordQuerySearch(
   const params = new URLSearchParams();
   if (query.page !== defaults.page) params.set("page", String(query.page));
   if (query.limit !== defaults.limit) params.set("limit", String(query.limit));
+  if (query.group) {
+    const { groupField, groupMonth, groupValue } = query.group;
+    params.set("groupField", groupField);
+    if (groupMonth) params.set("groupMonth", groupMonth);
+    if (groupValue !== undefined) params.set("groupValue", groupValue);
+  }
   if (query.viewId) {
     params.set("viewId", query.viewId);
     return params.toString();
@@ -309,6 +340,7 @@ export function recordRequestParameters(
     columns,
   } = query;
   const paging = {
+    ...query.group,
     ...(page !== undefined ? { page } : {}),
     ...(limit !== undefined ? { limit } : {}),
   };

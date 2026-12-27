@@ -348,6 +348,56 @@ it("opens the selected record in a split view without a cover, keeping the query
   );
 });
 
+it("limits presentation choices to queryable fields and keeps filters on a board", async () => {
+  const navigate = vi.fn();
+  renderList(
+    navigate,
+    { ...DEFAULT_RECORD_QUERY, search: "天际", page: 3 },
+    {
+      schema: { ...schema, queryFieldKeys: ["name", "lead_status"] },
+    },
+  );
+  fireEvent.click(screen.getByLabelText("切换展示方式，当前表格"));
+  const board = await screen.findByText("看板");
+  expect(screen.queryByText("横卡")).not.toBeInTheDocument();
+  expect(screen.queryByText("日历")).not.toBeInTheDocument();
+  fireEvent.click(board);
+  const target = new URL(navigate.mock.calls[0][0], "http://localhost");
+  expect(target.searchParams.get("groupField")).toBe("lead_status");
+  expect(target.searchParams.get("search")).toBe("天际");
+  expect(target.searchParams.has("page")).toBe(false);
+});
+
+it("preserves a board focus on detail links and can return to all groups", async () => {
+  const navigate = vi.fn();
+  renderList(
+    navigate,
+    {
+      ...DEFAULT_RECORD_QUERY,
+      group: { groupField: "lead_status", groupValue: "new" },
+    },
+    {
+      page: {
+        ...page,
+        groups: [
+          { key: "new", count: 1 },
+          { key: "following", count: 9 },
+        ],
+      },
+    },
+  );
+  const link = await screen.findByRole("link", { name: "天际科技" });
+  expect(link).toHaveAttribute(
+    "href",
+    expect.stringContaining("groupValue=new"),
+  );
+  fireEvent.click(screen.getByText("全部分组"));
+  expect(navigate).toHaveBeenCalledWith(
+    expect.stringContaining("groupField=lead_status"),
+  );
+  expect(navigate.mock.calls[0][0]).not.toContain("groupValue");
+});
+
 it("offers the table's call action only on dialable records outside the employee pool preview", async () => {
   const phoneRow = {
     ...page.items[0],
@@ -2474,6 +2524,30 @@ const personalView: RecordView = {
     conditions: [{ fieldKey: "$followUp", operator: "dueThroughToday" }],
   },
 };
+it("keeps the board focus when switching to a saved view", async () => {
+  const views = vi
+    .spyOn(recordViewApi, "list")
+    .mockResolvedValue([personalView]);
+  const navigate = vi.fn();
+  const group = { groupField: "lead_status", groupValue: "new" };
+  try {
+    renderList(
+      navigate,
+      { ...DEFAULT_RECORD_QUERY, group, page: 2 },
+      { currentMemberId: "sales" },
+    );
+    fireEvent.click(await screen.findByLabelText("切换记录视图"));
+    fireEvent.click(await screen.findByText(personalView.name));
+    const target = new URL(navigate.mock.calls[0][0], "https://crm.invalid");
+    expect(Object.fromEntries(target.searchParams)).toEqual({
+      viewId: personalView.id,
+      ...group,
+    });
+  } finally {
+    views.mockRestore();
+  }
+});
+
 it("previews against the base view without reading records or navigating until apply", async () => {
   const view = vi
     .spyOn(recordViewApi, "list")
