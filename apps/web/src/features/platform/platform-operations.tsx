@@ -2,13 +2,14 @@
 
 import {
   CheckCircleOutlined,
-  ClockCircleOutlined,
-  PauseCircleOutlined,
+  ReloadOutlined,
   WarningOutlined,
 } from "@ant-design/icons";
 import type { components } from "@crm/contracts";
-import { Empty } from "antd";
+import { Button, Empty } from "antd";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useTransition } from "react";
 
 import { PageSection } from "@/components/layout/page";
 import { PageHeader } from "@/components/layout/page-header";
@@ -104,8 +105,23 @@ export function PlatformSettingsView({
   /** When the server read the status, so server and browser render the same time. */
   checkedAt: string;
 }) {
+  const router = useRouter();
+  const [refreshing, startTransition] = useTransition();
   const response = status.apiResponse;
-  const attention = status.services.filter((item) => item.status !== "READY");
+  const worker = status.services.find((item) => item.key === "importWorker");
+  const workerBadge = worker && serviceBadge(worker);
+  const dependencies = status.services.filter(
+    (item) => item.key !== "importWorker",
+  );
+  const ready = dependencies.filter((item) => item.status === "READY");
+  const issues = dependencies
+    .filter((item) => item.status !== "READY")
+    .sort(
+      (a, b) =>
+        Number(b.status === "ACTION_REQUIRED") -
+        Number(a.status === "ACTION_REQUIRED"),
+    );
+  const attention = issues.length + Number(worker?.status !== "READY");
   return (
     <div className={styles.page}>
       <PageHeader
@@ -121,61 +137,96 @@ export function PlatformSettingsView({
 
       <PageSection
         title="系统运行中心"
-        description={`打开页面时检测（北京时间 ${formatClock(checkedAt)}）· 环境 ${status.environment}`}
+        description={
+          <span aria-live="polite">
+            {status.environment === "production"
+              ? "生产环境"
+              : status.environment === "development"
+                ? "开发环境"
+                : status.environment}
+            {" · "}北京时间 {formatClock(checkedAt)} 检测
+          </span>
+        }
         extra={
-          attention.length ? (
-            <StatusTag tone="warning">{attention.length} 项需要留意</StatusTag>
-          ) : (
-            <StatusTag tone="success">全部就绪</StatusTag>
-          )
+          <>
+            {attention ? (
+              <StatusTag tone="warning">{attention} 项需要留意</StatusTag>
+            ) : (
+              <StatusTag tone="success">全部就绪</StatusTag>
+            )}
+            {governance && (
+              <Button
+                icon={<ReloadOutlined aria-hidden />}
+                loading={refreshing}
+                onClick={() => startTransition(() => router.refresh())}
+              >
+                {refreshing ? "正在检测" : "刷新状态"}
+              </Button>
+            )}
+          </>
         }
       >
-        <ul className={styles.serviceList} aria-label="运行服务">
-          <li>
-            <span
-              className={styles.serviceIcon}
-              data-status="METRIC"
-              aria-hidden
-            >
-              <ClockCircleOutlined />
-            </span>
-            <span className={styles.serviceName}>API 响应 P95</span>
-            <strong className={styles.latency}>
-              {response?.p95Ms == null ? "暂无样本" : `${response.p95Ms} ms`}
-            </strong>
-            <span className={styles.serviceDetail}>
-              {response?.count
-                ? `近 5 分钟 · 最近 ${response.count} 次请求中，95% 在此时间内完成`
-                : "近 5 分钟没有可用数据"}
-            </span>
-          </li>
-          {status.services.map((service) => {
-            const badge = serviceBadge(service);
-            return (
-              <li key={service.key}>
-                <span
-                  className={styles.serviceIcon}
-                  data-status={service.status}
-                  aria-hidden
-                >
-                  {service.status === "READY" ? (
-                    <CheckCircleOutlined />
-                  ) : badge.tone === "neutral" ? (
-                    <PauseCircleOutlined />
-                  ) : (
-                    <WarningOutlined />
-                  )}
-                </span>
-                <span className={styles.serviceName}>{service.label}</span>
-                <StatusTag tone={badge.tone}>{badge.label}</StatusTag>
-                {(service.status !== "READY" ||
-                  service.key === "importWorker") && (
-                  <span className={styles.serviceDetail}>{service.detail}</span>
+        <div aria-busy={refreshing} role="group" aria-label="运行服务">
+          <dl className={styles.signals}>
+            <div>
+              <dt>API 响应 P95</dt>
+              <dd className={styles.reading}>
+                {response?.p95Ms == null ? "暂无样本" : `${response.p95Ms} ms`}
+              </dd>
+              <dd>
+                {response?.count
+                  ? `近 5 分钟 · 最近 ${response.count} 次请求中，95% 在此时间内完成`
+                  : "近 5 分钟没有可用数据"}
+              </dd>
+            </div>
+            <div>
+              <dt>{worker?.label ?? "后台导入"}心跳</dt>
+              <dd className={styles.reading} data-tone={workerBadge?.tone}>
+                {worker?.status === "READY" && (
+                  <CheckCircleOutlined aria-hidden />
                 )}
-              </li>
-            );
-          })}
-        </ul>
+                {worker?.status === "ACTION_REQUIRED" && (
+                  <WarningOutlined aria-hidden />
+                )}
+                {workerBadge?.label ?? "暂无状态"}
+              </dd>
+              <dd>{worker?.detail ?? "未获取导入进程状态，请稍后刷新。"}</dd>
+            </div>
+          </dl>
+          {issues.length > 0 && (
+            <ul className={styles.issues} aria-label="待检查的服务">
+              {issues.map((service) => {
+                const badge = serviceBadge(service);
+                return (
+                  <li key={service.key}>
+                    <strong>{service.label}</strong>
+                    <StatusTag tone={badge.tone}>{badge.label}</StatusTag>
+                    <span className={styles.serviceDetail}>
+                      {service.detail}
+                      {service.key === "database" &&
+                        service.status === "ACTION_REQUIRED" &&
+                        "请检查数据库连接后刷新。"}
+                      {service.key === "redis" &&
+                        service.status === "ACTION_REQUIRED" &&
+                        "请检查 Redis 服务和连接配置。"}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {ready.length > 0 && (
+            <ul className={styles.ready} aria-label="正常服务">
+              {ready.map((service) => (
+                <li key={service.key}>
+                  <CheckCircleOutlined aria-hidden />
+                  {service.label}
+                  <span>{serviceBadge(service).label}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </PageSection>
       {governance}
 
@@ -260,6 +311,7 @@ function formatClock(value: string) {
     timeZone: "Asia/Shanghai",
     hour: "2-digit",
     minute: "2-digit",
+    second: "2-digit",
     hourCycle: "h23",
   }).format(new Date(value));
 }
