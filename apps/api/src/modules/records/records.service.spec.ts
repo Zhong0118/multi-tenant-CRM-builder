@@ -2910,28 +2910,45 @@ describe('RecordsService', () => {
     );
   });
 
-  it('rejects an export that exceeds the row cap', async () => {
-    const { service, store } = fixture();
-    for (let index = 0; index < 3; index += 1) {
-      await create(service, admin, `线索${index}`, employee.memberId);
-    }
-    store.listRecords = async (query) => {
-      const result = await MemoryRecordsStore.prototype.listRecords.call(
-        store,
-        query,
-      );
-      return { ...result, total: 5001 };
-    };
+  it.each([
+    { total: 5001, rows: 3, code: 'RECORD_EXPORT_LIMIT' },
+    { total: 5000, rows: 5001, code: 'RECORD_EXPORT_LIMIT' },
+    { total: 4, rows: 3, code: 'RECORD_VERSION_CONFLICT' },
+  ])(
+    'rejects an oversized or inconsistent export with count $total and fetched rows $rows',
+    async ({ total, rows, code }) => {
+      const { service, store } = fixture();
+      for (let index = 0; index < 3; index += 1) {
+        await create(service, admin, `线索${index}`, employee.memberId);
+      }
+      store.listRecords = async (query) => {
+        const result = await MemoryRecordsStore.prototype.listRecords.call(
+          store,
+          query,
+        );
+        return {
+          ...result,
+          total,
+          items: Array.from(
+            { length: rows },
+            (_, i) => result.items[i % result.items.length],
+          ),
+        };
+      };
 
-    await expect(
-      service.exportCsv(
-        admin,
-        'leads',
-        { sort: 'updatedAt', direction: 'desc' },
-        meta,
-      ),
-    ).rejects.toMatchObject({ code: 'RECORD_EXPORT_LIMIT' });
-  });
+      await expect(
+        service.exportCsv(
+          admin,
+          'leads',
+          { sort: 'updatedAt', direction: 'desc' },
+          meta,
+        ),
+      ).rejects.toMatchObject({ code });
+      expect(store.audits.some((a) => a.action === 'record.exported')).toBe(
+        false,
+      );
+    },
+  );
 
   it('appends a member activity to a visible record without rewriting history', async () => {
     const { service, store } = fixture();

@@ -176,6 +176,15 @@ describe('Business dates: legacy imports, sorting and calendar filters', () => {
     }
     const ordinary = await get({}, true).expect(200);
     expect(ordinary.body).not.toHaveProperty('groups');
+    const absent = await get({ ...query, groupValue: 'absent' }, true).expect(
+      200,
+    );
+    expect(absent.body).toMatchObject({ groups, total: 0, items: [] });
+    const empty = await get(
+      { ...query, groupValue: 'legacy', search: 'no matches' },
+      true,
+    ).expect(200);
+    expect(empty.body).toMatchObject({ total: 0, items: [] });
   });
 
   it('groups within a saved OR view without replacing its predicate', async () => {
@@ -214,6 +223,15 @@ describe('Business dates: legacy imports, sorting and calendar filters', () => {
       total: 1,
       items: [{ title: 'date-2' }],
     });
+    const empty = await get(
+      {
+        viewId: (created.body as { id: string }).id,
+        groupField: 'stage',
+        groupValue: 'legacy',
+      },
+      true,
+    ).expect(200);
+    expect(empty.body).toMatchObject({ total: 0, items: [] });
   });
 
   it('groups dates in the company month and narrows a day without losing counts', async () => {
@@ -254,7 +272,7 @@ describe('Business dates: legacy imports, sorting and calendar filters', () => {
       { groupMonth },
       { groupValue: '' },
       { groupField: 'stage', groupMonth },
-      { groupField: 'stage', groupValue: 'absent' },
+      { groupField: 'stage', groupValue: 'invalid/key' },
       { groupField: 'name' },
       { groupField: 'hiddenDay', groupMonth },
       { groupField: 'moment' },
@@ -265,7 +283,7 @@ describe('Business dates: legacy imports, sorting and calendar filters', () => {
   });
 
   it('groups exports by the same column or day shown in the list', async () => {
-    const download = (query: Record<string, string>) =>
+    const download = (query: Record<string, string | string[]>) =>
       request(h.app.getHttpServer())
         .get(path() + '/export')
         .set('Cookie', f.admin.cookie)
@@ -279,6 +297,7 @@ describe('Business dates: legacy imports, sorting and calendar filters', () => {
       groupField: 'moment',
       groupMonth: '2026-11',
       groupValue: '2026-11-05',
+      columns: ['name', 'moment'],
     }).expect(200);
     expect(day.text.match(/date-\d/g)?.sort()).toEqual([
       'date-2',
@@ -286,6 +305,7 @@ describe('Business dates: legacy imports, sorting and calendar filters', () => {
       'date-6',
       'date-7',
     ]);
+    expect(day.text).toContain('date-2,2026-11-05 00:00');
     await download({ groupField: 'name' }).expect(400);
   });
 

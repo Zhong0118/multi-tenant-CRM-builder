@@ -3,7 +3,6 @@ import { ApiException } from '../../common/errors/api.exception';
 import { isValidFollowUpTimeZone } from '../follow-ups/follow-up-workbench-time';
 import type { ResolvedObjectSchema } from '../objects/published-object.service';
 import { queryFields } from './record-filter';
-import { selectOptions } from './record-value-engine';
 
 export interface RecordGroupInput {
   groupField?: string;
@@ -46,6 +45,8 @@ export function resolveListGroup(
   if (!field) invalidGroup();
   const { fieldKey, type } = field;
   if (type === 'SINGLE_SELECT') {
+    // A historical key can disappear from the schema and from a filtered
+    // result. Keep the exact predicate even then, without probing other rows.
     if (
       groupMonth !== undefined ||
       (groupValue && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(groupValue))
@@ -74,18 +75,4 @@ export function resolveListGroup(
     });
   }
   return { type, fieldKey, month: groupMonth, timeZone, focus: groupValue };
-}
-
-/** Old options can still occur in visible data. An empty column must be a
- * published option (including inactive options) or the unfilled bucket. */
-export function assertEmptyGroup(
-  group: RecordListGroup | undefined,
-  resolved: ResolvedObjectSchema,
-) {
-  if (group?.type !== 'SINGLE_SELECT' || !group.focus) return;
-  const field = resolved.visibleSchema.fields.find(
-    (f) => f.fieldKey === group.fieldKey,
-  );
-  if (!field || !selectOptions(field).some((o) => o.key === group.focus))
-    invalidGroup();
 }
