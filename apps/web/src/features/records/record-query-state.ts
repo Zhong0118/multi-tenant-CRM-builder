@@ -238,13 +238,17 @@ export function restrictRecordQuery(
     )
       throw new RecordViewUnavailableError();
   }
-  // GROUP is an access ceiling; opening a table still starts with the leader's own records.
+  // Opening a table starts on the leader's records. A saved view with no
+  // owner or scope uses the full authorized group, including after edits.
   if (
     schema.scopes.read === "GROUP" &&
     !query.scope &&
     !query.ownerMemberId
   ) {
-    query = { ...query, scope: "mine" };
+    query = {
+      ...query,
+      scope: query.viewId || query.baseViewId ? "group" : "mine",
+    };
   }
   if (schema.queryFieldKeys === undefined) return query;
   const allowed = new Set(schema.queryFieldKeys);

@@ -35,6 +35,7 @@ function boardColumns({
   selected,
 }: RecordBoardProps) {
   const counts = new Map(groups.map(({ key, count }) => [key ?? "", count]));
+  if (selected && !counts.has(selected)) counts.set(selected, 0);
   const columns = new Map<string, Column>();
   for (const option of selectOptions(field)) {
     const count = counts.get(option.key) ?? 0;

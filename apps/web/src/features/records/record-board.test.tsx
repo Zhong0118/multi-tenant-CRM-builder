@@ -66,6 +66,15 @@ it("uses published order, server counts and permitted row values, including the 
   expect(props.onSelect).toHaveBeenLastCalledWith(undefined);
 });
 
+it("keeps the selected historic column visible when filters remove its last match", () => {
+  const props = boardProps();
+  render(<RecordBoard {...props} groups={[]} rows={[]} selected="retired" />);
+  expect(screen.getByText("历史选项 · retired")).toBeInTheDocument();
+  expect(screen.getByText("暂无记录")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("全部分组"));
+  expect(props.onSelect).toHaveBeenCalledWith(undefined);
+});
+
 it("collapses groups locally and drills into another group from the sidebar", () => {
   const props = boardProps();
   render(<RecordBoard {...props} />);

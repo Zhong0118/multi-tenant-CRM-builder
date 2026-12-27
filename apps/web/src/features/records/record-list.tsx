@@ -323,7 +323,12 @@ export function RecordList({
       api.remove(tenantCode, objectCode, record.id, record.version),
     onMutate: () => setError(undefined),
     onSuccess: async () => {
-      await records.refetch();
+      const { data, isSuccess } = await records.refetch();
+      if (isSuccess) {
+        const lastPage = Math.max(1, Math.ceil(data.total / data.limit));
+        if (request.page > lastPage)
+          navigateQuery({ ...request, page: lastPage });
+      }
       router.refresh();
     },
     onError: (caught) => {
@@ -548,7 +553,7 @@ export function RecordList({
   const optionFilterFields = queryableFields.filter(
     (field) =>
       (field.type === "SINGLE_SELECT" || field.type === "MULTI_SELECT") &&
-      selectOptions(field).length > 0,
+      selectOptions(field).some((option) => option.status === "ACTIVE"),
   );
   const searchFieldLabels = queryableFields
     .filter(
@@ -1711,7 +1716,8 @@ export function RecordList({
             onClose={() => {
               selection.close();
               const lastPage = Math.max(1, Math.ceil(page.total / page.limit));
-              if (query.page > lastPage) apply({ ...query, page: lastPage });
+              if (request.page > lastPage)
+                navigateQuery({ ...request, page: lastPage });
             }}
           />
         ) : null}

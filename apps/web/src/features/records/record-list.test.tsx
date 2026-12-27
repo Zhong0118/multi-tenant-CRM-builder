@@ -104,6 +104,7 @@ const schema = {
         options: [
           { key: "vip", label: "重点", color: "ORANGE" },
           { key: "nurture", label: "培育", color: "CYAN" },
+          { key: "old", label: "旧标签", status: "INACTIVE" },
         ],
       },
       sortOrder: 4,
@@ -1166,14 +1167,24 @@ describe("RecordList table sorting", () => {
   });
 
   it("deletes from the row menu only after an explicit confirmation", async () => {
+    const navigate = vi.fn();
+    const lastPage = { ...page, page: 2, total: 21 };
     const api = {
-      list: vi.fn().mockResolvedValue(page),
+      list: vi
+        .fn()
+        .mockResolvedValueOnce(lastPage)
+        .mockResolvedValue({ ...lastPage, items: [], total: 20 }),
       remove: vi.fn().mockResolvedValue({ accepted: true }),
     } as unknown as RecordApi;
-    renderList(vi.fn(), DEFAULT_RECORD_QUERY, {
-      api,
-      schema: { ...schema, actions: { ...schema.actions, canDelete: true } },
-    });
+    renderList(
+      navigate,
+      { ...DEFAULT_RECORD_QUERY, page: 2, search: "天际" },
+      {
+        api,
+        page: lastPage,
+        schema: { ...schema, actions: { ...schema.actions, canDelete: true } },
+      },
+    );
 
     fireEvent.click(
       within(screen.getByRole("table", { name: "客户记录" })).getByRole(
@@ -1193,6 +1204,11 @@ describe("RecordList table sorting", () => {
         "customers",
         "record-1",
         1,
+      ),
+    );
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith(
+        "/workspace/northwind/objects/customers?search=%E5%A4%A9%E9%99%85",
       ),
     );
   });
@@ -1481,7 +1497,9 @@ describe("RecordList table sorting", () => {
     fireEvent.mouseDown(
       screen.getByRole("combobox", { name: "按客户标签筛选" }),
     );
-    fireEvent.click(await screen.findByText("重点"));
+    const activeTag = await screen.findByText("重点");
+    expect(screen.queryByText("旧标签")).not.toBeInTheDocument();
+    fireEvent.click(activeTag);
 
     await waitFor(() =>
       expect(navigate).toHaveBeenCalledWith(
@@ -2524,6 +2542,47 @@ const personalView: RecordView = {
     conditions: [{ fieldKey: "$followUp", operator: "dueThroughToday" }],
   },
 };
+it("keeps the leader's full group when customizing columns on an unscoped saved view", async () => {
+  const views = vi
+    .spyOn(recordViewApi, "list")
+    .mockResolvedValue([personalView]);
+  const api = {
+    list: vi.fn().mockResolvedValue(page),
+    export: vi.fn().mockResolvedValue(undefined),
+  } as unknown as RecordApi;
+  try {
+    renderList(
+      vi.fn(),
+      { ...DEFAULT_RECORD_QUERY, viewId: personalView.id },
+      {
+        schema: { ...schema, scopes: { read: "GROUP", update: "OWN" } },
+        currentMemberId: "leader",
+        api,
+      },
+    );
+    await screen.findByRole("columnheader", { name: "下次跟进" });
+    fireEvent.click(screen.getByRole("button", { name: "显示设置" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "显示列 手机号" }));
+    fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "导出当前结果" }),
+    );
+    await waitFor(() =>
+      expect(api.export).toHaveBeenCalledWith(
+        "northwind",
+        "customers",
+        expect.objectContaining({
+          scope: "group",
+          filterRule: personalView.filterRule,
+        }),
+      ),
+    );
+    expect(vi.mocked(api.export).mock.calls[0][2].viewId).toBeUndefined();
+  } finally {
+    views.mockRestore();
+  }
+});
+
 it("keeps the board focus when switching to a saved view", async () => {
   const views = vi
     .spyOn(recordViewApi, "list")
