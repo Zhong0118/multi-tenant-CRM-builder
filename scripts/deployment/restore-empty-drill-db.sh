@@ -60,9 +60,28 @@ count="$(psql -XwqAt "$DRILL_DATABASE_URL" -v ON_ERROR_STOP=1 -c "
 
 # pg_dump records CREATE EXTENSION, but the server must supply its files.
 # The restore itself creates the extension in the empty target transaction.
-if pg_restore --list "$BACKUP_FILE" | grep -E '[[:space:]]EXTENSION - vector[[:space:]]*$' >/dev/null; then
+toc="$(pg_restore --list "$BACKUP_FILE")"
+if grep -E '[[:space:]]EXTENSION - vector[[:space:]]*$' <<<"$toc" >/dev/null; then
   available="$(psql -XwqAt "$DRILL_DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT default_version FROM pg_available_extensions WHERE name='vector'")"
   [[ -n "$available" ]] || { echo 'vector backup requires a pgvector-enabled drill server. Use the source PostgreSQL image and leave the drill database empty.' >&2; exit 2; }
+fi
+
+# Only provision a new drill cluster after all target and dump checks. No
+# ALTER: a collision rolls back the whole role set. A pre-provisioned
+# cluster may omit the password and still has to pass the checks below.
+if [[ "$offline" == true && -n ${DRILL_APP_PASSWORD:-} ]]; then
+  psql -Xwq -v ON_ERROR_STOP=1 "$DRILL_DATABASE_URL" <<'SQL'
+BEGIN;
+\getenv password DRILL_APP_PASSWORD
+CREATE ROLE crm_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'password';
+CREATE ROLE crm_registration_probe NOLOGIN NOINHERIT NOBYPASSRLS;
+CREATE ROLE crm_pool_reclaimer NOLOGIN NOINHERIT NOBYPASSRLS;
+CREATE ROLE crm_notification_writer NOLOGIN NOINHERIT NOBYPASSRLS;
+CREATE ROLE crm_ai_writer NOLOGIN NOINHERIT NOBYPASSRLS;
+CREATE ROLE crm_telephony_writer NOLOGIN NOINHERIT NOBYPASSRLS;
+COMMIT;
+SQL
+  unset DRILL_APP_PASSWORD
 fi
 
 # pg_restore cannot repair cluster-wide roles. Refuse an unusable or

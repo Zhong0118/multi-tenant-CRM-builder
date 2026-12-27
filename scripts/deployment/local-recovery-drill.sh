@@ -96,10 +96,19 @@ receipt=$(restic --no-cache snapshots --tag crm-verified --json | node -e '
 export BACKUP_RECEIPT_ID="$receipt" BACKUP_RESTORE_DIR="$d/point"
 node scripts/deployment/backup.mjs fetch > "$d/fetched.json"
 cluster target drill_crm_test
-psql -Xq -d drill_crm_test -f scripts/deployment/drill-roles.sql
 digest=$(node -p 'require(process.argv[1]).digest' "$d/fetched.json")
 export RECOVERY_POINT="$d/point" RECOVERY_SHA256="$digest" DRILL_DATABASE_URL="$DATABASE_ADMIN_URL"
 export DRILL_STORAGE_DIR="$d/restored"
+# An incorrect target must be rejected before creating any cluster-wide role.
+createdb drill_occupied
+psql -Xq -v ON_ERROR_STOP=1 -d drill_occupied -c 'CREATE TABLE sentinel(id int)'
+if DRILL_DATABASE_URL="${DRILL_DATABASE_URL%/*}/drill_occupied" \
+  node scripts/deployment/recovery-point.mjs drill-offline >"$d/refused" 2>&1; then
+  echo 'non-empty recovery target accepted' >&2
+  exit 1
+fi
+grep -q 'drill database is not empty' "$d/refused"
+[[ $(psql -XAt -d drill_occupied -c "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'crm\_%'") == 0 ]]
 node scripts/deployment/recovery-point.mjs drill-offline
 export ATTACHMENTS_STORAGE_DIR="$d/restored/attachments" AVATARS_STORAGE_DIR="$d/restored/avatars"
 fixture verify

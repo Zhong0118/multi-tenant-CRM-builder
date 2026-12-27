@@ -26,6 +26,11 @@ DRILL_ROWS=200000 scripts/deployment/local-recovery-drill.sh
 
 这是同机回环测试。生产使用 PostgreSQL 18，另需按实际情况核对 pgvector。没有计入跨机带宽、真实文件规模、值班响应、机器采购或开机、取密钥、拉镜像、Redis、Web、网关和 DNS 切换。此结果不能作为生产 RPO 或 RTO 承诺。
 
+### 本轮修复复测
+
+- 双集群离线演练使用 PostgreSQL 15.19、restic 0.20.0 和 rest-server 0.15.0，迁移至 0083。两家公司合计 200 条合成记录、4 份原件。先指定非空演练库，确认拒绝后集群中新建的 CRM 角色为零，再用空库恢复并通过 API 验收。
+- 另用本机 PostgreSQL 18.4、独立 Redis 和生产模式 API 验证隔离开关。就绪、密码登录均返回 200。经过 122 秒，到期记录仍为原负责人、版本 1，过期发送租约的邮件仍为 `sending`，旧头像临时文件保留。这轮使用合成数据，未切换生产流量。
+
 ## 上线前的准备
 
 1. 在独立故障域准备受认证 HTTPS 的 rest-server，限制发送端为追加写入，保留管理凭据在另一台可信机器上。初始化独立仓库一次。仓库地址文件一行，形如 `rest:https://USER:PASSWORD@backup.example.invalid/crm/`，凭据按 URL 编码。仓库解密口令独立生成。两个文件由运行用户拥有、权限 0600，单独离线托管。禁止将口令、地址、主密钥、数据库副本或日志提交到 Git。
@@ -59,7 +64,7 @@ BACKUP_DISK_DIR=/var/lib/crm-backup
 
 备份示例每小时执行一次，超时 45 分钟。巡检每 5 分钟执行一次，快照超过 75 分钟、磁盘可用量低于 10 GiB 时告警。按实际容量调整阈值。巡检只检查配置的挂载点，数据库盘、文件卷和远端仓库在其他分区时须分别监控。就绪地址与心跳地址可选，生产应设置两者。外部接收器应在连续缺失心跳时独立告警，例如 15 分钟。用独立网络另行检查用户入口。
 
-确认目的地和告警接收人后，在 Linux 维护机先手动运行一次。查看日志中的阶段和回执，确认独立机器能取回、恢复并验收，再启用定时器。
+升级时同时更新 `backup.mjs`、`backup-monitor.mjs` 和 `crm-backup.service`，执行下方的 `daemon-reload`。采集和巡检应使用同一系统账号与 PID 命名空间。确认目的地和告警接收人后，在 Linux 维护机先手动运行一次。查看日志中的阶段和回执，确认独立机器能取回、恢复并验收，再启用定时器。
 
 ```sh
 sudo install -m 0644 deploy/backup/crm-backup*.service deploy/backup/crm-backup*.timer /etc/systemd/system/
@@ -81,6 +86,7 @@ sudo systemctl list-timers 'crm-backup*'
 
 - 由独立管理员按保留策略成对保留回执与对应数据，定期做仓库完整性检查。示例为保留最近 48 小时、30 个日点、12 个月点，需业务批准。清理前核对回执引用、保留期及不可变窗口，先做 dry run。采集任务不会删除仓库中的历史快照。
 - `status.json` 的 `snapshotAt` 是最近完整副本采集开始时刻，`lastVerifiedAt` 是验证完成时刻。失败保留上次有效回执，`lastAttemptAt`、`stage` 定位本次故障。检查配置、数据库读取和原件、上传、回读、回执签发与本地空间。异常断电可能留下 `.running`，后续任务会拒绝覆盖。先确认服务及子进程已退出，再由维护人员隔离并清理该次明文暂存，重跑并验证回执。
+- 进程超时、异常退出或残留锁导致服务启动失败时，`ExecStopPost` 写入 `backup.failed`，`OnFailure` 触发巡检。巡检也核对 `running` 状态的进程是否仍存活。即使上次快照还新，也应收到 `backup_failed`，健康心跳暂停。不要手动清除失败标记。下一次完整验证成功后脚本自动移除，确认收到恢复通知和心跳。
 - [巡检](../../scripts/deployment/backup-monitor.mjs)向 webhook POST JSON。字段为 `source=crm-backup`、`event=alert|recovery`、`issues`、`resolved` 和 `at`。检查项包括 `backup_failed`、`backup_unverified`、`backup_stale`、`disk_low`、`disk_unavailable`、`api_unready`。状态变化时发送，要求 2xx，不跟随跳转。失败下轮重投，接收端按事件内容和时间去重。退出码 0 表示健康，1 表示有异常，2 表示配置、状态或投递故障。仅健康时向心跳地址发送空 POST，主机宕机、巡检停摆、投递失败都能在外部看到心跳中断。
 
 ## 原机失联后的恢复步骤
@@ -96,16 +102,18 @@ export BACKUP_RECEIPT_ID='<64 位回执 ID>' BACKUP_RESTORE_DIR=/secure/drill/po
 node scripts/deployment/backup.mjs fetch
 ```
 
-3. 核对返回的 `snapshotId`、`digest`、`release` 和 `escrow`。在私有父目录下使用尚不存在的目标目录。使用与源同名的数据库所有者建空库，仅绑定回环地址，通过受保护的 `PGPASSFILE` 认证。为全新实例单独提供强随机的 `DRILL_APP_PASSWORD`，执行[角色脚本](../../scripts/deployment/drill-roles.sql)创建受限应用角色和五个函数所有者。已存在的角色会使该脚本回滚。备份若含向量，先按[扩展前置条件](internal-trial-runbook.md#database-only-backup-and-shared-restore-prerequisites)核对镜像。
+3. 核对返回的 `snapshotId`、`digest`、`release` 和 `escrow`。在私有父目录下使用尚不存在的目标目录。使用与源同名的数据库所有者建空库，仅绑定回环地址，通过受保护的 `PGPASSFILE` 认证。在私有环境中为全新实例单独导出强随机的 `DRILL_APP_PASSWORD`。不要提前创建角色。若已由维护人员配置好全部角色，取消设置该变量。备份若含向量，先按[扩展前置条件](internal-trial-runbook.md#database-only-backup-and-shared-restore-prerequisites)核对镜像。
 
 ```sh
 export DRILL_DATABASE_URL=postgresql://crm_owner@127.0.0.1:55435/drill_crm
-psql -Xw "$DRILL_DATABASE_URL" -f scripts/deployment/drill-roles.sql
 export RECOVERY_POINT="$BACKUP_RESTORE_DIR" RECOVERY_SHA256='<核对后的清单摘要>'
 export DRILL_STORAGE_DIR=/secure/drill/volumes
 node scripts/deployment/recovery-point.mjs drill-offline
 ```
 
-4. 离线命令核对清单中的源集群标识，拒绝同集群、非回环、非演练库名、非空库及高权限运行角色。旧清单缺少集群标识时仍可 `verify` 和[在线演练](internal-trial-runbook.md#backup-and-restore-drill)，不能离线恢复。恢复用单一事务保留所有权、RLS 和授权。失败后检查日志，在干净目标重试。
-5. 用新密码和受限角色启动隔离 API，挂载恢复的两个卷并核对属主，单独取回原密钥环。核对迁移版本、租户记录数、登录、撤权、租户隔离、受控读写、文件历史和头像。检验旧凭据可解密，严禁打印明文或触发对外请求。重建 Redis 和网关配置，核查会话、限流、租约、邮件与外呼未决状态，禁止自动重发。隔离核对期间保持导入 Worker 停止，确认恢复点中的排队、执行中及已完成批次，按源行号核对故障窗口内已提交的数据。完成 Web、API 与域名验收并经负责人批准后才切换流量，逐项恢复[后台导入进程](internal-trial-runbook.md#后台导入进程)等后台任务。
+4. [离线恢复](../../scripts/deployment/restore-empty-drill-db.sh)先核对清单、原件、源与目标集群标识、回环连接、演练库名、空库和扩展条件。通过后，若设置了 `DRILL_APP_PASSWORD`，在独立事务中创建受限应用角色及五个函数所有者。角色重名则整组回滚。再检查权限，单事务恢复数据库，保留所有权、RLS 和授权。若角色已提交而数据恢复失败，排除故障后使用全新实例，或复核空库及角色并取消设置该变量后重试。旧清单缺少集群标识时仅可验证或[在线演练](internal-trial-runbook.md#backup-and-restore-drill)。
+5. 核对[候选镜像兼容性](internal-trial-runbook.md#回退前的会话兼容性)，在隔离网络先重建独立 Redis，禁止指向原实例。挂载恢复的两个卷，核对属主，取回原密钥环。使用新的受限角色密码和隔离 Redis 地址，在隔离实例设置 `CRM_RECOVERY_MODE=true`，仅启动 API，保持导入 Worker 和公网入口停止。
+   - 此开关在进程启动时生效。API 跳过公海回收、通知生成、邮件队列维护及启动时头像清理。误启的新版 Worker 在连接数据库前退出。仍需隔离供应商出口和外部流量，模式允许正常请求写入，登录也会产生会话。若使用 Compose，显式指定启动服务，避免 Worker 被自动反复拉起。
+   - 确认 `/api/v1/health/ready` 返回 200，再验证密码登录、撤权、租户隔离、受控读写、文件历史、头像和密钥解密。核对迁移和记录数、会话、限流、租约、邮件与外呼未决状态，禁止自动重发。检查恢复点中排队、执行中和已完成的导入，按源行号对账。
+   - 完成 Web、API、网关与域名验收，确认到期归属、待发送任务和可能丢失的写入。经负责人批准后，将开关改回 `false`，重建 API 并再次确认就绪。此时定时任务开始运行。切换流量，按[操作说明](internal-trial-runbook.md#后台导入进程)重建并启用 Worker，核对首批处理结果。
 6. 记录故障到业务通过验收的时间，以及故障到最近可恢复业务数据的间隔。按期间的业务流水核对遗漏写入，保留证据并销毁临时明文。建议每季度和重大存储变更后演练。若要求 15 分钟 RPO，小时级全量任务无法满足，需另行设计连续日志归档与对应的文件版本保留。
