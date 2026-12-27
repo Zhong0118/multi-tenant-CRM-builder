@@ -10,6 +10,10 @@ import { resolvePublishedObjectInTransaction } from '../objects/published-object
 import { Prisma } from '@crm/database';
 import type { configOf } from './record-pool-config';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
+import {
+  matchesLockedActor,
+  type LockedMembership,
+} from '../../common/tenancy/session-membership';
 import { ApiException } from '../../common/errors/api.exception';
 
 export async function lockObject(
@@ -52,8 +56,8 @@ export async function lockMembers(
     ...new Set([context.memberId, ...(target ? [target] : [])]),
   ].sort()) {
     const rows = await tx.$queryRaw<
-      Array<{ id: string; role: string; userId: string; cutoff: Date | null }>
-    >`SELECT m.id, m.role, m.user_id AS "userId", m.sessions_valid_after AS cutoff FROM tenant_members m JOIN users u ON u.id = m.user_id JOIN tenants t ON t.id = m.tenant_id WHERE m.tenant_id = ${context.tenantId}::uuid AND m.id = ${id}::uuid AND m.status = 'ACTIVE' AND u.status = 'ACTIVE' AND t.status = 'ACTIVE' FOR NO KEY UPDATE OF m, u`;
+      Array<LockedMembership & { userId: string }>
+    >`SELECT m.role, m.user_id AS "userId", m.sessions_valid_after AS cutoff FROM tenant_members m JOIN users u ON u.id = m.user_id JOIN tenants t ON t.id = m.tenant_id WHERE m.tenant_id = ${context.tenantId}::uuid AND m.id = ${id}::uuid AND m.status = 'ACTIVE' AND u.status = 'ACTIVE' AND t.status = 'ACTIVE' FOR NO KEY UPDATE OF m, u`;
     if (!rows.length)
       throw new ApiException(
         id === context.memberId ? 'WORKSPACE_FORBIDDEN' : 'OWNER_INVALID',
@@ -61,11 +65,8 @@ export async function lockMembers(
       );
     if (
       id === context.memberId &&
-      (rows[0].role !== context.role ||
-        rows[0].userId !== context.userId ||
-        (rows[0].cutoff &&
-          (!context.sessionCreatedAt ||
-            context.sessionCreatedAt <= rows[0].cutoff)))
+      (rows[0].userId !== context.userId ||
+        !matchesLockedActor(context, rows[0]))
     )
       throw new ApiException('WORKSPACE_FORBIDDEN', 403);
   }

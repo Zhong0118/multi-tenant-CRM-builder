@@ -106,6 +106,12 @@ describe('rejoining a workspace on a shared account', () => {
     const fresh = await login('first-device');
     await fresh.get(a).expect(200);
     await fresh.get(b).expect(200);
+    const imported = await fresh
+      .post(a + '/objects/' + f.object.code + '/records/import')
+      .set('Origin', origin)
+      .send({ rows: [{ rowNumber: 2, values: { name: '复职后导入' } }] })
+      .expect(201);
+    expect(imported.body).toMatchObject({ created: 1 });
     expect((await fresh.get(profile).expect(200)).body).toMatchObject({
       jobTitle: '销售',
     });

@@ -445,7 +445,7 @@ describe('lockFollowUpActor and lockFollowUpRecord', () => {
       lockFollowUpActor(fixture.tx as never, context),
     ).resolves.toBeUndefined();
     expect(fixture.sqlCalls[0].sql).toContain(
-      'SELECT id, role FROM tenant_members',
+      'SELECT role, sessions_valid_after AS cutoff FROM tenant_members',
     );
     expect(fixture.sqlCalls[0].sql).toContain("status='ACTIVE'");
     expect(fixture.sqlCalls[0].sql).toContain('FOR NO KEY UPDATE');

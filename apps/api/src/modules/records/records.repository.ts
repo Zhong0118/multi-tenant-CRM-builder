@@ -33,6 +33,10 @@ import { Prisma } from '@crm/database';
 
 import { assertCurrentSession } from '../../common/tenancy/assert-current-session';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
+import {
+  matchesLockedActor,
+  type LockedMembership,
+} from '../../common/tenancy/session-membership';
 import { DatabaseContextRunner } from '../../infrastructure/database/context-runner';
 import type { AuditEvent } from '../audit/audit-event';
 import { AuditService } from '../audit/audit.service';
@@ -741,10 +745,13 @@ class PrismaRecordsStore implements RecordsStore {
       ...new Set([this.context.memberId, ...(ownerId ? [ownerId] : [])]),
     ].sort()) {
       const rows = await this.transaction.$queryRaw<
-        Array<{ id: string; role: string }>
-      >`SELECT m.id,m.role FROM tenant_members m JOIN users u ON u.id=m.user_id WHERE m.tenant_id = ${this.context.tenantId}::uuid AND m.id = ${id}::uuid AND m.status = 'ACTIVE' AND u.status='ACTIVE' FOR NO KEY UPDATE OF m`;
+        LockedMembership[]
+      >`SELECT m.role, m.sessions_valid_after AS cutoff FROM tenant_members m JOIN users u ON u.id=m.user_id WHERE m.tenant_id = ${this.context.tenantId}::uuid AND m.id = ${id}::uuid AND m.status = 'ACTIVE' AND u.status='ACTIVE' FOR NO KEY UPDATE OF m`;
       if (!rows.length) throw new ApiException('OWNER_INVALID', 400);
-      if (id === this.context.memberId && rows[0].role !== this.context.role)
+      if (
+        id === this.context.memberId &&
+        !matchesLockedActor(this.context, rows[0])
+      )
         throw new ApiException('WORKSPACE_FORBIDDEN', 403);
     }
     if (ownerId && objectCode)

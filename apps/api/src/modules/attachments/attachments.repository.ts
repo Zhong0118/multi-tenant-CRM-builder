@@ -4,6 +4,10 @@ import { readFile, unlink } from 'node:fs/promises';
 import { Prisma } from '@crm/database';
 import { DatabaseContextRunner } from '../../infrastructure/database/context-runner';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
+import {
+  matchesLockedActor,
+  type LockedMembership,
+} from '../../common/tenancy/session-membership';
 import { ApiException } from '../../common/errors/api.exception';
 import { AuditService } from '../audit/audit.service';
 import { isGroupPeer, recordFieldAccess } from '../objects/effective-access';
@@ -92,10 +96,10 @@ export class AttachmentsRepository {
     // Concurrent thumbnails for a page share locks. Revocation and ownership
     // changes must still wait for the current read to complete.
     const actors = await tx.$queryRaw<
-      Array<{ role: string }>
-    >`SELECT m.role FROM tenant_members m JOIN users u ON u.id=m.user_id JOIN tenants t ON t.id=m.tenant_id WHERE m.tenant_id=${c.tenantId}::uuid AND m.id=${c.memberId}::uuid AND m.user_id=${c.userId}::uuid AND m.status='ACTIVE' AND u.status='ACTIVE' AND t.status='ACTIVE'
+      LockedMembership[]
+    >`SELECT m.role, m.sessions_valid_after AS cutoff FROM tenant_members m JOIN users u ON u.id=m.user_id JOIN tenants t ON t.id=m.tenant_id WHERE m.tenant_id=${c.tenantId}::uuid AND m.id=${c.memberId}::uuid AND m.user_id=${c.userId}::uuid AND m.status='ACTIVE' AND u.status='ACTIVE' AND t.status='ACTIVE'
       ${write ? Prisma.sql`FOR NO KEY UPDATE OF m, u` : Prisma.sql`FOR SHARE OF m`}`;
-    if (!actors.length || actors[0].role !== c.role)
+    if (!actors.length || !matchesLockedActor(c, actors[0]))
       throw new ApiException('WORKSPACE_FORBIDDEN', 403);
     const [record] = await tx.$queryRaw<
       Array<{ ownerMemberId: string | null; inPublicPool: boolean }>

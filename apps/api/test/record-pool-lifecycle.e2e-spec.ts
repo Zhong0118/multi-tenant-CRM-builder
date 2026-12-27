@@ -249,15 +249,13 @@ describe('generic record pool lifecycle HTTP', () => {
     ).toBe(0);
   });
 
-  it('denies a queued claim when the employee is disabled and reactivated behind the gate', async () => {
-    await configure();
-    const lead = await pool();
+  async function reactivateWhileQueued(send: () => request.Test) {
     let attempt: Promise<number> | undefined;
     await h.adminDatabase.$transaction(async (tx) => {
       const [{ pid }] = await tx.$queryRaw<
         { pid: number }[]
       >`SELECT pg_backend_pid() AS pid, pg_advisory_xact_lock(hashtextextended(${f.tenantA.id} || ':object-configuration',0))::text`;
-      attempt = ownership(lead, 'CLAIM', {}, f.employee).then((r) => r.status);
+      attempt = send().then((r) => r.status);
       expect((await waitFor(pid, () => false))?.target).toBe('configuration');
       for (const status of ['DISABLED', 'ACTIVE'] as const)
         await tx.tenantMember.update({
@@ -266,6 +264,72 @@ describe('generic record pool lifecycle HTTP', () => {
         });
     });
     expect(await attempt).toBe(403);
+  }
+
+  it.each(['create', 'import', 'transition', 'follow-up', 'attachment'])(
+    'rejects a queued %s after reactivation without committing data or audits',
+    async (operation) => {
+      const db = h.adminDatabase;
+      const tenantId = f.tenantA.id;
+      const values = { name: 'queued before reactivation' };
+      await reactivateWhileQueued(() => {
+        if (operation === 'create')
+          return post('/records', { values }, f.employee);
+        if (operation === 'import')
+          return post(
+            '/records/import',
+            { rows: [{ rowNumber: 2, values }] },
+            f.employee,
+          );
+        if (operation === 'transition')
+          return post(
+            `/records/${f.workflowRecord.id}/workflow/transitions/qualify`,
+            { expectedVersion: f.workflowRecord.version },
+            f.employee,
+          );
+        if (operation === 'follow-up')
+          return request(h.app.getHttpServer())
+            .post(`/api/v1/workspaces/${f.tenantA.code}/follow-ups`)
+            .set('Cookie', f.employee.cookie)
+            .set('Origin', 'http://localhost:3000')
+            .send({
+              objectCode: f.object.code,
+              recordId: f.ownedRecord.id,
+              title: values.name,
+              dueAt: '2030-01-01T00:00:00Z',
+            });
+        return request(h.app.getHttpServer())
+          .post(path() + `/records/${f.ownedRecord.id}/attachments`)
+          .set('Cookie', f.employee.cookie)
+          .set('Origin', 'http://localhost:3000')
+          .attach('file', Buffer.from('queued'), 'notes.txt');
+      });
+      expect(
+        await db.record.count({ where: { tenantId, title: values.name } }),
+      ).toBe(0);
+      expect((await state(f.workflowRecord.id)).version).toBe(
+        f.workflowRecord.version,
+      );
+      expect(
+        await db.recordFollowUp.count({
+          where: { tenantId, title: values.name },
+        }),
+      ).toBe(0);
+      expect(
+        await db.$queryRaw`SELECT id FROM record_attachments WHERE tenant_id=${tenantId}::uuid`,
+      ).toEqual([]);
+      expect(
+        await db.auditLog.count({
+          where: { tenantId, actorId: f.employee.userId },
+        }),
+      ).toBe(0);
+    },
+  );
+
+  it('denies a queued claim when the employee is disabled and reactivated behind the gate', async () => {
+    await configure();
+    const lead = await pool();
+    await reactivateWhileQueued(() => ownership(lead, 'CLAIM', {}, f.employee));
     expect(await state(lead.id)).toMatchObject({
       version: lead.version,
       ownerMemberId: null,

@@ -8,6 +8,10 @@ import type { Prisma } from '@crm/database';
 
 import { ApiException } from '../../common/errors/api.exception';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
+import {
+  matchesLockedActor,
+  type LockedMembership,
+} from '../../common/tenancy/session-membership';
 import { isPoolPreview } from '../records/record-visibility';
 import type { AuditEvent, DomainAuditCorrelation } from '../audit/audit-event';
 import type { AuditService } from '../audit/audit.service';
@@ -111,9 +115,9 @@ export async function lockFollowUpActor(
   context: TenantContext,
 ): Promise<void> {
   const members = await tx.$queryRaw<
-    Array<{ id: string; role: string }>
-  >`SELECT id, role FROM tenant_members WHERE tenant_id=${context.tenantId}::uuid AND id=${context.memberId}::uuid AND status='ACTIVE' FOR NO KEY UPDATE`;
-  if (!members.length || members[0].role !== context.role)
+    LockedMembership[]
+  >`SELECT role, sessions_valid_after AS cutoff FROM tenant_members WHERE tenant_id=${context.tenantId}::uuid AND id=${context.memberId}::uuid AND status='ACTIVE' FOR NO KEY UPDATE`;
+  if (!members.length || !matchesLockedActor(context, members[0]))
     throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
 }
 
