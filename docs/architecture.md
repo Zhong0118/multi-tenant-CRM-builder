@@ -34,7 +34,7 @@
 2. [DatabaseContextRunner](../apps/api/src/infrastructure/database/context-runner.ts) 在事务中用参数化 `set_config(..., true)` 设置 `app.user_id` 和按需设置 `app.tenant_id`。后续 SQL 必须使用同一事务客户端。应用连接用 `crm_app`。管理员连接只用于有授权的迁移、运维和测试准备。
 3. PostgreSQL RLS 与复合外键限制租户交叉读写。对象读写再由[有效权限](../apps/api/src/modules/objects/effective-access.ts)组合当前对象发布、成员覆盖和[组长与负责人范围](../apps/api/src/modules/objects/record-read-scope.ts)。列表、导出、聚合复用[读取条件](../apps/api/src/modules/records/record-list-query.ts)。混合范围的查询字段取可见交集，返回值按每条记录的归属裁剪。
 4. [平台日志仓储](../apps/api/src/modules/platform-operations/platform-operations.repository.ts) 在分页、计数和分面前限制平台事件，平台首页同样受限。[公司审计](../apps/api/src/modules/platform-operations/company-audit.service.ts) 要求租户管理员和具体租户，并处理 AI 私密请求。两条入口不可复用未经裁剪的查询。现有数据库平台审计策略仍比 REST 可见范围宽。
-5. 发布改变默认权限，成员例外和小组关系从新请求起生效。分配、跟进完成、AI 确认等写操作在关键锁后重新核验。多组件报表使用独立事务，不承诺同一时刻的全局快照或能撤销已发送的响应。
+5. 发布改变默认权限，成员例外和小组关系从新请求起生效。记录写入、直接导入、工作流与关系、附件和跟进操作复用已有成员锁，在取得锁后[复核操作者的角色和会话时间](../apps/api/src/common/tenancy/session-membership.ts)。若请求等待期间操作者被停用又复职，旧会话即使通过了入口校验也不能写入。接收人的截止时间不用于判定操作者会话。AI 确认等写操作也在关键锁后重新核验。多组件报表使用独立事务，不承诺同一时刻的全局快照或能撤销已发送的响应。
 
 ## 领域调用与一致性
 
@@ -43,7 +43,7 @@
 | auth → invitations → memberships | User 与 Tenant 通过 TenantMember 建立多对多关系。邀请接受与名册变更串行处理。离职交接把负责记录与未完工作移交在职管理员，保留完成历史，再停用原成员。临时停用和正式离职按[交接规则](guides/member-record-transfers.md#成员停用离职和复职)分别处理。测试见 member-offboarding、membership-session、work-assignment |
 | business-templates → objects → 发布 | 模板版本和对象发布分别记录来源。应用时为目标公司分配对象和字段标识。对象草稿引用字段、默认视图、权限、流程和自动化，发布分析校验依赖，运行时解析不可变快照。停用保留历史，并检查引用和计时器。测试见 workflow-template-inheritance、object-publication、object-lifecycle |
 | records → RecordCommand → RecordsStore | 稳定列保留租户、对象、负责人、编号、工作流、版本和删除状态，动态值落 `records.data`。对象内编号与版本约束独立，冲突不能自动覆盖。管理员在[单条建档](../apps/api/src/modules/records/record-pool-placement.ts)、导入和[改派](../apps/api/src/modules/records/record-command.ts)时都按新负责人本人的读写范围校验。导入按批检查接手人，批改按行用保存点隔离失败。测试见 member-group-access、dynamic-records、record-views |
-| 删除 → [回收站](../apps/api/src/modules/records/record-recovery.service.ts) | 删除审计绑定发布 ID。恢复仅修改本租户本表仍处于指定删除版本的行。持配置共享锁，复查管理员身份，按 ID 顺序锁行，匹配删除审计、版本和发布时间，检查原归属、待办和附件。可能触发关联公海保护的记录单列冲突。清空删除标记、递增版本、逐条写入带原因和原删除审计 ID 的 `record.restored` 同批提交。关联、任务、附件沿用原记录 ID，不重放动作。见 record-recovery |
+| 删除 → [回收站](../apps/api/src/modules/records/record-recovery.service.ts) | 删除审计绑定发布 ID。恢复仅修改本租户本表仍处于指定删除版本的行。持配置共享锁，复查管理员身份，按 ID 顺序锁行，匹配删除审计、版本和发布时间，检查原归属、待办和附件。删除人和原负责人从本次删除审计关联，交接引起的版本变化仍阻止恢复。可能触发其他记录公海保护的项目单列冲突。恢复自身有规则的受保护记录后，在同一事务中复查关联依据。依据失效保留归属并标记待复核，沿用公海保护审计。清空删除标记、递增版本、逐条写入带原因和原删除审计 ID 的 `record.restored` 同批提交。关联、任务、附件沿用原记录 ID，不重放动作。见 record-recovery |
 | [CSV 导出](../apps/api/src/modules/records/records.service.ts) | 事务内按权限取数，释放锁后生成文件，再开事务核对有效权限、发布、视图、记录版本与归属、[原会话](../apps/api/src/common/tenancy/assert-current-session.ts)。失败回滚成功审计。成功时 `record.exported` 的 `stage=generated` 表示允许返回文件，不证明客户端已收取。见 record-export-revocation |
 | 列表 → 公海阶段计数 | [列表查询](../apps/api/src/modules/records/records.repository.ts)无筛选时按公海和私有范围分别计数，结合[公海部分索引 0082](../packages/database/prisma/migrations/0082_public_pool_stage_counts/migration.sql)。有筛选时保留单次条件聚合。仅在选定阶段与列表读取范围相同时复用总数。旧记录仍受私域范围限制。见[性能实测](audits/2026-12-27/pool-performance.md) |
 | 公海 → 领取或分配 → 活动与跟进 | [归属策略](../apps/api/src/modules/records/record-ownership.ts)校验动作、版本、阶段、负责人和期限。[锁定逻辑](../apps/api/src/modules/records/record-ownership-locks.ts)按配置咨询锁、成员和用户、对象定义、目标记录的顺序执行。取得成员锁后复查操作者的复职时间界限。运行时读对象用 FOR SHARE，配置写入用 FOR NO KEY UPDATE，领取仍锁定目标记录并核对版本。完成跟进并登记成功联系可在同一事务新增活动、推进阶段并关闭待办。数据库保护触发器可推进记录版本，需回读最终值 |
@@ -64,7 +64,7 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 
 ### 后台导入
 
-- 浏览器负责解析、列映射、预检与按归属分组。客户端把同一文件及工作表的稳定批次标识和每次提交尝试的任务标识分开。API 在[任务入口](../apps/api/src/modules/records/record-import-jobs.service.ts)逐批重做预检，校验源行唯一、分片连续、分片内容摘要、发布版本和总数。预检排除项只记行号和状态。整批暂存完成后，显式提交才进入队列。
+- 浏览器负责解析、列映射、预检与按归属分组。客户端把同一文件及工作表的稳定批次标识和每次提交尝试的任务标识分开。API 在[任务入口](../apps/api/src/modules/records/record-import-jobs.service.ts)逐批重做预检，校验源行唯一、分片连续、分片内容摘要、发布版本和总数。预检排除项只记行号和状态。整批暂存完成后，显式提交才进入队列。创建和失败重试使用同一成员级事务咨询锁，取锁后按公司、用户和成员统计未过期的在途任务，上限为 5。幂等重放和继续暂停任务不重复占用名额。
 - [迁移 0083](../packages/database/prisma/migrations/0083_record_import_jobs/migration.sql)按租户和用户对任务及源行强制 RLS，API 另核对当前成员与业务表。跨租户调度函数只返回身份上下文、任务和租约标识。每次领取一个任务的一批，用 `SKIP LOCKED` 跳过忙任务。成功后将剩余批次重新排到其他已到期任务之后。不同任务轮转，同一租户多个任务仍可能占较多资源。
 - [消费者](../apps/api/src/modules/records/record-import-worker.ts)每批获取配置共享锁、任务行锁和成员锁，核对持有者、租约、在职状态、复职截止时间、角色、权限和不可变发布版本。授权以原成员身份和任务创建时间为依据，关页或会话自然过期不影响后台执行。控制和下载另要求当前登录会话。暂停和取消在批次边界生效。
 - [同步与后台共用的导入命令](../apps/api/src/modules/records/record-import-command.ts)复用建档、归属、查重、编号与审计。在同一事务中写入行账本、业务记录、逐行结果、任务审计及进度。行账本按租户、对象、成员、文件批次、源行号唯一。当前 Web 和后台启用 `verifyReplay` 核对已有摘要，迁移前无摘要的凭据及未启用该选项的旧同步客户端保留行号去重。
@@ -140,7 +140,7 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 ## 运行与交付
 
 - [生产 Compose](../deploy/compose.production.yaml) 用 Caddy 暴露入口，Web 与 API 共享来源。数据库与 Redis 留在私有网络。按环境选[正式域名](deployment/official-domain-runbook.md)、[公网 IP](deployment/public-ip-runbook.md)或[内部测试](deployment/internal-test-runbook.md)。`provision` 管运行角色，`migrate` 应用迁移，二者在维护配置中独立执行。
-- [回收](../apps/api/src/modules/records/record-pool-scheduler.ts)、[通知](../apps/api/src/modules/notifications/notification-scheduler.ts)和[邮箱](../apps/api/src/modules/mail/mail.module.ts)在 API 进程按分钟触发。进程内防重入不等价于集群只跑一次。多副本部署须验证数据库锁、去重、租约和积压恢复，不能用 Worker 连通日志推断任务已处理。
+- [回收](../apps/api/src/modules/records/record-pool-scheduler.ts)、[通知](../apps/api/src/modules/notifications/notification-scheduler.ts)和[邮箱](../apps/api/src/modules/mail/mail.module.ts)在 API 进程按分钟触发。[恢复模式](../apps/api/src/config/recovery-mode.ts)暂停这三项任务、启动时头像清理和独立导入消费。该开关不能隔离 HTTP 写入与外部网络。进程内防重入不等价于集群只跑一次。多副本部署须验证数据库锁、去重、租约和积压恢复，不能用 Worker 连通日志推断任务已处理。
 - `/api/v1/health` 与 `/api/v1/health/ready` 区分存活与依赖就绪。定位异常先用请求编号关联 HTTP 日志和审计。短信、邮件、模型和电话须分别验收，配置完整不等于调用成功。
-- [完整恢复点](../scripts/deployment/recovery-point.mjs)使用同一 PostgreSQL 快照导出数据库并列出有效原件，按版本路径复制附件、工作区文件和头像，逐项校验。独立的[逻辑备份](../scripts/deployment/backup.sh)仅覆盖数据库。两者复用[空库单事务恢复](../scripts/deployment/restore-empty-drill-db.sh)，角色和密钥按[操作手册](deployment/internal-trial-runbook.md#backup-and-restore-drill)分开保管与验证。版本指针回退不会自动撤销数据库迁移。
-- [定时备份与离线恢复](deployment/disaster-recovery.md)在应用进程外运行。restic 加密上传、按快照 ID 全量回读并核对原件后，另存可独立取回的验证回执。源库离线时用清单中的 PostgreSQL 集群标识排除原集群。巡检按已验证的快照时间判断过期，发出告警和恢复通知，健康时可向外部接收器发送心跳。
+- [完整恢复点](../scripts/deployment/recovery-point.mjs)使用同一 PostgreSQL 快照导出数据库并列出有效原件，按版本路径复制附件、工作区文件和头像，逐项校验。独立的[逻辑备份](../scripts/deployment/backup.sh)仅覆盖数据库。两者复用[空库单事务恢复](../scripts/deployment/restore-empty-drill-db.sh)，角色和密钥按[操作手册](deployment/internal-trial-runbook.md#backup-and-restore-drill)分开保管与验证。版本指针回退不会自动撤销数据库迁移，候选 API 须先核对[会话兼容性](deployment/internal-trial-runbook.md#回退前的会话兼容性)。
+- [定时备份与离线恢复](deployment/disaster-recovery.md)在应用进程外运行。restic 加密上传、按快照 ID 全量回读并核对原件后，另存可独立取回的验证回执。源库离线时用清单中的 PostgreSQL 集群标识排除原集群。巡检检查服务失败标记、运行中采集进程及上次已验证的快照时间，发出告警和恢复通知，健康时可向外部接收器发送心跳。
