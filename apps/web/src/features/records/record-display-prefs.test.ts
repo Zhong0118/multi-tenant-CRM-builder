@@ -47,7 +47,7 @@ describe("record display preferences", () => {
 
   it("ignores unknown layouts and invalid cover keys from storage", () => {
     expect(
-      parseDisplayPrefs('{"presentation":"board","coverField":"a/b"}'),
+      parseDisplayPrefs('{"presentation":"horizontal","coverField":"a/b"}'),
     ).toEqual(DEFAULT_DISPLAY_PREFS);
   });
 

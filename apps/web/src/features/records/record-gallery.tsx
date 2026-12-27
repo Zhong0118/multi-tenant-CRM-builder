@@ -6,7 +6,6 @@ import {
   FileImageOutlined,
   LayoutOutlined,
   TableOutlined,
-  UnorderedListOutlined,
 } from "@ant-design/icons";
 import { Button, Dropdown, Select } from "antd";
 import { useState, type ReactNode } from "react";
@@ -34,7 +33,6 @@ import styles from "./record-gallery.module.css";
 const presentations = {
   table: { label: "表格", icon: <TableOutlined /> },
   gallery: { label: "画册", icon: <AppstoreOutlined /> },
-  horizontal: { label: "横卡", icon: <UnorderedListOutlined /> },
   split: { label: "分栏", icon: <LayoutOutlined /> },
 } satisfies Record<RecordPresentation, { label: string; icon: ReactNode }>;
 

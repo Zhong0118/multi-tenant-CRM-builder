@@ -12,9 +12,6 @@
 .gallery .list {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
 }
-.horizontal .list {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 334px), 1fr));
-}
 .card,
 .detail {
   position: relative;
@@ -148,24 +145,6 @@
 }
 .gallery[data-cover="false"] .card:has(> label) .head {
   padding-left: 24px;
-}
-.horizontal .card > :global(.ant-checkbox-wrapper) {
-  margin-left: 12px;
-}
-.horizontal .card {
-  flex-direction: row;
-  align-items: center;
-}
-.horizontal .picture,
-.horizontal .placeholder {
-  width: 27%;
-  height: 132px;
-  margin-left: 12px;
-  padding: 0;
-  background: transparent;
-}
-.horizontal .meta {
-  margin: 4px 0 8px;
 }
 
 .split {

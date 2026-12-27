@@ -49,7 +49,7 @@ export const HEADER_TONES: { value: HeaderTone; label: string }[] = [
 
 export const DEFAULT_HEADER_TONE: HeaderTone = "default";
 
-export type RecordPresentation = "table" | "gallery" | "horizontal" | "split";
+export type RecordPresentation = "table" | "gallery" | "split";
 
 export interface RecordDisplayPrefs {
   presentation?: RecordPresentation;
@@ -163,9 +163,7 @@ export function parseDisplayPrefs(
       ? raw.order.filter(isColumnOrderId)
       : [];
     return {
-      ...(raw.presentation === "gallery" ||
-      raw.presentation === "horizontal" ||
-      raw.presentation === "split"
+      ...(raw.presentation === "gallery" || raw.presentation === "split"
         ? { presentation: raw.presentation }
         : {}),
       ...(typeof raw.coverField === "string" && COLUMN_KEY.test(raw.coverField)
