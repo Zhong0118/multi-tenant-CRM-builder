@@ -96,8 +96,15 @@ describe("platform operations pages", () => {
       <PlatformSettingsView
         status={{
           environment: "production",
+          apiResponse: { count: 0, p95Ms: null },
           mail: { ready: false, issues: ["MAIL_PROVIDER"] },
           services: [
+            {
+              key: "importWorker",
+              label: "后台导入",
+              status: "READY",
+              detail: "最近一次成功轮询在 2 秒前",
+            },
             {
               key: "sms",
               label: "短信验证码",
@@ -122,6 +129,9 @@ describe("platform operations pages", () => {
       />,
     );
 
+    expect(screen.getByText("系统运行中心")).toBeVisible();
+    expect(screen.getByText("暂无样本")).toBeVisible();
+    expect(screen.getByText("最近一次成功轮询在 2 秒前")).toBeVisible();
     expect(screen.getByText("只读")).toBeInTheDocument();
     expect(screen.getByText("1 项需要留意")).toBeInTheDocument();
     expect(screen.getByText(/北京时间 10:05/)).toBeInTheDocument();

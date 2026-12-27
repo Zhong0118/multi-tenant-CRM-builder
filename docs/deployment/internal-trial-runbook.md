@@ -141,7 +141,7 @@ The optional [host build script](../../scripts/deployment/build.sh) requires exp
 
 启动前应用迁移 `0083_record_import_jobs`。Compose 的 `worker` 服务只需一个实例。开发环境可在仓库根目录执行 `pnpm dev` 一起启动，或在构建共享包后单独用 `pnpm --filter @crm/worker dev`。使用指向目标开发库的 `DATABASE_URL`，进程会校验连接角色为非超级用户且无 BYPASSRLS 的 `crm_app`。
 
-- 发布后用 `crm_compose ps worker` 核对镜像和 `healthy`。每次轮询数据库成功都会刷新容器内存盘上的心跳，含队列为空的情况。连续失败时轮询间隔从 1 秒逐步延长至 30 秒。心跳超过 30 秒后探测失败，连续两次失败触发 `unhealthy`。这只证明消费循环最近能返回，仍需在授权的测试租户核对一次导入进度和结果。
+- 发布后用 `crm_compose ps worker` 核对镜像和 `healthy`。API 和 Worker 必须使用同一版 Compose。每次轮询数据库成功都会刷新共享内存卷上的心跳，API 只读挂载供平台管理员查看，含队列为空的情况。连续失败时轮询间隔从 1 秒逐步延长至 30 秒。心跳超过 30 秒后探测失败，连续两次失败触发 `unhealthy`。这只证明消费循环最近能返回，仍需在授权的测试租户核对一次导入进度和结果。
 - API 的 `/health/ready` 单独检查 API 依赖。若导入积压，先检查 `crm_compose logs --tail 50 worker`、迁移版本、受限连接和数据库锁。Compose 的重启策略只在进程退出时生效。确认数据库正常后可单独 `crm_compose restart worker`，用原任务查看进度。
 - 停写备份、升级或回退前先停止接收请求，再执行 `crm_compose stop worker`。SIGTERM 会停止下一轮领取并等待本批事务，Compose 最多等待 45 秒。强制中止时未提交事务回滚，重启后按数据库租约恢复。核对任务和已提交行后再恢复流量。旧镜像若没有 Worker，保持该服务停止，待兼容版本上线后再继续处理积压。回退 API 还须通过[会话兼容性检查](#回退前的会话兼容性)。
 

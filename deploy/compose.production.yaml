@@ -15,6 +15,7 @@ services:
     environment:
       NODE_ENV: production
       CRM_RECOVERY_MODE: ${CRM_RECOVERY_MODE:-false}
+      IMPORT_WORKER_HEARTBEAT: /run/crm-imports/heartbeat
       PORT: "3001"
       WEB_ORIGIN: ${WEB_ORIGIN:?Set WEB_ORIGIN}
       API_ORIGIN: ${WEB_ORIGIN:?Set WEB_ORIGIN}
@@ -57,6 +58,7 @@ services:
       private: {}
     expose: ["3001"]
     volumes:
+      - import_heartbeat:/run/crm-imports:ro
       - attachments_data:/var/lib/crm/attachments
       - avatars_data:/var/lib/crm/avatars
     restart: unless-stopped
@@ -73,7 +75,7 @@ services:
       CRM_RECOVERY_MODE: ${CRM_RECOVERY_MODE:-false}
       IMPORT_WORKER_HEARTBEAT: /run/crm-imports/heartbeat
     networks: [private]
-    tmpfs: [/run/crm-imports]
+    volumes: [import_heartbeat:/run/crm-imports]
     restart: unless-stopped
     stop_grace_period: 45s
     depends_on:
@@ -188,6 +190,11 @@ networks:
   private:
     internal: true
 volumes:
+  import_heartbeat:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=1m,nosuid,nodev,noexec"
   postgres_data:
   redis_data:
   attachments_data:

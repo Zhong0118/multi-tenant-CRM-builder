@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { StatePanel } from "@/components/workbench/state-panel";
 import { DataPanel } from "@/components/workbench/surface";
 
+import { serviceBadge } from "@/features/platform/runtime-status";
 import { actionLabel } from "@/features/platform/audit-labels";
 
 import page from "@/components/layout/page.module.css";
@@ -124,35 +125,26 @@ export function PlatformOverview({
               <Link href="/platform/settings">系统设置</Link>
             </div>
             {services?.length ? (
-              services.map((service) => (
-                <div key={service.key}>
-                  <div>
-                    {service.label}
-                    {service.status === "ACTION_REQUIRED" && (
-                      <span className={styles.serviceIssue}>
-                        {service.detail}
-                      </span>
-                    )}
-                  </div>
-                  <StatusTag
-                    tone={
-                      service.status === "ACTION_REQUIRED"
-                        ? "warning"
-                        : service.status === "READY"
-                          ? "success"
-                          : "neutral"
-                    }
-                  >
-                    {service.status === "DEVELOPMENT"
-                      ? "开发模式"
-                      : service.status === "ACTION_REQUIRED"
+              services.map((service) => {
+                const badge = serviceBadge(service);
+                return (
+                  <div key={service.key}>
+                    <div>
+                      {service.label}
+                      {service.status === "ACTION_REQUIRED" && (
+                        <span className={styles.serviceIssue}>
+                          {service.detail}
+                        </span>
+                      )}
+                    </div>
+                    <StatusTag tone={badge.tone}>
+                      {service.status === "ACTION_REQUIRED"
                         ? "需处理"
-                        : service.key === "database" || service.key === "redis"
-                          ? "已就绪"
-                          : "已配置"}
-                  </StatusTag>
-                </div>
-              ))
+                        : badge.label}
+                    </StatusTag>
+                  </div>
+                );
+              })
             ) : (
               <p>暂时无法读取服务状态</p>
             )}

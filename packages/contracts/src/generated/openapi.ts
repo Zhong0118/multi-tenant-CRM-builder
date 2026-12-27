@@ -4002,6 +4002,10 @@ export interface components {
       retryAfterSeconds?: number;
       status: number;
     };
+    ApiResponseTimesDto: {
+      count: number;
+      p95Ms: number | null;
+    };
     ApplyBusinessTemplateDto: {
       /** Format: uuid */
       templateVersionId: string;
@@ -6765,12 +6769,14 @@ export interface components {
     RuntimeServiceStatusDto: {
       detail: string;
       /** @enum {string} */
-      key: "database" | "redis" | "sms" | "mail" | "webOrigin";
+      key: "database" | "redis" | "sms" | "mail" | "webOrigin" | "importWorker";
       label: string;
       /** @enum {string} */
-      status: "READY" | "DEVELOPMENT" | "ACTION_REQUIRED";
+      status:
+        "READY" | "DEVELOPMENT" | "ACTION_REQUIRED" | "UNAVAILABLE" | "PAUSED";
     };
     RuntimeStatusDto: {
+      apiResponse: components["schemas"]["ApiResponseTimesDto"];
       environment: string;
       mail: components["schemas"]["MailReadinessDto"];
       policies: components["schemas"]["RuntimePoliciesDto"];

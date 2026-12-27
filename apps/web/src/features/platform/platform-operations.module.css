@@ -108,6 +108,20 @@
   color: #15803d;
   background: #f0fdf4;
 }
+.serviceIcon:is(
+  [data-status="METRIC"],
+  [data-status="UNAVAILABLE"],
+  [data-status="PAUSED"]
+) {
+  background: var(--bg-subtle, #f4f6f8);
+  color: var(--text-secondary, #526373);
+}
+.latency {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  font-weight: 600;
+  white-space: nowrap;
+}
 .serviceName {
   color: #172833;
   font-weight: 650;

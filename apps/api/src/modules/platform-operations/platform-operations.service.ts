@@ -1,5 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { readMailConfig } from '../mail/mail-config';
+import { inRecoveryMode } from '../../config/recovery-mode';
+import { ApiResponseTimes, importWorkerStatus } from './runtime-signals';
 import { RuntimeHealthService } from './runtime-health.service';
 import { ConfigService } from '@nestjs/config';
 
@@ -36,6 +38,7 @@ export class PlatformOperationsService {
     private readonly repository: PlatformOperationsRepository,
     private readonly config: ConfigService,
     private readonly health: RuntimeHealthService,
+    private readonly responseTimes: ApiResponseTimes,
   ) {}
 
   auditFacets(actorId: string, tenantId?: string) {
@@ -55,7 +58,13 @@ export class PlatformOperationsService {
   }
 
   async runtimeStatus(): Promise<RuntimeStatus> {
-    const health = await this.health.check();
+    const [health, worker] = await Promise.all([
+      this.health.check(),
+      importWorkerStatus(
+        this.config.get<string>('IMPORT_WORKER_HEARTBEAT'),
+        inRecoveryMode(),
+      ),
+    ]);
     const mail = readMailConfig((key) => this.config.get<string>(key)).status;
     const environment = this.config.get<string>('NODE_ENV', 'development');
     const redisConfigured = Boolean(this.config.get<string>('REDIS_URL'));
@@ -79,7 +88,9 @@ export class PlatformOperationsService {
     return {
       environment,
       mail,
+      apiResponse: this.responseTimes.snapshot(),
       services: [
+        worker,
         {
           key: 'database',
           label: 'PostgreSQL 数据库',

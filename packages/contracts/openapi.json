@@ -567,6 +567,22 @@
         "required": ["code", "message", "fieldErrors", "requestId", "status"],
         "type": "object"
       },
+      "ApiResponseTimesDto": {
+        "properties": {
+          "count": {
+            "maximum": 500,
+            "minimum": 0,
+            "type": "number"
+          },
+          "p95Ms": {
+            "minimum": 0,
+            "nullable": true,
+            "type": "number"
+          }
+        },
+        "required": ["count", "p95Ms"],
+        "type": "object"
+      },
       "ApplyBusinessTemplateDto": {
         "properties": {
           "templateVersionId": {
@@ -9006,14 +9022,27 @@
             "type": "string"
           },
           "key": {
-            "enum": ["database", "redis", "sms", "mail", "webOrigin"],
+            "enum": [
+              "database",
+              "redis",
+              "sms",
+              "mail",
+              "webOrigin",
+              "importWorker"
+            ],
             "type": "string"
           },
           "label": {
             "type": "string"
           },
           "status": {
-            "enum": ["READY", "DEVELOPMENT", "ACTION_REQUIRED"],
+            "enum": [
+              "READY",
+              "DEVELOPMENT",
+              "ACTION_REQUIRED",
+              "UNAVAILABLE",
+              "PAUSED"
+            ],
             "type": "string"
           }
         },
@@ -9022,6 +9051,9 @@
       },
       "RuntimeStatusDto": {
         "properties": {
+          "apiResponse": {
+            "$ref": "#/components/schemas/ApiResponseTimesDto"
+          },
           "environment": {
             "type": "string"
           },
@@ -9038,7 +9070,13 @@
             "type": "array"
           }
         },
-        "required": ["mail", "environment", "services", "policies"],
+        "required": [
+          "apiResponse",
+          "mail",
+          "environment",
+          "services",
+          "policies"
+        ],
         "type": "object"
       },
       "RuntimeTransitionEffectDto": {

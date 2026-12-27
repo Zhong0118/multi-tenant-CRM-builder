@@ -1,15 +1,21 @@
 "use client";
 
-import { CheckCircleOutlined, WarningOutlined } from "@ant-design/icons";
+import {
+  CheckCircleOutlined,
+  ClockCircleOutlined,
+  PauseCircleOutlined,
+  WarningOutlined,
+} from "@ant-design/icons";
 import type { components } from "@crm/contracts";
 import { Empty } from "antd";
 import Link from "next/link";
 
 import { PageSection } from "@/components/layout/page";
 import { PageHeader } from "@/components/layout/page-header";
-import { StatusTag, type StatusTone } from "@/components/workbench/status-tag";
+import { StatusTag } from "@/components/workbench/status-tag";
 import { DataPanel } from "@/components/workbench/surface";
 
+import { serviceBadge } from "./runtime-status";
 import styles from "./platform-operations.module.css";
 
 type Schemas = components["schemas"];
@@ -98,6 +104,7 @@ export function PlatformSettingsView({
   /** When the server read the status, so server and browser render the same time. */
   checkedAt: string;
 }) {
+  const response = status.apiResponse;
   const attention = status.services.filter((item) => item.status !== "READY");
   return (
     <div className={styles.page}>
@@ -106,12 +113,14 @@ export function PlatformSettingsView({
         status={governance ? undefined : <StatusTag>只读</StatusTag>}
         // Only the read-only view needs a line: why nothing here is editable.
         description={
-          governance ? undefined : "服务由服务器环境配置，账号策略随系统版本发布。"
+          governance
+            ? undefined
+            : "服务由服务器环境配置，账号策略随系统版本发布。"
         }
       />
 
       <PageSection
-        title="运行状态"
+        title="系统运行中心"
         description={`打开页面时检测（北京时间 ${formatClock(checkedAt)}）· 环境 ${status.environment}`}
         extra={
           attention.length ? (
@@ -122,32 +131,50 @@ export function PlatformSettingsView({
         }
       >
         <ul className={styles.serviceList} aria-label="运行服务">
-          {status.services.map((service) => (
-            <li key={service.key}>
-              <span
-                className={styles.serviceIcon}
-                data-status={service.status}
-                aria-hidden
-              >
-                {service.status === "READY" ? (
-                  <CheckCircleOutlined />
-                ) : (
-                  <WarningOutlined />
+          <li>
+            <span
+              className={styles.serviceIcon}
+              data-status="METRIC"
+              aria-hidden
+            >
+              <ClockCircleOutlined />
+            </span>
+            <span className={styles.serviceName}>API 响应 P95</span>
+            <strong className={styles.latency}>
+              {response?.p95Ms == null ? "暂无样本" : `${response.p95Ms} ms`}
+            </strong>
+            <span className={styles.serviceDetail}>
+              {response?.count
+                ? `近 5 分钟 · 最近 ${response.count} 次请求中，95% 在此时间内完成`
+                : "近 5 分钟没有可用数据"}
+            </span>
+          </li>
+          {status.services.map((service) => {
+            const badge = serviceBadge(service);
+            return (
+              <li key={service.key}>
+                <span
+                  className={styles.serviceIcon}
+                  data-status={service.status}
+                  aria-hidden
+                >
+                  {service.status === "READY" ? (
+                    <CheckCircleOutlined />
+                  ) : badge.tone === "neutral" ? (
+                    <PauseCircleOutlined />
+                  ) : (
+                    <WarningOutlined />
+                  )}
+                </span>
+                <span className={styles.serviceName}>{service.label}</span>
+                <StatusTag tone={badge.tone}>{badge.label}</StatusTag>
+                {(service.status !== "READY" ||
+                  service.key === "importWorker") && (
+                  <span className={styles.serviceDetail}>{service.detail}</span>
                 )}
-              </span>
-              <span className={styles.serviceName}>{service.label}</span>
-              <StatusTag tone={serviceTone(service.status)}>
-                {service.status === "READY" &&
-                (service.key === "sms" || service.key === "webOrigin")
-                  ? "已配置"
-                  : service.key === "mail" && service.status === "ACTION_REQUIRED" ? "需要配置" : statusLabel(service.status)}
-              </StatusTag>
-              {/* A healthy service needs no sentence; a problem says why. */}
-              {service.status !== "READY" && (
-                <span className={styles.serviceDetail}>{service.detail}</span>
-              )}
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       </PageSection>
       {governance}
@@ -226,18 +253,6 @@ function PagePager({
       )}
     </nav>
   );
-}
-
-function serviceTone(status: string): StatusTone {
-  if (status === "READY") return "success";
-  if (status === "DEVELOPMENT") return "warning";
-  return "danger";
-}
-
-function statusLabel(status: string) {
-  if (status === "READY") return "已就绪";
-  if (status === "DEVELOPMENT") return "开发模式";
-  return "需要处理";
 }
 
 function formatClock(value: string) {

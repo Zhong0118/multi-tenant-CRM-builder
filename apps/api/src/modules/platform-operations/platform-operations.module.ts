@@ -2,6 +2,7 @@ import { MailModule } from '../mail/mail.module';
 import { CompanyAuditController } from './company-audit.controller';
 import { CompanyAuditService } from './company-audit.service';
 import { MembershipsModule } from '../memberships/memberships.module';
+import { ApiResponseTimes } from './runtime-signals';
 import { RuntimeHealthService } from './runtime-health.service';
 import { Module } from '@nestjs/common';
 
@@ -20,6 +21,7 @@ import {
   providers: [
     CompanyAuditService,
     RuntimeHealthService,
+    ApiResponseTimes,
     PlatformAdminGuard,
     PlatformOperationsService,
     PrismaPlatformOperationsRepository,
