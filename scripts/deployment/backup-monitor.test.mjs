@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,7 +38,7 @@ async function fixture(t) {
   await once(server, "listening");
   t.after(() => server.close());
   const base = "http://127.0.0.1:" + server.address().port;
-  const status = async (state = "ok", age = 0) => {
+  const status = async (state = "ok", age = 0, pid) => {
     const now = new Date().toISOString();
     await writeFile(
       join(dir, "status.json"),
@@ -47,6 +47,7 @@ async function fixture(t) {
         lastVerifiedAt: now,
         snapshotAt: new Date(Date.parse(now) - age * 1000).toISOString(),
         state,
+        pid,
         stage: "private",
       }),
     );
@@ -101,6 +102,74 @@ test("backup failure stays open through retries and recovers exactly once", asyn
       },
     ],
   );
+});
+
+async function lockFailure(dir) {
+  await assert.rejects(
+    execute(
+      process.execPath,
+      [join(import.meta.dirname, "backup.mjs"), "run"],
+      {
+        env: { BACKUP_STATE_DIR: dir, PATH: dir },
+      },
+    ),
+    /failed at lock/,
+  );
+}
+
+test("a leftover lock cannot mask a failed start behind a fresh receipt", async (t) => {
+  const { dir, status, run, calls, response } = await fixture(t);
+  await status("ok", 3600);
+  await mkdir(join(dir, ".running"));
+  await lockFailure(dir);
+  await run(1);
+  assert.equal(response.beats, 0);
+  assert.deepEqual(calls[0].issues, ["backup_failed"]);
+});
+
+test("a killed capture and leftover lock never send healthy heartbeats", async (t) => {
+  const { dir, status, run, calls, response } = await fixture(t);
+  const owner = spawn(process.execPath, ["-e", "setInterval(() => {}, 60000)"]);
+  t.after(() => {
+    if (owner.signalCode === null) owner.kill();
+  });
+  await mkdir(join(dir, ".running"));
+  await status("running", 3600, owner.pid);
+  await lockFailure(dir);
+  await run(0);
+  assert.equal(response.beats, 1);
+  const exited = once(owner, "exit");
+  owner.kill("SIGKILL");
+  await exited;
+  await run(1);
+  await lockFailure(dir);
+  await run(1);
+  await status("running", 3600, process.pid);
+  await run(1);
+  assert.equal(response.beats, 1);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].issues, ["backup_failed"]);
+});
+
+test("a service failure before status update stays open until verified success", async (t) => {
+  const { dir, status, run, calls, response } = await fixture(t);
+  await status("ok", 3600);
+  const failure = join(dir, "backup.failed");
+  await writeFile(failure, "");
+  await run(1);
+  await status("running", 3600, process.pid);
+  await run(1);
+  assert.equal(response.beats, 0);
+  await status();
+  await run(1);
+  await rm(failure);
+  await run(0);
+  await run(0);
+  assert.deepEqual(
+    calls.map((call) => call.event),
+    ["alert", "recovery"],
+  );
+  assert.deepEqual(calls[0].issues, ["backup_failed"]);
 });
 
 test("age uses snapshot time; disk and readiness failures resolve independently", async (t) => {

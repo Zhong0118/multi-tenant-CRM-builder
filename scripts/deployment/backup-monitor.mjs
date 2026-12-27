@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { readFile, rename, statfs, unlink, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  readFile,
+  rename,
+  statfs,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 
 const codes = [
@@ -43,19 +50,33 @@ function validTime(value) {
   );
 }
 
-async function backupIssues(path, maxAge, previous) {
-  const status = await load(path).catch(() => null);
-  if (!["ok", "failed", "running"].includes(status?.state))
-    return ["backup_unverified"];
-  const { state, lastVerifiedAt, snapshotAt } = status;
+function captureAlive(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0); // Probe only, never signal the capture process.
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function backupIssues(dir, maxAge, previous) {
+  const status = await load(join(dir, "status.json")).catch(() => null);
   const issues = [];
-  // A new attempt alone does not resolve a failed backup.
+  // A timeout or failed launch can leave a perfectly fresh, older receipt.
+  const failed = await lstat(join(dir, "backup.failed")).catch((err) => {
+    if (err.code !== "ENOENT") throw err;
+  });
+  const { state, pid, lastVerifiedAt, snapshotAt } = status ?? {};
   if (
+    failed ||
     state === "failed" ||
-    (state === "running" && previous.includes("backup_failed"))
+    (state === "running" &&
+      (!captureAlive(pid) || previous.includes("backup_failed")))
   )
     issues.push("backup_failed");
   if (
+    !["ok", "failed", "running"].includes(state) ||
     !validTime(lastVerifiedAt) ||
     !validTime(snapshotAt) ||
     Date.parse(snapshotAt) > Date.parse(lastVerifiedAt)
@@ -142,7 +163,7 @@ async function monitor(env) {
     if (last.pending) await deliver(webhook, path, last);
   }
   const previous = last?.issues ?? [];
-  const issues = await backupIssues(join(dir, "status.json"), maxAge, previous);
+  const issues = await backupIssues(dir, maxAge, previous);
   try {
     const { bavail, bsize } = await statfs(disk, { bigint: true });
     if (bavail * bsize < BigInt(minFree)) issues.push("disk_low");

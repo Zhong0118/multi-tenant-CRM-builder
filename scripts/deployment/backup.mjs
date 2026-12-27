@@ -125,8 +125,19 @@ async function run() {
   const dir = await privatePath(env.BACKUP_STATE_DIR, true);
   const path = join(dir, "status.json");
   const lock = join(dir, ".running");
+  const failed = join(dir, "backup.failed");
   stage = "lock";
-  await mkdir(lock, { mode: 0o700 });
+  try {
+    await mkdir(lock, { mode: 0o700 });
+  } catch (error) {
+    // A manual run has no systemd failure hook. Never replace another
+    // capture's status or staging; the monitor checks a running owner's PID.
+    const current = await readFile(path, "utf8")
+      .then(JSON.parse)
+      .catch(() => null);
+    if (current?.state !== "running") await writeFile(failed, "");
+    throw error;
+  }
   try {
     stage = "state";
     const previous = JSON.parse(
@@ -143,7 +154,12 @@ async function run() {
     };
     const running = async (step) => {
       stage = step;
-      await save(path, { ...attempt, state: "running", stage });
+      await save(path, {
+        ...attempt,
+        state: "running",
+        stage,
+        pid: process.pid,
+      });
     };
     try {
       await running("configuration");
@@ -198,6 +214,7 @@ async function run() {
       };
       stage = "state";
       await save(path, { ...success, state: "ok", stage: "verified" });
+      await rm(failed, { force: true });
       return success;
     } catch (error) {
       await save(path, { ...attempt, state: "failed", stage });

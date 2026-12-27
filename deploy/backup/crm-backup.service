@@ -14,6 +14,8 @@ Environment=BACKUP_STATE_DIR=/var/lib/crm-backup
 EnvironmentFile=/etc/crm-backup/capture.env
 WorkingDirectory=/opt/crm/scripts/deployment
 ExecStart=/usr/bin/node backup.mjs run
+# Record even SIGKILL or startup failure before OnFailure triggers inspection.
+ExecStopPost=/bin/sh -c 'test "$$SERVICE_RESULT" = success || : > "$$BACKUP_STATE_DIR/backup.failed"'
 TimeoutStartSec=45min
 NoNewPrivileges=yes
 PrivateTmp=yes
