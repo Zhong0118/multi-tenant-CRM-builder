@@ -81,7 +81,16 @@ export class CompanyAuditChangeDto {
   @ApiProperty(JSON_VALUE_SCHEMA) after!: unknown;
 }
 
+export class RecordMergeSummaryDto {
+  @ApiProperty() keptNo!: string;
+  @ApiProperty() duplicateNo!: string;
+  @ApiProperty() matchField!: string;
+  @ApiProperty({ type: [String] }) adoptedFields!: string[];
+}
+
 export class CompanyAuditItemDto extends PlatformAuditItemDto {
+  @ApiPropertyOptional({ type: RecordMergeSummaryDto })
+  merge?: RecordMergeSummaryDto;
   @ApiPropertyOptional({
     type: String,
     nullable: true,

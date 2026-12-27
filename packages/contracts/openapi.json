@@ -2117,6 +2117,9 @@
             "nullable": true,
             "type": "string"
           },
+          "merge": {
+            "$ref": "#/components/schemas/RecordMergeSummaryDto"
+          },
           "objectName": {
             "description": "The business table the resource belongs to.",
             "nullable": true,
@@ -4189,6 +4192,10 @@
       },
       "DuplicatePairDto": {
         "properties": {
+          "differenceCount": {
+            "minimum": 0,
+            "type": "number"
+          },
           "first": {
             "$ref": "#/components/schemas/DuplicateSummaryDto"
           },
@@ -4199,7 +4206,7 @@
             "$ref": "#/components/schemas/DuplicateSummaryDto"
           }
         },
-        "required": ["match", "first", "other"],
+        "required": ["match", "differenceCount", "first", "other"],
         "type": "object"
       },
       "DuplicateScanDto": {
@@ -4225,6 +4232,14 @@
             },
             "type": "array"
           },
+          "inPublicPool": {
+            "type": "boolean"
+          },
+          "ownerMemberId": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
           "recordId": {
             "type": "string"
           },
@@ -4238,7 +4253,15 @@
             "type": "number"
           }
         },
-        "required": ["recordId", "recordNo", "title", "version", "blockers"],
+        "required": [
+          "recordId",
+          "recordNo",
+          "title",
+          "ownerMemberId",
+          "inPublicPool",
+          "version",
+          "blockers"
+        ],
         "type": "object"
       },
       "EmailAddressDto": {
@@ -8284,6 +8307,27 @@
           }
         },
         "required": ["rowNumber", "status"],
+        "type": "object"
+      },
+      "RecordMergeSummaryDto": {
+        "properties": {
+          "adoptedFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "duplicateNo": {
+            "type": "string"
+          },
+          "keptNo": {
+            "type": "string"
+          },
+          "matchField": {
+            "type": "string"
+          }
+        },
+        "required": ["keptNo", "duplicateNo", "matchField", "adoptedFields"],
         "type": "object"
       },
       "RecordOwnerMemberResponseDto": {

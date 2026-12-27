@@ -26,12 +26,16 @@ export class DuplicateSummaryDto {
   @ApiProperty() recordId!: string;
   @ApiProperty() recordNo!: string;
   @ApiProperty() title!: string;
+  @ApiProperty({ type: String, format: 'uuid', nullable: true })
+  ownerMemberId!: string | null;
+  @ApiProperty() inPublicPool!: boolean;
   @ApiProperty() version!: number;
   @ApiProperty({ type: [String] }) blockers!: string[];
 }
 
 export class DuplicatePairDto {
   @ApiProperty() match!: string;
+  @ApiProperty({ minimum: 0 }) differenceCount!: number;
   @ApiProperty({ type: DuplicateSummaryDto }) first!: DuplicateSummaryDto;
   @ApiProperty({ type: DuplicateSummaryDto }) other!: DuplicateSummaryDto;
 }

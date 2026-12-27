@@ -205,6 +205,11 @@ export function CompanyAuditView({
                       <span className={styles.sentence}>
                         <strong>{actorName(item)}</strong> {actionLabel(item.action)}
                         {subject(item) ? <> <strong>{subject(item)}</strong></> : null}
+                        {item.merge && (
+                          <span className={styles.mergeHint}>
+                            #{item.merge.duplicateNo} → #{item.merge.keptNo}
+                          </span>
+                        )}
                         {context(item) ? <span className={styles.context}>{context(item)}</span> : null}
                       </span>
                       <time className={styles.time} dateTime={item.createdAt}>
@@ -260,6 +265,26 @@ function AuditDetail({ item, timezone }: { item: AuditItem; timezone: string }) 
         {subject(item) ? <> <strong>{subject(item)}</strong></> : null}
       </p>
       <dl className={styles.facts}>
+        {item.merge && (
+          <>
+            <div className={styles.mergeResult}>
+              <dt>合并结果</dt>
+              <dd>保留 #{item.merge.keptNo}，将 #{item.merge.duplicateNo} 移入回收站</dd>
+            </div>
+            <div>
+              <dt>查重依据</dt>
+              <dd>{item.merge.matchField}相同</dd>
+            </div>
+            <div>
+              <dt>采用字段</dt>
+              <dd>
+                {item.merge.adoptedFields.length
+                  ? item.merge.adoptedFields.join("、")
+                  : "未覆盖字段，沿用保留项的值"}
+              </dd>
+            </div>
+          </>
+        )}
         <div>
           <dt>时间</dt>
           <dd>{formatDateTime(item.createdAt, timezone)}</dd>

@@ -1,5 +1,6 @@
 "use client";
 
+import { LeftOutlined, SwapOutlined } from "@ant-design/icons";
 import type { components } from "@crm/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -15,6 +16,7 @@ import {
 } from "antd";
 import { useState } from "react";
 import { OVERLAY_SIZE } from "@/components/feedback/overlay-size";
+import { StatusTag } from "@/components/workbench/status-tag";
 import { dataOrThrow } from "@/features/objects/object-api";
 import type {
   RuntimeObjectSchema,
@@ -31,6 +33,7 @@ import styles from "./record-duplicates.module.css";
 type Pair = components["schemas"]["DuplicatePairDto"];
 type Ref = components["schemas"]["DuplicateSummaryDto"];
 type Merge = components["schemas"]["MergeRecordsDto"];
+const REASON_LIMIT = 200;
 const endpoint =
   "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/record-duplicates";
 
@@ -48,6 +51,70 @@ interface Props {
   timeZone?: string;
   onClose: () => void;
   onMerged: () => Promise<void>;
+}
+
+function Candidate({
+  pair,
+  members,
+  compare,
+}: {
+  pair: Pair;
+  members: DynamicFieldMember[];
+  compare: () => void;
+}) {
+  const { first, other, match, differenceCount } = pair;
+  const bothLinked = first.blockers.length > 0 && other.blockers.length > 0;
+  const linked = first.blockers.length
+    ? first
+    : other.blockers.length
+      ? other
+      : null;
+  const sameTitle = first.title === other.title;
+  const id = "duplicate-" + other.recordId;
+  return (
+    <li>
+      <div className={styles.candidate} id={id}>
+        <div className={styles.match}>
+          <strong>{match}</strong>
+          {sameTitle && first.title !== match && <span>{first.title}</span>}
+          <span className={styles.hint}>
+            {differenceCount ? `${differenceCount} 个字段不同` : "可见字段一致"}
+          </span>
+          {bothLinked ? (
+            <StatusTag tone="warning">仅可查看</StatusTag>
+          ) : linked ? (
+            <StatusTag tone="info">仅可保留 #{linked.recordNo}</StatusTag>
+          ) : (
+            <StatusTag>可合并</StatusTag>
+          )}
+        </div>
+        <div className={styles.records}>
+          {[first, other].map((row) => (
+            <div key={row.recordId}>
+              {!sameTitle && <div>{row.title}</div>}
+              <div className={styles.identity}>
+                <span>#{row.recordNo}</span>
+                {row.inPublicPool ? (
+                  "公海"
+                ) : (
+                  <RecordOwner
+                    ownerMemberId={row.ownerMemberId}
+                    members={members}
+                  />
+                )}
+                <span className={styles.hint}>
+                  {row.blockers.length ? row.blockers.join("、") : "无关联业务"}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <Button aria-describedby={id} onClick={compare}>
+        对照
+      </Button>
+    </li>
+  );
 }
 
 export function RecordDuplicatesDrawer(props: Props) {
@@ -108,7 +175,6 @@ export function RecordDuplicatesDrawer(props: Props) {
       await onMerged();
     },
   });
-  const label = fields.find((f) => f.fieldKey === fieldKey)?.label;
   function back() {
     setPair(undefined);
     if (merge.isError) void scan.refetch();
@@ -165,7 +231,7 @@ export function RecordDuplicatesDrawer(props: Props) {
             </Button>
           </div>
           <p className={styles.hint}>
-            检查整张表，含公海，跳过空值与回收站。只列出字段值完全相同的记录。相同值超过两条时，按编号与最早一条逐一对照。
+            整表精确匹配，包含公海，跳过空值和回收站。多条记录匹配时，逐条与编号最小的一条对照。
           </p>
           {notice && <Alert type="success" showIcon title={notice} />}
           {scan.isError && (
@@ -185,32 +251,16 @@ export function RecordDuplicatesDrawer(props: Props) {
                 {scan.data.items.length ? (
                   <ul className={styles.pairs}>
                     {scan.data.items.map((item) => (
-                      <li key={item.other.recordId}>
-                        <div>
-                          <strong>
-                            {label}相同 · {item.match}
-                          </strong>
-                          <div className={styles.hint}>
-                            #{item.first.recordNo} {item.first.title}　/　#
-                            {item.other.recordNo} {item.other.title}
-                          </div>
-                          {item.first.blockers.length > 0 &&
-                            item.other.blockers.length > 0 && (
-                              <span className={styles.warning}>
-                                两条均有关联业务，只能查看
-                              </span>
-                            )}
-                        </div>
-                        <Button
-                          onClick={() => {
-                            setNotice("");
-                            merge.reset();
-                            setPair(item);
-                          }}
-                        >
-                          对照
-                        </Button>
-                      </li>
+                      <Candidate
+                        key={item.other.recordId}
+                        pair={item}
+                        members={props.members}
+                        compare={() => {
+                          setNotice("");
+                          merge.reset();
+                          setPair(item);
+                        }}
+                      />
                     ))}
                   </ul>
                 ) : (
@@ -295,7 +345,12 @@ function CompareRecords({
       ),
   });
   const back = (
-    <Button type="link" disabled={pending} onClick={onBack}>
+    <Button
+      type="link"
+      icon={<LeftOutlined aria-hidden />}
+      disabled={pending}
+      onClick={onBack}
+    >
       返回候选列表
     </Button>
   );
@@ -335,17 +390,21 @@ function CompareRecords({
     (f) =>
       f.type !== "ATTACHMENT" &&
       f.access !== "HIDDEN" &&
-      (f.fieldKey === fieldKey ||
-        JSON.stringify(keep.values[f.fieldKey]) !==
-          JSON.stringify(drop.values[f.fieldKey])),
+      f.fieldKey !== fieldKey &&
+      JSON.stringify(keep.values[f.fieldKey]) !==
+        JSON.stringify(drop.values[f.fieldKey]),
   );
+  const matchLabel = schema.fields.find((f) => f.fieldKey === fieldKey)?.label;
+  const chosen = fields
+    .filter((f) => take.includes(f.fieldKey))
+    .map((f) => f.label);
   function heading(row: RecordSummary, ref: Ref, caption: string) {
     return (
       <>
         <strong>
           {caption} #{ref.recordNo}
         </strong>
-        <div>{ref.title}</div>
+        {ref.title !== pair.match && <div>{ref.title}</div>}
         {row.inPublicPool ? (
           "公海"
         ) : (
@@ -362,6 +421,7 @@ function CompareRecords({
       <div className={styles.toolbar}>
         {back}
         <Button
+          icon={<SwapOutlined aria-hidden />}
           disabled={pending}
           onClick={() => {
             setReverse(!reverse);
@@ -372,27 +432,36 @@ function CompareRecords({
           交换保留项
         </Button>
       </div>
-      <p className={styles.hint}>
-        下方显示查重字段和不同的值。默认保留左侧内容，勾选后改用右侧的值。负责人、归属与业务状态沿用保留项。
-      </p>
-      {blocked && (
+      <div className={styles.match}>
+        <strong>{pair.match}</strong>
+        <span className={styles.hint}>
+          {matchLabel}相同 ·{" "}
+          {fields.length ? `${fields.length} 个字段不同` : "可见字段一致"}
+        </span>
+      </div>
+      {blocked ? (
         <Alert
           type="warning"
           showIcon
-          title={`重复项关联了${extra.blockers.join("、")}，禁止移入回收站。`}
+          title={`重复项关联了${extra.blockers.join("、")}，无法移入回收站`}
           description={
             primary.blockers.length
               ? "两条都有关联业务，无法合并。"
-              : "如需保留有关联业务的记录，可交换保留项。"
+              : `请先交换保留项，保留 #${extra.recordNo} 和原有关联业务。`
           }
         />
+      ) : (
+        <p className={styles.hint}>
+          {fields.length > 0 && "默认保留左侧内容，勾选右侧字段可替换对应值。"}
+          负责人、归属和业务状态沿用保留项。
+        </p>
       )}
-      <table className={styles.compare}>
+      <table className={styles.compare} aria-label="记录差异">
         <thead>
           <tr>
-            <th>字段</th>
-            <th>{heading(keep, primary, "保留")}</th>
-            <th>{heading(drop, extra, "重复")}</th>
+            <th scope="col">字段</th>
+            <th scope="col">{heading(keep, primary, "保留")}</th>
+            <th scope="col">{heading(drop, extra, "重复")}</th>
           </tr>
         </thead>
         <tbody>
@@ -404,7 +473,6 @@ function CompareRecords({
               !blocked &&
               !f.isSystem &&
               f.access === "EDIT" &&
-              k !== fieldKey &&
               v != null &&
               v !== "";
             const format = (x: unknown) =>
@@ -413,8 +481,19 @@ function CompareRecords({
                 : displayValue(f, x, members, timeZone);
             return (
               <tr key={k}>
-                <th scope="row">{f.label}</th>
-                <td data-choice={!active}>{format(keep.values[k])}</td>
+                <th scope="row">
+                  {f.label}
+                  {canTake && (
+                    <div className={styles.chosen} data-replaced={active}>
+                      {active
+                        ? `采用 #${extra.recordNo}`
+                        : `保留 #${primary.recordNo}`}
+                    </div>
+                  )}
+                </th>
+                <td data-choice={!blocked && !active}>
+                  {format(keep.values[k])}
+                </td>
                 <td data-choice={active}>
                   {canTake ? (
                     <Checkbox
@@ -440,15 +519,35 @@ function CompareRecords({
       </table>
       {!blocked && (
         <>
-          <Input.TextArea
-            aria-label="合并原因"
-            maxLength={200}
-            showCount
-            value={reason}
-            placeholder="填写合并原因，供管理员日后核对"
-            disabled={pending}
-            onChange={(e) => setReason(e.target.value)}
-          />
+          <div className={styles.outcome} aria-live="polite">
+            <strong>
+              保留 #{primary.recordNo}，将 #{extra.recordNo} 移入回收站
+            </strong>
+            <div className={styles.hint}>
+              {chosen.length
+                ? `替换 ${chosen.length} 个字段 · ${chosen.join("、")}`
+                : "保留项的全部字段保持不变"}
+            </div>
+          </div>
+          <div>
+            <div className={styles.reasonHeading}>
+              <label htmlFor="duplicate-reason">合并原因</label>
+              <span className={styles.hint}>
+                {reason.length} / {REASON_LIMIT}
+              </span>
+            </div>
+            <Input.TextArea
+              id="duplicate-reason"
+              aria-label="合并原因"
+              required
+              maxLength={REASON_LIMIT}
+              rows={3}
+              value={reason}
+              placeholder="请说明确认两条记录重复的依据，原因将写入公司审计"
+              disabled={pending}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </div>
           {error && (
             <Alert
               type="error"
@@ -468,6 +567,7 @@ function CompareRecords({
           </div>
           <Modal
             open={confirm}
+            width={OVERLAY_SIZE.confirm}
             title={`保留 #${primary.recordNo}，将 #${extra.recordNo} 移入回收站？`}
             okText="确认合并"
             cancelText="继续核对"
@@ -485,11 +585,8 @@ function CompareRecords({
             }}
           >
             <p>
-              {take.length
-                ? `将采用重复项的${fields
-                    .filter((f) => take.includes(f.fieldKey))
-                    .map((f) => f.label)
-                    .join("、")}，可能触发字段自动化。`
+              {chosen.length
+                ? `将采用重复项的${chosen.join("、")}，可能触发字段自动化。`
                 : "保留项的全部字段保持不变。"}
             </p>
             <p>回收站可以单独恢复重复项，但不会撤销保留项的字段修改。</p>

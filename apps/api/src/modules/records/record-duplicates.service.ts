@@ -7,6 +7,7 @@ import { resolveReadablePublishedObjectInTransaction } from '../objects/publishe
 import type {
   DuplicatePageDto,
   DuplicateScanDto,
+  DuplicateSummaryDto,
   MergeRecordsDto,
 } from './dto/record-duplicates.dto';
 import {
@@ -18,6 +19,7 @@ import {
 } from './record-command';
 import { queryFields } from './record-filter';
 import { lockMembers, lockObject } from './record-ownership-locks';
+import { projectVisibleValues } from './record-value-engine';
 import type { RecordsRepository } from './records.repository';
 import { RECORDS_CLOCK, RECORDS_REPOSITORY } from './records.service';
 
@@ -97,7 +99,8 @@ export class RecordDuplicatesService {
   ): Promise<DuplicatePageDto> {
     return this.repository.withTenantTransaction(context, async ({ tx }) => {
       const { fieldKey: key, page } = input;
-      const { schema } = await resolveAdmin(tx, context, sessionId, code, key);
+      const resolved = await resolveAdmin(tx, context, sessionId, code, key);
+      const { schema, access } = resolved;
       if (schema.publication.number !== input.publicationNumber)
         conflict('业务表已重新发布，请刷新页面。');
       // Compare each additional match with the earliest record. Produces n-1
@@ -117,34 +120,60 @@ export class RecordDuplicatesService {
         ORDER BY record_no LIMIT ${PAGE_SIZE + 1} OFFSET ${(page - 1) * PAGE_SIZE}`;
       const slice = rows.slice(0, PAGE_SIZE);
       const ids = [...new Set(slice.flatMap((r) => [r.firstId, r.otherId]))];
-      const items = [];
+      const items: DuplicatePageDto['items'] = [];
       if (ids.length) {
-        const records = await tx.record.findMany({
-          where: {
-            tenantId: context.tenantId,
-            objectId: schema.object.id,
-            deletedAt: null,
-            id: { in: ids },
-          },
-          select: { id: true, title: true, recordNo: true, version: true },
-        });
+        const fields = queryFields(resolved).filter((f) => f.fieldKey !== key);
+        const money = fields
+          .filter((f) => f.type === 'MONEY')
+          .map((f) => f.fieldKey);
+        // Preserve legacy numeric MONEY as exact decimal text before Prisma
+        // decodes JSON, just like a record detail. Load only this page once.
+        const records = await tx.$queryRaw<
+          Array<
+            Omit<DuplicateSummaryDto, 'blockers'> & {
+              data: Record<string, unknown>;
+            }
+          >
+        >`
+          SELECT id AS "recordId", record_no::text AS "recordNo", title, version,
+            owner_member_id AS "ownerMemberId", in_public_pool AS "inPublicPool",
+            data || COALESCE((
+              SELECT jsonb_object_agg(k, data->>k) FROM unnest(${money}::text[]) AS k
+              WHERE jsonb_typeof(data->k)='number'
+            ), '{}'::jsonb) AS data
+          FROM records WHERE tenant_id=${context.tenantId}::uuid AND object_id=${schema.object.id}::uuid
+            AND deleted_at IS NULL AND id=ANY(${ids}::uuid[])`;
         const reasons = await blockers(tx, context.tenantId, ids);
         const summaries = new Map(
-          records.map((row) => [
-            row.id,
+          records.map(({ data, ...row }) => [
+            row.recordId,
             {
-              recordId: row.id,
-              recordNo: String(row.recordNo),
-              title: row.title,
-              version: row.version,
-              blockers: reasons.get(row.id)!,
+              summary: { ...row, blockers: reasons.get(row.recordId)! },
+              values: projectVisibleValues(schema, access, data),
             },
           ]),
         );
         for (const pair of slice) {
           const first = summaries.get(pair.firstId),
             other = summaries.get(pair.otherId);
-          if (first && other) items.push({ first, other, match: pair.match });
+          if (
+            !first ||
+            !other ||
+            first.values[key] !== pair.match ||
+            other.values[key] !== pair.match
+          )
+            conflict('记录已变化，请重新查重。');
+          const differenceCount = fields.filter(
+            ({ fieldKey }) =>
+              JSON.stringify(first.values[fieldKey]) !==
+              JSON.stringify(other.values[fieldKey]),
+          ).length;
+          items.push({
+            first: first.summary,
+            other: other.summary,
+            match: pair.match,
+            differenceCount,
+          });
         }
       }
       await assertCurrentSession(tx, context, sessionId);
@@ -239,8 +268,11 @@ export class RecordDuplicatesService {
             conflict('重复项存在' + reasons.join('、') + '，无法合并。');
         };
         await ensureUnlinked();
+        const fields = new Map(
+          resolved.schema.fields.map((field) => [field.fieldKey, field]),
+        );
         const entries = takeFields.map((k): [string, unknown] => {
-          const field = schema.fields.find((f) => f.fieldKey === k);
+          const field = fields.get(k);
           if (
             !field ||
             field.isSystem ||
@@ -299,7 +331,9 @@ export class RecordDuplicatesService {
             duplicateNo: String(extra.recordNo),
             recordNo: String(primary.recordNo),
             fieldKey: key,
+            matchFieldLabel: fields.get(key)!.label,
             takeFields,
+            takeFieldLabels: takeFields.map((k) => fields.get(k)!.label),
             version: result.version,
           },
         });

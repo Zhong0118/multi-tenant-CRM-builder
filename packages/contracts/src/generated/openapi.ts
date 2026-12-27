@@ -4493,6 +4493,7 @@ export interface components {
       /** Format: uuid */
       id: string;
       ip?: string | null;
+      merge?: components["schemas"]["RecordMergeSummaryDto"];
       /** @description The business table the resource belongs to. */
       objectName?: string | null;
       reason?: string | null;
@@ -5199,6 +5200,7 @@ export interface components {
       publicationId: string;
     };
     DuplicatePairDto: {
+      differenceCount: number;
       first: components["schemas"]["DuplicateSummaryDto"];
       match: string;
       other: components["schemas"]["DuplicateSummaryDto"];
@@ -5210,6 +5212,9 @@ export interface components {
     };
     DuplicateSummaryDto: {
       blockers: string[];
+      inPublicPool: boolean;
+      /** Format: uuid */
+      ownerMemberId: string | null;
       recordId: string;
       recordNo: string;
       title: string;
@@ -6544,6 +6549,12 @@ export interface components {
       rowNumber: number;
       /** @enum {string} */
       status: "READY" | "CREATED" | "SKIPPED" | "FAILED";
+    };
+    RecordMergeSummaryDto: {
+      adoptedFields: string[];
+      duplicateNo: string;
+      keptNo: string;
+      matchField: string;
     };
     RecordOwnerMemberResponseDto: {
       displayName: string;

@@ -84,12 +84,25 @@ describe('tenant-scoped record recovery (HTTP + PostgreSQL)', () => {
       where: { id: f.otherRecord.id },
       data: {
         title: '员工自己的线索',
-        data: { name: '员工自己的线索', secret: '需保留的备注' },
+        data: {
+          name: '员工自己的线索',
+          secret: '需保留的备注',
+          retired: '未发布的值不计入差异',
+        },
       },
     });
     const { items, publicationId } = await read();
     expect(items).toHaveLength(1);
-    expect(items[0].other.blockers).toEqual([]);
+    expect(items[0]).toMatchObject({
+      differenceCount: 2,
+      first: { ownerMemberId: f.employee.memberId, inPublicPool: false },
+      other: {
+        ownerMemberId: f.otherEmployee.memberId,
+        inPublicPool: false,
+        blockers: [],
+      },
+    });
+    expect(JSON.stringify(items)).not.toContain('需保留的备注');
     const keep = { recordId: f.ownedRecord.id, version: 1 };
     const duplicate = { recordId: f.otherRecord.id, version: 1 };
     const input = {
@@ -156,15 +169,24 @@ describe('tenant-scoped record recovery (HTTP + PostgreSQL)', () => {
     expect(
       await db.recordFollowUp.findUnique({ where: { id: task.id } }),
     ).toMatchObject({ recordId: duplicate.recordId });
-    expect(
-      await db.auditLog.count({
-        where: {
-          tenantId: f.tenantA.id,
-          action: 'record.merged',
-          resourceId: duplicate.recordId,
-        },
-      }),
-    ).toBe(1);
+    const audit = await db.auditLog.findMany({
+      where: {
+        tenantId: f.tenantA.id,
+        action: 'record.merged',
+        resourceId: duplicate.recordId,
+      },
+      select: { after: true },
+    });
+    expect(audit).toHaveLength(1);
+    expect(audit[0].after).toMatchObject({
+      recordNo: '2',
+      duplicateNo: '1',
+      fieldKey: 'name',
+      matchFieldLabel: '姓名',
+      takeFields: ['reviewCode'],
+      takeFieldLabels: ['审核编号'],
+    });
+    expect(JSON.stringify(audit)).not.toContain('initial-review-code');
     expect((await read()).items).toHaveLength(0);
     const deleted = (await preview()).items[0];
     expect(deleted.recordId).toBe(keep.recordId);
@@ -177,6 +199,66 @@ describe('tenant-scoped record recovery (HTTP + PostgreSQL)', () => {
       },
     ]).expect(200);
     expect(result.body).toMatchObject({ restored: 1 });
+  });
+
+  it('compares public pool records using the exact displayed money values', async () => {
+    const db = h.adminDatabase;
+    const tenantId = f.tenantA.id;
+    const quotes = await publishObject(db, {
+      tenantId,
+      publisherMemberId: f.admin.memberId,
+      code: 'quotes',
+      name: '报价',
+      fields: [
+        {
+          key: 'name',
+          label: '名称',
+          type: 'TEXT',
+          required: true,
+          access: 'EDIT',
+        },
+        {
+          key: 'amount',
+          label: '金额',
+          type: 'MONEY',
+          required: false,
+          access: 'EDIT',
+        },
+      ],
+      access: {
+        canCreate: true,
+        canRead: true,
+        canUpdate: true,
+        readScope: 'ALL',
+        updateScope: 'ALL',
+      },
+      now: new Date(),
+    });
+    await db.objectDefinition.update({
+      where: { id: quotes.id },
+      data: { poolEnabled: true },
+    });
+    // Keep legacy JSON numbers outside JavaScript's safe integer range.
+    await db.$executeRaw`
+      INSERT INTO records(tenant_id, object_id, record_no, title, data, in_public_pool, updated_at)
+      SELECT ${tenantId}::uuid, ${quotes.id}::uuid, n, '续约',
+             jsonb_build_object('name', '续约', 'amount', amount), n = 1, now()
+      FROM (VALUES (1, '9007199254740993'::jsonb),
+                   (2, '"9007199254740993.00"'::jsonb),
+                   (3, '9007199254740992'::jsonb)) AS quotes(n, amount)`;
+    const { items } = (
+      await http(
+        'post',
+        `/api/v1/workspaces/${f.tenantA.code}/objects/quotes/record-duplicates/scan`,
+      )
+        .send({ fieldKey: 'name', page: 1, publicationNumber: 1 })
+        .expect(200)
+    ).body as DuplicatePageDto;
+    expect(items.map((pair) => pair.differenceCount)).toEqual([0, 1]);
+    expect(items[0].first).toMatchObject({
+      ownerMemberId: null,
+      inPublicPool: true,
+    });
   });
 
   it('blocks both directions when one side has a file and the other has a call', async () => {
