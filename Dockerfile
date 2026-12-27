@@ -20,6 +20,7 @@ ENV NEXT_PUBLIC_API_ORIGIN=$NEXT_PUBLIC_API_ORIGIN
 # Avoid running Nest and Next compilers together on small build hosts.
 RUN DATABASE_ADMIN_URL=postgresql://build:build@localhost:5432/build \
     pnpm -r --workspace-concurrency=1 --if-present build \
+    && test -s apps/api/dist/import-worker.js \
     && rm -rf apps/web/.next/cache
 
 FROM tooling AS runtime

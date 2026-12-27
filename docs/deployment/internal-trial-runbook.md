@@ -12,7 +12,7 @@ Real local Caddy browser observation at `https://localhost:3443` covers login, `
 
 ## Topology and configuration
 
-For the proposed Ubuntu 24.04 / 4 CPU / 8 GB target, [Compose](../../deploy/compose.production.yaml) runs API, Web, PostgreSQL 18, authenticated Redis, and [Caddy](../../deploy/Caddyfile). Only Caddy publishes 80/443. API uses the actual `@crm/api start:prod` command (`node dist/main`); Web uses `@crm/web start` (`next start`). Each has a separate container `PORT` (3001 and 3000). The placeholder worker has no business queues and is omitted.
+For the proposed Ubuntu 24.04 / 4 CPU / 8 GB target, [Compose](../../deploy/compose.production.yaml) runs API, Web, the import worker, PostgreSQL 18, authenticated Redis, and [Caddy](../../deploy/Caddyfile). Only Caddy publishes 80/443. API uses the actual `@crm/api start:prod` command (`node dist/main`); Web uses `@crm/web start` (`next start`). Each has a separate container `PORT` (3001 and 3000). The [worker](../../apps/api/src/import-worker.ts) runs the same application image as a separate Node process on the private network. It has no listening port and receives only the runtime database connection, environment mode and local heartbeat path.
 
 Copy the [environment template](../../.env.internal-trial.example) to ignored `.env.internal-trial`, restrict its permissions to 0600, and replace every placeholder. `WEB_HOST` is a hostname without a scheme. Use one public HTTPS `WEB_ORIGIN`: Caddy routes `/api/v1/*` to API and all other paths to Web, preserving the host-only session cookie for browser requests and SSR. Compose supplies the browser build argument and API public origin from `WEB_ORIGIN`; keep the template's `API_ORIGIN` and `NEXT_PUBLIC_API_ORIGIN` aligned with it. Web SSR uses private `http://api:3001` and forwards incoming cookies. Do not restore split app/API domains without a separately verified session design. Supply unique owner, `crm_app`, and Redis passwords; passwords in connection URLs must be URL-encoded. Runtime URLs use Compose hostnames `postgres` and `redis`, not localhost. Keep `CRM_APP_PASSWORD` consistent with `DATABASE_URL`, and `REDIS_PASSWORD` with `REDIS_URL`. Environment-backed AI uses the existing AI settings. Production requires `SMS_PROVIDER=tencent` plus all `TENCENT_SMS_*` credentials and approved provider identifiers in the template. Compose forwards them only to API; Web and build arguments receive no SMS or AI secrets.
 
@@ -127,15 +127,23 @@ crm_compose run --rm provision
 # Exactly once per release; never run migrations from API startup or every replica.
 crm_compose run --rm migrate
 # Review successful migration output before starting application traffic.
-crm_compose up -d api web caddy
+crm_compose up -d --wait --wait-timeout 90 api web worker caddy
 HEALTH_URL=https://app.example.invalid/api/v1/health scripts/deployment/health.sh
 ```
 
 The explicit [provision job](../../scripts/deployment/provision-runtime-role.sh) creates/resets `crm_app` as `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS` with the supplied password in one transaction, then reuses the [existing SQL](../../infrastructure/postgres/init/001-create-app-role.sql) for connect/schema grants. It precreates the role so the development default password is never applied. It is not mounted as an automatic PostgreSQL initialization hook. Migrations depend on this exact role name and apply table-specific grants/RLS; no blanket table grants are added. Review existing role memberships/ownership on reused databases: altering role flags does not remove inherited privilege memberships. PostgreSQL image initialization variables only affect an empty data volume; existing owner credentials require a deliberate rotation procedure.
 
-For upgrades: retain a known-good immutable `RELEASE_ID` image, create a database plus attachment backup, run the migration job once, then recreate API/Web. Do not rerun provision on every release. No automatic migration rollback is provided. Managed databases/Redis need a separately reviewed topology; this template provisions local services.
+For upgrades: retain a known-good immutable `RELEASE_ID` image, stop writers including the worker, create a database plus attachment backup, run the migration job once, then recreate API, Web and worker from the same image. Do not rerun provision on every release. No automatic migration rollback is provided. Managed databases/Redis need a separately reviewed topology; this template provisions local services.
 
 The optional [host build script](../../scripts/deployment/build.sh) requires exported `NEXT_PUBLIC_API_ORIGIN`. [Host migrations](../../scripts/deployment/migrate.sh) require a host-reachable `DATABASE_ADMIN_URL`, not the internal Compose hostname. The public health route is `GET /api/v1/health`; it proves liveness only. Check `GET /api/v1/health/ready` separately for bounded database and Redis readiness (503 on dependency failure). Runtime dependency status is also exposed to authenticated platform administrators. A dependency probe does not establish SMS, AI, or disk-storage readiness.
+
+### 后台导入进程
+
+启动前应用迁移 `0083_record_import_jobs`。Compose 的 `worker` 服务只需一个实例。开发环境可在仓库根目录执行 `pnpm dev` 一起启动，或在构建共享包后单独用 `pnpm --filter @crm/worker dev`。使用指向目标开发库的 `DATABASE_URL`，进程会校验连接角色为非超级用户且无 BYPASSRLS 的 `crm_app`。
+
+- 发布后用 `crm_compose ps worker` 核对镜像和 `healthy`。每次轮询数据库成功都会刷新容器内存盘上的心跳，含队列为空的情况。连续失败时轮询间隔从 1 秒逐步延长至 30 秒。心跳超过 30 秒后探测失败，连续两次失败触发 `unhealthy`。这只证明消费循环最近能返回，仍需在授权的测试租户核对一次导入进度和结果。
+- API 的 `/health/ready` 单独检查 API 依赖。若导入积压，先检查 `crm_compose logs --tail 50 worker`、迁移版本、受限连接和数据库锁。Compose 的重启策略只在进程退出时生效。确认数据库正常后可单独 `crm_compose restart worker`，用原任务查看进度。
+- 停写备份、升级或回退前先停止接收请求，再执行 `crm_compose stop worker`。SIGTERM 会停止下一轮领取并等待本批事务，Compose 最多等待 45 秒。强制中止时未提交事务回滚，重启后按数据库租约恢复。核对任务和已提交行后再恢复流量。旧镜像若没有 Worker，保持该服务停止，待兼容版本上线后再继续处理积压。
 
 ## Bootstrap, tenant, and invited member workflow
 
@@ -164,7 +172,7 @@ Invitation delivery and verification are not externally tested. Keep the bootstr
 
 Use [recovery-point.mjs](../../scripts/deployment/recovery-point.mjs) on a trusted maintenance host with Node 24, Bash, and PostgreSQL 18 clients. Supply host-reachable libpq URIs without Prisma's `schema` parameter. For password-free command lines use a private `PGPASSFILE` and URIs without embedded passwords. Keep dumps, logs, and the private volume mounts outside the checkout and build context. The tool creates plaintext recovery points. Encrypt them and keep the printed manifest digest in a separate trusted backup index.
 
-1. Stop writes and background maintenance on **all** API instances for the copy window. Mount both source volumes read-only. Set `DATABASE_BACKUP_URL` to a backup connection that can read all tenants, including tables with forced RLS. Set `ATTACHMENTS_STORAGE_DIR` and `AVATARS_STORAGE_DIR` to the actual mounted paths, and `BACKUP_DIR` to a private backup location.
+1. Stop writes and background maintenance on **all** API instances and stop the import worker for the copy window. Mount both source volumes read-only. Set `DATABASE_BACKUP_URL` to a backup connection that can read all tenants, including tables with forced RLS. Set `ATTACHMENTS_STORAGE_DIR` and `AVATARS_STORAGE_DIR` to the actual mounted paths, and `BACKUP_DIR` to a private backup location.
 2. Run the following command from the checkout root. Record the returned `point`, `digest`, and `originals` count with the release ID. Never treat a `.pending-*` directory as a recovery point. Resume writers once the recovery point has been published and verified.
 
 ```sh

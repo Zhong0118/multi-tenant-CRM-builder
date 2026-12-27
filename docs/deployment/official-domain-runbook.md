@@ -4,6 +4,8 @@ Moves the CRM from the public-IP entry (`https://62.234.18.169`, see [public-ip-
 
 `www.baijiehub.com` is reserved for the corporate website and `baijiehub.com` is the brand domain. Neither is served by this deployment. `admin.` and `erp.` subdomains are not configured.
 
+The domain-only cutover below leaves the private import worker running. For a combined application upgrade or rollback, follow the [worker procedure](internal-trial-runbook.md#后台导入进程) to stop writes and align the worker, migration and API versions.
+
 ## Preconditions (verified 2026-10-22)
 
 | Check                | Result                                                                                                                                                                                                                   |

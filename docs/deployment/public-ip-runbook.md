@@ -34,7 +34,7 @@ Next.js 会把浏览器 API 地址编译进前端。必须运行 `Internal Trial
 
 ## 切换
 
-切换前备份数据库、附件及当前私密配置，确认源提交 CI 已通过。使用已有数据库，不再执行首次 provision 或重置。
+切换前备份数据库、附件及当前私密配置，确认源提交 CI 已通过。使用已有数据库，不再执行首次 provision 或重置。以下命令只切换入口。若同时升级或回退应用版本，请按[后台导入进程说明](internal-trial-runbook.md#后台导入进程)停写、核对迁移并同步切换 Worker。
 
 ```sh
 sudo docker compose --env-file .env.internal-trial \

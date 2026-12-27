@@ -6,7 +6,7 @@
 ## 访问方式
 
 服务器运行 Ubuntu 24.04、Docker Engine 和 Compose。测试覆盖生产模式的
-API、Web、PostgreSQL、Redis、Caddy，通过 SSH 访问，不发布业务端口到公网。
+API、Web、导入 Worker、PostgreSQL、Redis、Caddy，通过 SSH 访问，不发布业务端口到公网。
 
 配置使用 `.env.internal-trial`，必须保持权限 0600，不提交 Git、不放入镜像：
 
@@ -60,7 +60,7 @@ crm_compose config --quiet
 crm_compose up -d --wait postgres redis
 crm_compose run --rm provision
 crm_compose run --rm --no-deps migrate
-crm_compose up -d --no-build api web caddy
+crm_compose up -d --wait --wait-timeout 90 --no-build api web worker caddy
 ```
 
 首次创建空数据库时 provision 和 migrate 按上面顺序执行。不要对已有业务数据库
@@ -70,7 +70,7 @@ crm_compose up -d --no-build api web caddy
 ## 验收边界
 
 - 先通过代码测试、CI 和本地浏览器验收，再部署测试环境。
-- 服务端检查存活及数据库/Redis readiness，再检查浏览器真实登录 Cookie。
+- 服务端检查存活、数据库/Redis readiness 和[后台导入进程](internal-trial-runbook.md#后台导入进程)的独立健康状态，再检查浏览器真实登录 Cookie。
 - 手机号和模板状态经用户确认后，才发送真实短信；注册、重置验证码有效期为十分钟。
 - 首个账号通过正常短信注册后，使用受审计的 `platform-admin:grant` CLI 授权。
 - 真实 AI 检查流式输出、CRM 数据工具和错误处理，模拟 Provider 结果不能替代。
