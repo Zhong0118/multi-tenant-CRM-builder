@@ -201,7 +201,44 @@ describe('tenant-scoped record recovery (HTTP + PostgreSQL)', () => {
     expect(result.body).toMatchObject({ restored: 1 });
   });
 
-  it('compares public pool records using the exact displayed money values', async () => {
+  it('blocks a duplicate whose ownership expired between review and merge', async () => {
+    const db = h.adminDatabase;
+    await db.objectDefinition.update({
+      where: { id: f.object.id },
+      data: { poolEnabled: true },
+    });
+    await db.record.update({
+      where: { id: f.otherRecord.id },
+      data: { data: { name: '员工自己的线索' } },
+    });
+    const path = base() + 'record-duplicates/';
+    const read = async () =>
+      (
+        await http('post', path + 'scan')
+          .send({ fieldKey: 'name', page: 1, publicationNumber: 1 })
+          .expect(200)
+      ).body as DuplicatePageDto;
+    const { items, publicationId } = await read();
+    expect(items[0].other.blockers).toEqual([]);
+    await db.record.update({
+      where: { id: f.otherRecord.id },
+      data: { ownershipExpiresAt: new Date(Date.now() - 1000) },
+    });
+    await http('post', path + 'merge')
+      .send({
+        fieldKey: 'name',
+        publicationId,
+        keep: { recordId: f.ownedRecord.id, version: 1 },
+        duplicate: { recordId: f.otherRecord.id, version: 1 },
+        takeFields: [],
+        reason: '已核实',
+      })
+      .expect(409);
+    expect((await read()).items[0].other.blockers).toContain('归属期限已到');
+    expect((await preview()).items).toHaveLength(0);
+  });
+
+  it('compares exact public pool money values and prevents overwriting tags with an empty selection', async () => {
     const db = h.adminDatabase;
     const tenantId = f.tenantA.id;
     const quotes = await publishObject(db, {
@@ -224,6 +261,14 @@ describe('tenant-scoped record recovery (HTTP + PostgreSQL)', () => {
           required: false,
           access: 'EDIT',
         },
+        {
+          key: 'tags',
+          label: '标签',
+          type: 'MULTI_SELECT',
+          config: { options: [{ key: 'a', label: '甲', isActive: true }] },
+          required: false,
+          access: 'EDIT',
+        },
       ],
       access: {
         canCreate: true,
@@ -242,23 +287,32 @@ describe('tenant-scoped record recovery (HTTP + PostgreSQL)', () => {
     await db.$executeRaw`
       INSERT INTO records(tenant_id, object_id, record_no, title, data, in_public_pool, updated_at)
       SELECT ${tenantId}::uuid, ${quotes.id}::uuid, n, '续约',
-             jsonb_build_object('name', '续约', 'amount', amount), n = 1, now()
+             jsonb_build_object('name', '续约', 'amount', amount, 'tags',
+               CASE WHEN n = 3 THEN '[]'::jsonb ELSE '["a"]'::jsonb END), n = 1, now()
       FROM (VALUES (1, '9007199254740993'::jsonb),
                    (2, '"9007199254740993.00"'::jsonb),
                    (3, '9007199254740992'::jsonb)) AS quotes(n, amount)`;
-    const { items } = (
-      await http(
-        'post',
-        `/api/v1/workspaces/${f.tenantA.code}/objects/quotes/record-duplicates/scan`,
-      )
+    const path = `/api/v1/workspaces/${f.tenantA.code}/objects/quotes/record-duplicates/`;
+    const { items, publicationId } = (
+      await http('post', path + 'scan')
         .send({ fieldKey: 'name', page: 1, publicationNumber: 1 })
         .expect(200)
     ).body as DuplicatePageDto;
-    expect(items.map((pair) => pair.differenceCount)).toEqual([0, 1]);
+    expect(items.map((pair) => pair.differenceCount)).toEqual([0, 2]);
     expect(items[0].first).toMatchObject({
       ownerMemberId: null,
       inPublicPool: true,
     });
+    await http('post', path + 'merge')
+      .send({
+        fieldKey: 'name',
+        publicationId,
+        keep: { recordId: items[1].first.recordId, version: 1 },
+        duplicate: { recordId: items[1].other.recordId, version: 1 },
+        takeFields: ['tags'],
+        reason: '已确认',
+      })
+      .expect(400);
   });
 
   it('blocks both directions when one side has a file and the other has a call', async () => {

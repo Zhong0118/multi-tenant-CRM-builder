@@ -1619,6 +1619,12 @@ export function RecordList({
             api={api}
             timeZone={page.timeZone ?? undefined}
             onClose={() => setDuplicatesOpen(false)}
+            onAccessLost={() => {
+              setDuplicatesOpen(false);
+              selection.close();
+              setError("查重权限已变更，请重新确认访问权限。");
+              router.refresh();
+            }}
             onMerged={async () => {
               selection.close();
               await queryClient.invalidateQueries({

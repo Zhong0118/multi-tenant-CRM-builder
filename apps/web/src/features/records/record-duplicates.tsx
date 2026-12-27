@@ -2,7 +2,7 @@
 
 import { LeftOutlined, SwapOutlined } from "@ant-design/icons";
 import type { components } from "@crm/contracts";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
@@ -14,7 +14,7 @@ import {
   Select,
   Spin,
 } from "antd";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { OVERLAY_SIZE } from "@/components/feedback/overlay-size";
 import { StatusTag } from "@/components/workbench/status-tag";
 import { dataOrThrow } from "@/features/objects/object-api";
@@ -50,7 +50,17 @@ interface Props {
   api: RecordApi;
   timeZone?: string;
   onClose: () => void;
+  onAccessLost: () => void;
   onMerged: () => Promise<void>;
+}
+
+function useAccessDenied(error: unknown, onAccessLost: () => void) {
+  const status = error && toApiError(error).status;
+  const denied = status === 401 || status === 403;
+  useEffect(() => {
+    if (denied) onAccessLost();
+  }, [denied, onAccessLost]);
+  return denied;
 }
 
 function Candidate({
@@ -131,6 +141,18 @@ export function RecordDuplicatesDrawer(props: Props) {
   const [page, setPage] = useState(0);
   const [pair, setPair] = useState<Pair>();
   const [notice, setNotice] = useState("");
+  const client = useQueryClient();
+  const [revoked, setRevoked] = useState(false);
+  function revoke() {
+    if (revoked) return;
+    setRevoked(true);
+    for (const kind of ["duplicates", "duplicate-details"]) {
+      client.removeQueries({
+        queryKey: ["workspace", tenantCode, kind, objectCode],
+      });
+    }
+    props.onAccessLost();
+  }
   const scan = useQuery({
     queryKey: [
       "workspace",
@@ -141,7 +163,7 @@ export function RecordDuplicatesDrawer(props: Props) {
       fieldKey,
       page,
     ],
-    enabled: page > 0,
+    enabled: page > 0 && !revoked,
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: false,
@@ -175,6 +197,8 @@ export function RecordDuplicatesDrawer(props: Props) {
       await onMerged();
     },
   });
+  const denied = useAccessDenied(scan.error ?? merge.error, revoke);
+  if (denied || revoked) return null;
   function back() {
     setPair(undefined);
     if (merge.isError) void scan.refetch();
@@ -192,6 +216,7 @@ export function RecordDuplicatesDrawer(props: Props) {
       {pair && scan.data ? (
         <CompareRecords
           {...props}
+          onAccessLost={revoke}
           pair={pair}
           fieldKey={fieldKey}
           publicationId={scan.data.publicationId}
@@ -306,6 +331,7 @@ function CompareRecords({
   pair,
   fieldKey,
   publicationId,
+  onAccessLost,
   onBack,
   pending,
   submit,
@@ -344,6 +370,7 @@ function CompareRecords({
         ),
       ),
   });
+  if (useAccessDenied(details.error, onAccessLost)) return null;
   const back = (
     <Button
       type="link"
@@ -386,6 +413,7 @@ function CompareRecords({
     ? [pair.other, pair.first]
     : [pair.first, pair.other];
   const blocked = extra.blockers.length > 0;
+  const expired = extra.blockers.includes("归属期限已到");
   const fields = schema.fields.filter(
     (f) =>
       f.type !== "ATTACHMENT" &&
@@ -411,7 +439,7 @@ function CompareRecords({
           <RecordOwner ownerMemberId={row.ownerMemberId} members={members} />
         )}
         {ref.blockers.length > 0 && (
-          <div className={styles.hint}>关联了{ref.blockers.join("、")}</div>
+          <div className={styles.hint}>{ref.blockers.join("、")}</div>
         )}
       </>
     );
@@ -443,11 +471,17 @@ function CompareRecords({
         <Alert
           type="warning"
           showIcon
-          title={`重复项关联了${extra.blockers.join("、")}，无法移入回收站`}
+          title={
+            expired
+              ? "重复项归属期限已到，无法移入回收站"
+              : `重复项关联了${extra.blockers.join("、")}，无法移入回收站`
+          }
           description={
-            primary.blockers.length
-              ? "两条都有关联业务，无法合并。"
-              : `请先交换保留项，保留 #${extra.recordNo} 和原有关联业务。`
+            expired || primary.blockers.includes("归属期限已到")
+              ? "请等待公海回收后重新查重。"
+              : primary.blockers.length
+                ? "两条都有关联业务，无法合并。"
+                : `请先交换保留项，保留 #${extra.recordNo} 和原有关联业务。`
           }
         />
       ) : (
@@ -474,7 +508,8 @@ function CompareRecords({
               !f.isSystem &&
               f.access === "EDIT" &&
               v != null &&
-              v !== "";
+              v !== "" &&
+              !(Array.isArray(v) && v.length === 0);
             const format = (x: unknown) =>
               f.type === "MONEY" && x != null
                 ? String(x)

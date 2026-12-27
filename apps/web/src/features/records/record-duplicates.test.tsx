@@ -8,26 +8,50 @@ import { RecordDuplicatesDrawer } from "./record-duplicates";
 const client = vi.hoisted(() => ({ POST: vi.fn() }));
 vi.mock("@/lib/api/browser-client", () => ({ browserApiClient: client }));
 
-function renderReview(bothLinked = false) {
+function renderReview(
+  bothLinked = false,
+  denied?: "details" | "merge",
+  emptyTags = false,
+) {
   client.POST.mockReset();
+  const forbidden = {
+    code: "WORKSPACE_FORBIDDEN",
+    message: "无权访问",
+    status: 403,
+    requestId: "req",
+  };
   const schema = {
     object: { name: "客户", code: "customers" },
     publication: { number: 3 },
     fields: [
       { fieldKey: "name", label: "客户名", type: "TEXT", access: "EDIT" },
       { fieldKey: "note", label: "备注", type: "TEXTAREA", access: "EDIT" },
+      {
+        fieldKey: "tags",
+        label: "标签",
+        type: "MULTI_SELECT",
+        config: { options: [{ key: "old", label: "老客户" }] },
+        access: "EDIT",
+      },
     ],
   } as unknown as RuntimeObjectSchema;
   const detail = vi.fn(
     async (_tenant: string, _object: string, id: string) => ({
       id,
       version: 1,
-      values: { name: "同名公司", note: id === "a" ? "补充信息" : "原备注" },
+      values: {
+        name: "同名公司",
+        note: id === "a" ? "补充信息" : "原备注",
+        tags: emptyTags && id === "a" ? [] : ["old"],
+      },
       inPublicPool: id === "a",
       ownerMemberId: id === "a" ? null : "owner",
     }),
   );
+  if (denied === "details") detail.mockRejectedValueOnce(forbidden);
   const onMerged = vi.fn();
+  const onAccessLost = vi.fn();
+  const queryClient = new QueryClient();
   const first = {
     recordId: "a",
     recordNo: "1",
@@ -52,25 +76,60 @@ function renderReview(bothLinked = false) {
       ...page,
       items: [{ match: "同名公司", first, other, differenceCount: 1 }],
     },
-  })
-    .mockResolvedValueOnce({ data: other })
-    .mockResolvedValue({ data: page });
+  });
+  if (denied === "merge") client.POST.mockRejectedValueOnce(forbidden);
+  else client.POST.mockResolvedValueOnce({ data: other });
+  client.POST.mockResolvedValue({ data: page });
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <RecordDuplicatesDrawer
         tenantCode="demo"
         schema={schema}
         members={[{ id: "owner", displayName: "王敏" }]}
         api={{ detail } as unknown as RecordApi}
         onClose={vi.fn()}
+        onAccessLost={onAccessLost}
         onMerged={onMerged}
       />
     </QueryClientProvider>,
   );
   expect(client.POST).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("开始查重"));
-  return onMerged;
+  return { onMerged, onAccessLost, queryClient };
 }
+
+it.each(["details", "merge"] as const)(
+  "drops the comparison and candidates after access is denied at %s",
+  async (phase) => {
+    const { onAccessLost, queryClient } = renderReview(false, phase);
+    await screen.findByText("仅可保留 #2");
+    fireEvent.click(screen.getByRole("button", { name: /对\s*照/ }));
+    if (phase === "merge") {
+      fireEvent.click(await screen.findByText("交换保留项"));
+      fireEvent.change(screen.getByLabelText("合并原因"), {
+        target: { value: "已核实" },
+      });
+      fireEvent.click(screen.getByText("核对合并结果"));
+      fireEvent.click(await screen.findByText("确认合并"));
+    }
+    await waitFor(() => expect(onAccessLost).toHaveBeenCalledOnce());
+    expect(screen.queryByText("返回候选列表")).toBeNull();
+    expect(screen.queryByText("原备注")).toBeNull();
+    expect(
+      queryClient
+        .getQueriesData({ queryKey: ["workspace", "demo"] })
+        .filter(([, data]) => data),
+    ).toEqual([]);
+  },
+);
+
+it("does not offer an empty tag list as a replacement", async () => {
+  renderReview(false, undefined, true);
+  await screen.findByText("仅可保留 #2");
+  fireEvent.click(screen.getByRole("button", { name: /对\s*照/ }));
+  fireEvent.click(await screen.findByText("交换保留项"));
+  expect(screen.queryByLabelText("采用重复项的标签")).toBeNull();
+});
 
 it("shows the shared title once with owner, public pool, blockers and differences", async () => {
   renderReview(true);
@@ -91,7 +150,7 @@ it("shows the shared title once with owner, public pool, blockers and difference
 });
 
 it("keeps linked records and submits only confirmed field choices after swapping", async () => {
-  const onMerged = renderReview();
+  const { onMerged } = renderReview();
   await screen.findByText("仅可保留 #2");
   fireEvent.click(screen.getByRole("button", { name: /对\s*照/ }));
   await screen.findByText(/重复项关联了附件/);

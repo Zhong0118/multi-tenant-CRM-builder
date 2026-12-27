@@ -72,6 +72,7 @@ async function resolveAdmin(
 async function blockers(tx: Tx, tenant: string, ids: string[]) {
   const rows = await tx.$queryRaw<{ id: string; reasons: string[] }[]>`
     SELECT id, array_remove(ARRAY[
+      CASE WHEN EXISTS (SELECT FROM records d WHERE d.tenant_id=t AND d.id=r.id AND d.ownership_expires_at <= clock_timestamp()) THEN '归属期限已到' END,
       CASE WHEN EXISTS (SELECT FROM record_activities a WHERE a.tenant_id=t AND a.record_id=r.id) THEN '跟进动态' END,
       CASE WHEN EXISTS (SELECT FROM record_follow_ups f WHERE f.tenant_id=t AND f.record_id=r.id) THEN '跟进待办' END,
       CASE WHEN EXISTS (SELECT FROM record_attachments a WHERE a.tenant_id=t AND a.record_id=r.id) THEN '附件' END,
@@ -262,17 +263,20 @@ export class RecordDuplicatesService {
           match !== extra.values[key]
         )
           conflict('记录已变化或查重值不再相同，请重新核对。');
-        const ensureUnlinked = async () => {
+        const ensureMergeable = async () => {
           const reasons = (await blockers(tx, tenant, [dropId])).get(dropId)!;
+          if (reasons.includes('归属期限已到'))
+            conflict('重复项归属期限已到，请等待公海回收后重新查重。');
           if (reasons.length)
             conflict('重复项存在' + reasons.join('、') + '，无法合并。');
         };
-        await ensureUnlinked();
+        await ensureMergeable();
         const fields = new Map(
           resolved.schema.fields.map((field) => [field.fieldKey, field]),
         );
         const entries = takeFields.map((k): [string, unknown] => {
           const field = fields.get(k);
+          const value = extra.values[k];
           if (
             !field ||
             field.isSystem ||
@@ -280,13 +284,14 @@ export class RecordDuplicatesService {
             resolved.access.fields[k] !== 'EDIT' ||
             k === key ||
             !Object.hasOwn(extra.values, k) ||
-            extra.values[k] == null ||
-            extra.values[k] === ''
+            value == null ||
+            value === '' ||
+            (Array.isArray(value) && value.length === 0)
           )
             throw new ApiException('VALIDATION_FAILED', 400, {
               message: '只能选择重复项中有值且可编辑的业务字段。',
             });
-          return [k, extra.values[k]];
+          return [k, value];
         });
         let result = projectRecord(primary, resolved);
         if (entries.length) {
@@ -303,7 +308,7 @@ export class RecordDuplicatesService {
               meta,
             })
           ).record;
-          await ensureUnlinked();
+          await ensureMergeable();
         }
         await assertCurrentSession(tx, context, sessionId);
         await retireRecord(
