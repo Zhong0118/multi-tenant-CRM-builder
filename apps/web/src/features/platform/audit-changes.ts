@@ -14,6 +14,11 @@ export interface AuditChange {
 
 const FIELD_LABELS: Record<string, string> = {
   status: "状态",
+  objectId: "业务表",
+  total: "总行数",
+  created: "已新增",
+  skipped: "已跳过",
+  failed: "失败",
   name: "名称",
   code: "代码",
   title: "标题",
@@ -47,6 +52,15 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 const STATUS_LABELS: Record<string, Record<string, string>> = {
+  record_import_job: {
+    STAGING: "暂存中",
+    QUEUED: "排队中",
+    RUNNING: "导入中",
+    PAUSED: "已暂停",
+    COMPLETED: "已完成",
+    CANCELLED: "已取消",
+    FAILED: "已中断",
+  },
   tenant: {
     DRAFT: "草稿",
     ACTIVE: "运行中",

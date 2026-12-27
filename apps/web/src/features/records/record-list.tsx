@@ -100,6 +100,7 @@ import {
   OptionQuickFilter,
   RecordFilterPopover,
 } from "./record-filter-controls";
+import { ImportProgress } from "./record-import-jobs";
 import { RecordImportDrawer } from "./record-import";
 import { RecordOwnershipActions, RecordPoolStatus } from "./record-pool";
 import {
@@ -220,7 +221,9 @@ export function RecordList({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState<false | "file" | "jobs">(false);
+  const [watchScope, setWatchScope] = useState<string>();
+  const importScope = JSON.stringify([tenantCode, objectCode, currentMemberId]);
 
   let rule = query.filterRule;
   if (!rule) {
@@ -677,7 +680,7 @@ export function RecordList({
             icon: <UploadOutlined aria-hidden />,
             onClick: () => {
               setError(undefined);
-              setImportOpen(true);
+              setImportOpen("file");
             },
           },
         ]
@@ -784,6 +787,17 @@ export function RecordList({
           description={schema.object.description}
           extra={
             <>
+              {canImport &&
+                currentMemberId &&
+                !importOpen &&
+                watchScope === importScope && (
+                  <ImportProgress
+                    scope={{ tenantCode, objectCode }}
+                    memberKey={currentMemberId}
+                    onOpen={() => setImportOpen("jobs")}
+                    onIdle={() => setWatchScope(undefined)}
+                  />
+                )}
               <ListAssistantButton
                 key={recordQuerySearch(route, queryDefaults)}
                 tenantCode={tenantCode}
@@ -1484,6 +1498,8 @@ export function RecordList({
         )}
         {canImport && importOpen ? (
           <RecordImportDrawer
+            startOnJobs={importOpen === "jobs"}
+            onWatchJobs={() => setWatchScope(importScope)}
             assistEnabled={importAssist}
             memberKey={currentMemberId}
             timeZone={page.timeZone ?? undefined}

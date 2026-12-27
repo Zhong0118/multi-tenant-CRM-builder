@@ -15,6 +15,22 @@ export function summarizeImport(
   };
 }
 
+// Share one byte and row budget between preview, foreground writes and staging.
+// An empty batch means the single row at start exceeds the per-row limit.
+export function nextImportRows(input: RecordImportInput, start: number) {
+  const encoder = new TextEncoder();
+  const rows: RecordImportInput["rows"] = [];
+  // Nest's default JSON body limit is 100 KiB. Leave room for envelope fields.
+  let bytes = encoder.encode(JSON.stringify({ ...input, rows: [] })).length;
+  for (const row of input.rows.slice(start, start + 100)) {
+    const size = encoder.encode(JSON.stringify(row)).length + 1;
+    if (size > 80 * 1024 || bytes + size > 90 * 1024) break;
+    rows.push(row);
+    bytes += size;
+  }
+  return rows;
+}
+
 export async function runImportBatches({
   input,
   request,
@@ -28,37 +44,24 @@ export async function runImportBatches({
 }) {
   const seen = new Set<string>();
   for (let start = 0; start < input.rows.length && !shouldStop();) {
-    const rows: RecordImportInput["rows"] = [];
-    // Nest's default JSON body limit is 100 KiB. Leave room for envelope fields.
-    let bytes = new TextEncoder().encode(
-      JSON.stringify({ ...input, rows: [] }),
-    ).length;
-    while (start < input.rows.length && rows.length < 100) {
-      const row = input.rows[start];
-      const size = new TextEncoder().encode(JSON.stringify(row)).length + 1;
-      if (size > 80 * 1024) {
-        if (rows.length) break;
-        onBatch(
-          summarizeImport([
-            {
-              rowNumber: row.rowNumber,
-              status: "FAILED",
-              error: {
-                code: "RECORD_IMPORT_INVALID",
-                message: "该行内容过长，请缩短单元格内容后重新导入。",
-              },
+    const rows = nextImportRows(input, start);
+    if (!rows.length) {
+      onBatch(
+        summarizeImport([
+          {
+            rowNumber: input.rows[start].rowNumber,
+            status: "FAILED",
+            error: {
+              code: "RECORD_IMPORT_INVALID",
+              message: "该行内容过长，请缩短单元格内容后重新导入。",
             },
-          ]),
-        );
-        start += 1;
-        continue;
-      }
-      if (bytes + size > 90 * 1024) break;
-      rows.push(row);
-      bytes += size;
+          },
+        ]),
+      );
       start += 1;
+      continue;
     }
-    if (!rows.length) continue;
+    start += rows.length;
     const result = await request({ ...input, rows });
     if (
       result.items.length !== rows.length ||

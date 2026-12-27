@@ -232,7 +232,10 @@ export const recordApi: RecordApi = {
     return dataOrThrow(
       await browserApiClient.POST(IMPORT_PATH, {
         params: { path: { tenantCode, objectCode } },
-        body: definedEntries(input),
+        body: {
+          ...definedEntries(input),
+          ...(input.batchId && { verifyReplay: true }),
+        },
       }),
     );
   },
