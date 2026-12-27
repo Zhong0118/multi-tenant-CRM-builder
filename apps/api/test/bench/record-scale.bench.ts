@@ -1,6 +1,7 @@
 // Opt in on a disposable, migrated database. All timed requests use the real HTTP API.
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
+import { measureImportJob } from './record-import-job';
 import {
   createCriticalHarness,
   type CriticalHarness,
@@ -9,6 +10,9 @@ import {
   provisionCriticalFixture,
 } from '../helpers/critical-fixture';
 jest.setTimeout(600_000);
+const foregroundImport = process.env.CRM_BENCH_IMPORT_FOREGROUND === '1';
+const syncImport = process.env.CRM_BENCH_IMPORT === '1';
+const backgroundImport = process.env.CRM_BENCH_IMPORT_JOB === '1';
 const size = process.env.CRM_BENCH_MILLION === '1' ? 1_000_000 : 100_000;
 
 it('measures two tenants, public stages and an owner-scoped JSON filter', async () => {
@@ -115,7 +119,7 @@ it('measures two tenants, public stages and an owner-scoped JSON filter', async 
           }),
       );
     }
-    if (process.env.CRM_BENCH_IMPORT === '1')
+    if (syncImport || backgroundImport || foregroundImport)
       await measureImportContention(h, f);
   } finally {
     await closeCriticalHarness(h);
@@ -152,12 +156,15 @@ async function measureImportContention(h: CriticalHarness, f: CriticalFixture) {
     return { list, claim: performance.now() - t };
   };
   for (let i = 0; i < 5; i++) await measure();
-  for (const mode of ['idle', 'plain', 'pool', 'assigned']) {
+  const modes = syncImport ? ['idle', 'plain', 'pool', 'assigned'] : ['idle'];
+  if (foregroundImport) modes.push('foreground-10k');
+  for (const mode of modes) {
     const batchId = randomUUID();
     const importRows = async () => {
       if (mode === 'idle') return 0;
       const start = performance.now();
-      for (let batch = 0; batch < 6; batch++) {
+      const batches = mode === 'foreground-10k' ? 100 : 6;
+      for (let batch = 0; batch < batches; batch++) {
         const response = await request(server)
           .post(path(f.tenantA.code) + '/import')
           .set('Cookie', f.admin.cookie)
@@ -168,7 +175,12 @@ async function measureImportContention(h: CriticalHarness, f: CriticalFixture) {
             ...(mode === 'assigned' && { ownerMemberId: f.employee.memberId }),
             rows: Array.from({ length: 100 }, (_, i) => ({
               rowNumber: batch * 100 + i + 2,
-              values: { name: mode + '-' + batch + '-' + i },
+              values: {
+                name:
+                  mode === 'foreground-10k'
+                    ? '前台样本-' + (batch * 100 + i + 2)
+                    : mode + '-' + batch + '-' + i,
+              },
             })),
           })
           .expect(201);
@@ -197,10 +209,6 @@ async function measureImportContention(h: CriticalHarness, f: CriticalFixture) {
     for (const result of results)
       if (result.status === 'rejected') throw result.reason;
     const end = performance.now();
-    const stats = (field: 'list' | 'claim') => {
-      const times = samples.map((s) => s[field]).sort((a, b) => a - b);
-      return { p50: times[24], p95: times[47], max: times[49] };
-    };
     console.log(
       'NEIGHBOR_BENCH ' +
         JSON.stringify({
@@ -208,9 +216,15 @@ async function measureImportContention(h: CriticalHarness, f: CriticalFixture) {
           importMs,
           during,
           elapsed: end - start,
-          list: stats('list'),
-          claim: stats('claim'),
+          ...latencies(samples),
         }),
+    );
+  }
+  if (backgroundImport) {
+    const { samples, ...job } = await measureImportJob(h, f, measure);
+    console.log(
+      'IMPORT_JOB_BENCH ' +
+        JSON.stringify({ ...job, n: samples.length, ...latencies(samples) }),
     );
   }
   expect(
@@ -218,4 +232,14 @@ async function measureImportContention(h: CriticalHarness, f: CriticalFixture) {
       where: { tenantId: f.tenantB.id, action: 'record.ownership_claim' },
     }),
   ).toBe(claimed);
+}
+
+function latencies(samples: { list: number; claim: number }[]) {
+  const stats = (field: 'list' | 'claim') => {
+    const times = samples.map((s) => s[field]).sort((a, b) => a - b);
+    const p = (fraction: number) =>
+      times[Math.ceil(fraction * times.length) - 1];
+    return { p50: p(0.5), p95: p(0.95), max: p(1) };
+  };
+  return { list: stats('list'), claim: stats('claim') };
 }
