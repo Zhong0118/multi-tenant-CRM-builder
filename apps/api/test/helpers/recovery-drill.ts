@@ -282,6 +282,7 @@ async function main() {
   assert(mode === 'seed' || mode === 'verify', 'Expected seed or verify');
   const recordId = await preflight(mode === 'seed');
   Object.assign(process.env, {
+    CRM_RECOVERY_MODE: 'true',
     REDIS_URL: '',
     SMS_PROVIDER: '',
     MAIL_PROVIDER: '',

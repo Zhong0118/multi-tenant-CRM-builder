@@ -1,3 +1,4 @@
+import { inRecoveryMode } from '../../config/recovery-mode';
 import {
   Injectable,
   Logger,
@@ -14,6 +15,7 @@ export class NotificationScheduler implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly database: DatabaseService) {}
 
   onModuleInit() {
+    if (inRecoveryMode()) return;
     this.timer = setInterval(() => {
       void this.sweep();
     }, 60_000);

@@ -1,3 +1,4 @@
+import { inRecoveryMode } from './config/recovery-mode';
 import { ConfigService } from '@nestjs/config';
 import { writeFile } from 'node:fs/promises';
 import { pollImports, workerDatabaseUrl } from './import-worker-runtime';
@@ -9,6 +10,10 @@ import { RecordImportWorker } from './modules/records/record-import-worker';
 import { PrismaRecordsRepository } from './modules/records/records.repository';
 
 async function start() {
+  if (inRecoveryMode()) {
+    console.warn('Import worker disabled during CRM recovery');
+    return;
+  }
   const stop = new AbortController();
   process.once('SIGTERM', () => stop.abort());
   process.once('SIGINT', () => stop.abort());
@@ -48,7 +53,7 @@ async function start() {
 
 void start().catch(() => {
   console.error(
-    'Import worker failed. Check DATABASE_URL, crm_app and PostgreSQL.',
+    'Import worker failed. Check CRM_RECOVERY_MODE, DATABASE_URL, crm_app and PostgreSQL.',
   );
   process.exitCode = 1;
 });

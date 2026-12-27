@@ -14,6 +14,7 @@ services:
     command: ["pnpm", "--filter", "@crm/api", "start:prod"]
     environment:
       NODE_ENV: production
+      CRM_RECOVERY_MODE: ${CRM_RECOVERY_MODE:-false}
       PORT: "3001"
       WEB_ORIGIN: ${WEB_ORIGIN:?Set WEB_ORIGIN}
       API_ORIGIN: ${WEB_ORIGIN:?Set WEB_ORIGIN}
@@ -69,6 +70,7 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL:?Set the crm_app runtime URL}
+      CRM_RECOVERY_MODE: ${CRM_RECOVERY_MODE:-false}
       IMPORT_WORKER_HEARTBEAT: /run/crm-imports/heartbeat
     networks: [private]
     tmpfs: [/run/crm-imports]

@@ -1,3 +1,4 @@
+import { inRecoveryMode } from '../../config/recovery-mode';
 import {
   Injectable,
   Logger,
@@ -42,6 +43,7 @@ export class AvatarService implements OnModuleInit {
     );
   }
   async onModuleInit() {
+    if (inRecoveryMode()) return;
     const dirs = await readdir(this.root, { withFileTypes: true }).catch(
       (e: unknown) => {
         if (isMissing(e)) return [];
