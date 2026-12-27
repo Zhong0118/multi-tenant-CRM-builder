@@ -58,4 +58,4 @@ sudo docker compose --env-file .env.internal-trial \
 
 切换访问域名后需要重新登录，旧 localhost Cookie 不应跨主机复用。
 
-若需回退，恢复切换前私密配置和旧 RELEASE_ID，使用 `compose.production.yaml` + `compose.internal-test.yaml` 重建 API/Web/Caddy，再按旧手册建立 SSH 隧道。不要删除任何数据卷。
+若仅回退入口，恢复切换前的入口配置并保留兼容的应用版本。若需回退应用，先通过[会话兼容性检查](internal-trial-runbook.md#回退前的会话兼容性)，再选择已核验的 RELEASE_ID。使用 `compose.production.yaml` + `compose.internal-test.yaml` 重建 API/Web/Caddy，再按旧手册建立 SSH 隧道。不要删除任何数据卷。

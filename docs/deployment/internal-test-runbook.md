@@ -65,7 +65,7 @@ crm_compose up -d --wait --wait-timeout 90 --no-build api web worker caddy
 
 首次创建空数据库时 provision 和 migrate 按上面顺序执行。不要对已有业务数据库
 盲目重置、重新初始化或删除卷。后续更新需要先备份数据库和附件，执行迁移后
-替换应用容器；保留旧镜像以便回退，数据库迁移不承诺自动回滚。
+替换应用容器。仅可回退至通过[会话兼容性检查](internal-trial-runbook.md#回退前的会话兼容性)的镜像，数据库迁移不会自动回滚。
 
 ## 验收边界
 

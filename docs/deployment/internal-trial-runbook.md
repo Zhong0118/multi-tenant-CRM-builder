@@ -143,7 +143,7 @@ The optional [host build script](../../scripts/deployment/build.sh) requires exp
 
 - 发布后用 `crm_compose ps worker` 核对镜像和 `healthy`。每次轮询数据库成功都会刷新容器内存盘上的心跳，含队列为空的情况。连续失败时轮询间隔从 1 秒逐步延长至 30 秒。心跳超过 30 秒后探测失败，连续两次失败触发 `unhealthy`。这只证明消费循环最近能返回，仍需在授权的测试租户核对一次导入进度和结果。
 - API 的 `/health/ready` 单独检查 API 依赖。若导入积压，先检查 `crm_compose logs --tail 50 worker`、迁移版本、受限连接和数据库锁。Compose 的重启策略只在进程退出时生效。确认数据库正常后可单独 `crm_compose restart worker`，用原任务查看进度。
-- 停写备份、升级或回退前先停止接收请求，再执行 `crm_compose stop worker`。SIGTERM 会停止下一轮领取并等待本批事务，Compose 最多等待 45 秒。强制中止时未提交事务回滚，重启后按数据库租约恢复。核对任务和已提交行后再恢复流量。旧镜像若没有 Worker，保持该服务停止，待兼容版本上线后再继续处理积压。
+- 停写备份、升级或回退前先停止接收请求，再执行 `crm_compose stop worker`。SIGTERM 会停止下一轮领取并等待本批事务，Compose 最多等待 45 秒。强制中止时未提交事务回滚，重启后按数据库租约恢复。核对任务和已提交行后再恢复流量。旧镜像若没有 Worker，保持该服务停止，待兼容版本上线后再继续处理积压。回退 API 还须通过[会话兼容性检查](#回退前的会话兼容性)。
 
 ## Bootstrap, tenant, and invited member workflow
 
@@ -218,7 +218,30 @@ scripts/deployment/restore-empty-drill-db.sh
 
 The [restore drill](../../scripts/deployment/restore-empty-drill-db.sh) accepts an empty `drill_*` / `*_drill` database. It compares actual server/database identities, rejects runtime and admin targets, checks for residual relations, functions and types, and checks the local `pg_restore` major against the server. It keeps ownership, ACLs and policies, uses a single transaction and never runs `--clean`.
 
-Cluster roles are separate from a database dump. Review and provision only the required roles on the drill instance before restoring. For the current schema these include the migration owner, `crm_app` (restricted login), and five `NOLOGIN NOINHERIT NOBYPASSRLS` function owners — `crm_registration_probe`, `crm_pool_reclaimer`, `crm_notification_writer`, `crm_ai_writer` and `crm_telephony_writer`. They must not be superusers. The restore script checks the application login, elevated flags, membership in function-owner or elevated roles, and existing function-owner flags before importing. It does not reconstruct cluster roles or check every grant. The application login must not have membership in privileged roles or bypass RLS. Use independent drill credentials and verify the resulting grants. Do not replay unreviewed cluster globals into a shared installation.
+Cluster roles are separate from a database dump. Review and provision only the required roles on the drill instance before restoring. For the current schema these include the migration owner, `crm_app` (restricted login), and five `NOLOGIN NOINHERIT NOBYPASSRLS` function owners — `crm_registration_probe`, `crm_pool_reclaimer`, `crm_notification_writer`, `crm_ai_writer` and `crm_telephony_writer`. They must not be superusers. The restore script checks the application login, elevated flags, membership in function-owner or elevated roles, and existing function-owner flags before importing. The database-only command does not create roles or check every grant. The [offline recovery path](disaster-recovery.md#原机失联后的恢复步骤) can provision these roles after checking the target. The application login must not have membership in privileged roles or bypass RLS. Use independent drill credentials and verify the resulting grants. Do not replay unreviewed cluster globals into a shared installation.
+
+## 回退前的会话兼容性
+
+应用 [0081](../../packages/database/prisma/migrations/0081_membership_session_cutoff/migration.sql) 后，数据库在复职时写入截止时间，拦截旧会话由 API 执行。**禁止切回忽略截止时间的镜像或混跑旧副本**，即使迁移成功、健康检查正常，旧设备仍可能重新获得权限。不要清空截止时间、撤销迁移或为回退应用而覆盖现有业务数据。
+
+1. 先停写并停止 Worker。使用有本轮修复的兼容镜像，核对摘要及提交记录。在切换 `RELEASE_ID` 或发布指针前，对已下载的候选镜像执行以下离线检查。任一检查失败则保留当前安全版本或停止流量，在兼容分支上修复后重新构建。
+2. 在隔离测试库运行候选提交的 [membership-session](../../apps/api/test/membership-session.e2e-spec.ts) 和 [record-pool-lifecycle](../../apps/api/test/record-pool-lifecycle.e2e-spec.ts) 回归。用合成账号核对候选 API 的实际结果。成员复职后，两台设备上的原会话访问甲公司均为 403，获准的乙公司仍为 200，重新登录后访问甲公司为 200。排队旧请求不得写入数据或成功审计。确认所有副本版本一致再恢复流量。
+3. 切换后核对 Worker 租约和积压。若只需恢复旧域名或代理配置，保留兼容的应用版本。
+
+```sh
+# ROLLBACK_RELEASE 为已下载并核验的候选镜像标签。仅检查镜像能力，不连接数据库。
+sudo docker run --pull=never --rm -i --network none --entrypoint node "crm-app:${ROLLBACK_RELEASE:?}" - <<'JS'
+const assert = require('node:assert/strict')
+const { matchesLockedActor, sessionMembershipFilter } = require('./apps/api/dist/common/tenancy/session-membership.js')
+const cutoff = new Date(1000)
+const role = 'EMPLOYEE'
+assert.equal(typeof sessionMembershipFilter, 'function')
+for (const offset of [-1, 0, 1]) {
+  const sessionCreatedAt = new Date(cutoff.getTime() + offset)
+  assert.equal(matchesLockedActor({ role, sessionCreatedAt }, { role, cutoff }), offset > 0)
+}
+JS
+```
 
 ## Rollback and acceptance
 
