@@ -275,7 +275,24 @@ describe('durable record imports', () => {
       created: 0,
       retryable: true,
     });
-    await a.control('resume').expect(200);
+    const staging = Array.from({ length: 5 }, () => task(f.admin, 1));
+    for (const job of staging) await job.create().expect(200);
+    await staging[0].create().expect(200); // idempotent at capacity
+    await a.control('resume').expect(409);
+    expect(await a.read()).toMatchObject({ status: 'FAILED', retryable: true });
+    await staging[0].control('cancel').expect(200);
+    // A new job and a retry compete for the same final slot.
+    const [retry, created] = await Promise.all([
+      a.control('resume'),
+      task(f.admin, 1).create(),
+    ]);
+    expect([retry.status, created.status].sort()).toEqual([200, 409]);
+    if (retry.status === 409) {
+      await staging[1].control('cancel').expect(200);
+      await a.control('resume').expect(200);
+    }
+    await a.control('pause').expect(200);
+    await a.control('resume').expect(200); // a paused job already owns a slot
     await worker.runOnce();
     expect(await persisted(a.jobId)).toBe(1);
   });

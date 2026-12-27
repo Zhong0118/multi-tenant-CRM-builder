@@ -32,6 +32,16 @@ import { RECORDS_REPOSITORY } from './records.service';
 
 type Scope = { context: TenantContext; sessionId: string; code: string };
 
+// Serialize new admissions per member before locking any job. Count in the
+// next statement so a waiter sees the previous admission after it commits.
+async function lockQuota(tx: Prisma.TransactionClient, c: TenantContext) {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'import-job:' + c.memberId},0))::text`;
+}
+
+function hasJobSlot(c: TenantContext) {
+  return Prisma.sql`(SELECT count(*) FROM record_import_jobs WHERE ${jobsOf(c)} AND status IN ('STAGING','QUEUED','RUNNING','PAUSED') AND expires_at>now())<5`;
+}
+
 @Injectable()
 export class RecordImportJobsService {
   constructor(
@@ -88,13 +98,13 @@ export class RecordImportJobsService {
       if (input.publicationNumber !== r.schema.publication.number)
         invalid('业务表已发布新版本，请刷新后重新检查。');
       const object = r.schema.object.id;
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'import-job:' + c.memberId},0))::text`;
+      await lockQuota(tx, c);
       const [job] = await tx.$queryRaw<Job[]>`
         INSERT INTO record_import_jobs
         (tenant_id,user_id,member_id,actor_role,tenant_code,object_id,publication_id,id,batch_id,mapping,match_fields,total)
         SELECT ${c.tenantId}::uuid,${c.userId}::uuid,${c.memberId}::uuid,${c.role}::"MemberRole",${c.tenantCode},${object}::uuid,
         ${r.schema.publication.id}::uuid,${input.jobId}::uuid,${input.batchId}::uuid,${input.mapping}::text[],${input.matchFields}::text[],${input.total}
-        WHERE (SELECT count(*) FROM record_import_jobs WHERE ${jobsOf(c)} AND status IN ('STAGING','QUEUED','RUNNING','PAUSED') AND expires_at>now())<5
+        WHERE ${hasJobSlot(c)}
         ON CONFLICT DO NOTHING RETURNING *`;
       if (job) return summary(job);
       const [existing] = await tx.$queryRaw<Job[]>`
@@ -180,6 +190,7 @@ export class RecordImportJobsService {
   control(scope: Scope, id: string, { action }: ImportJobControlDto) {
     const c = scope.context;
     return this.authorized(scope, async ({ tx, store }, r) => {
+      if (action === 'resume') await lockQuota(tx, c);
       const job = await this.find(tx, c, r.schema.object.id, id);
       const { status } = job;
       if (action === 'submit' && status !== 'STAGING') return summary(job);
@@ -226,7 +237,11 @@ export class RecordImportJobsService {
         UPDATE record_import_jobs SET status=${target},message=NULL,retryable=false,
         token=NULL,lease_until=NULL,attempts=0,due_at=now(),updated_at=now(),
         expires_at=now()+CASE WHEN ${action}='cancel' THEN interval '7 days' ELSE interval '24 hours' END
-        WHERE ${jobsOf(c)} AND id=${id}::uuid RETURNING *`;
+        WHERE ${jobsOf(c)} AND id=${id}::uuid
+          ${action === 'resume' && status === 'FAILED' ? Prisma.sql`AND ${hasJobSlot(c)}` : Prisma.empty}
+        RETURNING *`;
+      if (!updated)
+        invalid('同时进行的任务已达 5 个，请先完成或取消其他任务。');
       await auditJob(store, c, updated, action, job);
       return summary(updated);
     });
