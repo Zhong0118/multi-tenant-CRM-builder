@@ -252,7 +252,7 @@ function renderList(
   return { ...rendered, client };
 }
 
-it("renders attachment metadata only for granted rows and keeps employee pool previews private", () => {
+it("renders attachment metadata only for granted rows and keeps employee pool previews private", async () => {
   const field = {
     ...schema.fields[0],
     id: "cover-id",
@@ -303,6 +303,49 @@ it("renders attachment metadata only for granted rows and keeps employee pool pr
   expect(screen.queryByLabelText(/cover-[23].jpg/)).not.toBeInTheDocument();
   expect(screen.getAllByLabelText("选择封面文件")).toHaveLength(2);
   expect(screen.queryByLabelText(/管理刊物1/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText("切换展示方式，当前表格"));
+  fireEvent.click(await screen.findByText("画册"));
+  const gallery = within(await screen.findByRole("list", { name: /记录画册/ }));
+  expect(
+    gallery.getByLabelText("预览 刊物0 的封面").querySelector("img"),
+  ).toHaveAttribute("loading", "lazy");
+  expect(gallery.getByLabelText("预览 刊物1 的封面")).toBeInTheDocument();
+  expect(gallery.queryByLabelText(/预览 刊物[23]/)).not.toBeInTheDocument();
+  expect(gallery.getAllByRole("link")).toHaveLength(items.length);
+});
+
+it("opens the selected record in a split view without a cover, keeping the query", async () => {
+  window.localStorage.setItem(
+    "crm.records.display.v2.northwind.leader.customers",
+    JSON.stringify({ presentation: "split", coverField: "removed" }),
+  );
+  const navigate = vi.fn();
+  renderList(
+    navigate,
+    { ...DEFAULT_RECORD_QUERY, search: "科技" },
+    {
+      currentMemberId: "leader",
+      page: {
+        ...page,
+        total: 2,
+        items: [
+          page.items[0],
+          { ...page.items[0], id: "other", title: "海榆科技" },
+        ],
+      },
+    },
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "海榆科技" }));
+  const detail = within(screen.getByLabelText("所选记录"));
+  expect(detail.getByRole("link", { name: "海榆科技" })).toHaveAttribute(
+    "href",
+    expect.stringContaining("/other?"),
+  );
+  expect(detail.queryByRole("img")).not.toBeInTheDocument();
+  fireEvent.click(detail.getByText("打开详情"));
+  expect(navigate).toHaveBeenCalledWith(
+    expect.stringContaining(encodeURIComponent("科技")),
+  );
 });
 
 it("offers the table's call action only on dialable records outside the employee pool preview", async () => {
@@ -341,8 +384,13 @@ it("offers the table's call action only on dialable records outside the employee
 });
 
 it("opens duplicate review only in an administrator's table menu", async () => {
-  const editable = { ...schema, actions: { ...schema.actions, canDelete: true } };
-  const employee = renderList(vi.fn(), DEFAULT_RECORD_QUERY, { schema: editable });
+  const editable = {
+    ...schema,
+    actions: { ...schema.actions, canDelete: true },
+  };
+  const employee = renderList(vi.fn(), DEFAULT_RECORD_QUERY, {
+    schema: editable,
+  });
   fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
   await screen.findByRole("menuitem", { name: "导出当前结果" });
   expect(screen.queryByText("查重与合并")).toBeNull();

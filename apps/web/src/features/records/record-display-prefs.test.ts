@@ -19,6 +19,8 @@ describe("record display preferences", () => {
     );
     act(() =>
       first.result.current.update({
+        presentation: "gallery",
+        coverField: "cover",
         density: "compact",
         columns: ["name"],
         widths: { name: 320 },
@@ -35,10 +37,18 @@ describe("record display preferences", () => {
       useRecordDisplayPrefs("northwind", "member-a", "customers"),
     );
     expect(again.result.current.prefs).toMatchObject({
+      presentation: "gallery",
+      coverField: "cover",
       density: "compact",
       columns: ["name"],
       widths: { name: 320 },
     });
+  });
+
+  it("ignores unknown layouts and invalid cover keys from storage", () => {
+    expect(
+      parseDisplayPrefs('{"presentation":"board","coverField":"a/b"}'),
+    ).toEqual(DEFAULT_DISPLAY_PREFS);
   });
 
   it("separates companies and tables for the same member", () => {
