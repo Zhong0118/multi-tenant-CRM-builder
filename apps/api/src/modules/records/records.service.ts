@@ -6,6 +6,11 @@ import type { AttachmentDto } from '../attachments/attachments.dto';
 import type { PublishedFieldAccess } from '../objects/object-schema';
 import { parseListSort, queryFields } from './record-filter';
 import {
+  resolveListGroup,
+  type RecordGroupCount,
+  type RecordGroupInput,
+} from './record-list-group';
+import {
   canReadPublicPool,
   resolveListOwner,
   resolveRecordReadPredicate,
@@ -40,7 +45,7 @@ import {
   createRecordActivityWithContactCommand,
   projectActivity,
   projectRecord,
-  recordAudit,
+  retireRecord,
   requireVisibleRecord,
   updateRecordCommand,
   validateRecordActivityInput,
@@ -102,6 +107,7 @@ export interface RecordResponse {
 }
 
 export interface RecordPageResponse {
+  groups?: RecordGroupCount[];
   timeZone?: string;
   poolCounts?: PoolStageCounts;
   items: RecordResponse[];
@@ -198,11 +204,12 @@ export class RecordsService {
   async list(
     context: TenantContext,
     objectCode: string,
-    request: RecordViewQueryInput & {
-      page: number;
-      limit: number;
-      within?: RecordListScope;
-    },
+    request: RecordViewQueryInput &
+      RecordGroupInput & {
+        page: number;
+        limit: number;
+        within?: RecordListScope;
+      },
     projection: RecordProjection = {},
   ): Promise<RecordPageResponse> {
     let resolved = await this.publishedObjects.resolveRuntimeSchema(
@@ -229,6 +236,7 @@ export class RecordsService {
         )),
         page,
         limit,
+        group: resolveListGroup(request, resolved, timeZone),
         sort: parseListSort(input.sort, resolved),
         direction: input.direction,
       };
@@ -285,6 +293,7 @@ export class RecordsService {
       const activityVisible = new Set(activityRecordIds);
       return {
         ...(timeZone ? { timeZone } : {}),
+        ...(result.groups ? { groups: result.groups } : {}),
         ...(poolCounts ? { poolCounts } : {}),
         items: result.items.map((record) => ({
           ...projectRecord(record, resolved),
@@ -361,14 +370,14 @@ export class RecordsService {
   async exportCsv(
     context: TenantContext,
     objectCode: string,
-    request: RecordViewQueryInput,
+    request: RecordViewQueryInput & RecordGroupInput,
     meta: RequestMeta & { sessionId: string },
   ): Promise<RecordExportFile> {
     const preflight = await this.publishedObjects.resolveRuntimeSchema(
       context,
       objectCode,
     );
-    const { resolved, input, result, visibleFields, memberNames } =
+    const { resolved, input, result, visibleFields, memberNames, timeZone } =
       await this.repository.withTenant(context, async (store) => {
         await store.assertSessionAndRecords(meta.sessionId);
         const resolved = await store.resolveCurrentObject(preflight);
@@ -379,13 +388,17 @@ export class RecordsService {
         const input =
           (await resolveStoredViewInput(store, resolved, request.viewId)) ??
           request;
+        const timeZone = (await store.getTenantTimezone?.()) ?? null;
+        const group = resolveListGroup(request, resolved, timeZone);
         const query: RecordListQuery = {
+          group,
           ...(await resolveRecordReadPredicate(
             context,
             resolved,
             store,
             input,
             this.clock(),
+            timeZone,
           )),
           page: 1,
           limit: RECORD_EXPORT_MAX_ROWS + 1,
@@ -393,15 +406,21 @@ export class RecordsService {
           direction: input.direction,
         };
         const result = await store.listRecords(query);
-        if (result.total > RECORD_EXPORT_MAX_ROWS) {
+        // Concurrent writes can change the result between count and page.
+        const observed = Math.max(result.total, result.items.length);
+        if (observed > RECORD_EXPORT_MAX_ROWS) {
           throw new ApiException('RECORD_EXPORT_LIMIT', 400, {
             fieldErrors: {
               export: [
-                `当前 ${result.total} 条，超过 ${RECORD_EXPORT_MAX_ROWS} 条上限。`,
+                `当前至少 ${observed} 条，超过 ${RECORD_EXPORT_MAX_ROWS} 条上限。`,
               ],
             },
           });
         }
+        if (result.total !== result.items.length)
+          throw new ApiException('RECORD_VERSION_CONFLICT', 409, {
+            message: '导出期间记录数量已变化，请刷新后重新导出。',
+          });
         const visibleFields = resolveExportFields(
           resolved,
           input.columns,
@@ -421,10 +440,18 @@ export class RecordsService {
           ),
         ];
         const memberNames = await store.listMemberNames(memberIds);
-        return { resolved, input, result, visibleFields, memberNames };
+        return {
+          resolved,
+          input,
+          result,
+          visibleFields,
+          memberNames,
+          timeZone,
+        };
       });
     // Do not make a pending revocation wait for CSV rendering.
     const csv = buildRecordExportCsv({
+      timeZone: timeZone ?? 'UTC',
       fields: visibleFields.map((field) => ({
         fieldKey: field.fieldKey,
         label: field.label,
@@ -457,6 +484,7 @@ export class RecordsService {
       if (
         current.schema.publication.id !== resolved.schema.publication.id ||
         current.poolEnabled !== resolved.poolEnabled ||
+        timeZone !== ((await store.getTenantTimezone?.()) ?? null) ||
         (request.viewId &&
           !isDeepStrictEqual(
             input,
@@ -727,27 +755,7 @@ export class RecordsService {
       if (current.version !== input.version) {
         throw new ApiException('RECORD_VERSION_CONFLICT', 409);
       }
-      const deletedAt = this.clock().toISOString();
-      const deleted = await store.softDeleteRecord(
-        recordId,
-        input.version,
-        deletedAt,
-      );
-      if (!deleted) throw new ApiException('RECORD_VERSION_CONFLICT', 409);
-      const event = recordAudit(
-        context,
-        meta,
-        'record.deleted',
-        { ...current, deletedAt, version: current.version + 1 },
-        current,
-      );
-      await store.appendAudit({
-        ...event,
-        after: {
-          ...event.after,
-          publicationId: resolved.schema.publication.id,
-        },
-      });
+      await retireRecord(store, context, resolved, current, this.clock(), meta);
       return { accepted: true };
     });
   }

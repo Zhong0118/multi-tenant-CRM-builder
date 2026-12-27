@@ -158,7 +158,7 @@ async function capture(point) {
   }
 }
 
-async function createPoint() {
+export async function createPoint() {
   const volumes = {
     attachments: required("ATTACHMENTS_STORAGE_DIR"),
     avatars: required("AVATARS_STORAGE_DIR"),
@@ -191,7 +191,7 @@ async function createPoint() {
         temp.slice(-6),
     );
     await rename(temp, point);
-    console.log(JSON.stringify({ point, digest, originals: files.length }));
+    return { point, digest, originals: files.length };
   } catch (e) {
     await rm(temp, { recursive: true, force: true });
     throw e;
@@ -264,7 +264,8 @@ function offlineTarget() {
 
 async function main(command) {
   process.umask(0o077);
-  if (command === "create") return createPoint();
+  if (command === "create")
+    return console.log(JSON.stringify(await createPoint()));
   if (
     !["verify", "drill", "drill-offline", "--offline-source"].includes(command)
   )

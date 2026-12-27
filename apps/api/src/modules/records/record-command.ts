@@ -585,6 +585,36 @@ export async function applySourceRecordPatch(
   return updated;
 }
 
+/** The recycle bin uses this exact deletion audit as the restore receipt. */
+export async function retireRecord(
+  store: RecordsStore,
+  context: TenantContext,
+  resolved: ResolvedObjectSchema,
+  current: DynamicRecord,
+  now: Date,
+  meta: RecordRequestMeta,
+  mergedInto?: string,
+) {
+  const deletedAt = now.toISOString();
+  if (!(await store.softDeleteRecord(current.id, current.version, deletedAt)))
+    throw new ApiException('RECORD_VERSION_CONFLICT', 409);
+  const event = recordAudit(
+    context,
+    meta,
+    'record.deleted',
+    { ...current, deletedAt, version: current.version + 1 },
+    current,
+  );
+  await store.appendAudit({
+    ...event,
+    after: {
+      ...event.after,
+      publicationId: resolved.schema.publication.id,
+      ...(mergedInto ? { mergedInto } : {}),
+    },
+  });
+}
+
 export function recordAudit(
   context: TenantContext,
   meta: RecordRequestMeta,

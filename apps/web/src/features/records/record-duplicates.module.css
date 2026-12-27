@@ -1,0 +1,169 @@
+.stack {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.toolbar,
+.actions,
+.pairs li,
+.reasonHeading,
+.identity,
+.match {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.toolbar {
+  flex-wrap: wrap;
+}
+.actions {
+  justify-content: flex-end;
+}
+.select {
+  flex: 1;
+  min-width: 120px;
+}
+.hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.65;
+  font-weight: 400;
+}
+
+.pairs {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border-default);
+  list-style: none;
+}
+.pairs li {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+.candidate {
+  flex: 1;
+  min-width: 0;
+}
+.match,
+.identity {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 4px 10px;
+}
+.match strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.records {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.records > div + div {
+  border-left: 1px solid var(--border-default);
+  padding-left: 16px;
+}
+.identity {
+  gap: 4px 8px;
+}
+.identity > span:first-child {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.compare {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  text-align: left;
+  font-size: 14px;
+}
+.compare th,
+.compare td {
+  vertical-align: top;
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--border-default);
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+.compare thead {
+  background: var(--bg-surface-subtle);
+}
+.compare th {
+  font-weight: 500;
+}
+.compare thead strong {
+  display: block;
+  margin-bottom: 4px;
+}
+.compare th:first-child {
+  width: 20%;
+  color: var(--text-secondary);
+}
+.compare td[data-choice="true"] {
+  background: var(--bg-selected);
+}
+.compare td :global(.ant-checkbox-wrapper) {
+  max-width: 100%;
+  font-size: inherit;
+}
+.compare td :global(.ant-checkbox-label) {
+  min-width: 0;
+  white-space: pre-wrap;
+}
+.chosen {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+.chosen[data-replaced="true"] {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+.outcome {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border-radius: var(--radius-control);
+  background: var(--bg-surface-subtle);
+}
+.reasonHeading {
+  margin-bottom: 6px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 560px) {
+  .records {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .records > div + div {
+    border-left: none;
+    padding-left: 0;
+  }
+  .pairs li {
+    align-items: flex-start;
+  }
+  .compare {
+    font-size: 13px;
+  }
+  .compare th,
+  .compare td {
+    padding: 9px 5px;
+  }
+  .toolbar,
+  .pairs li {
+    gap: 6px;
+  }
+  .compare td :global(.ant-checkbox-label) {
+    padding-inline: 4px 0;
+  }
+}

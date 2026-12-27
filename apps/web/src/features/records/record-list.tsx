@@ -84,6 +84,9 @@ import {
 } from "./record-batch-delete";
 import { recordCardFields } from "./record-card-fields";
 import { CellReaderProvider, RecordCellValue } from "./record-cell";
+import { RecordGallery } from "./record-gallery";
+import { RecordPresentationPicker } from "./record-presentation-picker";
+import { RecordGroupedView } from "./record-grouped-view";
 import { RecordListTable } from "./record-list-table";
 import { CallDialog } from "@/features/telephony/call-dialog";
 import { useRecordCalling } from "@/features/telephony/use-record-calling";
@@ -123,6 +126,7 @@ import {
   RecordCommunicationDrawer,
   RecordCommunicationPreview,
 } from "./record-communication-drawer";
+import { duplicateFields, RecordDuplicatesDrawer } from "./record-duplicates";
 import { RecordRecoveryDrawer } from "./record-recovery";
 import { RecordRowActions } from "./record-row-actions";
 
@@ -220,6 +224,7 @@ export function RecordList({
   const [error, setError] = useState<string>();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
+  const [duplicatesOpen, setDuplicatesOpen] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [importOpen, setImportOpen] = useState<false | "file" | "jobs">(false);
   const [watchScope, setWatchScope] = useState<string>();
@@ -289,6 +294,7 @@ export function RecordList({
   const exporting = useMutation({
     mutationFn: () =>
       api.export(tenantCode, objectCode, {
+        ...(query.group && { group: query.group }),
         ...(request.viewId &&
           !layout.layoutDraft &&
           (layout.namedLayout || !layout.personalPrefs.columns.length) && {
@@ -317,7 +323,12 @@ export function RecordList({
       api.remove(tenantCode, objectCode, record.id, record.version),
     onMutate: () => setError(undefined),
     onSuccess: async () => {
-      await records.refetch();
+      const { data, isSuccess } = await records.refetch();
+      if (isSuccess) {
+        const lastPage = Math.max(1, Math.ceil(data.total / data.limit));
+        if (request.page > lastPage)
+          navigateQuery({ ...request, page: lastPage });
+      }
       router.refresh();
     },
     onError: (caught) => {
@@ -331,7 +342,12 @@ export function RecordList({
   function selectView(view: RecordView | undefined) {
     layout.discardDraft();
     setFilterEdit(undefined);
-    navigateQuery({ ...queryDefaults, limit: route.limit, viewId: view?.id });
+    navigateQuery({
+      ...queryDefaults,
+      limit: route.limit,
+      group: route.group,
+      viewId: view?.id,
+    });
   }
   function apply(next: RecordQuery, fromSearch = false) {
     if (!viewReady) return;
@@ -427,15 +443,27 @@ export function RecordList({
   );
   const editableRecord = (row: RecordSummary) =>
     canEditRecordFields(schema, row, currentMemberId, canFilterByOwner);
-  function attachmentCell(row: RecordSummary, field: PublishedFieldView) {
+  const mode = layout.personalPrefs.presentation ?? "table";
+  const columns = new Map(
+    layout.table.visibleColumns.map((f) => [f.fieldKey, f]),
+  );
+  const ordered = layout.table.tableOrder.flatMap(
+    (key) => columns.get(key) ?? [],
+  );
+  const covers = ordered.filter(
+    (field) => field.type === "ATTACHMENT" && field.config.display === "image",
+  );
+  const cover =
+    covers.find((f) => f.fieldKey === layout.personalPrefs.coverField) ??
+    covers[0];
+
+  function attachmentColumn(field: PublishedFieldView) {
     const { fieldKey } = field;
     const access = (entry: RecordSummary) =>
       entry.inPublicPool && !canFilterByOwner
         ? undefined
         : recordFields(schema, entry).find((f) => f.fieldKey === fieldKey)
             ?.access;
-    const grant = access(row);
-    if (!grant) return null;
     const attachments = (entry: RecordSummary) =>
       entry.attachmentFields && Object.hasOwn(entry.attachmentFields, fieldKey)
         ? entry.attachmentFields[fieldKey]
@@ -457,6 +485,30 @@ export function RecordList({
           : [];
       });
     }
+    return {
+      access,
+      attachments,
+      browse: {
+        page: page.page,
+        lastPage: Math.ceil(page.total / page.limit),
+        rows: () => images(page),
+        load: async (next: number, signal: AbortSignal) =>
+          images(
+            await api.list(
+              tenantCode,
+              objectCode,
+              { ...request, page: next },
+              signal,
+            ),
+          ),
+      },
+    };
+  }
+
+  function attachmentCell(row: RecordSummary, field: PublishedFieldView) {
+    const { access, attachments, browse } = attachmentColumn(field);
+    const grant = access(row);
+    if (!grant) return null;
     return (
       <AttachmentFieldCell
         tenantCode={tenantCode}
@@ -472,20 +524,7 @@ export function RecordList({
           currentMemberId,
           canFilterByOwner,
         )}
-        browse={{
-          page: page.page,
-          lastPage: Math.ceil(page.total / page.limit),
-          rows: () => images(page),
-          load: async (next, signal) =>
-            images(
-              await api.list(
-                tenantCode,
-                objectCode,
-                { ...request, page: next },
-                signal,
-              ),
-            ),
-        }}
+        browse={browse}
       />
     );
   }
@@ -498,10 +537,23 @@ export function RecordList({
   const owned = schema.scopes.read === "OWN";
   const groupRead = schema.scopes.read === "GROUP";
   const queryableFields = queryFields(schema);
+  const groupedField = queryableFields.find(
+    (field) => field.fieldKey === query.group?.groupField,
+  );
+  const focused =
+    query.group?.groupMonth !== undefined ||
+    query.group?.groupValue !== undefined;
+  function changeGroup(group: RecordQuery["group"]) {
+    navigateQuery({ ...request, group, page: 1 });
+  }
+  const checkbox = (row: RecordSummary) =>
+    selection.rowSelection && (
+      <Checkbox {...selection.cardCheckboxProps(row)} />
+    );
   const optionFilterFields = queryableFields.filter(
     (field) =>
       (field.type === "SINGLE_SELECT" || field.type === "MULTI_SELECT") &&
-      selectOptions(field).length > 0,
+      selectOptions(field).some((option) => option.status === "ACTIVE"),
   );
   const searchFieldLabels = queryableFields
     .filter(
@@ -655,6 +707,11 @@ export function RecordList({
   const tooManyToAssign = selectedCount > MAX_OWNER_ASSIGNMENT_RECORDS;
   const canAssign = canFilterByOwner && schema.actions.canUpdate;
   const canRestore = canAssign && schema.actions.canDelete;
+  const canMerge =
+    canRestore &&
+    schema.scopes.read === "ALL" &&
+    schema.scopes.update === "ALL" &&
+    duplicateFields(schema).length > 0;
   const draft: RecordViewDraft = {
     filterRule: activeRule,
     queryOptions: {
@@ -689,10 +746,26 @@ export function RecordList({
       ? [
           {
             key: "export",
-            label: "导出当前结果",
+            label: query.group?.groupMonth
+              ? query.group.groupValue
+                ? "导出当天记录"
+                : "导出所选月份"
+              : focused
+                ? "导出当前分组"
+                : "导出当前结果",
             icon: <DownloadOutlined aria-hidden />,
             disabled: page.total === 0 || exporting.isPending,
             onClick: () => exporting.mutate(),
+          },
+        ]
+      : []),
+    ...(canMerge
+      ? [
+          {
+            key: "duplicates",
+            label: "查重与合并",
+            icon: <SearchOutlined aria-hidden />,
+            onClick: () => setDuplicatesOpen(true),
           },
         ]
       : []),
@@ -805,7 +878,7 @@ export function RecordList({
                 objectCode={objectCode}
                 objectName={schema.object.name}
                 view={activeView}
-                ready={viewReady && records.isSuccess}
+                ready={!focused && viewReady && records.isSuccess}
                 listTotal={page.total}
                 appliedList={
                   cleanView
@@ -956,6 +1029,16 @@ export function RecordList({
                 onSelect={selectView}
               />
             ) : null}
+            <RecordPresentationPicker
+              mode={mode}
+              group={query.group}
+              fields={queryableFields}
+              timeZone={timeZone}
+              onGroup={changeGroup}
+              covers={covers}
+              cover={cover}
+              onChange={layout.settings.onChange}
+            />
           </div>
           <div className={rl.rowEnd}>
             <RecordSearch
@@ -1181,44 +1264,52 @@ export function RecordList({
                 清除
               </Button>
             ) : null}
+            <div
+              className={rl.mobileSort}
+              data-gallery={mode !== "table" || !!query.group}
+            >
+              <Select
+                aria-label="卡片排序字段"
+                value={query.sort}
+                onChange={(sort) => apply({ ...query, sort, page: 1 })}
+                options={[
+                  { value: "recordNo", label: "业务编号" },
+                  { value: "nextFollowUpAt", label: "下次跟进" },
+                  { value: "createdAt", label: "创建时间" },
+                  { value: "updatedAt", label: "更新时间" },
+                  ...queryableFields
+                    .filter((field) =>
+                      (SORTABLE_FIELD_TYPES as readonly string[]).includes(
+                        field.type,
+                      ),
+                    )
+                    .map((field) => ({
+                      value: field.fieldKey,
+                      label: field.label,
+                    })),
+                ]}
+              />
+              <Select
+                aria-label="卡片排序方向"
+                value={query.direction}
+                onChange={(direction) =>
+                  apply({ ...query, direction, page: 1 })
+                }
+                options={[
+                  { value: "asc", label: "升序" },
+                  { value: "desc", label: "降序" },
+                ]}
+              />
+            </div>
           </div>
-        </div>
-
-        <div className={rl.mobileSort}>
-          <Select
-            aria-label="卡片排序字段"
-            value={query.sort}
-            onChange={(sort) => apply({ ...query, sort, page: 1 })}
-            options={[
-              { value: "recordNo", label: "业务编号" },
-              { value: "nextFollowUpAt", label: "下次跟进" },
-              { value: "createdAt", label: "创建时间" },
-              { value: "updatedAt", label: "更新时间" },
-              ...queryableFields
-                .filter((field) =>
-                  (SORTABLE_FIELD_TYPES as readonly string[]).includes(
-                    field.type,
-                  ),
-                )
-                .map((field) => ({
-                  value: field.fieldKey,
-                  label: field.label,
-                })),
-            ]}
-          />
-          <Select
-            aria-label="卡片排序方向"
-            value={query.direction}
-            onChange={(direction) => apply({ ...query, direction, page: 1 })}
-            options={[
-              { value: "asc", label: "升序" },
-              { value: "desc", label: "降序" },
-            ]}
-          />
         </div>
 
         <section
           className={rl.data}
+          data-gallery={
+            !records.isError &&
+            (!!query.group || (mode !== "table" && page.items.length > 0))
+          }
           aria-label={`${schema.object.name}记录表`}
           data-header-tone={
             layout.personalPrefs.headerTone === "default"
@@ -1241,6 +1332,51 @@ export function RecordList({
                 </Button>
               }
             />
+          ) : query.group && groupedField ? (
+            <RecordGroupedView
+              group={query.group}
+              field={groupedField}
+              schema={schema}
+              page={page}
+              fields={ordered}
+              currentMemberId={currentMemberId}
+              members={members}
+              showOwner={layout.showOwner}
+              timeZone={timeZone}
+              loading={records.isFetching || !viewReady}
+              onGroup={changeGroup}
+              recordPath={recordPath}
+              go={go}
+              rowMenu={rowMenu}
+              checkbox={checkbox}
+            />
+          ) : mode !== "table" ? (
+            page.items.length ? (
+              <RecordGallery
+                key={JSON.stringify([
+                  queryScope,
+                  currentMemberId,
+                  mode,
+                  cover?.fieldKey,
+                ])}
+                mode={mode}
+                schema={schema}
+                rows={page.items}
+                fields={ordered}
+                cover={cover}
+                browse={cover && attachmentColumn(cover).browse}
+                members={members}
+                currentMemberId={currentMemberId}
+                showOwner={layout.showOwner}
+                timeZone={timeZone}
+                go={go}
+                recordPath={recordPath}
+                checkbox={checkbox}
+                rowMenu={rowMenu}
+              />
+            ) : (
+              emptyState
+            )
           ) : page.items.length === 0 ? (
             <div className={rl.cards}>{emptyState}</div>
           ) : !showCards ? null : (
@@ -1361,29 +1497,31 @@ export function RecordList({
               })}
             </ul>
           )}
-          <RecordListTable
-            schema={schema}
-            layout={layout.table}
-            rows={page.items}
-            loading={records.isFetching}
-            members={members}
-            currentMemberId={currentMemberId}
-            poolConfig={poolConfig}
-            query={query}
-            queryableFields={queryableFields}
-            apply={apply}
-            rowSelection={selection.rowSelection}
-            emptyState={emptyState}
-            recordPath={recordPath}
-            go={go}
-            canCommunicate={canCommunicate}
-            onCommunicate={setCommunicationRecord}
-            onActivity={setActivityRecord}
-            rowMenu={rowMenu}
-            attachmentCell={attachmentCell}
-            nextContact={nextContact}
-            callAction={callAction}
-          />
+          {!query.group && mode === "table" && (
+            <RecordListTable
+              schema={schema}
+              layout={layout.table}
+              rows={page.items}
+              loading={records.isFetching}
+              members={members}
+              currentMemberId={currentMemberId}
+              poolConfig={poolConfig}
+              query={query}
+              queryableFields={queryableFields}
+              apply={apply}
+              rowSelection={selection.rowSelection}
+              emptyState={emptyState}
+              recordPath={recordPath}
+              go={go}
+              canCommunicate={canCommunicate}
+              onCommunicate={setCommunicationRecord}
+              onActivity={setActivityRecord}
+              rowMenu={rowMenu}
+              attachmentCell={attachmentCell}
+              nextContact={nextContact}
+              callAction={callAction}
+            />
+          )}
         </section>
 
         <footer
@@ -1477,6 +1615,30 @@ export function RecordList({
           </div>
         </footer>
 
+        {duplicatesOpen && canMerge && (
+          <RecordDuplicatesDrawer
+            key={listPath + ":" + schema.publication.number}
+            tenantCode={tenantCode}
+            schema={schema}
+            members={members}
+            api={api}
+            timeZone={page.timeZone ?? undefined}
+            onClose={() => setDuplicatesOpen(false)}
+            onAccessLost={() => {
+              setDuplicatesOpen(false);
+              selection.close();
+              setError("查重权限已变更，请重新确认访问权限。");
+              router.refresh();
+            }}
+            onMerged={async () => {
+              selection.close();
+              await queryClient.invalidateQueries({
+                queryKey: ["workspace", tenantCode, "records", objectCode],
+              });
+              router.refresh();
+            }}
+          />
+        )}
         {recoveryOpen && canRestore && (
           <RecordRecoveryDrawer
             key={listPath}
@@ -1542,19 +1704,20 @@ export function RecordList({
                 tenantCode,
                 "records",
                 objectCode,
-                query,
+                request,
               ];
               await queryClient.cancelQueries({ queryKey: key, exact: true });
               // A query refetch can pause indefinitely offline. This explicit
               // refresh must settle so deletion feedback remains dismissible.
-              const result = await api.list(tenantCode, objectCode, query);
+              const result = await api.list(tenantCode, objectCode, request);
               queryClient.setQueryData(key, result);
               router.refresh();
             }}
             onClose={() => {
               selection.close();
               const lastPage = Math.max(1, Math.ceil(page.total / page.limit));
-              if (query.page > lastPage) apply({ ...query, page: lastPage });
+              if (request.page > lastPage)
+                navigateQuery({ ...request, page: lastPage });
             }}
           />
         ) : null}

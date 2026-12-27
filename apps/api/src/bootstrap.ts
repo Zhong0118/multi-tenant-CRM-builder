@@ -13,6 +13,7 @@ import type { Express, NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 
 import { tableBlueprintDefinition } from './modules/ai/table-builder.controller';
+import { ApiResponseTimes } from './modules/platform-operations/runtime-signals';
 import { AppModule } from './app.module';
 import { ApiException } from './common/errors/api.exception';
 import { ApiExceptionFilter } from './common/errors/api-exception.filter';
@@ -42,6 +43,7 @@ export async function createApp(): Promise<INestApplication> {
   app.use((request: Request, response: Response, next: NextFunction) =>
     requestId.use(request, response, next),
   );
+  app.use(app.get(ApiResponseTimes).observe);
   app.use(helmet());
   app.use(createHttpLogger());
   app.use(cookieParser());

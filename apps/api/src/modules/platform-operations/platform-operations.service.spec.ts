@@ -1,5 +1,6 @@
 import type { ConfigService } from '@nestjs/config';
 
+import { ApiResponseTimes } from './runtime-signals';
 import { PlatformOperationsService } from './platform-operations.service';
 
 describe('PlatformOperationsService', () => {
@@ -25,6 +26,7 @@ describe('PlatformOperationsService', () => {
       {
         check: () => Promise.resolve({ database: true, redis: true }),
       } as never,
+      new ApiResponseTimes(),
     );
 
     await expect(
@@ -64,6 +66,7 @@ describe('PlatformOperationsService', () => {
       {
         check: () => Promise.resolve({ database: true, redis: true }),
       } as never,
+      new ApiResponseTimes(),
     ).runtimeStatus();
   }
 
@@ -134,6 +137,7 @@ describe('PlatformOperationsService', () => {
       {
         check: () => Promise.resolve({ database: false, redis: false }),
       } as never,
+      new ApiResponseTimes(),
     );
 
     const result = await service.runtimeStatus();

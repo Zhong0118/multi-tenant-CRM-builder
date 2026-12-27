@@ -1,0 +1,19 @@
+[Unit]
+Description=Encrypted on-host CRM recovery point
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+UMask=0077
+WorkingDirectory=/usr/local/lib/crm-local-backup
+ExecStart=/bin/bash /usr/local/lib/crm-local-backup/local-backup.sh
+TimeoutStartSec=20min
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/backups/crm-local
+PrivateTmp=yes
+TemporaryFileSystem=/run/crm-backup-stage:mode=0700,size=768M,nosuid,nodev
+MemoryMax=1G

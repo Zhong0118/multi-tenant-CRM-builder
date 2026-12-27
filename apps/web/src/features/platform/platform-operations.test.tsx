@@ -7,7 +7,10 @@ import {
   PlatformSettingsView,
 } from "./platform-operations";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh }),
+}));
 
 describe("platform operations pages", () => {
   it("shows real audit fields and opens structured change details", () => {
@@ -96,8 +99,15 @@ describe("platform operations pages", () => {
       <PlatformSettingsView
         status={{
           environment: "production",
+          apiResponse: { count: 0, p95Ms: null },
           mail: { ready: false, issues: ["MAIL_PROVIDER"] },
           services: [
+            {
+              key: "importWorker",
+              label: "后台导入",
+              status: "READY",
+              detail: "最近一次成功轮询在 2 秒前",
+            },
             {
               key: "sms",
               label: "短信验证码",
@@ -122,6 +132,9 @@ describe("platform operations pages", () => {
       />,
     );
 
+    expect(screen.getByText("系统运行中心")).toBeVisible();
+    expect(screen.getByText("暂无样本")).toBeVisible();
+    expect(screen.getByText("最近一次成功轮询在 2 秒前")).toBeVisible();
     expect(screen.getByText("只读")).toBeInTheDocument();
     expect(screen.getByText("1 项需要留意")).toBeInTheDocument();
     expect(screen.getByText(/北京时间 10:05/)).toBeInTheDocument();
@@ -133,5 +146,70 @@ describe("platform operations pages", () => {
     expect(
       screen.getByText("登录历史保留").nextElementSibling,
     ).toHaveTextContent("90 天");
+  });
+
+  it("separates the worker heartbeat, puts failures first and checks again on request", () => {
+    render(
+      <PlatformSettingsView
+        governance={<div>邮件设置</div>}
+        checkedAt="2026-10-25T02:05:24.000Z"
+        status={{
+          environment: "development",
+          apiResponse: { count: 87, p95Ms: 163 },
+          mail: { ready: true, issues: [] },
+          services: [
+            {
+              key: "sms",
+              label: "短信验证码",
+              status: "DEVELOPMENT",
+              detail: "当前使用开发验证码。",
+            },
+            {
+              key: "mail",
+              label: "邮件发送",
+              status: "READY",
+              detail: "邮件发送配置已就绪。",
+            },
+            {
+              key: "importWorker",
+              label: "后台导入",
+              status: "ACTION_REQUIRED",
+              detail: "未读到心跳，请检查导入进程和共享卷。",
+            },
+            {
+              key: "redis",
+              label: "Redis 限流",
+              status: "ACTION_REQUIRED",
+              detail: "Redis 探测失败或超时。",
+            },
+          ],
+          policies: {
+            sessionTtlDays: 30,
+            sessionHistoryRetentionDays: 90,
+            verificationTtlMinutes: 10,
+            verificationRetentionDays: 30,
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByText(/北京时间 10:05:24/)).toBeVisible();
+    expect(screen.getByText("3 项需要留意")).toBeVisible();
+    expect(screen.getByText("163 ms")).toBeVisible();
+    expect(screen.getByText(/近 5 分钟 · 最近 87 次请求/)).toBeVisible();
+    expect(
+      screen.getByText("未读到心跳，请检查导入进程和共享卷。"),
+    ).toBeVisible();
+    const issues = screen.getByRole("list", { name: "待检查的服务" });
+    const rows = within(issues).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("请检查 Redis 服务和连接配置");
+    expect(rows[1]).toHaveTextContent("开发模式");
+    expect(screen.getByRole("list", { name: "正常服务" })).toHaveTextContent(
+      "邮件发送已配置",
+    );
+    expect(refresh).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "刷新状态" }));
+    expect(refresh).toHaveBeenCalledOnce();
   });
 });

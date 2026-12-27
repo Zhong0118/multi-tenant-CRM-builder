@@ -1,8 +1,27 @@
 # 整机故障时如何恢复 CRM
 
-**当前状态 · 2026-12-27**　已用本地双实例和独立运行的备份服务走通源库离线恢复。生产异机仓库、值班渠道、外部心跳接收器和定时器尚待接入。以下操作与发布分开执行。生产切换前仍需业务负责人确认恢复点、可能丢失的写入及对账范围。
+**生产采用单机备份。** 2026-12-27 已启用下述定时器，未接入外部存储、告警或个人电脑。整机或磁盘丢失可能同时丢失备份和密钥。本文后半部分的异机方案留作将来参考，未启用。
 
-## 在本地复现
+## 单机自动备份
+
+生产 Compose 主机每小时第 17 分执行 [crm-local-backup.service](../../deploy/backup/crm-local-backup.service)。服务器使用自身 PostgreSQL 容器的只读会话，复用[恢复点工具](../../scripts/deployment/recovery-point.mjs)在同一快照下读取数据库和原件清单。仅复制仍被引用的附件、工作区文件版本和头像。临时明文位于服务专属的 768 MiB 内存文件系统，退出时自动卸载。每次验证原件哈希、数据库归档目录及加密后的逐字节回读，再发布到 `/var/backups/crm-local/`。只在发布成功后轮换，保留最近 24 份、最近 7 个有备份的 UTC 日和 4 个有备份的周各自最新的一份，重叠不重复保存。只轮换该目录内匹配自动命名的普通文件。
+
+此任务覆盖业务数据。发布前仍需单独保存环境配置、密钥、部署文件与 Redis。不要修改或清理已有发布备份。主机余量不足 11 GiB、暂存超限、缺件、锁等待超时或校验失败时保留旧归档，检查服务日志。每小时为执行频率，未承诺恢复时间和最大数据损失。
+
+```sh
+sudo systemctl list-timers --all crm-local-backup.timer
+sudo systemctl show crm-local-backup.service -p Result -p ExecMainStatus
+sudo journalctl -u crm-local-backup.service -n 20 --no-pager
+sudo ls -lh /var/backups/crm-local/
+```
+
+**维护**　使用与 [单机脚本](../../scripts/deployment/local-backup.sh) 一致的 Compose 容器名、卷路径和发布锁。仅在生产 Linux 主机由 root 安装。需要 Docker、Node、Bash、GNU tar、GnuPG 和 systemd。用 0700 目录保存脚本和归档。在独立的 root 专用目录 `/var/backups/crm-recovery-keys/scheduled-v1/` 首次生成 0600 的高熵随机口令文件 `archive.key`。禁止覆盖已有密钥。将 `local-backup.sh`、`local-backup.mjs`、`recovery-point.mjs` 安装至 `/usr/local/lib/crm-local-backup/`，将 `deploy/backup/crm-local-backup.{service,timer}` 安装至 `/etc/systemd/system/`。执行 `systemctl daemon-reload`、`systemctl start crm-local-backup.service`，完成一次隔离恢复后执行 `systemctl enable --now crm-local-backup.timer`。暂停时只需 `systemctl disable --now crm-local-backup.timer`，让在途任务正常完成。
+
+**恢复**　在服务器隔离环境，以 root 在私有临时内存目录解密选定的归档，保持口令在文件中。用同一次任务日志里的 manifest SHA256 调用 `verifyPoint` 或 Node 24 下的 [verify 命令](../../scripts/deployment/recovery-point.mjs)。按[还原要求](internal-trial-runbook.md#database-only-backup-and-shared-restore-prerequisites)准备断网、不同集群标识的全新 PostgreSQL 18 和空卷，先核对原件、角色、记录与隔离，再决定是否切换。禁止直接覆盖现网。首次实测用这条路径恢复了 83 张表、39,879 条业务记录和 82 项迁移，33 个原件哈希匹配，受限账号无租户上下文时可见记录为零。
+
+## 异机方案（暂缓）
+
+### 在本地复现
 
 在干净的开发环境中按[本地指南](../guides/local-development.md)安装依赖并生成 Prisma 客户端。以普通用户准备 Node 24、pnpm、同一套 PostgreSQL 服务端与客户端（含 initdb、pg_ctl）、[restic](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html) 和 [rest-server](https://github.com/restic/rest-server)。以下命令在仓库根目录执行。
 

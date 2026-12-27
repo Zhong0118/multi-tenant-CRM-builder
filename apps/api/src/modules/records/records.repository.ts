@@ -1,6 +1,7 @@
 import type { AttachmentDto } from '../attachments/attachments.dto';
 import { escapeLikeText } from '../../infrastructure/database/like-pattern';
 import { recordDateExpression, recordDatePredicate } from './record-date-query';
+import type { RecordGroupCount, RecordListGroup } from './record-list-group';
 import {
   recordOwnerFilter,
   recordOwnerMatches,
@@ -146,6 +147,7 @@ export type RecordListFieldSort = {
 };
 
 export interface RecordListQuery {
+  group?: RecordListGroup;
   followUpOwnerMemberId?: RecordOwnerFilter;
   poolStage?: PoolStage | 'LEGACY';
   poolQuality?: PoolQuality;
@@ -305,6 +307,7 @@ export interface RecordsStore {
     query: RecordListQuery,
     stageTotal?: number,
   ): Promise<{
+    groups?: RecordGroupCount[];
     items: DynamicRecord[];
     total: number;
   }>;
@@ -828,12 +831,28 @@ class PrismaRecordsStore implements RecordsStore {
     query: RecordListQuery,
     stageTotal?: number,
   ): Promise<{
+    groups?: RecordGroupCount[];
     items: DynamicRecord[];
     total: number;
   }> {
     const direction =
       query.direction === 'asc' ? Prisma.sql`ASC` : Prisma.sql`DESC`;
-    const where = listWhereSql(this.context.tenantId, query);
+    const base = listWhereSql(this.context.tenantId, query);
+    const group = query.group && recordGroupSql(base, query.group);
+    const where = group?.pageWhere ?? base;
+    // A group query replaces the ordinary total count. Pool stage counts span
+    // all months and columns and cannot stand in for a focused page total.
+    const groups = group
+      ? await this.transaction.$queryRaw<RecordGroupCount[]>(group.counts)
+      : undefined;
+    const focus = query.group?.focus;
+    const knownTotal = groups
+      ? groups.reduce(
+          (sum, row) =>
+            sum + (focus === undefined || row.key === focus ? row.count : 0),
+          0,
+        )
+      : stageTotal;
     const anyAssignee =
       this.context.role === 'TENANT_ADMIN' && query.filters.some(teamFollowUps);
     const tasks = openTasksSql(
@@ -856,14 +875,14 @@ class PrismaRecordsStore implements RecordsStore {
         ORDER BY ${sort} ${direction} ${nulls}, r.id ${direction}
         OFFSET ${(query.page - 1) * query.limit} LIMIT ${query.limit}
       `),
-      stageTotal ??
+      knownTotal ??
         this.transaction
           .$queryRaw<Array<{ count: number }>>(
             Prisma.sql`SELECT COUNT(*)::int AS count FROM records r WHERE ${where}`,
           )
           .then(([row]) => row.count),
     ]);
-    if (rows.length === 0) return { items: [], total };
+    if (rows.length === 0) return { items: [], total, groups };
     const records = await this.transaction.record.findMany({
       where: {
         tenantId: this.context.tenantId,
@@ -905,6 +924,7 @@ class PrismaRecordsStore implements RecordsStore {
         }),
       ),
       total,
+      groups,
     };
   }
 
@@ -1538,6 +1558,33 @@ function filterSql(
   if (filter.mode === 'NOT')
     return Prisma.sql`(NOT ${empty} AND NOT (${filterSql(filter.filter, tenantId, followUpOwner)}))`;
   return filter.mode === 'EMPTY' ? empty : Prisma.sql`NOT ${empty}`;
+}
+
+function recordGroupSql(base: Prisma.Sql, group: RecordListGroup) {
+  const value = Prisma.sql`r.data ->> ${group.fieldKey}`;
+  let key = Prisma.sql`NULLIF(${value}, '')`;
+  let scope = base;
+  if (group.type !== 'SINGLE_SELECT') {
+    const date = recordDateExpression(value, group.type);
+    const local =
+      group.type === 'DATETIME'
+        ? Prisma.sql`(${date} AT TIME ZONE ${group.timeZone})`
+        : date;
+    key = Prisma.sql`to_char(${local}, 'YYYY-MM-DD')`;
+    scope = Prisma.sql`${base} AND starts_with(${key}, ${group.month + '-'})`;
+  }
+  // A validated day focus already includes the requested month.
+  const pageWhere =
+    group.focus === undefined
+      ? scope
+      : Prisma.sql`${base} AND ${key} IS NOT DISTINCT FROM ${group.focus}::text`;
+  return {
+    pageWhere,
+    counts: Prisma.sql`
+      SELECT ${key} AS key, count(*)::int AS count
+      FROM records r WHERE ${scope}
+      GROUP BY 1 ORDER BY 1 NULLS LAST`,
+  };
 }
 
 function recordSortExpression(sort: RecordListQuery['sort']): Prisma.Sql {

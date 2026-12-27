@@ -59,7 +59,7 @@ export function filterableFields(
   return fields.filter((field) => {
     if (field.access === "HIDDEN") return false;
     if (field.type === "SINGLE_SELECT" || field.type === "MULTI_SELECT") {
-      return selectOptions(field).length > 0;
+      return selectOptions(field).some((option) => option.status === "ACTIVE");
     }
     if (isDateFilterField(field)) return true;
     if (TEXT_TYPES.has(field.type)) return field.fieldKey !== titleFieldKey;
@@ -179,10 +179,12 @@ export function OptionQuickFilter({
       onChange={(values: string[]) =>
         onChange(field.fieldKey, values.length === 0 ? undefined : values)
       }
-      options={selectOptions(field).map((option) => ({
-        value: option.key,
-        label: <OptionBadge option={option} />,
-      }))}
+      options={selectOptions(field)
+        .filter((option) => option.status === "ACTIVE")
+        .map((option) => ({
+          value: option.key,
+          label: <OptionBadge option={option} />,
+        }))}
     />
   );
 }
@@ -280,11 +282,13 @@ function ConditionValue({
     const options: { value: string; label: ReactNode; searchText?: string }[] =
       field.type === "MEMBER"
         ? memberSelectOptions(members, { includeDisabled: true })
-        : selectOptions(field).map((option) => ({
-            value: option.key,
-            label: <OptionBadge option={option} />,
-            searchText: option.label,
-          }));
+        : selectOptions(field)
+            .filter((option) => option.status === "ACTIVE")
+            .map((option) => ({
+              value: option.key,
+              label: <OptionBadge option={option} />,
+              searchText: option.label,
+            }));
     return (
       <>
         <span className={styles.conditionOperator}>是其中之一</span>

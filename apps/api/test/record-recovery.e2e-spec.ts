@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
+import type { DuplicatePageDto } from '../src/modules/records/dto/record-duplicates.dto';
 import { RecordsService } from '../src/modules/records/records.service';
 import type {
   DeletedRecordsPageDto,
@@ -61,6 +62,316 @@ describe('tenant-scoped record recovery (HTTP + PostgreSQL)', () => {
     http('delete', base() + 'records/' + id)
       .send({ version })
       .expect(200);
+
+  it('rechecks new links and versions before merging a reviewed duplicate into the chosen record', async () => {
+    const db = h.adminDatabase;
+    const path = base() + 'record-duplicates/';
+    const scan = { fieldKey: 'name', page: 1, publicationNumber: 1 };
+    const read = async () =>
+      (
+        await http('post', path + 'scan')
+          .send(scan)
+          .expect(200)
+      ).body as DuplicatePageDto;
+    await http('post', path + 'scan', f.employee.cookie)
+      .send(scan)
+      .expect(403);
+    await http('post', path + 'scan')
+      .send({ ...scan, fieldKey: 'secret' })
+      .expect(400);
+    expect((await read()).items).toHaveLength(0);
+    await db.record.update({
+      where: { id: f.otherRecord.id },
+      data: {
+        title: '员工自己的线索',
+        data: {
+          name: '员工自己的线索',
+          secret: '需保留的备注',
+          retired: '未发布的值不计入差异',
+        },
+      },
+    });
+    const { items, publicationId } = await read();
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      differenceCount: 2,
+      first: { ownerMemberId: f.employee.memberId, inPublicPool: false },
+      other: {
+        ownerMemberId: f.otherEmployee.memberId,
+        inPublicPool: false,
+        blockers: [],
+      },
+    });
+    expect(JSON.stringify(items)).not.toContain('需保留的备注');
+    const keep = { recordId: f.ownedRecord.id, version: 1 };
+    const duplicate = { recordId: f.otherRecord.id, version: 1 };
+    const input = {
+      keep,
+      duplicate,
+      publicationId,
+      fieldKey: 'name',
+      takeFields: ['secret'],
+      reason: '已核对相同客户',
+    };
+    const merge = () => http('post', path + 'merge');
+    await http('post', path + 'merge', f.employee.cookie)
+      .send(input)
+      .expect(403);
+    await merge()
+      .send({ ...input, duplicate: keep })
+      .expect(400);
+    await merge()
+      .send({ ...input, publicationId: randomUUID() })
+      .expect(409);
+    await merge()
+      .send({ ...input, keep: { ...keep, version: 2 } })
+      .expect(409);
+    await merge()
+      .send({ ...input, takeFields: ['unpublished'] })
+      .expect(400);
+    const task = await db.recordFollowUp.create({
+      data: {
+        recordId: duplicate.recordId,
+        tenantId: f.tenantA.id,
+        assigneeMemberId: f.otherEmployee.memberId,
+        title: '确认资料',
+        dueAt: new Date(),
+      },
+    });
+    await merge().send(input).expect(409);
+    expect((await read()).items[0].other.blockers).toContain('跟进待办');
+    expect((await preview()).items).toHaveLength(0);
+    expect(
+      await db.record.findUnique({ where: { id: keep.recordId } }),
+    ).toMatchObject({ version: 1, data: { secret: 'hidden-owned' } });
+    // A linked record can be kept. Its own business and owner never move.
+    const reverse = {
+      ...input,
+      duplicate: keep,
+      keep: duplicate,
+      takeFields: ['reviewCode'],
+    };
+    const responses = await Promise.all([
+      merge().send(reverse),
+      merge().send(reverse),
+    ]);
+    expect(responses.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(responses.every((r) => [200, 404, 409].includes(r.status))).toBe(
+      true,
+    );
+    expect(
+      await db.record.findUnique({ where: { id: duplicate.recordId } }),
+    ).toMatchObject({
+      version: 2,
+      ownerMemberId: f.otherEmployee.memberId,
+      data: { secret: '需保留的备注', reviewCode: 'initial-review-code' },
+    });
+    expect(
+      await db.recordFollowUp.findUnique({ where: { id: task.id } }),
+    ).toMatchObject({ recordId: duplicate.recordId });
+    const audit = await db.auditLog.findMany({
+      where: {
+        tenantId: f.tenantA.id,
+        action: 'record.merged',
+        resourceId: duplicate.recordId,
+      },
+      select: { after: true },
+    });
+    expect(audit).toHaveLength(1);
+    expect(audit[0].after).toMatchObject({
+      recordNo: '2',
+      duplicateNo: '1',
+      fieldKey: 'name',
+      matchFieldLabel: '姓名',
+      takeFields: ['reviewCode'],
+      takeFieldLabels: ['审核编号'],
+    });
+    expect(JSON.stringify(audit)).not.toContain('initial-review-code');
+    expect((await read()).items).toHaveLength(0);
+    const deleted = (await preview()).items[0];
+    expect(deleted.recordId).toBe(keep.recordId);
+    expect(deleted.deletionId).toBeTruthy();
+    const result = await restore(publicationId, [
+      {
+        recordId: keep.recordId,
+        version: deleted.version,
+        deletionId: deleted.deletionId!,
+      },
+    ]).expect(200);
+    expect(result.body).toMatchObject({ restored: 1 });
+  });
+
+  it('blocks a duplicate whose ownership expired between review and merge', async () => {
+    const db = h.adminDatabase;
+    await db.objectDefinition.update({
+      where: { id: f.object.id },
+      data: { poolEnabled: true },
+    });
+    await db.record.update({
+      where: { id: f.otherRecord.id },
+      data: { data: { name: '员工自己的线索' } },
+    });
+    const path = base() + 'record-duplicates/';
+    const read = async () =>
+      (
+        await http('post', path + 'scan')
+          .send({ fieldKey: 'name', page: 1, publicationNumber: 1 })
+          .expect(200)
+      ).body as DuplicatePageDto;
+    const { items, publicationId } = await read();
+    expect(items[0].other.blockers).toEqual([]);
+    await db.record.update({
+      where: { id: f.otherRecord.id },
+      data: { ownershipExpiresAt: new Date(Date.now() - 1000) },
+    });
+    await http('post', path + 'merge')
+      .send({
+        fieldKey: 'name',
+        publicationId,
+        keep: { recordId: f.ownedRecord.id, version: 1 },
+        duplicate: { recordId: f.otherRecord.id, version: 1 },
+        takeFields: [],
+        reason: '已核实',
+      })
+      .expect(409);
+    expect((await read()).items[0].other.blockers).toContain('归属期限已到');
+    expect((await preview()).items).toHaveLength(0);
+  });
+
+  it('compares exact public pool money values and prevents overwriting tags with an empty selection', async () => {
+    const db = h.adminDatabase;
+    const tenantId = f.tenantA.id;
+    const quotes = await publishObject(db, {
+      tenantId,
+      publisherMemberId: f.admin.memberId,
+      code: 'quotes',
+      name: '报价',
+      fields: [
+        {
+          key: 'name',
+          label: '名称',
+          type: 'TEXT',
+          required: true,
+          access: 'EDIT',
+        },
+        {
+          key: 'amount',
+          label: '金额',
+          type: 'MONEY',
+          required: false,
+          access: 'EDIT',
+        },
+        {
+          key: 'tags',
+          label: '标签',
+          type: 'MULTI_SELECT',
+          config: { options: [{ key: 'a', label: '甲', isActive: true }] },
+          required: false,
+          access: 'EDIT',
+        },
+      ],
+      access: {
+        canCreate: true,
+        canRead: true,
+        canUpdate: true,
+        readScope: 'ALL',
+        updateScope: 'ALL',
+      },
+      now: new Date(),
+    });
+    await db.objectDefinition.update({
+      where: { id: quotes.id },
+      data: { poolEnabled: true },
+    });
+    // Keep legacy JSON numbers outside JavaScript's safe integer range.
+    await db.$executeRaw`
+      INSERT INTO records(tenant_id, object_id, record_no, title, data, in_public_pool, updated_at)
+      SELECT ${tenantId}::uuid, ${quotes.id}::uuid, n, '续约',
+             jsonb_build_object('name', '续约', 'amount', amount, 'tags',
+               CASE WHEN n = 3 THEN '[]'::jsonb ELSE '["a"]'::jsonb END), n = 1, now()
+      FROM (VALUES (1, '9007199254740993'::jsonb),
+                   (2, '"9007199254740993.00"'::jsonb),
+                   (3, '9007199254740992'::jsonb)) AS quotes(n, amount)`;
+    const path = `/api/v1/workspaces/${f.tenantA.code}/objects/quotes/record-duplicates/`;
+    const { items, publicationId } = (
+      await http('post', path + 'scan')
+        .send({ fieldKey: 'name', page: 1, publicationNumber: 1 })
+        .expect(200)
+    ).body as DuplicatePageDto;
+    expect(items.map((pair) => pair.differenceCount)).toEqual([0, 2]);
+    expect(items[0].first).toMatchObject({
+      ownerMemberId: null,
+      inPublicPool: true,
+    });
+    await http('post', path + 'merge')
+      .send({
+        fieldKey: 'name',
+        publicationId,
+        keep: { recordId: items[1].first.recordId, version: 1 },
+        duplicate: { recordId: items[1].other.recordId, version: 1 },
+        takeFields: ['tags'],
+        reason: '已确认',
+      })
+      .expect(400);
+  });
+
+  it('blocks both directions when one side has a file and the other has a call', async () => {
+    const db = h.adminDatabase;
+    const tenant = f.tenantA.id;
+    const first = f.ownedRecord.id;
+    const other = f.otherRecord.id;
+    const path = base() + 'record-duplicates/';
+    await db.record.update({
+      where: { id: other },
+      data: { data: { name: '员工自己的线索' } },
+    });
+    const call = await db.telephonyCall.create({
+      data: {
+        tenantId: tenant,
+        actorMemberId: f.otherEmployee.memberId,
+        requestId: randomUUID(),
+        objectId: f.object.id,
+        objectCode: f.object.code,
+        recordId: other,
+        fieldKey: 'phone',
+        mode: 'MOCK',
+        status: 'ENDED',
+        seatId: 'synthetic',
+        callerPhone: '13900000001',
+        calleePhone: '13900000002',
+      },
+    });
+    const file = randomUUID();
+    try {
+      await db.$executeRaw`INSERT INTO record_attachments (id,tenant_id,record_id,filename,byte_size,content,created_by_member_id) VALUES (${file}::uuid,${tenant}::uuid,${first}::uuid,'example.txt',3,'abc',${f.employee.memberId}::uuid)`;
+      const { publicationId, items } = (
+        await http('post', path + 'scan')
+          .send({ fieldKey: 'name', page: 1, publicationNumber: 1 })
+          .expect(200)
+      ).body as DuplicatePageDto;
+      expect(items[0].first.blockers).toContain('附件');
+      expect(items[0].other.blockers).toContain('通话');
+      for (const [keep, drop] of [
+        [first, other],
+        [other, first],
+      ]) {
+        await http('post', path + 'merge')
+          .send({
+            publicationId,
+            fieldKey: 'name',
+            keep: { recordId: keep, version: 1 },
+            duplicate: { recordId: drop, version: 1 },
+            takeFields: [],
+            reason: '同名复核',
+          })
+          .expect(409);
+      }
+      expect((await preview()).items).toHaveLength(0);
+    } finally {
+      await db.$executeRaw`DELETE FROM record_attachments WHERE id=${file}::uuid`;
+      await db.telephonyCall.delete({ where: { id: call.id } });
+    }
+  });
 
   it('only restores an exact deletion once, preserving tasks, links and original files', async () => {
     const db = h.adminDatabase;

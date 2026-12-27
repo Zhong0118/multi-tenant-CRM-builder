@@ -104,6 +104,7 @@ const schema = {
         options: [
           { key: "vip", label: "重点", color: "ORANGE" },
           { key: "nurture", label: "培育", color: "CYAN" },
+          { key: "old", label: "旧标签", status: "INACTIVE" },
         ],
       },
       sortOrder: 4,
@@ -252,7 +253,7 @@ function renderList(
   return { ...rendered, client };
 }
 
-it("renders attachment metadata only for granted rows and keeps employee pool previews private", () => {
+it("renders attachment metadata only for granted rows and keeps employee pool previews private", async () => {
   const field = {
     ...schema.fields[0],
     id: "cover-id",
@@ -303,6 +304,99 @@ it("renders attachment metadata only for granted rows and keeps employee pool pr
   expect(screen.queryByLabelText(/cover-[23].jpg/)).not.toBeInTheDocument();
   expect(screen.getAllByLabelText("选择封面文件")).toHaveLength(2);
   expect(screen.queryByLabelText(/管理刊物1/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText("切换展示方式，当前表格"));
+  fireEvent.click(await screen.findByText("画册"));
+  const gallery = within(await screen.findByRole("list", { name: /记录画册/ }));
+  expect(
+    gallery.getByLabelText("预览 刊物0 的封面").querySelector("img"),
+  ).toHaveAttribute("loading", "lazy");
+  expect(gallery.getByLabelText("预览 刊物1 的封面")).toBeInTheDocument();
+  expect(gallery.queryByLabelText(/预览 刊物[23]/)).not.toBeInTheDocument();
+  expect(gallery.getAllByRole("link")).toHaveLength(items.length);
+});
+
+it("opens the selected record in a split view without a cover, keeping the query", async () => {
+  window.localStorage.setItem(
+    "crm.records.display.v2.northwind.leader.customers",
+    JSON.stringify({ presentation: "split", coverField: "removed" }),
+  );
+  const navigate = vi.fn();
+  renderList(
+    navigate,
+    { ...DEFAULT_RECORD_QUERY, search: "科技" },
+    {
+      currentMemberId: "leader",
+      page: {
+        ...page,
+        total: 2,
+        items: [
+          page.items[0],
+          { ...page.items[0], id: "other", title: "海榆科技" },
+        ],
+      },
+    },
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "海榆科技" }));
+  const detail = within(screen.getByLabelText("所选记录"));
+  expect(detail.getByRole("link", { name: "海榆科技" })).toHaveAttribute(
+    "href",
+    expect.stringContaining("/other?"),
+  );
+  expect(detail.queryByRole("img")).not.toBeInTheDocument();
+  fireEvent.click(detail.getByText("打开详情"));
+  expect(navigate).toHaveBeenCalledWith(
+    expect.stringContaining(encodeURIComponent("科技")),
+  );
+});
+
+it("limits presentation choices to queryable fields and keeps filters on a board", async () => {
+  const navigate = vi.fn();
+  renderList(
+    navigate,
+    { ...DEFAULT_RECORD_QUERY, search: "天际", page: 3 },
+    {
+      schema: { ...schema, queryFieldKeys: ["name", "lead_status"] },
+    },
+  );
+  fireEvent.click(screen.getByLabelText("切换展示方式，当前表格"));
+  const board = await screen.findByText("看板");
+  expect(screen.queryByText("横卡")).not.toBeInTheDocument();
+  expect(screen.queryByText("日历")).not.toBeInTheDocument();
+  fireEvent.click(board);
+  const target = new URL(navigate.mock.calls[0][0], "http://localhost");
+  expect(target.searchParams.get("groupField")).toBe("lead_status");
+  expect(target.searchParams.get("search")).toBe("天际");
+  expect(target.searchParams.has("page")).toBe(false);
+});
+
+it("preserves a board focus on detail links and can return to all groups", async () => {
+  const navigate = vi.fn();
+  renderList(
+    navigate,
+    {
+      ...DEFAULT_RECORD_QUERY,
+      group: { groupField: "lead_status", groupValue: "new" },
+    },
+    {
+      page: {
+        ...page,
+        groups: [
+          { key: "new", count: 1 },
+          { key: "following", count: 9 },
+        ],
+      },
+    },
+  );
+  const link = await screen.findByRole("link", { name: "天际科技" });
+  expect(link).toHaveAttribute(
+    "href",
+    expect.stringContaining("groupValue=new"),
+  );
+  fireEvent.click(screen.getByText("全部分组"));
+  expect(navigate).toHaveBeenCalledWith(
+    expect.stringContaining("groupField=lead_status"),
+  );
+  expect(navigate.mock.calls[0][0]).not.toContain("groupValue");
 });
 
 it("offers the table's call action only on dialable records outside the employee pool preview", async () => {
@@ -338,6 +432,27 @@ it("offers the table's call action only on dialable records outside the employee
     expect(button).toBeDisabled();
     expect(button.closest("li, tr")).toHaveTextContent("可拨客户");
   }
+});
+
+it("opens duplicate review only in an administrator's table menu", async () => {
+  const editable = {
+    ...schema,
+    actions: { ...schema.actions, canDelete: true },
+  };
+  const employee = renderList(vi.fn(), DEFAULT_RECORD_QUERY, {
+    schema: editable,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+  await screen.findByRole("menuitem", { name: "导出当前结果" });
+  expect(screen.queryByText("查重与合并")).toBeNull();
+  employee.unmount();
+  renderList(vi.fn(), DEFAULT_RECORD_QUERY, {
+    schema: editable,
+    canFilterByOwner: true,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "查重与合并" }));
+  await screen.findByText("开始查重");
 });
 
 describe("RecordList batch deletion", () => {
@@ -1052,14 +1167,24 @@ describe("RecordList table sorting", () => {
   });
 
   it("deletes from the row menu only after an explicit confirmation", async () => {
+    const navigate = vi.fn();
+    const lastPage = { ...page, page: 2, total: 21 };
     const api = {
-      list: vi.fn().mockResolvedValue(page),
+      list: vi
+        .fn()
+        .mockResolvedValueOnce(lastPage)
+        .mockResolvedValue({ ...lastPage, items: [], total: 20 }),
       remove: vi.fn().mockResolvedValue({ accepted: true }),
     } as unknown as RecordApi;
-    renderList(vi.fn(), DEFAULT_RECORD_QUERY, {
-      api,
-      schema: { ...schema, actions: { ...schema.actions, canDelete: true } },
-    });
+    renderList(
+      navigate,
+      { ...DEFAULT_RECORD_QUERY, page: 2, search: "天际" },
+      {
+        api,
+        page: lastPage,
+        schema: { ...schema, actions: { ...schema.actions, canDelete: true } },
+      },
+    );
 
     fireEvent.click(
       within(screen.getByRole("table", { name: "客户记录" })).getByRole(
@@ -1079,6 +1204,11 @@ describe("RecordList table sorting", () => {
         "customers",
         "record-1",
         1,
+      ),
+    );
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith(
+        "/workspace/northwind/objects/customers?search=%E5%A4%A9%E9%99%85",
       ),
     );
   });
@@ -1367,7 +1497,9 @@ describe("RecordList table sorting", () => {
     fireEvent.mouseDown(
       screen.getByRole("combobox", { name: "按客户标签筛选" }),
     );
-    fireEvent.click(await screen.findByText("重点"));
+    const activeTag = await screen.findByText("重点");
+    expect(screen.queryByText("旧标签")).not.toBeInTheDocument();
+    fireEvent.click(activeTag);
 
     await waitFor(() =>
       expect(navigate).toHaveBeenCalledWith(
@@ -2410,6 +2542,71 @@ const personalView: RecordView = {
     conditions: [{ fieldKey: "$followUp", operator: "dueThroughToday" }],
   },
 };
+it("keeps the leader's full group when customizing columns on an unscoped saved view", async () => {
+  const views = vi
+    .spyOn(recordViewApi, "list")
+    .mockResolvedValue([personalView]);
+  const api = {
+    list: vi.fn().mockResolvedValue(page),
+    export: vi.fn().mockResolvedValue(undefined),
+  } as unknown as RecordApi;
+  try {
+    renderList(
+      vi.fn(),
+      { ...DEFAULT_RECORD_QUERY, viewId: personalView.id },
+      {
+        schema: { ...schema, scopes: { read: "GROUP", update: "OWN" } },
+        currentMemberId: "leader",
+        api,
+      },
+    );
+    await screen.findByRole("columnheader", { name: "下次跟进" });
+    fireEvent.click(screen.getByRole("button", { name: "显示设置" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "显示列 手机号" }));
+    fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "导出当前结果" }),
+    );
+    await waitFor(() =>
+      expect(api.export).toHaveBeenCalledWith(
+        "northwind",
+        "customers",
+        expect.objectContaining({
+          scope: "group",
+          filterRule: personalView.filterRule,
+        }),
+      ),
+    );
+    expect(vi.mocked(api.export).mock.calls[0][2].viewId).toBeUndefined();
+  } finally {
+    views.mockRestore();
+  }
+});
+
+it("keeps the board focus when switching to a saved view", async () => {
+  const views = vi
+    .spyOn(recordViewApi, "list")
+    .mockResolvedValue([personalView]);
+  const navigate = vi.fn();
+  const group = { groupField: "lead_status", groupValue: "new" };
+  try {
+    renderList(
+      navigate,
+      { ...DEFAULT_RECORD_QUERY, group, page: 2 },
+      { currentMemberId: "sales" },
+    );
+    fireEvent.click(await screen.findByLabelText("切换记录视图"));
+    fireEvent.click(await screen.findByText(personalView.name));
+    const target = new URL(navigate.mock.calls[0][0], "https://crm.invalid");
+    expect(Object.fromEntries(target.searchParams)).toEqual({
+      viewId: personalView.id,
+      ...group,
+    });
+  } finally {
+    views.mockRestore();
+  }
+});
+
 it("previews against the base view without reading records or navigating until apply", async () => {
   const view = vi
     .spyOn(recordViewApi, "list")

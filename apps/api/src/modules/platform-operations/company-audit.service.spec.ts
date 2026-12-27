@@ -153,6 +153,41 @@ function serviceFor(tx: unknown) {
 }
 
 describe('CompanyAuditService', () => {
+  it('prefers the published merge labels and resolves older receipts in one tenant lookup', async () => {
+    const after = {
+      recordNo: '7',
+      duplicateNo: '3',
+      fieldKey: 'phone',
+      takeFields: ['status'],
+    };
+    const { tx, calls } = fakeTransaction([
+      auditRow({
+        action: 'record.merged',
+        after: { ...after, matchFieldLabel: '手机', takeFieldLabels: ['阶段'] },
+      }),
+      auditRow({ action: 'record.merged', after }),
+      auditRow({ action: 'record.merged', after: null }),
+    ]);
+    const { items } = await serviceFor(tx).list(context, {
+      page: 1,
+      limit: 20,
+    });
+    expect(items[0].merge).toEqual({
+      keptNo: '7',
+      duplicateNo: '3',
+      matchField: '手机',
+      adoptedFields: ['阶段'],
+    });
+    expect(items[1].merge).toMatchObject({
+      matchField: '联系电话',
+      adoptedFields: ['跟进状态'],
+    });
+    expect(items[2].merge).toBeUndefined();
+    expect(calls.fieldDefinition).toEqual([
+      { tenantId: 'a', objectId: { in: [OBJECT] } },
+    ]);
+  });
+
   it('rejects employees before opening a database context', async () => {
     const service = new CompanyAuditService({
       withTenant: () => {

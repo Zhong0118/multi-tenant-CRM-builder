@@ -1,4 +1,5 @@
 import type { Prisma } from '@crm/database';
+import type { RecordMergeSummaryDto } from './dto/company-audit.dto';
 
 import type { PlatformAuditItem } from './platform-operations.types';
 
@@ -20,6 +21,7 @@ export interface CompanyAuditChange {
 }
 
 export interface CompanyAuditItem extends PlatformAuditItem {
+  merge?: RecordMergeSummaryDto;
   resourceName: string | null;
   objectName: string | null;
   recordTitle: string | null;
@@ -181,7 +183,8 @@ export async function presentCompanyAudit(
   ]);
   const fieldObjectIds = unique(
     rows.flatMap((row) =>
-      row.resourceType === 'record' && hasBeforeAndAfter(row)
+      row.resourceType === 'record' &&
+      (hasBeforeAndAfter(row) || row.action === 'record.merged')
         ? [recordObjectId(row, recordById)]
         : [],
     ),
@@ -246,6 +249,7 @@ export async function presentCompanyAudit(
 
   return rows.map((row) => {
     const names = describeResource(row);
+    const merge = mergeSummary(row);
     return {
       id: row.id,
       tenantId: row.tenantId,
@@ -267,9 +271,43 @@ export async function presentCompanyAudit(
       ip: row.ip,
       createdAt: row.createdAt,
       ...names,
+      ...(merge && { merge }),
       changes: changesOf(row),
     };
   });
+
+  function mergeSummary(row: AuditRow): RecordMergeSummaryDto | undefined {
+    if (row.action !== 'record.merged' || row.resourceType !== 'record') return;
+    const data = jsonObject(row.after);
+    if (!data) return;
+    const { recordNo, duplicateNo, fieldKey, takeFields, takeFieldLabels } =
+      data;
+    if (
+      typeof recordNo !== 'string' ||
+      typeof duplicateNo !== 'string' ||
+      typeof fieldKey !== 'string' ||
+      !Array.isArray(takeFields) ||
+      !takeFields.every((key): key is string => typeof key === 'string')
+    )
+      return;
+    // Prefer labels as they were at confirmation. Earlier receipts only have keys.
+    const fields = fieldsByObject.get(recordObjectId(row, recordById) ?? '');
+    const label = (key: string, saved: unknown) =>
+      typeof saved === 'string' && saved
+        ? saved
+        : (fields?.get(key)?.label ?? key);
+    return {
+      keptNo: recordNo,
+      duplicateNo,
+      matchField: label(fieldKey, data.matchFieldLabel),
+      adoptedFields: takeFields.map((key, index) =>
+        label(
+          key,
+          Array.isArray(takeFieldLabels) ? takeFieldLabels[index] : undefined,
+        ),
+      ),
+    };
+  }
 
   function describeResource(
     row: AuditRow,

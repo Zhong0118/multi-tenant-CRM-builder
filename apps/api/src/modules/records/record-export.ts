@@ -16,10 +16,20 @@ export interface ExportRecord {
 }
 
 export function buildRecordExportCsv(input: {
+  timeZone?: string;
   fields: ExportField[];
   records: ExportRecord[];
   memberNames: Map<string, string>;
 }): string {
+  const clock = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: input.timeZone ?? 'UTC',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
   const columns = [
     { key: 'recordNo', header: '业务编号' },
     { key: 'owner', header: '负责人' },
@@ -36,7 +46,13 @@ export function buildRecordExportCsv(input: {
       columns
         .map((column) =>
           csvCell(
-            exportColumn(column.key, record, input.fields, input.memberNames),
+            exportColumn(
+              column.key,
+              record,
+              input.fields,
+              input.memberNames,
+              clock,
+            ),
           ),
         )
         .join(','),
@@ -55,6 +71,7 @@ function exportColumn(
   record: ExportRecord,
   fields: ExportField[],
   memberNames: Map<string, string>,
+  clock: Intl.DateTimeFormat,
 ): string {
   if (key === 'recordNo') return record.recordNo;
   if (key === 'owner') {
@@ -63,17 +80,18 @@ function exportColumn(
       : '未指定';
   }
   if (key === 'createdAt' || key === 'updatedAt') {
-    return formatDateTime(record[key]);
+    return formatDateTime(record[key], clock);
   }
   const field = fields.find((candidate) => candidate.fieldKey === key);
   if (!field) return '';
-  return formatExportValue(field, record.values[key], memberNames);
+  return formatExportValue(field, record.values[key], memberNames, clock);
 }
 
 export function formatExportValue(
   field: ExportField,
   value: unknown,
   memberNames: Map<string, string>,
+  clock?: Intl.DateTimeFormat,
 ): string {
   if (value === null || value === undefined || value === '') return '';
   switch (field.type) {
@@ -88,7 +106,7 @@ export function formatExportValue(
     case 'MEMBER':
       return typeof value === 'string' ? (memberNames.get(value) ?? value) : '';
     case 'DATETIME':
-      return formatDateTime(exportText(value));
+      return formatDateTime(exportText(value), clock);
     default:
       return exportText(value);
   }
@@ -118,9 +136,10 @@ function optionLabel(field: ExportField, key: string): string {
   return key;
 }
 
-function formatDateTime(value: string): string {
+function formatDateTime(value: string, clock?: Intl.DateTimeFormat): string {
   const timestamp = Date.parse(value);
   if (!Number.isFinite(timestamp)) return value;
+  if (clock) return clock.format(timestamp);
   return new Date(timestamp).toISOString().replace('T', ' ').slice(0, 16);
 }
 

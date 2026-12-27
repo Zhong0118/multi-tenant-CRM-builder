@@ -36,6 +36,7 @@ const actionLabels: Record<string, string> = {
   "membership.object_access_changed": "调整业务表权限",
   "record.created": "创建业务记录",
   "record.updated": "更新业务记录",
+  "record.merged": "合并重复记录",
   "record.restored": "恢复业务记录",
   "record.deleted": "删除业务记录",
   "record.published": "发布业务记录",

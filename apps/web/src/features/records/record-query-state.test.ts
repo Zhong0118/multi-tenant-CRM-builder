@@ -3,10 +3,51 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_RECORD_QUERY,
   parseRecordQuery,
+  recordRequestParameters,
+  RecordViewUnavailableError,
   recordQuerySearch,
 } from "./record-query-state";
 
 describe("parseRecordQuery", () => {
+  it("keeps a focused day or the empty option on paging within a saved view", () => {
+    for (const group of [
+      {
+        groupField: "signDate",
+        groupMonth: "2026-12",
+        groupValue: "2026-12-27",
+      },
+      { groupField: "stage", groupValue: "" },
+    ]) {
+      const query = {
+        ...DEFAULT_RECORD_QUERY,
+        group,
+        page: 3,
+        viewId: "shared",
+      };
+      const url = new URLSearchParams(recordQuerySearch(query));
+      const restored = parseRecordQuery(Object.fromEntries(url));
+      expect(restored).toEqual(query);
+      expect(recordRequestParameters(restored)).toEqual({
+        viewId: "shared",
+        page: 3,
+        limit: 20,
+        ...group,
+      });
+    }
+  });
+
+  it("does not widen incomplete board and calendar filters", () => {
+    expect(() => parseRecordQuery({ groupValue: "new" })).toThrow(
+      RecordViewUnavailableError,
+    );
+    expect(() =>
+      parseRecordQuery({
+        viewId: "team",
+        groupField: "date",
+        groupMonth: "2026-13",
+      }),
+    ).toThrow(RecordViewUnavailableError);
+  });
   it("falls back to the stable defaults when nothing is in the URL", () => {
     expect(parseRecordQuery({})).toEqual(DEFAULT_RECORD_QUERY);
   });

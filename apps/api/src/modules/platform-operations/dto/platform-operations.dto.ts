@@ -162,10 +162,14 @@ export class PlatformOperationPageDto {
 }
 
 export class RuntimeServiceStatusDto {
-  @ApiProperty({ enum: ['database', 'redis', 'sms', 'mail', 'webOrigin'] })
+  @ApiProperty({
+    enum: ['database', 'redis', 'sms', 'mail', 'webOrigin', 'importWorker'],
+  })
   key!: string;
   @ApiProperty() label!: string;
-  @ApiProperty({ enum: ['READY', 'DEVELOPMENT', 'ACTION_REQUIRED'] })
+  @ApiProperty({
+    enum: ['READY', 'DEVELOPMENT', 'ACTION_REQUIRED', 'UNAVAILABLE', 'PAUSED'],
+  })
   status!: string;
   @ApiProperty() detail!: string;
 }
@@ -195,7 +199,14 @@ export class MailStatisticsDto {
   @ApiProperty({ type: [MailStatisticDto] }) items!: MailStatisticDto[];
 }
 
+export class ApiResponseTimesDto {
+  @ApiProperty({ minimum: 0, maximum: 500 }) count!: number;
+  @ApiProperty({ type: Number, nullable: true, minimum: 0 }) p95Ms!:
+    number | null;
+}
+
 export class RuntimeStatusDto {
+  @ApiProperty({ type: ApiResponseTimesDto }) apiResponse!: ApiResponseTimesDto;
   @ApiProperty({ type: MailReadinessDto }) mail!: MailReadinessDto;
   @ApiProperty() environment!: string;
   @ApiProperty({ type: RuntimeServiceStatusDto, isArray: true })

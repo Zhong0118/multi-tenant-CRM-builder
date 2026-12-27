@@ -58,11 +58,13 @@ export interface PlatformOperationItem {
 
 export interface RuntimeStatus {
   environment: string;
+  apiResponse: { count: number; p95Ms: number | null };
   mail: { ready: boolean; issues: string[] };
   services: Array<{
-    key: 'database' | 'redis' | 'sms' | 'mail' | 'webOrigin';
+    key: 'database' | 'redis' | 'sms' | 'mail' | 'webOrigin' | 'importWorker';
     label: string;
-    status: 'READY' | 'DEVELOPMENT' | 'ACTION_REQUIRED';
+    status:
+      'READY' | 'DEVELOPMENT' | 'ACTION_REQUIRED' | 'UNAVAILABLE' | 'PAUSED';
     detail: string;
   }>;
   policies: {

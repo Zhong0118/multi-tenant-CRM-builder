@@ -567,6 +567,22 @@
         "required": ["code", "message", "fieldErrors", "requestId", "status"],
         "type": "object"
       },
+      "ApiResponseTimesDto": {
+        "properties": {
+          "count": {
+            "maximum": 500,
+            "minimum": 0,
+            "type": "number"
+          },
+          "p95Ms": {
+            "minimum": 0,
+            "nullable": true,
+            "type": "number"
+          }
+        },
+        "required": ["count", "p95Ms"],
+        "type": "object"
+      },
       "ApplyBusinessTemplateDto": {
         "properties": {
           "templateVersionId": {
@@ -2100,6 +2116,9 @@
           "ip": {
             "nullable": true,
             "type": "string"
+          },
+          "merge": {
+            "$ref": "#/components/schemas/RecordMergeSummaryDto"
           },
           "objectName": {
             "description": "The business table the resource belongs to.",
@@ -4151,6 +4170,98 @@
           }
         },
         "required": ["itemKey", "editedValue"],
+        "type": "object"
+      },
+      "DuplicatePageDto": {
+        "properties": {
+          "hasMore": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DuplicatePairDto"
+            },
+            "type": "array"
+          },
+          "publicationId": {
+            "type": "string"
+          }
+        },
+        "required": ["publicationId", "hasMore", "items"],
+        "type": "object"
+      },
+      "DuplicatePairDto": {
+        "properties": {
+          "differenceCount": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "first": {
+            "$ref": "#/components/schemas/DuplicateSummaryDto"
+          },
+          "match": {
+            "type": "string"
+          },
+          "other": {
+            "$ref": "#/components/schemas/DuplicateSummaryDto"
+          }
+        },
+        "required": ["match", "differenceCount", "first", "other"],
+        "type": "object"
+      },
+      "DuplicateScanDto": {
+        "properties": {
+          "fieldKey": {
+            "type": "string"
+          },
+          "page": {
+            "type": "number"
+          },
+          "publicationNumber": {
+            "type": "number"
+          }
+        },
+        "required": ["fieldKey", "publicationNumber", "page"],
+        "type": "object"
+      },
+      "DuplicateSummaryDto": {
+        "properties": {
+          "blockers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "inPublicPool": {
+            "type": "boolean"
+          },
+          "ownerMemberId": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "recordId": {
+            "type": "string"
+          },
+          "recordNo": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "recordId",
+          "recordNo",
+          "title",
+          "ownerMemberId",
+          "inPublicPool",
+          "version",
+          "blockers"
+        ],
         "type": "object"
       },
       "EmailAddressDto": {
@@ -6241,6 +6352,41 @@
         "required": ["accepted"],
         "type": "object"
       },
+      "MergeRecordsDto": {
+        "properties": {
+          "duplicate": {
+            "$ref": "#/components/schemas/BatchUpdateRecordItemDto"
+          },
+          "fieldKey": {
+            "type": "string"
+          },
+          "keep": {
+            "$ref": "#/components/schemas/BatchUpdateRecordItemDto"
+          },
+          "publicationId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "takeFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "publicationId",
+          "fieldKey",
+          "keep",
+          "duplicate",
+          "takeFields",
+          "reason"
+        ],
+        "type": "object"
+      },
       "MyTelephonySeatDto": {
         "properties": {
           "allowPhoneChange": {
@@ -8097,6 +8243,20 @@
         "required": ["recordId", "status"],
         "type": "object"
       },
+      "RecordGroupCountDto": {
+        "properties": {
+          "count": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "key": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": ["key", "count"],
+        "type": "object"
+      },
       "RecordImportErrorDto": {
         "properties": {
           "code": {
@@ -8161,6 +8321,27 @@
           }
         },
         "required": ["rowNumber", "status"],
+        "type": "object"
+      },
+      "RecordMergeSummaryDto": {
+        "properties": {
+          "adoptedFields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "duplicateNo": {
+            "type": "string"
+          },
+          "keptNo": {
+            "type": "string"
+          },
+          "matchField": {
+            "type": "string"
+          }
+        },
+        "required": ["keptNo", "duplicateNo", "matchField", "adoptedFields"],
         "type": "object"
       },
       "RecordOwnerMemberResponseDto": {
@@ -8232,6 +8413,13 @@
       },
       "RecordPageResponseDto": {
         "properties": {
+          "groups": {
+            "description": "当前筛选及月份下所有非零分组的记录数，不受分页和组内聚焦影响。",
+            "items": {
+              "$ref": "#/components/schemas/RecordGroupCountDto"
+            },
+            "type": "array"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/RecordResponseDto"
@@ -9006,14 +9194,27 @@
             "type": "string"
           },
           "key": {
-            "enum": ["database", "redis", "sms", "mail", "webOrigin"],
+            "enum": [
+              "database",
+              "redis",
+              "sms",
+              "mail",
+              "webOrigin",
+              "importWorker"
+            ],
             "type": "string"
           },
           "label": {
             "type": "string"
           },
           "status": {
-            "enum": ["READY", "DEVELOPMENT", "ACTION_REQUIRED"],
+            "enum": [
+              "READY",
+              "DEVELOPMENT",
+              "ACTION_REQUIRED",
+              "UNAVAILABLE",
+              "PAUSED"
+            ],
             "type": "string"
           }
         },
@@ -9022,6 +9223,9 @@
       },
       "RuntimeStatusDto": {
         "properties": {
+          "apiResponse": {
+            "$ref": "#/components/schemas/ApiResponseTimesDto"
+          },
           "environment": {
             "type": "string"
           },
@@ -9038,7 +9242,13 @@
             "type": "array"
           }
         },
-        "required": ["mail", "environment", "services", "policies"],
+        "required": [
+          "apiResponse",
+          "mail",
+          "environment",
+          "services",
+          "policies"
+        ],
         "type": "object"
       },
       "RuntimeTransitionEffectDto": {
@@ -27227,6 +27437,108 @@
         "tags": ["records"]
       }
     },
+    "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/record-duplicates/merge": {
+      "post": {
+        "operationId": "RecordDuplicatesController_merge",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "objectCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeRecordsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["records"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/record-duplicates/scan": {
+      "post": {
+        "operationId": "RecordDuplicatesController_scan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "objectCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuplicateScanDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicatePageDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["records"]
+      }
+    },
     "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/record-views": {
       "get": {
         "operationId": "RecordViewsController_list",
@@ -27621,6 +27933,36 @@
             }
           },
           {
+            "description": "按当前可查询的单选、日期或日期时间字段分组。",
+            "in": "query",
+            "name": "groupField",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "日期分组必填，按公司时区选择月份 YYYY-MM。",
+            "in": "query",
+            "name": "groupMonth",
+            "required": false,
+            "schema": {
+              "example": "2026-12",
+              "type": "string"
+            }
+          },
+          {
+            "description": "聚焦单选值、空字符串（未填写）或同月日期 YYYY-MM-DD。只缩小分页结果，不改变分组计数。",
+            "in": "query",
+            "name": "groupValue",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
             "in": "path",
             "name": "tenantCode",
             "required": true,
@@ -27894,6 +28236,36 @@
                 "type": "string"
               },
               "type": "array"
+            }
+          },
+          {
+            "description": "按当前可查询的单选、日期或日期时间字段分组。",
+            "in": "query",
+            "name": "groupField",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "日期分组必填，按公司时区选择月份 YYYY-MM。",
+            "in": "query",
+            "name": "groupMonth",
+            "required": false,
+            "schema": {
+              "example": "2026-12",
+              "type": "string"
+            }
+          },
+          {
+            "description": "聚焦单选值、空字符串（未填写）或同月日期 YYYY-MM-DD。只缩小分页结果，不改变分组计数。",
+            "in": "query",
+            "name": "groupValue",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
             }
           },
           {
