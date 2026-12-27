@@ -269,7 +269,10 @@ function AuditDetail({ item, timezone }: { item: AuditItem; timezone: string }) 
           <>
             <div className={styles.mergeResult}>
               <dt>合并结果</dt>
-              <dd>保留 #{item.merge.keptNo}，将 #{item.merge.duplicateNo} 移入回收站</dd>
+              <dd>
+                保留 #{item.merge.keptNo}，将 #{item.merge.duplicateNo}{" "}
+                移入回收站
+              </dd>
             </div>
             <div>
               <dt>查重依据</dt>
