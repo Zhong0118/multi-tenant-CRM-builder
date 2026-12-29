@@ -9,6 +9,14 @@
   margin-bottom: 0;
 }
 
+.page > .pendingContacts {
+  margin-bottom: var(--space-3);
+}
+
+.page .pendingList {
+  padding-inline: var(--space-2);
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -47,41 +55,6 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
-.heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-.heading h2 {
-  margin: 0 0 6px;
-  font-size: 18px;
-  line-height: 1.4;
-}
-.heading p {
-  margin: 0;
-  color: #62717d;
-  font-size: 13px;
-  line-height: 1.7;
-}
-.counts {
-  display: flex;
-  gap: 20px;
-  font-size: 13px;
-  color: #62717d;
-}
-.counts strong {
-  display: inline-block;
-  margin-left: 6px;
-  font-size: 22px;
-  font-variant-numeric: tabular-nums;
-  color: #20313f;
-}
-.overdue,
-.overdue strong {
-  color: #b44239;
-}
 /* Inside a record the panel is a section like the others, not a card. */
 .embedded {
   gap: 12px;
@@ -89,34 +62,8 @@
 .embedded > button {
   justify-self: start;
 }
-.embedded .heading {
-  align-items: baseline;
-}
-.embedded .heading h2 {
-  margin: 0 0 2px;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 22px;
-}
-.embedded .heading p {
-  max-width: 46ch;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.6;
-}
-.embedded .counts {
-  gap: 14px;
-}
-.embedded .counts strong {
-  margin-left: 4px;
-  font-size: 14px;
-  font-weight: 600;
-}
 .embedded .composer {
   padding: 12px;
-}
-.embedded .task {
-  padding: 12px 0;
 }
 .composer {
   display: grid;
@@ -124,51 +71,10 @@
   grid-template-columns: minmax(0, 1fr);
   padding: 16px;
   border-radius: 8px;
-  background: #f5f8f8;
+  background: var(--bg-surface-subtle);
 }
 .composer :global(.ant-form-item) {
   margin-bottom: 12px;
-}
-.list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-.list:not(:empty) {
-  border-top: 1px solid var(--border-hairline);
-}
-.task {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border-hairline);
-}
-.taskBody {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.taskTitle {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  overflow-wrap: anywhere;
-}
-.taskBody a {
-  color: var(--color-primary);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.taskBody time {
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.muted {
-  color: #62717d;
 }
 .completionTask {
   display: grid;
@@ -200,7 +106,7 @@
   gap: 6px;
   margin: 8px 0;
   padding-left: 12px;
-  border-left: 2px solid var(--color-primary);
+  border-left: 1px solid var(--border-strong);
   overflow-wrap: anywhere;
 }
 .completionResult p {
@@ -256,174 +162,116 @@
     transform: none;
   }
 }
-.actions {
-  display: flex;
-  gap: 6px;
-  flex-shrink: 0;
-}
-/* A header shortcut on the workbench: one quiet pill, not a full-width banner. */
-.summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 12px;
-  background: var(--color-primary-soft);
-  border-radius: var(--radius-control);
-  color: var(--color-primary);
-  font-size: 14px;
-  font-weight: 500;
-}
-.summary:hover {
-  background: var(--color-primary-soft-hover, #dceee9);
-}
-.workbench {
-  display: grid;
-  gap: 18px;
-  min-width: 0;
-  padding: 24px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: 12px;
-}
-.workbenchHeading h2 {
-  margin: 0 0 6px;
-  font-size: 18px;
-  line-height: 1.4;
-}
-.workbenchHeading p {
-  margin: 0;
-  color: #62717d;
-  font-size: 13px;
-  line-height: 1.7;
-}
-.workbenchCounts {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-.workbenchCounts span {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  font-size: 12px;
-  color: #62717d;
-}
-.workbenchCounts strong {
-  font-size: 22px;
-  font-variant-numeric: tabular-nums;
-  color: #20313f;
-}
-.workbenchEmpty {
-  margin: 0;
-  color: #62717d;
-  font-size: 13px;
-}
-.bucket {
-  display: grid;
-  gap: 6px;
-}
-.bucketTitle {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: #20313f;
-}
-.workbenchAll {
-  color: #326e65;
-  font-size: 13px;
-}
-@media (max-width: 640px) {
-  .panel {
-    padding: 16px;
-  }
-  .task {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-  .actions {
-    width: 100%;
-  }
-  .actions button {
-    flex: 1;
-  }
-  .actions button,
+@media (max-width: 767px) {
   .panel > button,
   .composer button {
-    min-height: 44px;
+    min-height: 40px;
   }
-  .panel :global(.ant-segmented) {
+
+  .toolbar :global(.ant-segmented) {
     max-width: 100%;
-  }
-  .workbench {
-    padding: 16px;
-  }
-  /* Two by two, never four cards squeezed onto one narrow row. */
-  .workbenchCounts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow-x: auto;
   }
 }
 
-/* Folded inside a record section, an empty list is one quiet line. */
-.embedded :global(.ant-empty) {
-  margin: 4px 0;
-  text-align: left;
-}
-.embedded :global(.ant-empty-image) {
-  display: none;
+.muted {
+  color: var(--text-secondary);
 }
 
 /* 待联系客户: leads to confirm before their contact deadline. */
 .pendingContacts {
-  display: grid;
-  gap: 8px;
+  container-type: inline-size;
 }
+
 .pendingHeading {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 8px;
+  gap: 0 var(--space-2);
   align-items: baseline;
+  margin-bottom: 6px;
 }
+
 .pendingHeading h2 {
-  font-size: 15px;
+  font-size: var(--font-size-lg);
   font-weight: 600;
+  line-height: 24px;
 }
+
 .pendingHeading > span {
   color: var(--color-warning);
-  font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+
 .pendingHeading p {
   flex-basis: 100%;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: var(--font-size-sm);
 }
+
 .pendingList {
   list-style: none;
-  border-top: 1px solid var(--border-hairline);
 }
+
 .pendingList li {
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 12px;
-  align-items: baseline;
-  padding: 10px 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) auto;
+  gap: 0 var(--space-3);
+  align-items: center;
+  min-height: var(--row-default);
+  padding-block: 6px;
   border-bottom: 1px solid var(--border-hairline);
 }
+
+.pendingList li:last-child {
+  border-bottom: 0;
+}
+
 .pendingList a {
   overflow: hidden;
-  color: var(--color-primary);
+  color: var(--text-primary);
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.pendingList a::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.pendingList li:hover {
+  background: var(--bg-surface-subtle);
+}
+
+.pendingList .muted {
+  overflow: hidden;
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .pendingList time {
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
 }
+
 .pendingList time.pendingUrgent {
   color: var(--color-danger);
-  font-weight: 600;
+  font-weight: 500;
+}
+
+@container (max-width: 480px) {
+  .pendingList li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 2px;
+    padding-block: 8px;
+  }
+
+  .pendingList .muted {
+    grid-area: 2 / 1 / auto / -1;
+  }
 }

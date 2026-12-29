@@ -22,38 +22,21 @@
 .workbenchSwitcher {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-2) var(--space-3);
   align-items: center;
-}
-
-.workbenchSwitcher a {
-  padding: 4px 10px;
-  color: var(--text-secondary);
-  border: 1px solid var(--border-default);
-  border-radius: 2px;
-  font-size: 12px;
-  font-weight: 650;
-}
-
-.workbenchSwitcher a[aria-current="page"] {
-  color: var(--color-primary);
-  background: var(--bg-selected);
-  border-color: var(--color-primary);
+  min-width: 0;
 }
 
 .workbenchSwitcher .backLink {
   display: inline-flex;
+  gap: var(--space-1);
   align-items: center;
-  gap: 4px;
-  padding-inline-start: 0;
-  color: var(--color-primary);
-  border: 0;
-  font-size: 13px;
-  font-weight: 550;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
 }
 
 .workbenchSwitcher .backLink:hover {
-  text-decoration: underline;
+  color: var(--color-primary);
 }
 
 .periodNav {
@@ -78,6 +61,7 @@
    segmented control every other switch uses. */
 .presets {
   display: inline-flex;
+  flex-wrap: wrap;
   padding: 3px;
   border-radius: 8px;
   background: var(--bg-track);
@@ -95,7 +79,7 @@
   color: var(--text-primary);
 }
 
-.presets a[aria-current="true"] {
+.presets a[aria-current] {
   background: var(--bg-surface);
   box-shadow: var(--shadow-panel);
   color: var(--text-primary);
@@ -1144,7 +1128,6 @@
   font-size: 11px;
   line-height: 1.5;
 }
-.workbenchSwitcher a,
 .shortcuts a {
   border-radius: 8px;
 }

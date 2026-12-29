@@ -110,11 +110,6 @@
   background: var(--bg-surface);
 }
 
-/* Rows fold by the width of the card they are in. */
-.card {
-  container-type: inline-size;
-}
-
 /* Both columns end on the same line, whichever has more to show. */
 .queue,
 .aside > section:last-child {
@@ -153,129 +148,6 @@
 .head > a:hover,
 .more:hover {
   color: var(--color-primary);
-}
-
-/* A group is a tinted line of the list, not another heading size. */
-.group {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  min-height: 28px;
-  margin-inline: calc(var(--space-2) * -1);
-  padding-inline: var(--space-2);
-  border-radius: var(--radius-control);
-  background: var(--bg-surface-subtle);
-  color: var(--text-secondary);
-  font-size: var(--font-size-xs);
-  font-weight: 500;
-}
-
-.group span {
-  font-variant-numeric: tabular-nums;
-  font-weight: 400;
-}
-
-.group[data-group="overdue"] {
-  color: var(--color-danger);
-}
-
-.rows {
-  list-style: none;
-}
-
-.row {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) 164px 48px;
-  gap: 0 var(--space-3);
-  align-items: center;
-  min-height: var(--row-default);
-  margin-inline: calc(var(--space-2) * -1);
-  padding: 6px var(--space-2);
-  border-bottom: 1px solid var(--border-hairline);
-}
-
-.row:last-child {
-  border-bottom: 0;
-}
-
-.row:hover {
-  background: var(--bg-surface-subtle);
-}
-
-.title {
-  color: var(--text-primary);
-  font-size: var(--font-size-md);
-  font-weight: 500;
-  line-height: 20px;
-  overflow-wrap: anywhere;
-}
-
-.source {
-  overflow: hidden;
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.source span {
-  color: var(--text-tertiary);
-}
-
-/* The row opens the record or the task; its button and form sit above. */
-.row > a::after {
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius-control);
-  content: "";
-}
-
-.row > a:focus-visible {
-  outline: 0;
-}
-
-.row > a:focus-visible::after {
-  box-shadow: var(--focus-ring);
-}
-
-.row:has(> a:hover) .title {
-  color: var(--color-primary);
-}
-
-.row > :is(button, div) {
-  position: relative;
-  z-index: 1;
-}
-
-.due {
-  display: flex;
-  gap: var(--space-2);
-  justify-content: flex-end;
-  color: var(--text-secondary);
-  font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.dueDate {
-  color: var(--text-tertiary);
-}
-
-.due[data-tone="danger"] > :last-child {
-  color: var(--color-danger);
-  font-weight: 500;
-}
-
-.due[data-tone="warning"] > :last-child {
-  color: var(--color-warning);
-  font-weight: 500;
-}
-
-/* The button on its own; the form for a task's result spans the row. */
-.row > button,
-.row > [data-preview] {
-  justify-self: end;
 }
 
 .empty {
@@ -325,44 +197,5 @@
 
   .counts span {
     font-size: var(--font-size-xs);
-  }
-}
-
-/* Two lines per row, with the button at the end of both. */
-@container (max-width: 560px) {
-  .row {
-    grid-template:
-      "title title action" auto
-      "due source action" auto / auto minmax(0, 1fr) auto;
-    gap: 2px var(--space-2);
-    padding-block: 8px;
-  }
-
-  .title {
-    grid-area: title;
-  }
-
-  .source {
-    grid-area: source;
-  }
-
-  .due {
-    grid-area: due;
-  }
-
-  .dueDate {
-    display: none;
-  }
-
-  .row > button,
-  .row > [data-preview] {
-    grid-area: action;
-  }
-}
-
-@media (max-width: 767px) {
-  .row button {
-    min-height: 36px;
-    padding-inline: var(--space-3);
   }
 }

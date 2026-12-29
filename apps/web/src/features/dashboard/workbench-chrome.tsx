@@ -120,25 +120,29 @@ export function WorkbenchSwitcher({
           返回工作台
         </Link>
       )}
-      {choices.map((dashboard) => (
-        <Link
-          prefetch={false}
-          key={dashboard.code}
-          href={
-            statistics
-              ? statisticsPath(
-                  tenantCode,
-                  dashboard.code,
-                  statistics.period,
-                  statistics.compare,
-                )
-              : workbenchHref(dashboard.code)
-          }
-          aria-current={dashboard.code === currentCode ? "page" : undefined}
-        >
-          {dashboard.name}
-        </Link>
-      ))}
+      {choices.length ? (
+        <span className={styles.presets}>
+          {choices.map((dashboard) => (
+            <Link
+              prefetch={false}
+              key={dashboard.code}
+              href={
+                statistics
+                  ? statisticsPath(
+                      tenantCode,
+                      dashboard.code,
+                      statistics.period,
+                      statistics.compare,
+                    )
+                  : workbenchHref(dashboard.code)
+              }
+              aria-current={dashboard.code === currentCode ? "page" : undefined}
+            >
+              {dashboard.name}
+            </Link>
+          ))}
+        </span>
+      ) : null}
     </nav>
   );
 }

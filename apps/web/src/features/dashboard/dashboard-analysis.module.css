@@ -11,6 +11,14 @@
   margin-bottom: 12px;
 }
 
+.periodControls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-left: auto;
+}
+
 .help,
 .caption,
 .comparison {
@@ -20,7 +28,7 @@
 }
 
 .help {
-  margin: 0 0 12px;
+  margin: -4px 0 12px;
 }
 
 .caption {
@@ -64,18 +72,10 @@ details.caption {
 }
 
 .comparison strong {
-  font-weight: 550;
+  font-weight: 500;
   color: var(--text-primary);
 }
 
-.detailsButton,
-.link,
-.compare {
-  color: var(--color-primary);
-  font-size: 13px;
-  font-weight: 550;
-  cursor: pointer;
-}
 
 .detailsButton {
   flex: none;
@@ -84,6 +84,7 @@ details.caption {
   background: none;
   color: var(--text-tertiary);
   font-size: 10px;
+  cursor: pointer;
 }
 
 .detailsButton:hover {
@@ -91,19 +92,21 @@ details.caption {
 }
 
 .compare {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-data);
-  padding: 5px 10px;
+  border-radius: var(--radius-control);
   background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
 }
 
 .compare[aria-current="true"] {
-  border-color: var(--color-primary);
+  border-color: var(--color-primary-border);
   background: var(--bg-selected);
-}
-
-.link:hover {
-  text-decoration: underline;
+  color: var(--color-primary);
 }
 
 .groupButton {
@@ -180,8 +183,8 @@ details.caption {
 }
 
 .metricSummary strong {
-  font-size: 22px;
-  font-weight: 650;
+  font-size: var(--font-size-metric);
+  font-weight: 600;
 }
 
 .detailsContent {
@@ -229,7 +232,7 @@ details.caption {
 
 .detailsList strong {
   color: var(--text-primary);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .detailsList a:hover,

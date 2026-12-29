@@ -25,7 +25,7 @@ import { TodayGoals } from "@/features/work/today-goals";
 import { TaskActions } from "@/features/work/task-actions";
 import { PendingContacts } from "./pending-contacts";
 import { FollowUpCompletionDialog } from "./follow-up-completion";
-import { describeDue } from "@/lib/format/due";
+import { FollowUpDue } from "./follow-up-due";
 import { useNow } from "@/lib/format/use-now";
 import {
   workApi,
@@ -33,6 +33,7 @@ import {
   type WorkApi,
   type WorkTaskPage,
 } from "@/features/work/work-api";
+import rows from "./follow-up-rows.module.css";
 import styles from "./follow-up-workbench.module.css";
 
 const OPEN_TASKS = { scope: "mine", status: "OPEN", limit: 5 } as const;
@@ -167,7 +168,7 @@ export function PersonalFollowUpWorkbench({
                 hasCandidates={brief.groups.some((group) => group.total > 0)}
               />
             )}
-          <div className={`${styles.card} ${styles.queue}`}>
+          <div className={`${styles.card} ${rows.listing} ${styles.queue}`}>
             <header className={styles.head}>
               <h2>今天要处理</h2>
               <Link href={followUps}>查看全部跟进</Link>
@@ -208,28 +209,23 @@ export function PersonalFollowUpWorkbench({
                       data-testid={`workbench-bucket-${bucket.key}`}
                       aria-label={bucket.label}
                     >
-                      <h4 className={styles.group} data-group={bucket.key}>
+                      <h4 className={rows.group} data-group={bucket.key}>
                         跟进 · {bucket.label}
                         <span>{data.counts[bucket.key]}</span>
                       </h4>
-                      <ul className={styles.rows}>
+                      <ul className={rows.rows}>
                         {items.map((task) => {
-                          const due = describeDue(
-                            task.dueAt,
-                            data.timezone,
-                            now,
-                          );
                           return (
                             <li
                               key={task.id}
-                              className={styles.row}
+                              className={rows.row}
                               data-testid={`workbench-item-${task.id}`}
                             >
-                              <strong className={styles.title}>
+                              <strong className={rows.title}>
                                 {task.title}
                               </strong>
                               <Link
-                                className={styles.source}
+                                className={rows.source}
                                 data-testid={`workbench-link-${task.id}`}
                                 href={sourceRecordHref(
                                   tenantCode,
@@ -242,27 +238,11 @@ export function PersonalFollowUpWorkbench({
                                 {task.recordTitle}{" "}
                                 <span>· {task.objectName}</span>
                               </Link>
-                              <time
-                                dateTime={task.dueAt}
-                                title={due.full}
-                                className={styles.due}
-                                data-tone={due.tone}
-                              >
-                                {/今天|明天/.test(due.label) ? null : (
-                                  <span className={styles.dueDate}>
-                                    {due.overdue
-                                      ? formatTenantDue(
-                                          task.dueAt,
-                                          data.timezone,
-                                        )
-                                      : formatTenantDue(
-                                          task.dueAt,
-                                          data.timezone,
-                                        ).slice(0, 5)}
-                                  </span>
-                                )}
-                                <span>{due.label}</span>
-                              </time>
+                              <FollowUpDue
+                                dueAt={task.dueAt}
+                                timeZone={data.timezone}
+                                now={now}
+                              />
                               {task.canManage && (
                                 <Button
                                   size="small"
@@ -357,7 +337,7 @@ function MyOpenTasks({
     .sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
   const total = query.data?.total ?? 0;
   return (
-    <section className={styles.card} aria-label="我的任务">
+    <section className={`${styles.card} ${rows.listing}`} aria-label="我的任务">
       <header className={styles.head}>
         <h3>
           我的任务
@@ -380,37 +360,26 @@ function MyOpenTasks({
       ) : open.length === 0 ? (
         <p className={styles.empty}>没有进行中的任务</p>
       ) : (
-        <ul className={styles.rows}>
+        <ul className={rows.rows}>
           {open.slice(0, OPEN_TASKS.limit).map((task) => {
-            const due = timeZone
-              ? describeDue(task.dueAt, timeZone, now)
-              : undefined;
             return (
-              <li key={task.id} className={styles.row}>
+              <li key={task.id} className={rows.row}>
                 <Link
-                  className={styles.title}
+                  className={rows.title}
                   href={`/workspace/${tenantCode}/work#task-${task.id}`}
                 >
                   {task.title}
                 </Link>
-                <span className={styles.source}>
+                <span className={rows.source}>
                   {task.createdByMemberId === task.assigneeMemberId
                     ? "自己的计划"
                     : `${task.createdByName} 安排`}
                 </span>
-                <time
-                  dateTime={task.dueAt}
-                  title={due?.full}
-                  className={styles.due}
-                  data-tone={due?.tone}
-                >
-                  <span>
-                    {due?.label ??
-                      new Date(task.dueAt).toLocaleString("zh-CN", {
-                        timeZone: "UTC",
-                      }) + " UTC"}
-                  </span>
-                </time>
+                <FollowUpDue
+                  dueAt={task.dueAt}
+                  timeZone={timeZone}
+                  now={now}
+                />
                 <TaskActions
                   task={task}
                   tenantCode={tenantCode}
@@ -432,20 +401,4 @@ function MyOpenTasks({
       ) : null}
     </section>
   );
-}
-
-/**
- * Due times are rendered in the tenant's timezone, never the browser's: the
- * buckets were computed on the tenant calendar, so a locally-formatted time
- * could contradict the section it appears in.
- */
-function formatTenantDue(value: string, timeZone: string): string {
-  return new Intl.DateTimeFormat("zh-CN", {
-    timeZone,
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(new Date(value));
 }

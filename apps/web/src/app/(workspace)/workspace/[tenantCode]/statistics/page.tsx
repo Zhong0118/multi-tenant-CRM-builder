@@ -19,6 +19,7 @@ import {
 } from "@/features/dashboard/workbench-period";
 import { SourceReturnFocus } from "@/features/records/source-return-focus";
 import { requireWorkspace } from "@/lib/auth/require-workspace";
+import page from "@/components/layout/page.module.css";
 import styles from "@/features/dashboard/dashboard-analysis.module.css";
 
 export default async function StatisticsPage({
@@ -70,7 +71,7 @@ export default async function StatisticsPage({
           extra={
             admin ? (
               <Link
-                className={styles.link}
+                className={page.secondary}
                 href={dashboardSettingsPath(tenantCode, code)}
               >
                 配置工作台
@@ -91,32 +92,34 @@ export default async function StatisticsPage({
                 )}
                 statistics={{ period: overview.period, compare }}
               />
-              {hasPeriod ? (
-                <WorkbenchPeriodNav
-                  pathname={statisticsPath(
-                    tenantCode,
-                    code,
-                    undefined,
-                    compare,
-                  )}
-                  period={overview.period}
-                />
-              ) : null}
-              {comparable ? (
-                <Link
-                  prefetch={false}
-                  className={styles.compare}
-                  aria-current={compare ? "true" : undefined}
-                  href={statisticsPath(
-                    tenantCode,
-                    code,
-                    overview.period,
-                    !compare,
-                  )}
-                >
-                  {compare ? "关闭上期对比" : "对比上期"}
-                </Link>
-              ) : null}
+              <div className={styles.periodControls}>
+                {hasPeriod ? (
+                  <WorkbenchPeriodNav
+                    pathname={statisticsPath(
+                      tenantCode,
+                      code,
+                      undefined,
+                      compare,
+                    )}
+                    period={overview.period}
+                  />
+                ) : null}
+                {comparable ? (
+                  <Link
+                    prefetch={false}
+                    className={styles.compare}
+                    aria-current={compare ? "true" : undefined}
+                    href={statisticsPath(
+                      tenantCode,
+                      code,
+                      overview.period,
+                      !compare,
+                    )}
+                  >
+                    {compare ? "关闭上期对比" : "对比上期"}
+                  </Link>
+                ) : null}
+              </div>
             </div>
             {comparable && compare ? (
               <p className={styles.help}>

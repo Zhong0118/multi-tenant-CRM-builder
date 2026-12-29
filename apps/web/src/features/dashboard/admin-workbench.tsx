@@ -37,12 +37,13 @@ export function AdminWorkbench({
         extra={
           <>
             <Link
+              className={page.secondary}
               href={dashboardSettingsPath(tenantCode, overview.dashboardCode)}
             >
               配置工作台
             </Link>
             <Link
-              className={page.primary}
+              className={page.secondary}
               href={statisticsPath(
                 tenantCode,
                 overview.dashboardCode,
@@ -57,6 +58,9 @@ export function AdminWorkbench({
       <TeamAttention tenantCode={tenantCode} />
 
       <div className={styles.workbenchChrome}>
+        <div className={styles.sectionHead}>
+          <h2>经营数据</h2>
+        </div>
         <WorkbenchSwitcher
           tenantCode={tenantCode}
           currentCode={overview.dashboardCode}
