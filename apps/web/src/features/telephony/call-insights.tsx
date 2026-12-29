@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { LoadError } from "@/features/ai-governance/view-feedback";
 import {
   CALL_STATUS,
+  formatDuration,
   telephonyApi,
   type CallTotals,
   type TelephonyReportQuery,
@@ -35,7 +36,9 @@ function value(row: CallTotals, field: (typeof columns)[number][0]) {
   }
   const n = row[field];
   if (n === null) return "—";
-  if (field === "connectedSeconds" || field === "avgConnectedSeconds") {
+  if (field === "avgConnectedSeconds")
+    return formatDuration(Math.round(n)) || "0 秒";
+  if (field === "connectedSeconds") {
     const seconds = Math.round(n);
     const parts = [
       Math.floor(seconds / 3600),

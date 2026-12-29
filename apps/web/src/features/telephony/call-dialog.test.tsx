@@ -15,6 +15,7 @@ import {
   type TelephonyRuntime,
   UNAVAILABLE_REASON,
 } from "./telephony-api";
+import { CallInsights } from "./call-insights";
 import { CallsPage } from "./calls-page";
 import { RecordCallsPanel } from "./record-calls-panel";
 import { serviceStatus } from "./telephony-settings";
@@ -107,6 +108,40 @@ const overview = {
     date: "2026-11-0" + (i + 1),
   })),
 };
+
+describe("call duration metrics", () => {
+  it.each([
+    [null, "—"],
+    [0, "0 秒"],
+    [12, "12 秒"],
+    [64.8, "1 分 05 秒"],
+  ] as const)(
+    "formats average %s separately from total talk time",
+    (avgConnectedSeconds, expected) => {
+      const today = {
+        ...counters,
+        connectedSeconds: 3665,
+        avgConnectedSeconds,
+      };
+      render(
+        <CallInsights
+          data={{
+            ...overview,
+            today,
+            mode: "YUNSHENG",
+            totals: counters,
+            members: [],
+          }}
+          status={undefined}
+          selectStatus={vi.fn()}
+          filtered={false}
+        />,
+      );
+      expect(screen.getByText("今日 01:01:05")).toBeInTheDocument();
+      expect(screen.getByText(`今日 ${expected}`)).toBeInTheDocument();
+    },
+  );
+});
 
 describe("manual phone workspace", () => {
   it("separates a supervisor's team results from personal call actions", async () => {
