@@ -669,12 +669,13 @@ export class TelephonyService {
   }
 
   private noteProvision(context: TenantContext, phone: string) {
-    return this.runner.withTenant(
-      context,
-      (tx) =>
-        tx.$executeRaw`INSERT INTO telephony_seat_provisions(tenant_id,seat_id)
-        VALUES(${context.tenantId}::uuid,${phone}) ON CONFLICT DO NOTHING`,
-    );
+    return this.runner.withTenant(context, async (tx) => {
+      await lockMembers(tx, context);
+      const [result] = await tx.$queryRaw<
+        { ok: boolean }[]
+      >`SELECT telephony_note_provision(${context.memberId}::uuid,${phone}) AS ok`;
+      if (!result.ok) throw new ApiException('CONFIG_VERSION_CONFLICT', 409);
+    });
   }
 
   /** The first unmet condition, in the order the specification lists them. */

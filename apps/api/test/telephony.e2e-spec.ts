@@ -1,3 +1,4 @@
+import { AuthService } from '../src/modules/auth/auth.service';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
@@ -912,6 +913,83 @@ describe('tenant telephony', () => {
     } finally {
       ensure.mockRestore();
     }
+  });
+
+  it.each(['success', 'partial', 'revoked'])(
+    'live self provision: %s',
+    async (outcome) => {
+      await setup('YUNSHENG');
+      await authorizeChange().expect(200);
+      const config = h.app.get(ConfigService);
+      config.set('TELEPHONY_LIVE_ENABLED', 'true');
+      const delivery = jest
+        .spyOn(h.app.get(AuthService), 'seatDelivery', 'get')
+        .mockReturnValue('SMS');
+      const provider = h.app.get(YunshengProvider);
+      const add = jest.spyOn(provider, 'addUser').mockResolvedValue(undefined);
+      const callback = jest
+        .spyOn(provider, 'useCallback')
+        .mockResolvedValue(undefined);
+      const number = jest
+        .spyOn(provider, 'ensureCallbackNumber')
+        .mockImplementation(async () => {
+          if (outcome === 'partial') throw new YunshengError('小号不足');
+          if (outcome === 'revoked')
+            await authorizeChange(2, false).expect(200);
+          return '01012345678';
+        });
+      try {
+        const target = {
+          ...changeTarget,
+          mode: 'YUNSHENG',
+          phone:
+            outcome === 'partial'
+              ? '13812340113'
+              : outcome === 'revoked'
+                ? '13812340114'
+                : '13812340115',
+        };
+        await post('/my-seat/verification', target).expect(202);
+        const response = await confirmSeat('123456', target);
+        expect(add).toHaveBeenCalledTimes(1);
+        expect(number).toHaveBeenCalledTimes(1);
+        expect(response.status).toBe(
+          outcome === 'success' ? 200 : outcome === 'partial' ? 400 : 409,
+        );
+        expect(
+          await h.adminDatabase.telephonySeatProvision.count({
+            where: { tenantId: f.tenantA.id, seatId: target.phone },
+          }),
+        ).toBe(outcome === 'revoked' ? 0 : 1);
+        expect(
+          await h.adminDatabase.telephonyMemberBinding.findFirst({
+            where: { tenantId: f.tenantA.id, memberId: f.employee.memberId },
+          }),
+        ).toMatchObject({
+          phone: outcome === 'success' ? target.phone : '13911113002',
+          callbackNumber:
+            outcome === 'success'
+              ? '01012345678'
+              : VERIFIED_CALLBACK.callbackNumber,
+          allowPhoneChange: outcome !== 'revoked',
+        });
+      } finally {
+        for (const spy of [delivery, add, callback, number]) spy.mockRestore();
+        config.set('TELEPHONY_LIVE_ENABLED', 'false');
+      }
+    },
+  );
+
+  it('denies direct provision without permission or a matching verification', async () => {
+    await setup('YUNSHENG');
+    const attempt = () =>
+      h.runtimeDatabase.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.tenant_id',${f.tenantA.id},true),set_config('app.user_id',${f.employee.userId},true)`;
+        return tx.$queryRaw`SELECT current_user AS role, telephony_note_provision(${f.employee.memberId}::uuid,${changeTarget.phone}) AS ok`;
+      });
+    expect(await attempt()).toEqual([{ role: 'crm_app', ok: false }]);
+    await authorizeChange().expect(200);
+    expect(await attempt()).toEqual([{ role: 'crm_app', ok: false }]);
   });
 
   it('cannot use development verification codes to bind a live line', async () => {
