@@ -617,7 +617,7 @@ async function cleanupCriticalData(database: PrismaClient): Promise<void> {
     });
     await database.memberGroup.updateMany({
       where: { tenantId: { in: tenantIds } },
-      data: { leaderMemberId: null },
+      data: { leaderMemberId: null, parentId: null },
     });
     await database.tenantMember.updateMany({
       where: { tenantId: { in: tenantIds } },

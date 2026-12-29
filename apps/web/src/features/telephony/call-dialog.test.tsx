@@ -152,6 +152,7 @@ describe("manual phone workspace", () => {
     vi.spyOn(telephonyApi, "runtime").mockResolvedValue({
       ...runtime,
       hasDirectReports: true,
+      teamGroups: [{ id: "east", name: "华东" }],
     });
     vi.spyOn(telephonyApi, "summary").mockResolvedValue({
       ...overview,
@@ -165,6 +166,16 @@ describe("manual phone workspace", () => {
       total: 1,
       items: [call()],
     });
+    const seats = vi.spyOn(telephonyApi, "teamSeats").mockResolvedValue([
+      {
+        memberId: "direct",
+        displayName: "张岚",
+        groupName: "一组",
+        maskedPhone: "138****5678",
+        enabled: true,
+        seatStatus: "READY",
+      },
+    ]);
     const team = vi.spyOn(telephonyApi, "team").mockResolvedValue({
       ...overview,
       mode: "YUNSHENG",
@@ -184,6 +195,8 @@ describe("manual phone workspace", () => {
           status: "CONNECTED",
           createdAt: "2026-11-03T08:00:00Z",
           durationSeconds: 46,
+          groupName: "一组",
+          billedMinutes: 1,
         },
       ],
     });
@@ -200,12 +213,26 @@ describe("manual phone workspace", () => {
     );
     expect((await screen.findAllByText("华东客户")).length).toBeGreaterThan(0);
     expect(team).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText("直属团队"));
+    fireEvent.click(screen.getByText("团队通话"));
     expect(
-      await screen.findByRole("table", { name: "直属团队外呼明细" }),
+      await screen.findByRole("table", { name: "团队外呼明细" }),
     ).toBeInTheDocument();
     expect(screen.queryByText("华东客户")).not.toBeInTheDocument();
     expect(screen.queryByText("回访建议")).not.toBeInTheDocument();
+    expect(seats).not.toHaveBeenCalled();
+    fireEvent.mouseDown(screen.getByLabelText("按小组筛选"));
+    fireEvent.click(await screen.findByText("华东", {
+      selector: ".ant-select-item-option-content",
+    }));
+    await waitFor(() =>
+      expect(team).toHaveBeenLastCalledWith(
+        "acme",
+        expect.objectContaining({ groupId: "east" }),
+      ),
+    );
+    fireEvent.click(await screen.findByText("团队坐席状态（只读）"));
+    expect(await screen.findByText("138****5678")).toBeInTheDocument();
+    expect(seats).toHaveBeenCalledWith("acme", "east");
     fireEvent.click(screen.getByRole("button", { name: "张岚" }));
     await waitFor(() =>
       expect(team).toHaveBeenLastCalledWith(

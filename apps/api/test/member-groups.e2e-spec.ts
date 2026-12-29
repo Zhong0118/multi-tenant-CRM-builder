@@ -59,7 +59,7 @@ describe('member groups (HTTP + PostgreSQL)', () => {
     const tenantId = { in: [f.tenantA.id, f.tenantB.id] };
     await h.adminDatabase.memberGroup.updateMany({
       where: { tenantId },
-      data: { leaderMemberId: null },
+      data: { leaderMemberId: null, parentId: null },
     });
     await h.adminDatabase.tenantMember.updateMany({
       where: { tenantId },
@@ -69,6 +69,85 @@ describe('member groups (HTTP + PostgreSQL)', () => {
   });
   afterAll(async () => {
     if (h) await closeCriticalHarness(h);
+  });
+
+  it('keeps a two-level forest and rejects invalid parents and managers', async () => {
+    const empty = { leaderMemberId: null, memberIds: [] };
+    const root = await create({ ...empty, name: '华东' });
+    const child = await create({ ...empty, name: '杭州', parentId: root.id });
+    const other = await create({ ...empty, name: '华南' });
+    const foreign = await h.adminDatabase.memberGroup.create({
+      data: { tenantId: f.tenantB.id, name: '其他公司' },
+    });
+    for (const parentId of [root.id, child.id, other.id, foreign.id])
+      await write('patch', '/' + root.id, {
+        ...empty,
+        name: root.name,
+        parentId,
+        expectedVersion: 1,
+      }).expect(400);
+    for (const parentId of [child.id, foreign.id])
+      await write('post', '', { ...empty, name: '第三层', parentId }).expect(
+        400,
+      );
+    await write('delete', '/' + root.id, { expectedVersion: 1 }).expect(409);
+    for (const memberId of [f.admin.memberId, f.tenantBAdmin.memberId])
+      await write('post', '', {
+        ...empty,
+        name: '越权',
+        telephonyManagers: [{ memberId }],
+      }).expect(400);
+    await write('patch', '/' + child.id, {
+      ...empty,
+      name: '杭州二组',
+      expectedVersion: 1,
+    })
+      .expect(200)
+      .expect((r) => expect(r.body).toMatchObject({ parentId: root.id }));
+    await write('patch', '/' + child.id, {
+      ...empty,
+      name: '杭州二组',
+      parentId: null,
+      expectedVersion: 2,
+    }).expect(200);
+    await write('delete', '/' + root.id, { expectedVersion: 1 }).expect(200);
+  });
+
+  it('keeps independent grant dates on edits, resets recording consent and removes grants on dissolution', async () => {
+    const memberId = f.employee.memberId;
+    const body = {
+      name: '管理组',
+      leaderMemberId: null,
+      memberIds: [],
+      telephonyManagers: [{ memberId, canViewRecordings: true }],
+    };
+    const group = await create(body);
+    const where = { tenantId: f.tenantA.id, groupId: group.id, memberId };
+    const grants = h.adminDatabase.memberGroupTelephonyManager;
+    const read = () => grants.findFirstOrThrow({ where });
+    const initial = await read();
+    const patch = (expectedVersion: number, canViewRecordings?: boolean) =>
+      write('patch', '/' + group.id, {
+        ...body,
+        expectedVersion,
+        telephonyManagers:
+          canViewRecordings === undefined
+            ? undefined
+            : [{ memberId, canViewRecordings }],
+      }).expect(200);
+    await patch(1);
+    await patch(2, true);
+    expect(await read()).toEqual(initial);
+    await patch(3, false);
+    expect((await read()).recordingsGrantedAt).toBeNull();
+    await patch(4, true);
+    const current = await read();
+    expect(current.grantedAt).toEqual(initial.grantedAt);
+    expect(current.recordingsGrantedAt!.getTime()).toBeGreaterThan(
+      initial.recordingsGrantedAt!.getTime(),
+    );
+    await write('delete', '/' + group.id, { expectedVersion: 5 }).expect(200);
+    expect(await grants.count({ where })).toBe(0);
   });
 
   it('creates a group with current members, trims its name and records an audit', async () => {
@@ -178,6 +257,7 @@ describe('member groups (HTTP + PostgreSQL)', () => {
     const body = {
       ...input(),
       memberIds: [...input().memberIds, middle.id],
+      telephonyManagers: [{ memberId: middle.id }],
       reportingLines: [
         { ...report(), supervisorMemberId: middle.id },
         { ...report(), memberId: middle.id },
@@ -204,6 +284,11 @@ describe('member groups (HTTP + PostgreSQL)', () => {
         .send({ status })
         .expect(200);
     await change('DISABLED');
+    expect(
+      await h.adminDatabase.memberGroupTelephonyManager.count({
+        where: { memberId: middle.id },
+      }),
+    ).toBe(0);
     await write('patch', `/${created.id}`, {
       ...body,
       expectedVersion: 2,
@@ -284,7 +369,11 @@ describe('member groups (HTTP + PostgreSQL)', () => {
   });
 
   it('promoting a leader to company admin removes their group role and invalidates stale edits', async () => {
-    const created = await create({ ...input(), reportingLines: [report()] });
+    const created = await create({
+      ...input(),
+      reportingLines: [report()],
+      telephonyManagers: [{ memberId: f.employee.memberId }],
+    });
     await request(h.app.getHttpServer())
       .patch(
         `/api/v1/workspaces/${f.tenantA.code}/members/${f.employee.memberId}/role`,
@@ -297,6 +386,7 @@ describe('member groups (HTTP + PostgreSQL)', () => {
     expect(group).toEqual({
       ...created,
       reportingLines: [],
+      telephonyManagers: [],
       leaderMemberId: null,
       memberIds: [f.otherEmployee.memberId],
       version: 2,

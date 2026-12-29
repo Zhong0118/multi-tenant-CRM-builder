@@ -23,6 +23,8 @@ const data: MemberGroupsResponse = {
       leaderMemberId: "lin",
       memberIds: ["lin", "zhao"],
       reportingLines: [],
+      parentId: null,
+      telephonyManagers: [],
     },
   ],
   members: [
@@ -85,6 +87,42 @@ function clickText(text: string) {
 }
 
 describe("MemberGroups", () => {
+  it("selects a parent and grants recording review separately to a company employee", async () => {
+    const { api } = setup();
+    await screen.findByText("销售一组");
+    clickText("新建小组");
+    fireEvent.change(screen.getByLabelText("小组名称"), {
+      target: { value: "回访组" },
+    });
+    for (const [label, name] of [
+      ["上级分组", "销售一组"],
+      ["外呼二级主管", "陈员工"],
+    ]) {
+      fireEvent.mouseDown(screen.getByLabelText(label));
+      fireEvent.click(
+        await screen.findByText(name, {
+          selector: ".ant-select-item-option-content",
+        }),
+      );
+    }
+    const review = await screen.findByRole("checkbox", {
+      name: "允许查看授权通话录音与纪要",
+    });
+    expect(review).not.toBeChecked();
+    fireEvent.click(review);
+    clickText("保存小组");
+    await waitFor(() =>
+      expect(api.create).toHaveBeenCalledWith(
+        "northwind",
+        expect.objectContaining({
+          parentId: "group-a",
+          memberIds: [],
+          telephonyManagers: [{ memberId: "chen", canViewRecordings: true }],
+        }),
+      ),
+    );
+  });
+
   it("saves an edited group with its version and keeps the drawer locked during the request", async () => {
     let resolve!: (value: MemberGroupsResponse["items"][number]) => void;
     const pending = new Promise<MemberGroupsResponse["items"][number]>(

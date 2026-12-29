@@ -3844,6 +3844,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/telephony/team/seats": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["TelephonyController_teamSeats"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/work-goals/{metric}": {
     parameters: {
       query?: never;
@@ -4790,7 +4806,10 @@ export interface components {
       leaderMemberId: string | null;
       memberIds: string[];
       name: string;
+      /** Format: uuid */
+      parentId?: string | null;
       reportingLines?: components["schemas"]["ReportingLineDto"][];
+      telephonyManagers?: components["schemas"]["TelephonyManagerDto"][];
     };
     CreateObjectDefinitionDto: {
       /** @example leads */
@@ -5983,7 +6002,10 @@ export interface components {
       leaderMemberId: string | null;
       memberIds: string[];
       name: string;
+      /** Format: uuid */
+      parentId: string | null;
       reportingLines: components["schemas"]["ReportingLineDto"][];
+      telephonyManagers: components["schemas"]["TelephonyManagerDto"][];
       version: number;
     };
     MemberGroupListDto: {
@@ -7323,10 +7345,18 @@ export interface components {
       totals: components["schemas"]["TeamActivityCountsDto"];
     };
     TeamCallItemDto: {
+      billedMinutes: number;
+      calleePhone?: string;
       /** Format: date-time */
       createdAt: string;
       durationSeconds: number | null;
+      groupName: string;
       memberId: string;
+      note?: string;
+      objectCode?: string;
+      recordId?: string;
+      recordingUrl?: string;
+      recordTitle?: string;
       /** @enum {string} */
       status:
         | "REQUESTED"
@@ -7365,6 +7395,15 @@ export interface components {
       total: number;
       totals: components["schemas"]["CallTotalsDto"];
       trend: components["schemas"]["CallDayDto"][];
+    };
+    TeamSeatDto: {
+      displayName: string;
+      enabled: boolean;
+      groupName: string;
+      maskedPhone: string;
+      memberId: string;
+      /** @enum {string} */
+      seatStatus: "NONE" | "PENDING" | "READY" | "FAILED";
     };
     TelephonyBindingResponseDto: {
       allowManual: boolean;
@@ -7429,6 +7468,10 @@ export interface components {
         | "FAILED";
       unlinked: boolean;
     };
+    TelephonyGroupDto: {
+      id: string;
+      name: string;
+    };
     TelephonyHookDto: {
       bindId: string;
       duration: number;
@@ -7447,6 +7490,12 @@ export interface components {
       code: 200;
       /** @example success */
       message: string;
+    };
+    TelephonyManagerDto: {
+      /** @default false */
+      canViewRecordings: boolean;
+      /** Format: uuid */
+      memberId: string;
     };
     TelephonyMatchDto: {
       fieldKey: string;
@@ -7557,6 +7606,7 @@ export interface components {
         | "MEMBER_NOT_CONFIGURED"
         | null;
       seat: components["schemas"]["MyTelephonySeatDto"] | null;
+      teamGroups?: components["schemas"]["TelephonyGroupDto"][];
     };
     TelephonySettingsResponseDto: {
       lineReady: boolean;
@@ -8050,7 +8100,10 @@ export interface components {
       leaderMemberId: string | null;
       memberIds: string[];
       name: string;
+      /** Format: uuid */
+      parentId?: string | null;
       reportingLines?: components["schemas"]["ReportingLineDto"][];
+      telephonyManagers?: components["schemas"]["TelephonyManagerDto"][];
     };
     UpdateObjectDefinitionDto: {
       code?: string;
@@ -16271,6 +16324,7 @@ export interface operations {
       query?: {
         dateFrom?: string;
         dateTo?: string;
+        groupId?: string;
         limit?: number;
         maxDurationSeconds?: number;
         memberId?: string;
@@ -16460,6 +16514,7 @@ export interface operations {
       query?: {
         dateFrom?: string;
         dateTo?: string;
+        groupId?: string;
         limit?: number;
         maxDurationSeconds?: number;
         memberId?: string;
@@ -16549,7 +16604,9 @@ export interface operations {
   };
   TelephonyController_members: {
     parameters: {
-      query?: never;
+      query?: {
+        groupId?: string;
+      };
       header?: never;
       path: {
         tenantCode: string;
@@ -16671,6 +16728,7 @@ export interface operations {
         dateFrom?: string;
         dateTo?: string;
         granularity: "day" | "month";
+        groupId?: string;
         memberId?: string;
         mode?: "MOCK" | "YUNSHENG";
         scope?: "team";
@@ -16768,6 +16826,7 @@ export interface operations {
       query?: {
         dateFrom?: string;
         dateTo?: string;
+        groupId?: string;
         includeZero?: "true" | "false";
         memberId?: string;
         mode?: "MOCK" | "YUNSHENG";
@@ -16805,6 +16864,7 @@ export interface operations {
       query?: {
         dateFrom?: string;
         dateTo?: string;
+        groupId?: string;
         includeZero?: "true" | "false";
         limit?: number;
         maxDurationSeconds?: number;
@@ -16845,6 +16905,29 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["TeamCallReportDto"];
+        };
+      };
+    };
+  };
+  TelephonyController_teamSeats: {
+    parameters: {
+      query?: {
+        groupId?: string;
+      };
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TeamSeatDto"][];
         };
       };
     };
