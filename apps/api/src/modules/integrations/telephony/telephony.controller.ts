@@ -40,6 +40,9 @@ import type { TenantContext } from '../../../common/tenancy/tenant-context';
 import { WorkspaceGuard } from '../../../common/tenancy/workspace.guard';
 import { SessionAuthGuard } from '../../auth/session-auth.guard';
 import {
+  SyncCallNoteDto,
+  CallCountsQueryDto,
+  CallCountDto,
   CreateTelephonyCallDto,
   SeatPhoneCodeDto,
   ChangeSeatPhoneDto,
@@ -119,6 +122,13 @@ export class TelephonyController {
     );
   }
 
+  @Get('my-seat/verified-phones')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: [String] })
+  verifiedPhones(@CurrentTenant() context: TenantContext) {
+    return this.telephony.verifiedPhones(context);
+  }
+
   @Patch('my-seat/phone')
   @ApiOkResponse({ type: TelephonyBindingResponseDto })
   changeSeatPhone(
@@ -152,6 +162,15 @@ export class TelephonyController {
   ) {
     return this.telephony.createCall(context, input);
   }
+  @Post('call-counts')
+  @HttpCode(200)
+  @ApiOkResponse({ type: [CallCountDto] })
+  callCounts(
+    @CurrentTenant() context: TenantContext,
+    @Body() input: CallCountsQueryDto,
+  ) {
+    return this.telephony.callCounts(context, input);
+  }
   @Post('matches')
   @HttpCode(200)
   @ApiOkResponse({ type: TelephonyMatchesDto })
@@ -171,6 +190,17 @@ export class TelephonyController {
     @Body() input: LinkTelephonyCallDto,
   ) {
     return this.telephony.linkCall(context, callId, input);
+  }
+  @Post('calls/:callId/follow-up')
+  @HttpCode(200)
+  @ApiParam({ name: 'callId', format: 'uuid' })
+  @ApiOkResponse({ type: AcceptedResponseDto })
+  syncNote(
+    @CurrentTenant() context: TenantContext,
+    @Param('callId', ParseUUIDPipe) callId: string,
+    @Body() input: SyncCallNoteDto,
+  ) {
+    return this.telephony.syncNote(context, callId, input);
   }
   @Patch('calls/:callId/note')
   @ApiParam({ name: 'callId', format: 'uuid' })

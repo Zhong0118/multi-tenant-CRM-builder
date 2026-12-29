@@ -88,6 +88,7 @@ export function CallDialog({
     <CallPanel
       key={JSON.stringify([
         tenantCode,
+        record?.objectCode,
         record?.recordId,
         record?.fieldKey,
         resumeId,
@@ -128,6 +129,7 @@ function CallPanel({
   const workspace = useWorkspacePhone();
   const task = queue?.tasks[queue.index];
   const detail = useQueueRecord(tenantCode, task);
+  const [match, setMatch] = useState<CallTarget>();
   const target: CallTarget | undefined = task
     ? {
         objectCode: task.objectCode,
@@ -135,7 +137,7 @@ function CallPanel({
         recordTitle: task.recordTitle,
         values: detail.data?.values ?? {},
       }
-    : initialTarget;
+    : (initialTarget ?? match);
   const [text, setText] = useState(initialPhone);
   const numbers = extractNumbers(text);
   const manualNumber = numbers.length === 1 ? numbers[0] : undefined;
@@ -212,7 +214,12 @@ function CallPanel({
         callerPhone: runtime.data!.callerPhone ?? "",
         calleePhone: target ? String(target.values[fieldKey!]) : manualNumber!,
       };
-      const key = JSON.stringify([fieldKey, confirmation]);
+      const key = JSON.stringify([
+        target?.objectCode,
+        target?.recordId,
+        fieldKey,
+        confirmation,
+      ]);
       const requestId = requestIds.current.get(key) ?? crypto.randomUUID();
       requestIds.current.set(key, requestId);
       if (!target)
@@ -318,6 +325,19 @@ function CallPanel({
             queue={queue}
             record={detail.data}
           />
+        )}
+        {match && !shownCallId && (
+          <Button
+            type="link"
+            size="small"
+            disabled={dial.isPending}
+            onClick={() => {
+              setMatch(undefined);
+              setError(undefined);
+            }}
+          >
+            返回手动拨号
+          </Button>
         )}
         {content()}
         {queue && (
@@ -469,12 +489,29 @@ function CallPanel({
 
     return (
       <div className={styles.callBody}>
-        {!target && (
+        {(!target || match) && (
           <ManualNumber
             tenantCode={tenantCode}
             value={text}
+            mode={state.mode}
+            selected={match?.recordId}
+            onSelect={(item) => {
+              setError(undefined);
+              setMatch(
+                item
+                  ? {
+                      objectCode: item.objectCode,
+                      recordId: item.recordId,
+                      recordTitle: item.title,
+                      fieldKey: item.fieldKey,
+                      values: { [item.fieldKey]: manualNumber },
+                    }
+                  : undefined,
+              );
+            }}
             disabled={dial.isPending}
             onChange={(value) => {
+              setMatch(undefined);
               setText(value);
               setError(undefined);
             }}

@@ -385,7 +385,25 @@ export class TeamCallReportDto extends CallOverviewDto {
   @ApiProperty({ type: [TeamCallItemDto] }) items!: TeamCallItemDto[];
   @ApiProperty() total!: number;
 }
+export class CallCountsQueryDto {
+  @ApiProperty() @IsString() @MinLength(1) @MaxLength(64) objectCode!: string;
+  @ApiProperty({ type: [String], maxItems: 1000 })
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  recordIds!: string[];
+}
+export class CallCountDto {
+  @ApiProperty() recordId!: string;
+  @ApiProperty() fieldKey!: string;
+  @ApiProperty() count!: number;
+}
 export class TelephonyCallQueryDto extends PagedCallReportQueryDto {
+  @ApiPropertyOptional({ enum: ['true'] })
+  @IsOptional()
+  @IsIn(['true'])
+  mine?: 'true';
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
@@ -397,7 +415,19 @@ export class TelephonyCallQueryDto extends PagedCallReportQueryDto {
   @IsIn([...CALL_STATUSES, 'LAST_MISSED'])
   status?: string;
 }
+export class SyncCallNoteDto {
+  @ApiProperty() @IsInt() @Min(1) version!: number;
+  @ApiProperty() @IsString() @MinLength(1) @MaxLength(1000) note!: string;
+}
+export class CallProtectionDto {
+  @ApiProperty({ enum: ['PENDING_CONTACT', 'FOLLOWING'] }) stage!:
+    'PENDING_CONTACT' | 'FOLLOWING';
+  @ApiProperty() expiresAt!: string;
+  @ApiProperty() version!: number;
+}
 export class TelephonyCallResponseDto {
+  @ApiPropertyOptional({ type: CallProtectionDto })
+  protection?: CallProtectionDto;
   @ApiProperty() manual!: boolean;
   @ApiProperty() unlinked!: boolean;
   @ApiProperty() canAnnotate!: boolean;

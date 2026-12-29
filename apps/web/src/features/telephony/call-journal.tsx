@@ -10,6 +10,7 @@ import {
   followUpApi,
   followUpQueryKeys,
 } from "@/features/follow-ups/follow-up-api";
+import { recordPoolApi } from "@/features/records/record-pool-api";
 import { toApiError } from "@/lib/api/api-error";
 import { usePhoneMatches } from "./manual-number";
 import { useWorkspacePhone } from "./phone-workspace";
@@ -100,20 +101,118 @@ export function CallJournal({
           value={draft?.text ?? call.note ?? ""}
           placeholder="记录沟通要点、客户需求或下次联系事项"
           onChange={(event) => {
+            note.reset();
             const text = event.target.value;
             const original = draft?.original ?? call.note ?? "";
             setDraft(text === original ? undefined : { text, original });
             phone?.setDirty(text !== original);
           }}
         />
+        {note.isSuccess && !draft && (
+          <span role="status" className={styles.muted}>
+            纪要已保存，客户保护期限未改变
+          </span>
+        )}
         {note.isError && (
           <Alert type="error" title={toApiError(note.error).message} />
         )}
       </div>
+      {call.protection && call.recordId && call.objectCode && (
+        <Protection
+          tenantCode={tenantCode}
+          call={call}
+          editing={!!draft}
+          onChanged={() => note.reset()}
+        />
+      )}
       {call.recordId && call.objectCode && (
         <ScheduleReminder call={call} tenantCode={tenantCode} />
       )}
     </>
+  );
+}
+
+function Protection({
+  tenantCode,
+  call,
+  editing,
+  onChanged,
+}: Props & { editing: boolean; onChanged: () => void }) {
+  const client = useQueryClient();
+  const { stage, expiresAt, version } = call.protection!;
+  const pending = stage === "PENDING_CONTACT";
+  const action = useMutation({
+    mutationFn: async () => {
+      if (pending) {
+        await recordPoolApi.changeOwnership(
+          tenantCode,
+          call.objectCode!,
+          call.recordId!,
+          { action: "CONFIRM_CONTACT", version },
+        );
+      } else {
+        await telephonyApi.syncNote(tenantCode, call.id, {
+          version,
+          note: call.note!,
+        });
+      }
+      return stage;
+    },
+    onSuccess: () => {
+      onChanged();
+      void client.invalidateQueries({
+        queryKey: [
+          "workspace",
+          tenantCode,
+          "objects",
+          call.objectCode,
+          "records",
+          call.recordId,
+        ],
+      });
+      void client.invalidateQueries({
+        queryKey: ["workspace", tenantCode, "records", call.objectCode],
+      });
+      void client.invalidateQueries({
+        queryKey: ["workspace", tenantCode, "call-queue"],
+      });
+      return client.invalidateQueries({
+        queryKey: ["telephony-call", tenantCode, call.id],
+      });
+    },
+  });
+  return (
+    <div className={styles.formSection}>
+      <span>
+        {pending ? "待联系" : "跟进中"} · 保护至{" "}
+        {dayjs(expiresAt).format("YYYY-MM-DD HH:mm")}
+      </span>
+      {action.isSuccess && (
+        <span role="status" className={styles.muted}>
+          {action.data === "FOLLOWING" ? "已同步为人工跟进" : "已确认建立联系"}
+        </span>
+      )}
+      {action.data !== stage && (
+        <>
+          {!pending && (!call.note || editing) && (
+            <span className={styles.muted}>
+              请先保存非空纪要，再同步为记录备注
+            </span>
+          )}
+          <Button
+            size="small"
+            loading={action.isPending}
+            disabled={editing || (!pending && !call.note)}
+            onClick={() => action.mutate()}
+          >
+            {pending ? "确认建立联系" : "同步记为人工跟进以延长保护期"}
+          </Button>
+        </>
+      )}
+      {action.isError && (
+        <Alert type="error" title={toApiError(action.error).message} />
+      )}
+    </div>
   );
 }
 

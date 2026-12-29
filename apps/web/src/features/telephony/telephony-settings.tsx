@@ -36,6 +36,7 @@ import {
   type TelephonySettings,
   type TelephonySettingsInput,
 } from "./telephony-api";
+import { CarrierHint } from "./carrier-hint";
 import styles from "./telephony.module.css";
 
 /** Where the company's calling stands, in two or three words. */
@@ -413,14 +414,19 @@ export function TelephonySettingsPage({
                           <StatusTag>已停用</StatusTag>
                         ) : null}
                       </span>
-                      <span
-                        className={
-                          binding.seatStatus === "FAILED"
-                            ? styles.failed
-                            : styles.muted
-                        }
-                      >
-                        {seatText(binding, state.mode)}
+                      <span className={styles.seatSummary}>
+                        <span
+                          className={
+                            binding.seatStatus === "FAILED"
+                              ? styles.failed
+                              : styles.muted
+                          }
+                        >
+                          {seatText(binding, state.mode)}
+                        </span>
+                        {state.mode === "YUNSHENG" && (
+                          <CarrierHint phone={binding.phone} />
+                        )}
                       </span>
                     </button>
                     <Switch
@@ -485,6 +491,7 @@ export function TelephonySettingsPage({
                 }
               />
             </Form.Item>
+            {state.mode === "YUNSHENG" && <CarrierHint phone={editing.phone} />}
             {state.mode === "YUNSHENG" && editing.callbackNumber ? (
               <Form.Item label="回拨小号">
                 <span>{formatPhone(editing.callbackNumber)}</span>

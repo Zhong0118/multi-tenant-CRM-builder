@@ -3524,6 +3524,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/telephony/call-counts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["TelephonyController_callCounts"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/telephony/calls": {
     parameters: {
       query?: never;
@@ -3566,6 +3582,22 @@ export interface paths {
     get?: never;
     put?: never;
     post: operations["TelephonyController_closeCall"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/telephony/calls/{callId}/follow-up": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["TelephonyController_syncNote"];
     delete?: never;
     options?: never;
     head?: never;
@@ -3710,6 +3742,22 @@ export interface paths {
     get?: never;
     put?: never;
     post: operations["TelephonyController_requestSeatCode"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/telephony/my-seat/verified-phones": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["TelephonyController_verifiedPhones"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -4386,6 +4434,15 @@ export interface components {
       templateId: string;
       versionNo: number;
     };
+    CallCountDto: {
+      count: number;
+      fieldKey: string;
+      recordId: string;
+    };
+    CallCountsQueryDto: {
+      objectCode: string;
+      recordIds: string[];
+    };
     CallDayDto: {
       accepted: number;
       avgConnectedSeconds: number | null;
@@ -4419,6 +4476,12 @@ export interface components {
     CallPeriodsDto: {
       items: components["schemas"]["CallPeriodDto"][];
       totals: components["schemas"]["CallTotalsDto"];
+    };
+    CallProtectionDto: {
+      expiresAt: string;
+      /** @enum {string} */
+      stage: "PENDING_CONTACT" | "FOLLOWING";
+      version: number;
     };
     CallTotalsDto: {
       accepted: number;
@@ -7069,6 +7132,10 @@ export interface components {
     SetKnowledgeDto: {
       category: string;
     };
+    SyncCallNoteDto: {
+      note: string;
+      version: number;
+    };
     TableBlueprint: {
       assumptions: string[];
       omitted: {
@@ -7346,6 +7413,7 @@ export interface components {
       mode: "MOCK" | "YUNSHENG";
       note: string | null;
       objectCode: string | null;
+      protection?: components["schemas"]["CallProtectionDto"];
       recordId: string | null;
       recordingUrl: string | null;
       recordTitle: string | null;
@@ -16173,6 +16241,31 @@ export interface operations {
       };
     };
   };
+  TelephonyController_callCounts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CallCountsQueryDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CallCountDto"][];
+        };
+      };
+    };
+  };
   TelephonyController_calls: {
     parameters: {
       query?: {
@@ -16182,6 +16275,7 @@ export interface operations {
         maxDurationSeconds?: number;
         memberId?: string;
         minDurationSeconds?: number;
+        mine?: "true";
         mode?: "MOCK" | "YUNSHENG";
         objectCode?: string;
         page?: number;
@@ -16283,6 +16377,32 @@ export interface operations {
       };
     };
   };
+  TelephonyController_syncNote: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        callId: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SyncCallNoteDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AcceptedResponseDto"];
+        };
+      };
+    };
+  };
   TelephonyController_linkCall: {
     parameters: {
       query?: never;
@@ -16344,6 +16464,7 @@ export interface operations {
         maxDurationSeconds?: number;
         memberId?: string;
         minDurationSeconds?: number;
+        mine?: "true";
         mode?: "MOCK" | "YUNSHENG";
         objectCode?: string;
         page?: number;
@@ -16519,6 +16640,27 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["AcceptedResponseDto"];
+        };
+      };
+    };
+  };
+  TelephonyController_verifiedPhones: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": string[];
         };
       };
     };

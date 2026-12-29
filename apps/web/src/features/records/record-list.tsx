@@ -220,7 +220,6 @@ export function RecordList({
   if (filterEdit && filterEdit.scope !== queryScope) setFilterEdit(undefined);
   const [communicationRecord, setCommunicationRecord] =
     useState<RecordSummary>();
-  const calling = useRecordCalling(tenantCode, objectCode);
   const [error, setError] = useState<string>();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
@@ -417,6 +416,11 @@ export function RecordList({
     !viewReady || records.isError
       ? noRows
       : (records.data ?? (useDefaultView ? noRows : initialPage));
+  const calling = useRecordCalling(
+    tenantCode,
+    objectCode,
+    page.items.map((row) => row.id),
+  );
   const now = useNow();
   const timeZone =
     page.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;

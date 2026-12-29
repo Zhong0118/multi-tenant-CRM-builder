@@ -123,6 +123,27 @@ describe("my seat", () => {
     expect(screen.getByText(/联系公司管理员开启自助换号/)).toBeTruthy();
     expect(screen.queryByLabelText("新接听手机")).toBeNull();
   });
+  it("only prefills a verified number, resets the code and keeps prefix warnings advisory", async () => {
+    vi.spyOn(telephonyApi, "verifiedPhones").mockResolvedValue([
+      "13312345678",
+      "13812345678",
+    ]);
+    const change = vi.spyOn(telephonyApi, "changeSeatPhone");
+    const send = vi.spyOn(telephonyApi, "requestSeatCode");
+    showSeat(true);
+    fireEvent.click(await screen.findByText("133 1234 5678"));
+    expect(screen.getByLabelText("新接听手机")).toHaveValue("13312345678");
+    expect(screen.getByText(/号段参考：电信/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("验证码"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByText("138 1234 5678"));
+    expect(screen.getByLabelText("验证码")).toHaveValue("");
+    expect(screen.getByText("验证并更换").closest("button")).toBeDisabled();
+    expect(screen.getByText("获取验证码").closest("button")).toBeEnabled();
+    expect(send).not.toHaveBeenCalled();
+    expect(change).not.toHaveBeenCalled();
+  });
   it("sends the code separately and only replaces the versioned seat on confirmation", async () => {
     const send = vi
       .spyOn(telephonyApi, "requestSeatCode")

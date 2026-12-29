@@ -322,6 +322,7 @@ model TenantDashboardPublication {
 }
 
 model TenantMember {
+  verifiedPhones TelephonyVerifiedPhone[]
   telephonyBindings TelephonyMemberBinding[]
   telephonyCalls TelephonyCall[]
   jobTitle String? @map("job_title") @db.VarChar(50)
@@ -1681,6 +1682,18 @@ model TelephonyMemberBinding {
 
   @@id([tenantId, memberId])
   @@map("telephony_member_bindings")
+}
+
+model TelephonyVerifiedPhone {
+  tenantId   String       @map("tenant_id") @db.Uuid
+  memberId   String       @map("member_id") @db.Uuid
+  accountRef String       @map("account_ref") @db.Char(64)
+  phone      String       @db.VarChar(20)
+  verifiedAt DateTime     @default(now()) @map("verified_at") @db.Timestamptz(3)
+  member     TenantMember @relation(fields: [tenantId, memberId], references: [tenantId, id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([tenantId, memberId, accountRef, phone])
+  @@map("telephony_verified_phones")
 }
 
 model TelephonySeatProvision {

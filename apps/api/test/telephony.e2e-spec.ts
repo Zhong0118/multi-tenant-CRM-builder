@@ -574,6 +574,50 @@ describe('tenant telephony', () => {
       .set('Cookie', f.employee.cookie)
       .set('Origin', origin)
       .send(body);
+  it('counts only current-line visible record fields and scopes recent calls even for admins', async () => {
+    await setup();
+    const counts = () =>
+      post('/call-counts', {
+        objectCode: 'leads',
+        recordIds: [f.ownedRecord.id, f.otherRecord.id, randomUUID()],
+      });
+    await h.adminDatabase.record.update({
+      where: { id: f.otherRecord.id },
+      data: { data: { name: '他人', reviewCode: '13812345678' } },
+    });
+    await acceptedCall({
+      mode: 'MOCK',
+      status: 'CONNECTED',
+      recordId: f.otherRecord.id,
+      actorMemberId: f.otherEmployee.memberId,
+    });
+    await acceptedCall({ status: 'CONNECTED' });
+    await dial().expect(201);
+    expect((await counts()).body).toEqual([
+      { recordId: f.ownedRecord.id, fieldKey: 'reviewCode', count: 1 },
+    ]);
+    expect(
+      json(await get(base() + '/calls?mine=true&mode=MOCK&limit=5')).total,
+    ).toBe(0);
+    await h.adminDatabase.record.update({
+      where: { id: f.ownedRecord.id },
+      data: { ownerMemberId: f.otherEmployee.memberId },
+    });
+    expect((await counts()).body).toEqual([]);
+    expect(
+      json(
+        await get(
+          base() + '/calls?mine=true&mode=MOCK&limit=5',
+          f.employee.cookie,
+        ),
+      ).items,
+    ).toMatchObject([{ recordId: null, calleePhone: null, recordTitle: null }]);
+    await post('/call-counts', {
+      objectCode: 'leads',
+      recordIds: [f.ownedRecord.id, f.ownedRecord.id],
+    }).expect(400);
+  });
+
   it('separates simulated and real outcomes, scopes team reports, and only offers the latest missed number', async () => {
     await setup();
     const row = (hour: number, calleePhone: string, status: string) => ({
@@ -1091,6 +1135,13 @@ describe('tenant telephony', () => {
         };
         await post('/my-seat/verification', target).expect(202);
         const response = await confirmSeat('123456', target);
+        const phones = await h.adminDatabase.telephonyVerifiedPhone.findMany({
+          where: { tenantId: f.tenantA.id, memberId: f.employee.memberId },
+          select: { phone: true },
+        });
+        expect(phones).toEqual(
+          outcome === 'success' ? [{ phone: target.phone }] : [],
+        );
         expect(add).toHaveBeenCalledTimes(1);
         expect(number).toHaveBeenCalledTimes(1);
         expect(response.status).toBe(
@@ -1119,6 +1170,52 @@ describe('tenant telephony', () => {
       }
     },
   );
+
+  it('limits verified shortcuts to this member and account and enforces RLS for other employees', async () => {
+    await setup('YUNSHENG');
+    const config = h.app.get(ConfigService);
+    config.set('TELEPHONY_LIVE_ENABLED', 'true');
+    const ensure = jest
+      .spyOn(h.app.get(TelephonySeats), 'ensure')
+      .mockImplementation((_line, _current, _member, phone) =>
+        Promise.resolve({
+          seatId: phone,
+          callbackNumber: '01012345678',
+        }),
+      );
+    const history = () =>
+      get(base() + '/my-seat/verified-phones', f.employee.cookie);
+    const rows = (userId: string, tenantId = f.tenantA.id) =>
+      h.runtimeDatabase.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.tenant_id',${tenantId},true),set_config('app.user_id',${userId},true)`;
+        return tx.telephonyVerifiedPhone.count();
+      });
+    try {
+      const save = (phone: string, version: number) =>
+        patch(base() + '/members/' + f.employee.memberId, {
+          version,
+          phone,
+          enabled: true,
+          allowPhoneChange: true,
+          allowManual: true,
+        });
+      await save('13812340116', 1).expect(200);
+      await save('13812340117', 2).expect(200);
+      expect((await history()).body).toEqual(['13812340116']);
+      expect(await rows(f.employee.userId)).toBe(2);
+      expect(await rows(f.admin.userId)).toBe(2);
+      expect(await rows(f.otherEmployee.userId)).toBe(0);
+      expect(await rows(f.admin.userId, f.tenantB.id)).toBe(0);
+      await h.adminDatabase.telephonyVerifiedPhone.updateMany({
+        where: { tenantId: f.tenantA.id },
+        data: { accountRef: '0'.repeat(64) },
+      });
+      expect((await history()).body).toEqual([]);
+    } finally {
+      ensure.mockRestore();
+      config.set('TELEPHONY_LIVE_ENABLED', 'false');
+    }
+  });
 
   it('denies direct provision without permission or a matching verification', async () => {
     await setup('YUNSHENG');
@@ -1315,6 +1412,91 @@ describe('tenant telephony', () => {
       }
     },
   );
+  it('renews FOLLOWING only on explicit NOTE sync, once per version, without doubling real-line goal counts', async () => {
+    await setup('YUNSHENG');
+    const id = f.ownedRecord.id;
+    await h.adminDatabase.objectDefinition.update({
+      where: { id: f.object.id },
+      data: { poolEnabled: true, poolLifecycleEnabled: true },
+    });
+    const deadline = new Date(Date.now() + 3600000);
+    const before = await h.adminDatabase.record.update({
+      where: { id },
+      data: { poolStage: 'FOLLOWING', ownershipExpiresAt: deadline },
+    });
+    const config = h.app.get(ConfigService);
+    config.set('TELEPHONY_LIVE_ENABLED', 'true');
+    const spy = jest
+      .spyOn(h.app.get(YunshengProvider), 'dial')
+      .mockImplementation((_account, call) =>
+        Promise.resolve({
+          status: 'ACCEPTED',
+          providerBindId: call.callId,
+          failureReason: null,
+        }),
+      );
+    try {
+      const callId = json(await dial().expect(201)).id;
+      await callback(callId).expect(200);
+      const note = '下周回访';
+      const path = '/calls/' + callId;
+      const saved = await patch(
+        base() + path + '/note',
+        { note, previousNote: '' },
+        f.employee.cookie,
+      ).expect(200);
+      expect(saved.body).toMatchObject({
+        protection: {
+          stage: 'FOLLOWING',
+          version: before.version,
+          expiresAt: deadline.toISOString(),
+        },
+      });
+      const sync = (version: number) =>
+        post(path + '/follow-up', { version, note });
+      await post(path + '/follow-up', {
+        version: before.version,
+        note: '旧纪要',
+      }).expect(409);
+      const results = await Promise.all([
+        sync(before.version),
+        sync(before.version),
+      ]);
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      const after = await h.adminDatabase.record.findUniqueOrThrow({
+        where: { id },
+      });
+      expect(after.ownershipExpiresAt!.getTime()).toBeGreaterThan(
+        deadline.getTime(),
+      );
+      expect(after.version).toBe(before.version + 1);
+      expect(
+        await h.adminDatabase.recordActivity.count({
+          where: { recordId: id, activityType: 'NOTE', content: note },
+        }),
+      ).toBe(1);
+      const goals = await h.adminDatabase
+        .$queryRaw`SELECT metric,actual FROM count_member_goal_work(${f.tenantA.id}::uuid,now()-interval '1 hour',now()+interval '1 hour',ARRAY[${f.employee.memberId}::uuid]) WHERE metric IN ('calls','connectedCalls') ORDER BY metric`;
+      expect(goals).toEqual([
+        { metric: 'calls', actual: 1 },
+        { metric: 'connectedCalls', actual: 1 },
+      ]);
+      await h.adminDatabase.record.update({
+        where: { id },
+        data: { ownershipExpiresAt: new Date(Date.now() - 1000) },
+      });
+      await sync(after.version).expect(409);
+      await h.adminDatabase.record.update({
+        where: { id },
+        data: { ownerMemberId: f.otherEmployee.memberId },
+      });
+      await sync(after.version).expect(403);
+    } finally {
+      spy.mockRestore();
+      config.set('TELEPHONY_LIVE_ENABLED', 'false');
+    }
+  });
+
   it('merges replayed 话单 once, adds a later recording and leaves FOLLOWING unchanged', async () => {
     await setup();
     await h.adminDatabase.objectDefinition.update({
@@ -1585,6 +1767,16 @@ describe('tenant telephony', () => {
       recordId: f.otherRecord.id,
     });
     expect(json(await get(`${base()}/calls`, f.employee.cookie)).total).toBe(0);
+    await h.adminDatabase.telephonyCall.update({
+      where: { id: call.id },
+      data: { mode: 'MOCK' },
+    });
+    const counts = () =>
+      post('/call-counts', {
+        objectCode: 'leads',
+        recordIds: [f.otherRecord.id],
+      });
+    expect((await counts()).body).toEqual([]);
     const hiddenHistory = await get(
       `${base()}/calls?objectCode=leads&recordId=${f.otherRecord.id}`,
       f.employee.cookie,
@@ -1600,6 +1792,9 @@ describe('tenant telephony', () => {
         },
       },
     });
+    expect((await counts()).body).toEqual([
+      { recordId: f.otherRecord.id, fieldKey: 'reviewCode', count: 1 },
+    ]);
     const visibleHistory = await get(
       `${base()}/calls?objectCode=leads&recordId=${f.otherRecord.id}`,
       f.employee.cookie,
