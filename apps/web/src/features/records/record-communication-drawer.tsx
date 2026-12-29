@@ -8,6 +8,7 @@ import type {
   RecordSummary,
   RuntimeObjectSchema,
 } from "@/features/objects/object-types";
+import { OVERLAY_SIZE } from "@/components/feedback/overlay-size";
 import { toApiError } from "@/lib/api/api-error";
 import { CommunicationDraftAction } from "./communication-draft";
 import { canEditRecord, recordFields } from "./record-access";
@@ -141,8 +142,14 @@ export function RecordCommunicationDrawer({
         afterOpenChange={(visible) => {
           if (!visible) onClose();
         }}
-        size={560}
-        styles={{ wrapper: { maxWidth: "100vw" } }}
+        size={OVERLAY_SIZE.drawer}
+        // 整理本次沟通 opens in the same place and covers this drawer exactly,
+        // so writing a draft reads as one more step, not a second layer.
+        push={false}
+        styles={{
+          wrapper: { maxWidth: "100vw" },
+          mask: { background: "transparent" },
+        }}
         title="沟通动态"
         onClose={close}
         closable={!draft.saving}
