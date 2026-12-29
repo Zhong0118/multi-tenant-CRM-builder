@@ -262,6 +262,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A number is read and dialled whole; the call count wraps below instead. */
+.field dd[data-type="PHONE"] {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: normal;
+}
+
+.field dd[data-type="PHONE"] .callable {
+  flex-wrap: wrap;
+}
+
 .fieldLock {
   flex: none;
   color: var(--text-tertiary);

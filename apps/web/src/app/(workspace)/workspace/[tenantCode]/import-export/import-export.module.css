@@ -1,0 +1,16 @@
+.tables {
+  border-top: 1px solid var(--border-hairline);
+  list-style: none;
+}
+
+.tables a {
+  display: flex;
+  align-items: center;
+  min-height: var(--row-default);
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.tables a:hover {
+  background: var(--bg-hover);
+}

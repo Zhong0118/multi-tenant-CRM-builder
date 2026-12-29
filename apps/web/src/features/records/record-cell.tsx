@@ -256,7 +256,7 @@ export const RecordCellValue = memo(function RecordCellValue({
       </span>
     );
     return copyable || action ? (
-      <span className={styles.copyable}>
+      <span className={styles.copyable} data-type={field.type}>
         {text}
         {action}
         {/* A narrow card has room for one button: the action wins. */}

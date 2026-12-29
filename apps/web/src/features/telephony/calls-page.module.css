@@ -232,7 +232,7 @@
   color: var(--text-secondary);
 }
 
-.comparison th:first-child {
+.comparison :is(th, td):first-child {
   text-align: left;
 }
 

@@ -15,7 +15,7 @@
 }
 .list li {
   padding: 8px 0;
-  border-bottom: 1px solid var(--border, #e8eaed);
+  border-bottom: 1px solid var(--border-hairline);
   overflow-wrap: anywhere;
 }
 .controls {

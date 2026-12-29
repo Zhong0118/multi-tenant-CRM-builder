@@ -514,7 +514,7 @@
   font-weight: 600;
 }
 .statError {
-  color: var(--color-error, #c53b35);
+  color: var(--color-danger);
 }
 .statistics :global(button),
 .statistics a {

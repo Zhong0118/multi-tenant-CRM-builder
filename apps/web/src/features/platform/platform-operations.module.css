@@ -75,7 +75,7 @@
 .emptyHint {
   max-width: 34em;
   margin: 0 auto 8px;
-  color: var(--color-text-muted, #667987);
+  color: var(--text-secondary);
   font-size: 13px;
 }
 .signals {
