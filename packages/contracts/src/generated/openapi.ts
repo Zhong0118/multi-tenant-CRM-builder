@@ -3604,6 +3604,22 @@ export interface paths {
     patch: operations["TelephonyController_updateNote"];
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/telephony/calls/export": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["TelephonyController_exportCalls"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/telephony/calls/manual": {
     parameters: {
       query?: never;
@@ -3694,6 +3710,22 @@ export interface paths {
     get?: never;
     put?: never;
     post: operations["TelephonyController_requestSeatCode"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/telephony/periods": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["TelephonyController_periods"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -4354,8 +4386,44 @@ export interface components {
       templateId: string;
       versionNo: number;
     };
+    CallDayDto: {
+      accepted: number;
+      avgConnectedSeconds: number | null;
+      billedMinutes: number;
+      connected: number;
+      connectedSeconds: number;
+      date: string;
+      ended: number;
+      failed: number;
+      missed: number;
+      requested: number;
+      total: number;
+      unknown: number;
+    };
+    CallPeriodDto: {
+      accepted: number;
+      avgConnectedSeconds: number | null;
+      billedMinutes: number;
+      connected: number;
+      connectedSeconds: number;
+      displayName: string;
+      ended: number;
+      failed: number;
+      memberId: string;
+      missed: number;
+      period: string;
+      requested: number;
+      total: number;
+      unknown: number;
+    };
+    CallPeriodsDto: {
+      items: components["schemas"]["CallPeriodDto"][];
+      totals: components["schemas"]["CallTotalsDto"];
+    };
     CallTotalsDto: {
       accepted: number;
+      avgConnectedSeconds: number | null;
+      billedMinutes: number;
       connected: number;
       connectedSeconds: number;
       ended: number;
@@ -5810,6 +5878,8 @@ export interface components {
     };
     MemberCallTotalsDto: {
       accepted: number;
+      avgConnectedSeconds: number | null;
+      billedMinutes: number;
       connected: number;
       connectedSeconds: number;
       displayName: string;
@@ -7202,6 +7272,8 @@ export interface components {
     };
     TeamCallMemberDto: {
       accepted: number;
+      avgConnectedSeconds: number | null;
+      billedMinutes: number;
       connected: number;
       connectedSeconds: number;
       displayName: string;
@@ -7220,8 +7292,12 @@ export interface components {
       members: components["schemas"]["TeamCallMemberDto"][];
       /** @enum {string} */
       mode: "MOCK" | "YUNSHENG";
+      thisMonth: components["schemas"]["CallTotalsDto"];
+      timezone: string;
+      today: components["schemas"]["CallTotalsDto"];
       total: number;
       totals: components["schemas"]["CallTotalsDto"];
+      trend: components["schemas"]["CallDayDto"][];
     };
     TelephonyBindingResponseDto: {
       allowManual: boolean;
@@ -7429,7 +7505,11 @@ export interface components {
       members: components["schemas"]["MemberCallTotalsDto"][];
       /** @enum {string} */
       mode: "MOCK" | "YUNSHENG";
+      thisMonth: components["schemas"]["CallTotalsDto"];
+      timezone: string;
+      today: components["schemas"]["CallTotalsDto"];
       totals: components["schemas"]["CallTotalsDto"];
+      trend: components["schemas"]["CallDayDto"][];
     };
     TelephonyUsageDto: {
       allowance: number;
@@ -16099,7 +16179,9 @@ export interface operations {
         dateFrom?: string;
         dateTo?: string;
         limit?: number;
+        maxDurationSeconds?: number;
         memberId?: string;
+        minDurationSeconds?: number;
         mode?: "MOCK" | "YUNSHENG";
         objectCode?: string;
         page?: number;
@@ -16253,6 +16335,47 @@ export interface operations {
       };
     };
   };
+  TelephonyController_exportCalls: {
+    parameters: {
+      query?: {
+        dateFrom?: string;
+        dateTo?: string;
+        limit?: number;
+        maxDurationSeconds?: number;
+        memberId?: string;
+        minDurationSeconds?: number;
+        mode?: "MOCK" | "YUNSHENG";
+        objectCode?: string;
+        page?: number;
+        recordId?: string;
+        status?:
+          | "REQUESTED"
+          | "ACCEPTED"
+          | "UNKNOWN"
+          | "CONNECTED"
+          | "NOT_CONNECTED"
+          | "ENDED"
+          | "FAILED"
+          | "LAST_MISSED";
+      };
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv": string;
+        };
+      };
+    };
+  };
   TelephonyController_manualCall: {
     parameters: {
       query?: never;
@@ -16400,6 +16523,34 @@ export interface operations {
       };
     };
   };
+  TelephonyController_periods: {
+    parameters: {
+      query: {
+        dateFrom?: string;
+        dateTo?: string;
+        granularity: "day" | "month";
+        memberId?: string;
+        mode?: "MOCK" | "YUNSHENG";
+        scope?: "team";
+      };
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CallPeriodsDto"];
+        };
+      };
+    };
+  };
   TelephonyController_runtime: {
     parameters: {
       query?: {
@@ -16475,8 +16626,19 @@ export interface operations {
       query?: {
         dateFrom?: string;
         dateTo?: string;
+        includeZero?: "true" | "false";
         memberId?: string;
         mode?: "MOCK" | "YUNSHENG";
+        order?: "asc" | "desc";
+        sortBy?:
+          | "displayName"
+          | "total"
+          | "connected"
+          | "missed"
+          | "rate"
+          | "connectedSeconds"
+          | "avgConnectedSeconds"
+          | "billedMinutes";
       };
       header?: never;
       path: {
@@ -16501,10 +16663,23 @@ export interface operations {
       query?: {
         dateFrom?: string;
         dateTo?: string;
+        includeZero?: "true" | "false";
         limit?: number;
+        maxDurationSeconds?: number;
         memberId?: string;
+        minDurationSeconds?: number;
         mode?: "MOCK" | "YUNSHENG";
+        order?: "asc" | "desc";
         page?: number;
+        sortBy?:
+          | "displayName"
+          | "total"
+          | "connected"
+          | "missed"
+          | "rate"
+          | "connectedSeconds"
+          | "avgConnectedSeconds"
+          | "billedMinutes";
         status?:
           | "REQUESTED"
           | "ACCEPTED"

@@ -143,7 +143,7 @@ function formatDateTime(value: string, clock?: Intl.DateTimeFormat): string {
   return new Date(timestamp).toISOString().replace('T', ' ').slice(0, 16);
 }
 
-function csvCell(value: string): string {
+export function csvCell(value: string): string {
   const firstContent = [...value].find(
     (character) => character.trim() !== '' && character.charCodeAt(0) > 31,
   );

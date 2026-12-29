@@ -1685,9 +1685,151 @@
         ],
         "type": "object"
       },
+      "CallDayDto": {
+        "properties": {
+          "accepted": {
+            "type": "number"
+          },
+          "avgConnectedSeconds": {
+            "nullable": true,
+            "type": "number"
+          },
+          "billedMinutes": {
+            "type": "number"
+          },
+          "connected": {
+            "type": "number"
+          },
+          "connectedSeconds": {
+            "type": "number"
+          },
+          "date": {
+            "type": "string"
+          },
+          "ended": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "missed": {
+            "type": "number"
+          },
+          "requested": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "unknown": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "avgConnectedSeconds",
+          "billedMinutes",
+          "total",
+          "connected",
+          "missed",
+          "connectedSeconds",
+          "requested",
+          "accepted",
+          "unknown",
+          "failed",
+          "ended",
+          "date"
+        ],
+        "type": "object"
+      },
+      "CallPeriodDto": {
+        "properties": {
+          "accepted": {
+            "type": "number"
+          },
+          "avgConnectedSeconds": {
+            "nullable": true,
+            "type": "number"
+          },
+          "billedMinutes": {
+            "type": "number"
+          },
+          "connected": {
+            "type": "number"
+          },
+          "connectedSeconds": {
+            "type": "number"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "ended": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "memberId": {
+            "type": "string"
+          },
+          "missed": {
+            "type": "number"
+          },
+          "period": {
+            "type": "string"
+          },
+          "requested": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "unknown": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "avgConnectedSeconds",
+          "billedMinutes",
+          "total",
+          "connected",
+          "missed",
+          "connectedSeconds",
+          "requested",
+          "accepted",
+          "unknown",
+          "failed",
+          "ended",
+          "memberId",
+          "displayName",
+          "period"
+        ],
+        "type": "object"
+      },
+      "CallPeriodsDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CallPeriodDto"
+            },
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/CallTotalsDto"
+          }
+        },
+        "required": ["items", "totals"],
+        "type": "object"
+      },
       "CallTotalsDto": {
         "properties": {
           "accepted": {
+            "type": "number"
+          },
+          "avgConnectedSeconds": {
+            "nullable": true,
+            "type": "number"
+          },
+          "billedMinutes": {
             "type": "number"
           },
           "connected": {
@@ -1716,6 +1858,8 @@
           }
         },
         "required": [
+          "avgConnectedSeconds",
+          "billedMinutes",
           "total",
           "connected",
           "missed",
@@ -6024,6 +6168,13 @@
           "accepted": {
             "type": "number"
           },
+          "avgConnectedSeconds": {
+            "nullable": true,
+            "type": "number"
+          },
+          "billedMinutes": {
+            "type": "number"
+          },
           "connected": {
             "type": "number"
           },
@@ -6056,6 +6207,8 @@
           }
         },
         "required": [
+          "avgConnectedSeconds",
+          "billedMinutes",
           "total",
           "connected",
           "missed",
@@ -10271,6 +10424,13 @@
           "accepted": {
             "type": "number"
           },
+          "avgConnectedSeconds": {
+            "nullable": true,
+            "type": "number"
+          },
+          "billedMinutes": {
+            "type": "number"
+          },
           "connected": {
             "type": "number"
           },
@@ -10307,6 +10467,8 @@
           }
         },
         "required": [
+          "avgConnectedSeconds",
+          "billedMinutes",
           "total",
           "connected",
           "missed",
@@ -10340,14 +10502,39 @@
             "enum": ["MOCK", "YUNSHENG"],
             "type": "string"
           },
+          "thisMonth": {
+            "$ref": "#/components/schemas/CallTotalsDto"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "today": {
+            "$ref": "#/components/schemas/CallTotalsDto"
+          },
           "total": {
             "type": "number"
           },
           "totals": {
             "$ref": "#/components/schemas/CallTotalsDto"
+          },
+          "trend": {
+            "items": {
+              "$ref": "#/components/schemas/CallDayDto"
+            },
+            "type": "array"
           }
         },
-        "required": ["mode", "totals", "members", "items", "total"],
+        "required": [
+          "timezone",
+          "today",
+          "thisMonth",
+          "trend",
+          "mode",
+          "totals",
+          "members",
+          "items",
+          "total"
+        ],
         "type": "object"
       },
       "TelephonyBindingResponseDto": {
@@ -11060,11 +11247,34 @@
             "enum": ["MOCK", "YUNSHENG"],
             "type": "string"
           },
+          "thisMonth": {
+            "$ref": "#/components/schemas/CallTotalsDto"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "today": {
+            "$ref": "#/components/schemas/CallTotalsDto"
+          },
           "totals": {
             "$ref": "#/components/schemas/CallTotalsDto"
+          },
+          "trend": {
+            "items": {
+              "$ref": "#/components/schemas/CallDayDto"
+            },
+            "type": "array"
           }
         },
-        "required": ["mode", "totals", "members"],
+        "required": [
+          "timezone",
+          "today",
+          "thisMonth",
+          "trend",
+          "mode",
+          "totals",
+          "members"
+        ],
         "type": "object"
       },
       "TelephonyUsageDto": {
@@ -30419,6 +30629,22 @@
           },
           {
             "in": "query",
+            "name": "minDurationSeconds",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "maxDurationSeconds",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
             "name": "page",
             "required": false,
             "schema": {
@@ -30526,6 +30752,142 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TelephonyCallResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["telephony"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/telephony/calls/export": {
+      "get": {
+        "operationId": "TelephonyController_exportCalls",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "memberId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dateFrom",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dateTo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "enum": ["MOCK", "YUNSHENG"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "minDurationSeconds",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "maxDurationSeconds",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "objectCode",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "recordId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "REQUESTED",
+                "ACCEPTED",
+                "UNKNOWN",
+                "CONNECTED",
+                "NOT_CONNECTED",
+                "ENDED",
+                "FAILED",
+                "LAST_MISSED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
                 }
               }
             },
@@ -30985,6 +31347,90 @@
         "tags": ["telephony"]
       }
     },
+    "/api/v1/workspaces/{tenantCode}/telephony/periods": {
+      "get": {
+        "operationId": "TelephonyController_periods",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "memberId",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dateFrom",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dateTo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "enum": ["MOCK", "YUNSHENG"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "granularity",
+            "required": true,
+            "schema": {
+              "enum": ["day", "month"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "enum": ["team"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallPeriodsDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["telephony"]
+      }
+    },
     "/api/v1/workspaces/{tenantCode}/telephony/runtime": {
       "get": {
         "operationId": "TelephonyController_runtime",
@@ -31146,6 +31592,42 @@
             }
           },
           {
+            "in": "query",
+            "name": "sortBy",
+            "required": false,
+            "schema": {
+              "enum": [
+                "displayName",
+                "total",
+                "connected",
+                "missed",
+                "rate",
+                "connectedSeconds",
+                "avgConnectedSeconds",
+                "billedMinutes"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "enum": ["asc", "desc"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeZero",
+            "required": false,
+            "schema": {
+              "enum": ["true", "false"],
+              "type": "string"
+            }
+          },
+          {
             "in": "path",
             "name": "tenantCode",
             "required": true,
@@ -31213,6 +31695,22 @@
           },
           {
             "in": "query",
+            "name": "minDurationSeconds",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "maxDurationSeconds",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
             "name": "page",
             "required": false,
             "schema": {
@@ -31228,6 +31726,42 @@
               "default": 20,
               "maximum": 100,
               "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sortBy",
+            "required": false,
+            "schema": {
+              "enum": [
+                "displayName",
+                "total",
+                "connected",
+                "missed",
+                "rate",
+                "connectedSeconds",
+                "avgConnectedSeconds",
+                "billedMinutes"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "enum": ["asc", "desc"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeZero",
+            "required": false,
+            "schema": {
+              "enum": ["true", "false"],
+              "type": "string"
             }
           },
           {

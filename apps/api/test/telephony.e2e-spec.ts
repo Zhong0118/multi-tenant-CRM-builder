@@ -658,6 +658,133 @@ describe('tenant telephony', () => {
     ).toBe(400);
   });
 
+  it('uses company midnights through DST, weights averages, sorts and exports only authorized details', async () => {
+    await setup();
+    const tenantId = f.tenantA.id;
+    await h.adminDatabase.tenant.update({
+      where: { id: tenantId },
+      data: { timezone: 'America/New_York' },
+    });
+    const row = (
+      date: string,
+      durationSeconds: number | null,
+      actorMemberId = f.employee.memberId,
+    ) => ({
+      tenantId,
+      actorMemberId,
+      manual: true,
+      mode: 'YUNSHENG',
+      status: 'CONNECTED',
+      requestId: randomUUID(),
+      createdAt: new Date(date),
+      durationSeconds,
+      callerPhone: '13911113002',
+      calleePhone: '13812345678',
+      seatId: '13911113002',
+      note: '  =SUM(A1,A2)',
+    });
+    await h.adminDatabase.telephonyCall.createMany({
+      data: [
+        row('2020-03-08T04:59:59.999Z', 11),
+        row('2020-03-08T05:00:00Z', 30),
+        row('2020-03-08T08:00:00Z', null),
+        row('2020-03-08T09:00:00Z', 60),
+        row('2020-03-09T03:59:59.999Z', 120, f.otherEmployee.memberId),
+        row('2020-03-09T04:00:00Z', 20),
+        row(new Date().toISOString(), 65),
+      ],
+    });
+    const range = 'dateFrom=2020-03-08&dateTo=2020-03-08';
+    const summary = await get(
+      base() + '/summary?' + range + '&sortBy=billedMinutes&order=desc',
+    ).expect(200);
+    const totals = {
+      total: 4,
+      connected: 4,
+      connectedSeconds: 210,
+      avgConnectedSeconds: 70,
+      billedMinutes: 4,
+    };
+    expect(summary.body).toMatchObject({
+      timezone: 'America/New_York',
+      totals,
+      today: { total: 1, billedMinutes: 2 },
+      thisMonth: { billedMinutes: 2 },
+      members: [
+        { memberId: [f.employee.memberId, f.otherEmployee.memberId].sort()[0] },
+        expect.anything(),
+      ],
+    });
+    const { trend } = summary.body as { trend: { total: number }[] };
+    expect(trend).toHaveLength(7);
+    expect(trend[6].total).toBe(1);
+    expect(JSON.stringify(summary.body)).not.toMatch(/cost|price|amount/i);
+    expect(
+      (await get(base() + '/summary?dateFrom=2099-01-01&includeZero=true'))
+        .body,
+    ).toMatchObject({
+      members: [
+        { memberId: f.employee.memberId, total: 0, avgConnectedSeconds: null },
+      ],
+    });
+    await get(base() + '/summary?sortBy=cost_per_minute').expect(400);
+    const periods = base() + '/periods?' + range;
+    expect((await get(periods + '&granularity=day')).body).toMatchObject({
+      totals,
+      items: [{ period: '2020-03-08' }, { period: '2020-03-08' }],
+    });
+    expect(
+      (
+        await get(
+          periods + '&granularity=month&memberId=' + f.otherEmployee.memberId,
+          f.employee.cookie,
+        )
+      ).body,
+    ).toMatchObject({
+      totals: { total: 3, avgConnectedSeconds: 45 },
+      items: [{ memberId: f.employee.memberId, period: '2020-03' }],
+    });
+    await get(
+      periods + '&granularity=day&scope=team',
+      f.employee.cookie,
+    ).expect(403);
+    const filters =
+      '?' + range + '&minDurationSeconds=30&maxDurationSeconds=45';
+    expect((await get(base() + '/calls' + filters)).body).toMatchObject({
+      total: 1,
+      items: [{ durationSeconds: 30 }],
+    });
+    await get(
+      base() + '/calls?minDurationSeconds=60&maxDurationSeconds=30',
+    ).expect(400);
+    const csv = base() + '/calls/export' + filters;
+    await get(csv, f.employee.cookie).expect(403);
+    const file = await get(csv)
+      .expect(200)
+      .expect('Content-Type', /text\/csv/);
+    expect(file.text.split('\r\n')).toHaveLength(2);
+    expect(file.text).toContain('"\'  =SUM(A1,A2)"');
+    expect(
+      await h.adminDatabase.auditLog.count({
+        where: { tenantId, action: 'telephony.calls_exported' },
+      }),
+    ).toBe(1);
+  });
+
+  it('refuses oversized CSV without silently truncating or logging success', async () => {
+    await setup();
+    await h.adminDatabase.$executeRaw`
+      INSERT INTO telephony_calls(tenant_id,actor_member_id,manual,mode,status,request_id,caller_phone,callee_phone,seat_id)
+      SELECT ${f.tenantA.id}::uuid,${f.employee.memberId}::uuid,true,'MOCK','NOT_CONNECTED',gen_random_uuid(),'13911113002','13812345678','MOCK-13911113002'
+      FROM generate_series(1,5001)`;
+    await get(base() + '/calls/export?mode=MOCK&limit=1').expect(400);
+    expect(
+      await h.adminDatabase.auditLog.count({
+        where: { tenantId: f.tenantA.id, action: 'telephony.calls_exported' },
+      }),
+    ).toBe(0);
+  });
+
   it('limits supervisory reporting to active direct assignments and never exposes phone or CRM details', async () => {
     await setup();
     const tenantId = f.tenantA.id;
@@ -720,6 +847,19 @@ describe('tenant telephony', () => {
     expect(
       (await get(base() + '/runtime', f.employee.cookie)).body,
     ).toMatchObject({ hasDirectReports: true });
+    const periods = base() + '/periods?mode=MOCK&scope=team&granularity=month';
+    expect((await get(periods, f.employee.cookie)).body).toMatchObject({
+      totals: { total: 2 },
+      items: [{ memberId: report, period: '2026-12' }],
+    });
+    await get(periods + '&memberId=' + indirect.id, f.employee.cookie).expect(
+      403,
+    );
+    expect((await team('&minDurationSeconds=30')).body).toMatchObject({
+      totals: { total: 2 },
+      total: 0,
+      items: [],
+    });
     const scoped = await team('&status=CONNECTED');
     expect(scoped.status).toBe(200);
     expect(scoped.body).toMatchObject({

@@ -4,6 +4,8 @@ import {
   Controller,
   ExecutionContext,
   Get,
+  Header,
+  StreamableFile,
   HttpCode,
   Injectable,
   Param,
@@ -23,6 +25,7 @@ import {
   ApiCreatedResponse,
   ApiOkResponse,
   ApiParam,
+  ApiProduces,
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
@@ -49,7 +52,9 @@ import {
   TelephonyBindingsResponseDto,
   TelephonyCallPageResponseDto,
   TelephonyCallQueryDto,
-  TelephonyReportQueryDto,
+  CallRankingQueryDto,
+  CallPeriodQueryDto,
+  CallPeriodsDto,
   TeamCallQueryDto,
   TeamCallReportDto,
   TelephonySummaryDto,
@@ -181,9 +186,31 @@ export class TelephonyController {
   @ApiOkResponse({ type: TelephonySummaryDto })
   summary(
     @CurrentTenant() context: TenantContext,
-    @Query() query: TelephonyReportQueryDto,
+    @Query() query: CallRankingQueryDto,
   ) {
     return this.telephony.summary(context, query);
+  }
+  @Get('periods')
+  @ApiOkResponse({ type: CallPeriodsDto })
+  periods(
+    @CurrentTenant() context: TenantContext,
+    @Query() query: CallPeriodQueryDto,
+  ) {
+    return this.telephony.periods(context, query);
+  }
+  @Get('calls/export')
+  @ApiProduces('text/csv')
+  @ApiOkResponse({ schema: { type: 'string', format: 'binary' } })
+  @Header('Cache-Control', 'private, no-store')
+  async exportCalls(
+    @CurrentTenant() context: TenantContext,
+    @Query() query: TelephonyCallQueryDto,
+  ) {
+    const csv = await this.telephony.exportCalls(context, query);
+    return new StreamableFile(Buffer.from(csv, 'utf8'), {
+      type: 'text/csv; charset=utf-8',
+      disposition: 'attachment; filename="calls.csv"',
+    });
   }
   @Get('team')
   @ApiOkResponse({ type: TeamCallReportDto })
