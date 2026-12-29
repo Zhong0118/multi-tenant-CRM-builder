@@ -22,7 +22,7 @@ const BY_TYPE: Record<string, ColumnBounds> = {
   PHONE: { width: 212, min: 128, max: 280 },
   EMAIL: { width: 220, min: 140, max: 400 },
   NUMBER: { width: 120, min: 72, max: 240 },
-  MONEY: { width: 136, min: 88, max: 260 },
+  MONEY: { width: 132, min: 88, max: 260 },
   DATE: { width: 120, min: 104, max: 200 },
   DATETIME: { width: 160, min: 140, max: 240 },
   SINGLE_SELECT: { width: 132, min: 88, max: 320 },
@@ -36,9 +36,9 @@ const FALLBACK: ColumnBounds = { width: 160, min: 80, max: 560 };
 
 export const SYSTEM_COLUMN_BOUNDS: Record<string, ColumnBounds> = {
   recordNo: { width: 108, min: 88, max: 200 },
-  systemOwner: { width: 148, min: 112, max: 280 },
+  systemOwner: { width: 128, min: 112, max: 280 },
   poolStatus: { width: 220, min: 160, max: 360 },
-  nextFollowUpAt: { width: 160, min: 140, max: 240 },
+  nextFollowUpAt: { width: 148, min: 140, max: 240 },
   latestActivity: { width: 280, min: 200, max: 440 },
   updatedAt: { width: 160, min: 140, max: 240 },
 };

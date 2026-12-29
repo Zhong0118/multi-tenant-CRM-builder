@@ -6,6 +6,7 @@ import type {
   RuntimeObjectSchema,
 } from "@/features/objects/object-types";
 import { recordFields } from "./record-access";
+import { leadFieldKey } from "./record-card-fields";
 import type { DynamicFieldMember } from "./dynamic-field";
 import type { RecordQuery } from "./record-query-state";
 import { RecordBoard } from "./record-board";
@@ -81,6 +82,7 @@ export function RecordGroupedView({
           row.values[f.fieldKey] !== "",
       )
       .slice(0, compact ? 1 : 2);
+    const lead = leadFieldKey(visible);
     const owner = row.inPublicPool ? (
       "公共池"
     ) : showOwner ? (
@@ -102,7 +104,7 @@ export function RecordGroupedView({
             {visible.map((f) => (
               <div key={f.fieldKey}>
                 <dt>{f.label}</dt>
-                <dd>
+                <dd data-lead={f.fieldKey === lead || undefined}>
                   {displayValue(f, row.values[f.fieldKey], members, timeZone)}
                 </dd>
               </div>

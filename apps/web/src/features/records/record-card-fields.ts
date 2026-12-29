@@ -31,3 +31,13 @@ export function recordCardFields(
 
   return { status, extras };
 }
+
+/** The value a card leads with: an amount when it shows one, else a date. */
+export function leadFieldKey(
+  fields: Pick<PublishedFieldView, "fieldKey" | "type">[],
+): string | undefined {
+  return (
+    fields.find((field) => field.type === "MONEY") ??
+    fields.find((field) => field.type === "DATE" || field.type === "DATETIME")
+  )?.fieldKey;
+}

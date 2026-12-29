@@ -53,7 +53,26 @@
 }
 .link {
   color: var(--text-primary);
-  font-weight: 550;
+  font-weight: 500;
+}
+/* A narrow column cuts most names short, so a card gives them two lines. */
+.summary {
+  align-items: start;
+}
+.summary .name {
+  align-items: baseline;
+}
+.summary .link {
+  display: -webkit-box;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 20px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.summary .menu {
+  margin: -4px -6px 0 0;
 }
 .link:hover {
   color: var(--color-primary);
@@ -68,8 +87,7 @@
   font-size: 13px;
 }
 .summary dl {
-  padding: 0 0 9px;
-  border-bottom: 1px solid var(--border-hairline);
+  gap: 2px;
 }
 .inline dl {
   grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
@@ -84,6 +102,12 @@
 .inline dd {
   margin: 0;
   color: var(--text-primary);
+}
+.summary dd[data-lead],
+.inline dd[data-lead] {
+  font-size: var(--font-size-md);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 @media (max-width: 1060px) {
   .inline {

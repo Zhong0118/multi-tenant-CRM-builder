@@ -13,7 +13,6 @@ import {
 import type { DynamicFieldMember } from "./dynamic-field";
 import { recordFields } from "./record-access";
 import { RecordCellValue } from "./record-cell";
-import { RecordColumnHeader } from "./record-column-header";
 import {
   clampToBounds,
   fieldColumnBounds,
@@ -141,7 +140,7 @@ export function RecordListTable({
     const width = columnWidth(field.fieldKey);
     const density = columnDensity(field.fieldKey);
     return {
-      title: <RecordColumnHeader label={field.label} type={field.type} />,
+      title: field.label,
       key: field.fieldKey,
       fixed: field === titleField ? "start" : undefined,
       width,
@@ -271,15 +270,10 @@ export function RecordListTable({
       // The header is read by assistive technology only; the menu button is self-explanatory.
       title: <span className={styles.visuallyHidden}>操作</span>,
       key: "actions",
-      width: rows.some(canCommunicate) ? 118 : 48,
+      width: 52,
       fixed: "end",
       align: "right",
-      render: (_, row) => (
-        <div className={rl.rowActions}>
-          {communicationButton(row)}
-          {rowMenu(row)}
-        </div>
-      ),
+      render: (_, row) => <div className={rl.rowActions}>{rowMenu(row)}</div>,
     },
   ];
 
@@ -350,6 +344,7 @@ export function RecordListTable({
   return (
     <Table
       className={rl.table}
+      data-density={prefs.density}
       rowKey="id"
       size="small"
       columns={resizableColumns}

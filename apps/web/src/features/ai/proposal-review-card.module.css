@@ -166,6 +166,15 @@
   gap: 14px;
   padding-block: 4px;
 }
+/* In a long draft the decision stays in reach at the drawer's foot; the
+   offset cancels the drawer body's own padding. */
+.dialog .actions {
+  position: sticky;
+  z-index: 1;
+  bottom: -20px;
+  padding-block: 8px;
+  background: var(--bg-surface);
+}
 .dialog label {
   display: grid;
   gap: 5px;

@@ -120,7 +120,7 @@
 
 .head {
   grid-area: head;
-  padding: 20px var(--inset) 16px;
+  padding: 16px var(--inset) 12px;
   border-bottom: 1px solid var(--border-hairline);
 }
 
@@ -130,6 +130,35 @@
   font-weight: 600;
   line-height: 28px;
   overflow-wrap: anywhere;
+}
+
+/* Stage, amount, next contact and owner: one line, read before the fields. */
+.keyFacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  margin-top: 8px;
+}
+
+.keyFacts > div {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  min-height: 24px;
+}
+
+.keyFacts dt {
+  color: var(--text-tertiary);
+  font-size: 13px;
+}
+
+.keyFacts dd {
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .meta {
@@ -218,11 +247,11 @@
 
 .field {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
+  grid-template-columns: 88px minmax(0, 1fr);
   gap: 12px;
   align-items: baseline;
   min-width: 0;
-  padding: 6px 0;
+  padding: 5px 0;
 }
 
 .field[data-span="full"] {
@@ -289,10 +318,10 @@
 
 .facts > div {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
+  grid-template-columns: 88px minmax(0, 1fr);
   gap: 12px;
   align-items: center;
-  min-height: 34px;
+  min-height: 32px;
 }
 
 .facts dt {
@@ -407,16 +436,26 @@
   }
 
   .head {
-    padding: 24px var(--inset) 20px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 24px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px var(--inset);
   }
 
-  .title {
-    font-size: 22px;
-    line-height: 30px;
+  .title,
+  .notices {
+    flex: 1 0 100%;
+  }
+
+  .keyFacts,
+  .meta {
+    margin-top: 0;
   }
 
   .props {
-    padding: 20px var(--inset) 8px;
+    padding: 16px var(--inset) 8px;
   }
 
   .layout[data-editing] .props {
@@ -440,21 +479,12 @@
     border-left: 1px solid var(--border-hairline);
   }
 
-  .field,
-  .facts > div {
-    grid-template-columns: 96px minmax(0, 1fr);
-  }
 }
 
 @container (min-width: 960px) {
   .layout {
     --props-width: 320px;
-    --inset: 32px;
-  }
-
-  .field,
-  .facts > div {
-    grid-template-columns: 112px minmax(0, 1fr);
+    --inset: 24px;
   }
 
   /* A feed wider than this stops reading as lines of text. */

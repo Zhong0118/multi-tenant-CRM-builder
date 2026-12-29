@@ -7,7 +7,7 @@
   flex-direction: column;
   min-height: 100%;
   padding: 20px 24px 0;
-  background: var(--bg-page);
+  background: var(--bg-surface);
 }
 
 .page > header {
@@ -40,7 +40,43 @@
 }
 
 .viewRow {
+  flex-wrap: wrap;
+  gap: 8px 12px;
   min-height: 32px;
+}
+
+.viewRow > .rowEnd {
+  margin-left: auto;
+}
+
+/* What the table is for, behind one mark beside its name. */
+.about {
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text-tertiary);
+  cursor: help;
+}
+
+.about:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.caret {
+  color: var(--text-tertiary);
+  font-size: 10px;
+}
+
+.fieldTypeIcon {
+  margin-left: 6px;
+  color: var(--text-tertiary);
+  font-size: 12px;
 }
 
 .presentationField {
@@ -49,7 +85,7 @@
 
 .conditionRow {
   min-height: 36px;
-  padding: 8px 0 10px;
+  padding: 5px 0;
 }
 
 .rowStart,
@@ -73,9 +109,7 @@
 /* Lifecycle tables add a scope per pool stage; scroll them rather than run
    under the search box. */
 .scope:global(.ant-segmented) {
-  align-self: flex-start;
   max-width: 100%;
-  margin-bottom: 8px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -188,10 +222,12 @@
   border-radius: 0;
 }
 
-.table :global(.ant-table-thead > tr > th),
-.table :global(.ant-table-tbody > tr > td) {
-  padding-top: 9px;
-  padding-bottom: 9px;
+.table
+  :global(
+    .ant-table.ant-table-small .ant-table-thead > tr > th.ant-table-cell
+  ) {
+  height: 36px;
+  padding-block: 0;
 }
 
 .table :global(.ant-table-thead > tr > th:first-child),
@@ -201,13 +237,37 @@
 
 .table
   :global(.ant-table.ant-table-small .ant-table-tbody > tr.ant-table-row > td) {
-  height: 50px;
-  padding-block: 4px;
+  height: var(--row-default);
+  /* With the 1px rule, two 18px lines fill the default height exactly. */
+  padding-block: 4px 3px;
   vertical-align: middle;
 }
 
+/* 紧凑 is one line per cell in a lower row; 完整 leaves room for two lines
+   of tags. 舒适 keeps the default height with one line or two. */
+.table
+  :global(
+    .ant-table[data-density="compact"] .ant-table-tbody > tr.ant-table-row > td
+  ) {
+  --cell-lines: 1;
+
+  height: var(--row-dense);
+  padding-block: 2px;
+}
+
+.table
+  :global(
+    .ant-table[data-density="full"] .ant-table-tbody > tr.ant-table-row > td
+  ) {
+  height: 52px;
+}
+
+.table :global(.ant-table[data-density="full"]) .boundedCell {
+  max-height: 44px;
+}
+
 .boundedCell {
-  max-height: 40px;
+  max-height: 36px;
   overflow: hidden;
   line-height: 18px;
 }
@@ -281,6 +341,36 @@
 
 .table :global(.ant-table-tbody > tr:not(.ant-table-row-selected):hover > td) {
   background: var(--bg-hover);
+}
+
+.table :global(.ant-table-thead > tr > th:focus-visible) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+/* A header names its column. Arrows and dividers come with the pointer, the
+   keyboard or an active sort; touch has no hover, so they stay there. */
+@media (hover: hover) {
+  .table :global(.ant-table-thead .ant-table-column-sorter) {
+    opacity: 0;
+    transition: opacity var(--motion-fast) ease;
+  }
+
+  .table
+    :global(
+      .ant-table-thead
+        > tr
+        > th:is(:hover, :focus-within, .ant-table-column-sort)
+        .ant-table-column-sorter
+    ) {
+    opacity: 1;
+  }
+
+  .table
+    :global(.ant-table-thead > tr:not(:hover))
+    .columnResizer:not(:focus-visible)::after {
+    opacity: 0;
+  }
 }
 
 .columnResizer {
@@ -630,8 +720,15 @@ th[data-resizing="true"] .columnResizer::after {
   min-width: 0;
 }
 
-.cardMenu {
+.cardMenu,
+.cardNo {
   flex: none;
+}
+
+.cardNo {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .cardPool {
@@ -646,19 +743,41 @@ th[data-resizing="true"] .columnResizer::after {
 .cardMeta {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 12px;
-  margin-top: 8px;
+  gap: 4px 12px;
+  margin-top: 6px;
   font-size: 13px;
+  line-height: 20px;
+}
+
+.cardMeta > div {
+  display: grid;
+  grid-template-columns: fit-content(72px) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.cardMeta > [data-span="full"] {
+  grid-column: 1 / -1;
 }
 
 .cardMeta dt {
+  overflow: hidden;
   color: var(--text-tertiary);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cardMeta dd {
   min-width: 0;
   overflow: hidden;
   color: var(--text-primary);
+}
+
+.cardMeta dd[data-lead] {
+  font-size: 14px;
+  font-weight: 500;
 }
 
 @media (max-width: 767px) {
@@ -675,30 +794,49 @@ th[data-resizing="true"] .columnResizer::after {
     border-radius: var(--radius-panel) var(--radius-panel) 0 0;
   }
 
+  .title > :first-child {
+    display: none;
+  }
+
+  /* 范围, then 视图 beside its settings, then the search box: one line each. */
   .viewRow {
-    align-items: center;
-    gap: 5px;
+    gap: 8px 4px;
   }
-  .viewRow > .rowStart {
-    flex: 0 1 auto;
-  }
+
+  .viewRow > .rowStart,
   .viewRow > .rowEnd {
-    flex: 1;
-    flex-wrap: nowrap;
-    min-width: 0;
+    display: contents;
   }
+
+  .viewRow .scope:global(.ant-segmented) {
+    flex: 0 0 auto;
+    margin-right: 40px;
+  }
+
+  .viewRow :global(.ant-btn-variant-text) {
+    padding-inline: 8px;
+  }
+
+  .viewRow > .rowStart > .scope + * {
+    margin-left: -8px;
+  }
+
+  .viewRow .search:global(.ant-input-affix-wrapper) {
+    flex: 1 1 100%;
+    order: 1;
+  }
+
+  /* One line that slides sideways instead of three that push the list down. */
   .conditionRow {
-    flex-direction: column;
-    align-items: stretch;
+    min-height: 32px;
+    padding-block: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 
-  .rowEnd {
-    flex-wrap: wrap;
-  }
-
-  .search:global(.ant-input-affix-wrapper) {
-    flex: 1;
-    width: auto;
+  .conditionRow > * {
+    flex: none;
+    flex-wrap: nowrap;
   }
 
   .desktopOnly {
@@ -707,13 +845,11 @@ th[data-resizing="true"] .columnResizer::after {
 
   .mobileSort {
     display: flex;
-    flex: 1;
-    gap: 8px;
-    margin-bottom: 8px;
+    gap: 6px;
   }
 
-  .mobileSort > * {
-    flex: 1;
+  .mobileSort > :first-child {
+    width: 112px;
   }
 
   .data {
@@ -736,9 +872,12 @@ th[data-resizing="true"] .columnResizer::after {
   }
 
   .footer .rowEnd {
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    width: 100%;
+    display: contents;
+  }
+
+  .footer .rowEnd > :global(.ant-pagination) {
+    flex: 1 1 100%;
+    justify-content: center;
   }
 }
 
@@ -750,20 +889,6 @@ th[data-resizing="true"] .columnResizer::after {
   .presentationField :global(.ant-select-prefix) {
     display: none;
   }
-
-  .viewRow {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .viewRow .desktopOnly:global(.ant-btn) {
-    width: 32px;
-    padding-inline: 0;
-  }
-
-  .viewRow .desktopOnly > span:not(:global(.ant-btn-icon)) {
-    display: none;
-  }
 }
 
 /* The list route's wrapper inside the app shell's scrolling main: a column
@@ -772,7 +897,7 @@ th[data-resizing="true"] .columnResizer::after {
   display: flex;
   flex-direction: column;
   min-height: 100%;
-  background: var(--bg-page);
+  background: var(--bg-surface);
 }
 
 .workspace > .page {
@@ -889,6 +1014,21 @@ th[data-resizing="true"] .columnResizer::after {
 @media (hover: none) {
   .copyButton:global(.ant-btn) {
     opacity: 1;
+  }
+
+  /* A finger gets 40px; the button itself keeps its size. */
+  .rowActions :global(.ant-btn),
+  .cardMenu :global(.ant-btn),
+  .cardPool :global(.ant-btn) {
+    position: relative;
+  }
+
+  .rowActions :global(.ant-btn)::before,
+  .cardMenu :global(.ant-btn)::before,
+  .cardPool :global(.ant-btn)::before {
+    position: absolute;
+    inset: -7px -2px;
+    content: "";
   }
 }
 
@@ -1156,4 +1296,8 @@ th[data-resizing="true"] .columnResizer::after {
     max-height: 50dvh;
     overflow-y: auto;
   }
+}
+
+.viewRow > .rowStart > :first-child:not(.scope) {
+  margin-left: -12px;
 }

@@ -58,11 +58,11 @@ button.group:hover {
 
 .count {
   margin-right: auto;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .group > :global(.anticon) {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .group:hover > :global(.anticon) {
@@ -85,7 +85,7 @@ button.group:hover {
 }
 
 .lanes .heading {
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .lanes button.group:hover {
@@ -99,7 +99,7 @@ button.group:hover {
 
 .cards {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 
 .lanes .section:only-child .cards {
@@ -157,7 +157,7 @@ button.group:hover {
 }
 
 .rows > li {
-  padding: 8px 12px;
+  padding: 7px 12px;
 }
 
 .rows > li + li,
@@ -195,7 +195,7 @@ button.group:hover {
 .nav .group[aria-pressed="true"] {
   background: var(--bg-selected);
   color: var(--color-primary);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .entry {

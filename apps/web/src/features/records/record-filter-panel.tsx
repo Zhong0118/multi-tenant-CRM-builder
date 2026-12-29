@@ -185,10 +185,18 @@ export function RecordFilterChips(props: RecordFilterPanelProps) {
 export function RecordFilterPanel(props: RecordFilterPanelProps) {
   const { editIndex, onEditIndex, rule } = props;
   const count = leafCount(rule);
+  const trigger = useRef<HTMLButtonElement>(null);
   return (
     <Popover
       trigger="click"
       placement="bottomLeft"
+      // On a phone the panel is wider than the room beside the button.
+      align={{ overflow: { adjustX: true, adjustY: true, shiftX: true } }}
+      afterOpenChange={(open) => {
+        // The panel unmounts with its focused control; hand focus back.
+        if (!open && document.activeElement === document.body)
+          trigger.current?.focus({ preventScroll: true });
+      }}
       open={editIndex !== null}
       onOpenChange={(open) => onEditIndex(open ? -1 : null)}
       destroyOnHidden
@@ -197,6 +205,8 @@ export function RecordFilterPanel(props: RecordFilterPanelProps) {
       content={<>{editIndex !== null && <FilterEditor {...props} />}</>}
     >
       <Button
+        ref={trigger}
+        type="text"
         className={styles.trigger}
         aria-expanded={editIndex !== null}
         aria-haspopup="dialog"

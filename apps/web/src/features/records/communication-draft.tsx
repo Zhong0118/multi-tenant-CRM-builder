@@ -1,10 +1,11 @@
 "use client";
 
+import { OVERLAY_SIZE } from "@/components/feedback/overlay-size";
 import { AiBadge } from "@/components/ai/ai-badge";
 import { AiSparkIcon } from "@/components/icons/ai-spark-icon";
 import { useAiFeature } from "@/features/ai-governance/access";
 import { useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Input, Modal } from "antd";
+import { Alert, Button, Drawer, Input, Modal } from "antd";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -111,6 +112,8 @@ export function CommunicationDraftDialog({
   initialDraft?: CommunicationDraft;
 }) {
   const client = useQueryClient();
+  const [open, setOpen] = useState(true);
+  const close = () => setOpen(false);
   const [source, setSource] = useState("");
   const [draft, setDraft] = useState<CommunicationDraft | undefined>(initialDraft);
   const [note, setNote] = useState(initialDraft?.status === "FALLBACK" ? initialDraft.text : initialDraft?.note ?? "");
@@ -454,7 +457,7 @@ export function CommunicationDraftDialog({
     !saved &&
     (source.trim() !== "" || (!!draft && draft.status !== "PENDING" && draft !== initialDraft));
   function requestClose() {
-    if (!unsaved) return onClose();
+    if (!unsaved) return close();
     // One Esc can reach both the dialog and the page; ask only once.
     if (asking.current) return;
     asking.current = true;
@@ -470,16 +473,24 @@ export function CommunicationDraftDialog({
       okButtonProps: { danger: true },
       autoFocusButton: "cancel",
       cancelText: "继续整理",
-      onOk: onClose,
+      onOk: close,
     });
   }
   return (
-    <Modal
-      open
+    // Beside the record, not over it: the mask blocks clicks but stays clear,
+    // so what is being written about can still be read.
+    <Drawer
+      open={open}
+      afterOpenChange={(visible) => {
+        if (!visible) onClose();
+      }}
+      size={OVERLAY_SIZE.drawer}
+      styles={{
+        wrapper: { maxWidth: "100vw" },
+        mask: { background: "transparent" },
+      }}
       title={`整理本次沟通 · ${recordTitle}`}
-      width={600}
-      onCancel={requestClose}
-      footer={null}
+      onClose={requestClose}
     >
       {modalHolder}
       <div className={styles.dialog}>
@@ -528,7 +539,7 @@ export function CommunicationDraftDialog({
           <SavedCommunication
             draft={draft}
             customerHref={sourceRecordHref(tenantCode, objectCode, recordId)}
-            onClose={onClose}
+            onClose={close}
           />
         ) : (
           <>
@@ -608,7 +619,7 @@ export function CommunicationDraftDialog({
           </>
         )}
       </div>
-    </Modal>
+    </Drawer>
   );
 }
 

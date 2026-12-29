@@ -369,6 +369,34 @@ it("limits presentation choices to queryable fields and keeps filters on a board
   expect(target.searchParams.has("page")).toBe(false);
 });
 
+it("hides the sort on a calendar, and keeps the chosen one for the views after it", async () => {
+  const navigate = vi.fn();
+  const due = {
+    ...schema.fields[0],
+    id: "due",
+    fieldKey: "due",
+    label: "到期日",
+    type: "DATE" as const,
+  };
+  renderList(
+    navigate,
+    {
+      ...DEFAULT_RECORD_QUERY,
+      sort: "createdAt",
+      direction: "asc",
+      group: { groupField: "due", groupMonth: "2026-12" },
+    },
+    { schema: { ...schema, fields: [...schema.fields, due] } },
+  );
+  expect(await screen.findByLabelText("到期日日历")).toBeInTheDocument();
+  expect(screen.queryByLabelText("卡片排序字段")).toBeNull();
+  fireEvent.click(screen.getByLabelText("切换展示方式，当前日历"));
+  fireEvent.click(await screen.findByText("看板"));
+  const target = new URL(navigate.mock.lastCall![0], "http://localhost");
+  expect(target.searchParams.get("sort")).toBe("createdAt");
+  expect(target.searchParams.get("direction")).toBe("asc");
+});
+
 it("preserves a board focus on detail links and can return to all groups", async () => {
   const navigate = vi.fn();
   renderList(
@@ -1565,7 +1593,7 @@ describe("RecordList table sorting", () => {
 
     const cards = screen.getByRole("list", { name: "客户记录卡片" });
     expect(within(cards).getByText("天际科技")).toBeInTheDocument();
-    expect(within(cards).getByText("8")).toBeInTheDocument();
+    expect(within(cards).getByText("#8")).toBeInTheDocument();
     expect(within(cards).getByText("待联系")).toBeInTheDocument();
     expect(within(cards).getByText("李明")).toBeInTheDocument();
     // A card carries the same ⋯ menu as its table row.
@@ -2857,11 +2885,19 @@ it.each(["name", "actions"])(
         .every((cell) => !cell.classList.contains("ant-table-cell-fix")),
     ).toBe(true);
     expect(cells.at(-1)).toHaveClass("ant-table-cell-fix-end");
-    fireEvent.click(
-      within(entry === "name" ? cells[1] : cells.at(-1)!).getByRole("button", {
-        name: "整理沟通",
-      }),
-    );
+    if (entry === "name") {
+      fireEvent.click(
+        within(cells[1]).getByRole("button", { name: "整理沟通" }),
+      );
+    } else {
+      // The pinned column holds the row menu alone; the draft is one of its items.
+      const actions = within(cells.at(-1)!).getAllByRole("button");
+      expect(actions).toHaveLength(1);
+      fireEvent.click(actions[0]);
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "整理本次沟通" }),
+      );
+    }
     expect(await screen.findByLabelText("沟通原文")).toBeInTheDocument();
     expect(navigate).not.toHaveBeenCalled();
   },

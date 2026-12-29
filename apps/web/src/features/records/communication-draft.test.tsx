@@ -197,7 +197,7 @@ it("sends edited tenant wall time and just the selected fields in one operation"
   expect(push).toHaveBeenCalledWith(
     "/workspace/t/objects/customers/r?section=activity",
   );
-  expect(onClose).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(invalidate.mock.calls.map(([options]) => options?.queryKey)).toEqual(
     expect.arrayContaining([
       ["workspace", "t", "objects", "customers", "records", "r"],
@@ -285,7 +285,7 @@ it("recovers lost creation and confirmation responses with a stable key and a re
   fireEvent.click(save);
   await screen.findByText("已记录本次沟通");
   fireEvent.click(screen.getByRole("button", { name: "完成" }));
-  expect(onClose).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(push).not.toHaveBeenCalled();
   expect(confirm).toHaveBeenCalledTimes(1);
   expect(confirm.mock.calls[0][4]).toEqual([
@@ -474,7 +474,7 @@ it("shows generation and save progress and closes 查看记录 on the customer's
     }),
   );
   fireEvent.click(screen.getByRole("button", { name: "查看记录" }));
-  expect(onClose).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(push).not.toHaveBeenCalled();
   expect(replace).toHaveBeenCalledWith(
     "/workspace/t/objects/customers/r?section=activity",

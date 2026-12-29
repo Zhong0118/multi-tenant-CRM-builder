@@ -14,7 +14,7 @@ import {
   TagsOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import styles from "./records.module.css";
+import styles from "./record-list.module.css";
 
 const icons = {
   TEXT: FieldStringOutlined,
@@ -32,18 +32,8 @@ const icons = {
   DATETIME: ClockCircleOutlined,
 };
 
-export function RecordColumnHeader({
-  label,
-  type,
-}: {
-  label: string;
-  type: string;
-}) {
+/** What kind of value a field holds, beside its name in 显示设置. */
+export function FieldTypeIcon({ type }: { type: string }) {
   const Icon = icons[type as keyof typeof icons] ?? LinkOutlined;
-  return (
-    <span className={styles.columnHeader}>
-      <Icon aria-hidden />
-      {label}
-    </span>
-  );
+  return <Icon aria-hidden className={styles.fieldTypeIcon} />;
 }

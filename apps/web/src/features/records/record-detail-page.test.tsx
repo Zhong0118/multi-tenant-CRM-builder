@@ -437,3 +437,78 @@ it.each(["other", null])(
     ).not.toBeInTheDocument();
   },
 );
+
+it("leads with the stage and amount, leaving out what is hidden or empty", () => {
+  const field = (fieldKey: string, label: string, type: "MONEY" | "SINGLE_SELECT") => ({
+    id: fieldKey,
+    fieldKey,
+    label,
+    type,
+    access: "EDIT" as const,
+    required: false,
+    defaultValue: null,
+    validation: {},
+    config: {},
+    sortOrder: 1,
+    isSystem: false,
+  });
+  const schema: RuntimeObjectSchema = {
+    publication: { number: 1, publishedAt: "2026-10-23T00:00:00Z" },
+    object: {
+      code: "deals",
+      name: "商机",
+      description: null,
+      titleFieldKey: "name",
+      icon: null,
+      sortOrder: 1,
+    },
+    fields: [
+      field("stage", "阶段", "SINGLE_SELECT"),
+      field("amount", "金额", "MONEY"),
+    ],
+    defaultView: {
+      code: "default",
+      name: "默认",
+      columnFieldKeys: [],
+      sort: { field: "updatedAt", direction: "desc" },
+    },
+    actions: { canRead: true, canCreate: true, canUpdate: true, canDelete: false },
+    scopes: { read: "OWN", update: "OWN" },
+  };
+  const record: RecordSummary = {
+    id: "r1",
+    recordNo: "1",
+    title: "商机甲",
+    version: 1,
+    ownerMemberId: "me",
+    inPublicPool: false,
+    ownershipExpiresAt: null,
+    values: { stage: "won", amount: "1200" },
+    createdAt: "2026-10-23T00:00:00Z",
+    updatedAt: "2026-10-23T00:00:00Z",
+  };
+  const view = (next: RecordSummary) => (
+    <QueryClientProvider client={new QueryClient()}>
+      <RecordDetailPage
+        tenantCode="northwind"
+        schema={schema}
+        record={next}
+        currentMemberId="me"
+        onClose={vi.fn()}
+        onChanged={vi.fn()}
+      />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(view(record));
+  const facts = () => screen.getByLabelText("关键信息");
+  expect(facts()).toHaveTextContent("阶段won金额1,200.00");
+  rerender(
+    view({
+      ...record,
+      values: { stage: null, amount: "1200" },
+      fieldAccess: { stage: "EDIT", amount: "HIDDEN" },
+    }),
+  );
+  expect(facts()).not.toHaveTextContent("阶段");
+  expect(facts()).not.toHaveTextContent("金额");
+});

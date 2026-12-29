@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { RuntimeObjectSchema } from "@/features/objects/object-types";
 
-import { recordCardFields } from "./record-card-fields";
+import { leadFieldKey, recordCardFields } from "./record-card-fields";
 
 const schema = {
   publication: { number: 1, publishedAt: "2026-08-30T00:00:00.000Z" },
@@ -141,4 +141,13 @@ describe("recordCardFields", () => {
     expect(card.status?.fieldKey).toBe("lead_status");
     expect(card.extras.map((field) => field.fieldKey)).toEqual(["city"]);
   });
+});
+
+it("leads a card with an amount, then a date, and otherwise with nothing", () => {
+  const date = { fieldKey: "due", type: "DATE" as const };
+  const money = { fieldKey: "amount", type: "MONEY" as const };
+  const text = { fieldKey: "note", type: "TEXT" as const };
+  expect(leadFieldKey([text, date, money])).toBe("amount");
+  expect(leadFieldKey([text, date])).toBe("due");
+  expect(leadFieldKey([text])).toBeUndefined();
 });

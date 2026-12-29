@@ -2,8 +2,9 @@
   width: 100%;
   display: flex;
   align-items: center;
-  padding: 1px 4px;
-  border: 1px solid transparent;
+  padding: 0 4px;
+  margin-left: -4px;
+  border: 0;
   border-radius: 8px;
   text-align: left;
   background: transparent;
@@ -17,8 +18,7 @@
     transform 160ms ease;
 }
 .preview:hover {
-  background: var(--color-primary-soft, #eff6ff);
-  border-color: #dbeafe;
+  background: var(--bg-hover);
 }
 .preview:active {
   transform: scale(0.985);
@@ -66,12 +66,12 @@
 .excerpt {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: var(--cell-lines, 2);
   overflow: hidden;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   line-height: 18px;
-  line-clamp: 2;
+  line-clamp: var(--cell-lines, 2);
 }
 .fullPreview {
   display: grid;
@@ -92,11 +92,19 @@
   display: flex;
   gap: 7px;
   align-items: center;
-  color: var(--ink-secondary, #64748b);
+  color: var(--text-tertiary);
   font-size: 12px;
 }
 .openHint {
   color: var(--color-primary);
+}
+@media (hover: hover) {
+  .openHint {
+    opacity: 0;
+  }
+  .preview:is(:hover, :focus-visible) .openHint {
+    opacity: 1;
+  }
 }
 .heading {
   display: flex;

@@ -29,6 +29,8 @@ import {
   Select,
   type InputRef,
 } from "antd";
+
+import { FieldTypeIcon } from "./field-type-icon";
 import {
   useEffect,
   useRef,
@@ -333,6 +335,7 @@ export function RecordDisplaySettings({
                 onChange={() => hide(id)}
               >
                 {label(id)}
+                <FieldTypeIcon type={byKey.get(id)?.type ?? ""} />
               </Checkbox>
             );
           }}
@@ -349,6 +352,7 @@ export function RecordDisplaySettings({
                     onChange={() => showField(item.fieldKey)}
                   >
                     {item.label}
+                    <FieldTypeIcon type={item.type} />
                   </Checkbox>
                 </li>
               ))}

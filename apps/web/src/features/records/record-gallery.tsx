@@ -17,6 +17,7 @@ import type {
 
 import type { DynamicFieldMember } from "./dynamic-field";
 import { recordFields } from "./record-access";
+import { leadFieldKey } from "./record-card-fields";
 import type { RecordPresentation } from "./record-display-prefs";
 import { displayValue, RecordOwner } from "./record-display-value";
 import styles from "./record-gallery.module.css";
@@ -111,18 +112,19 @@ export function RecordGallery({
     );
   }
 
-  function metadata(row: RecordSummary, limit: number) {
+  function metadata(row: RecordSummary, limit?: number) {
     const allowed = new Set(recordFields(schema, row).map((f) => f.fieldKey));
     const visible = properties
       .filter((f) => allowed.has(f.fieldKey))
       .slice(0, limit);
     if (!visible.length) return null;
+    const lead = leadFieldKey(visible);
     return (
       <dl className={styles.meta}>
         {visible.map((field) => (
           <div key={field.fieldKey}>
             <dt>{field.label}</dt>
-            <dd>
+            <dd data-lead={field.fieldKey === lead || undefined}>
               {displayValue(
                 field,
                 row.values[field.fieldKey],
@@ -202,11 +204,10 @@ export function RecordGallery({
               {title(active)}
               <span className={styles.number}>#{active.recordNo}</span>
             </div>
-            {metadata(active, 6)}
+            {metadata(active)}
             <div className={styles.foot}>
               {owner(active)}
               <Button
-                type="primary"
                 size="small"
                 onClick={() => go(recordPath(active.id))}
               >

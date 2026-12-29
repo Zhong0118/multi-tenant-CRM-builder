@@ -23,16 +23,17 @@ import {
 import { canTransfer } from "@/features/objects/record-transfer-permissions";
 import {
   CloseOutlined,
+  ControlOutlined,
   DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
   EllipsisOutlined,
   FilterOutlined,
+  InfoCircleOutlined,
   PlusOutlined,
   SearchOutlined,
   SettingOutlined,
   HistoryOutlined,
-  TableOutlined,
   UploadOutlined,
   UserSwitchOutlined,
 } from "@ant-design/icons";
@@ -48,6 +49,7 @@ import {
   Popover,
   Segmented,
   Select,
+  Tooltip,
 } from "antd";
 import type { MenuProps } from "antd";
 import { useRouter } from "next/navigation";
@@ -82,7 +84,7 @@ import {
   MAX_DELETE_RECORDS,
   RecordBatchDeleteDrawer,
 } from "./record-batch-delete";
-import { recordCardFields } from "./record-card-fields";
+import { leadFieldKey, recordCardFields } from "./record-card-fields";
 import { CellReaderProvider, RecordCellValue } from "./record-cell";
 import { RecordGallery } from "./record-gallery";
 import { RecordPresentationPicker } from "./record-presentation-picker";
@@ -156,6 +158,15 @@ const SEARCH_DEBOUNCE_MS = 300;
  * a record keeps the context the member left. An `OWN` scope says so in the
  * title rather than offering an "all records" switch that would only fail.
  */
+/** Values a half-width card cell would cut short: they get a line of their own. */
+const CARD_LINE_TYPES = new Set([
+  "PHONE",
+  "EMAIL",
+  "TEXTAREA",
+  "MULTI_SELECT",
+  "ATTACHMENT",
+]);
+
 export function RecordList({
   tenantCode,
   currentMemberId,
@@ -223,6 +234,7 @@ export function RecordList({
   const [error, setError] = useState<string>();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
+  const displayTrigger = useRef<HTMLButtonElement>(null);
   const [duplicatesOpen, setDuplicatesOpen] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [importOpen, setImportOpen] = useState<false | "file" | "jobs">(false);
@@ -433,7 +445,7 @@ export function RecordList({
         format="dateAndWeekday"
       />
     ) : (
-      "—"
+      <span className={rl.emptyValue}>—</span>
     );
   }
   const [activityRecord, setActivityRecord] = useState<RecordSummary>();
@@ -861,7 +873,18 @@ export function RecordList({
             </span>
           }
           count={page.total}
-          description={schema.object.description}
+          status={
+            schema.object.description ? (
+              <Tooltip title={schema.object.description}>
+                <button type="button" className={rl.about}>
+                  <InfoCircleOutlined aria-hidden />
+                  <span className={styles.visuallyHidden}>
+                    {schema.object.description}
+                  </span>
+                </button>
+              </Tooltip>
+            ) : null
+          }
           extra={
             <>
               {canImport &&
@@ -907,118 +930,126 @@ export function RecordList({
               {schema.actions.canCreate ? (
                 <Button
                   type="primary"
+                  className={rl.create}
+                  aria-label={`新建${schema.object.name}`}
                   icon={<PlusOutlined aria-hidden />}
                   onClick={() => go(`${listPath}/new`)}
                 >
-                  新建{schema.object.name}
+                  <span className={rl.desktopOnly}>
+                    新建{schema.object.name}
+                  </span>
                 </Button>
               ) : null}
             </>
           }
         />
 
-        {poolConfig?.enabled ? (
-          <Segmented
-            className={rl.scope}
-            aria-label="记录范围"
-            value={
-              poolConfig.lifecycleEnabled
-                ? (query.poolStage ?? "all")
-                : (query.scope ??
-                  (owned ? "mine" : groupRead ? "group" : "all"))
-            }
-            onChange={(value) => {
-              const view = String(value);
-              if (!poolConfig.lifecycleEnabled)
-                return apply({
-                  ...query,
-                  scope: view as RecordQuery["scope"],
-                  poolStage: undefined,
-                  page: 1,
-                  ownerMemberId: undefined,
-                });
-              const privateStage = [
-                "PENDING_CONTACT",
-                "FOLLOWING",
-                "PROTECTED",
-              ].includes(view);
-              const publicStage =
-                view === "LEAD_POOL" || view === "CUSTOMER_POOL";
-              apply({
-                ...query,
-                poolStage:
-                  view === "all" ? undefined : (view as PoolStageFilter),
-                scope: groupRead
-                  ? !publicStage && query.scope === "group"
-                    ? "group"
-                    : "mine"
-                  : privateStage && !canFilterByOwner
-                    ? "mine"
-                    : undefined,
-                page: 1,
-                ownerMemberId:
-                  groupRead && !publicStage ? query.ownerMemberId : undefined,
-              });
-            }}
-            options={
-              poolConfig.lifecycleEnabled
-                ? [
-                    ...POOL_STAGES.map((stage) => ({
-                      value: stage,
-                      label: (
-                        <span className={rl.scopeLabel}>
-                          <span>
-                            {
-                              {
-                                ...DEFAULT_POOL_LABELS,
-                                ...poolConfig.labels,
-                              }[POOL_LABEL_KEYS[stage]]
-                            }
-                          </span>{" "}
-                          {records.data?.poolCounts?.[stage] !== undefined ? (
-                            <span className={rl.scopeCount}>
-                              {records.data.poolCounts[stage]}
-                            </span>
-                          ) : null}
-                        </span>
-                      ),
-                    })),
-                    {
-                      value: "LEGACY",
-                      label: (
-                        <span className={rl.scopeLabel}>
-                          <span>旧记录</span>{" "}
-                          {records.data?.poolCounts?.LEGACY !== undefined ? (
-                            <span className={rl.scopeCount}>
-                              {records.data.poolCounts.LEGACY}
-                            </span>
-                          ) : null}
-                        </span>
-                      ),
-                    },
-                    {
-                      value: "all",
-                      label:
-                        canFilterByOwner || schema.scopes.read === "ALL"
-                          ? "全部记录"
-                          : "全部可见记录",
-                    },
-                  ]
-                : [
-                    { value: "mine", label: "我的记录" },
-                    { value: "pool", label: "公共池" },
-                    ...(groupRead
-                      ? [{ value: "group", label: "本组记录" }]
-                      : []),
-                    ...(schema.scopes.read === "ALL"
-                      ? [{ value: "all", label: "全部记录" }]
-                      : []),
-                  ]
-            }
-          />
-        ) : null}
         <div className={rl.viewRow}>
           <div className={rl.rowStart}>
+            {poolConfig?.enabled ? (
+              <Segmented
+                className={rl.scope}
+                aria-label="记录范围"
+                value={
+                  poolConfig.lifecycleEnabled
+                    ? (query.poolStage ?? "all")
+                    : (query.scope ??
+                      (owned ? "mine" : groupRead ? "group" : "all"))
+                }
+                onChange={(value) => {
+                  const view = String(value);
+                  if (!poolConfig.lifecycleEnabled)
+                    return apply({
+                      ...query,
+                      scope: view as RecordQuery["scope"],
+                      poolStage: undefined,
+                      page: 1,
+                      ownerMemberId: undefined,
+                    });
+                  const privateStage = [
+                    "PENDING_CONTACT",
+                    "FOLLOWING",
+                    "PROTECTED",
+                  ].includes(view);
+                  const publicStage =
+                    view === "LEAD_POOL" || view === "CUSTOMER_POOL";
+                  apply({
+                    ...query,
+                    poolStage:
+                      view === "all" ? undefined : (view as PoolStageFilter),
+                    scope: groupRead
+                      ? !publicStage && query.scope === "group"
+                        ? "group"
+                        : "mine"
+                      : privateStage && !canFilterByOwner
+                        ? "mine"
+                        : undefined,
+                    page: 1,
+                    ownerMemberId:
+                      groupRead && !publicStage
+                        ? query.ownerMemberId
+                        : undefined,
+                  });
+                }}
+                options={
+                  poolConfig.lifecycleEnabled
+                    ? [
+                        ...POOL_STAGES.map((stage) => ({
+                          value: stage,
+                          label: (
+                            <span className={rl.scopeLabel}>
+                              <span>
+                                {
+                                  {
+                                    ...DEFAULT_POOL_LABELS,
+                                    ...poolConfig.labels,
+                                  }[POOL_LABEL_KEYS[stage]]
+                                }
+                              </span>{" "}
+                              {records.data?.poolCounts?.[stage] !==
+                              undefined ? (
+                                <span className={rl.scopeCount}>
+                                  {records.data.poolCounts[stage]}
+                                </span>
+                              ) : null}
+                            </span>
+                          ),
+                        })),
+                        {
+                          value: "LEGACY",
+                          label: (
+                            <span className={rl.scopeLabel}>
+                              <span>旧记录</span>{" "}
+                              {records.data?.poolCounts?.LEGACY !==
+                              undefined ? (
+                                <span className={rl.scopeCount}>
+                                  {records.data.poolCounts.LEGACY}
+                                </span>
+                              ) : null}
+                            </span>
+                          ),
+                        },
+                        {
+                          value: "all",
+                          label:
+                            canFilterByOwner || schema.scopes.read === "ALL"
+                              ? "全部记录"
+                              : "全部可见记录",
+                        },
+                      ]
+                    : [
+                        { value: "mine", label: "我的记录" },
+                        { value: "pool", label: "公共池" },
+                        ...(groupRead
+                          ? [{ value: "group", label: "本组记录" }]
+                          : []),
+                        ...(schema.scopes.read === "ALL"
+                          ? [{ value: "all", label: "全部记录" }]
+                          : []),
+                      ]
+                }
+              />
+            ) : null}
             {currentMemberId ? (
               <RecordViewPicker
                 tenantCode={tenantCode}
@@ -1075,6 +1106,10 @@ export function RecordList({
               destroyOnHidden
               fresh
               onOpenChange={setColumnsOpen}
+              afterOpenChange={(open) => {
+                if (!open && document.activeElement === document.body)
+                  displayTrigger.current?.focus({ preventScroll: true });
+              }}
               content={
                 <>
                   {columnsOpen && (
@@ -1084,12 +1119,13 @@ export function RecordList({
               }
             >
               <Button
-                icon={<TableOutlined aria-hidden />}
-                className={rl.desktopOnly}
+                ref={displayTrigger}
+                type="text"
+                icon={<ControlOutlined aria-hidden />}
                 aria-label="显示设置"
                 aria-expanded={columnsOpen}
               >
-                显示
+                <span className={rl.desktopOnly}>显示</span>
               </Button>
             </Popover>
           </div>
@@ -1268,43 +1304,47 @@ export function RecordList({
                 清除
               </Button>
             ) : null}
-            <div
-              className={rl.mobileSort}
-              data-gallery={mode !== "table" || !!query.group}
-            >
-              <Select
-                aria-label="卡片排序字段"
-                value={query.sort}
-                onChange={(sort) => apply({ ...query, sort, page: 1 })}
-                options={[
-                  { value: "recordNo", label: "业务编号" },
-                  { value: "nextFollowUpAt", label: "下次跟进" },
-                  { value: "createdAt", label: "创建时间" },
-                  { value: "updatedAt", label: "更新时间" },
-                  ...queryableFields
-                    .filter((field) =>
-                      (SORTABLE_FIELD_TYPES as readonly string[]).includes(
-                        field.type,
-                      ),
-                    )
-                    .map((field) => ({
-                      value: field.fieldKey,
-                      label: field.label,
-                    })),
-                ]}
-              />
-              <Select
-                aria-label="卡片排序方向"
-                value={query.direction}
-                onChange={(direction) =>
-                  apply({ ...query, direction, page: 1 })
-                }
-                options={[
-                  { value: "asc", label: "升序" },
-                  { value: "desc", label: "降序" },
-                ]}
-              />
-            </div>
+            {/* A calendar is ordered by its days. The chosen sort stays in
+                the query and applies again in the other views. */}
+            {query.group?.groupMonth ? null : (
+              <div
+                className={rl.mobileSort}
+                data-gallery={mode !== "table" || !!query.group}
+              >
+                <Select
+                  aria-label="卡片排序字段"
+                  value={query.sort}
+                  onChange={(sort) => apply({ ...query, sort, page: 1 })}
+                  options={[
+                    { value: "recordNo", label: "业务编号" },
+                    { value: "nextFollowUpAt", label: "下次跟进" },
+                    { value: "createdAt", label: "创建时间" },
+                    { value: "updatedAt", label: "更新时间" },
+                    ...queryableFields
+                      .filter((field) =>
+                        (SORTABLE_FIELD_TYPES as readonly string[]).includes(
+                          field.type,
+                        ),
+                      )
+                      .map((field) => ({
+                        value: field.fieldKey,
+                        label: field.label,
+                      })),
+                  ]}
+                />
+                <Select
+                  aria-label="卡片排序方向"
+                  value={query.direction}
+                  onChange={(direction) =>
+                    apply({ ...query, direction, page: 1 })
+                  }
+                  options={[
+                    { value: "asc", label: "升序" },
+                    { value: "desc", label: "降序" },
+                  ]}
+                />
+              </div>
+            )}
           </div>
         </div>
 
@@ -1397,6 +1437,7 @@ export function RecordList({
                   },
                   layout.columnFieldKeys,
                 );
+                const leadKey = leadFieldKey(cardFields.extras);
                 const ownerName = (
                   <RecordOwner
                     ownerMemberId={row.ownerMemberId}
@@ -1427,6 +1468,9 @@ export function RecordList({
                             members,
                           )
                         : null}
+                      <span className={rl.cardNo} title="业务编号">
+                        #{row.recordNo}
+                      </span>
                       <span className={rl.cardMenu}>{rowMenu(row)}</span>
                     </div>
                     <dl className={rl.cardMeta}>
@@ -1436,10 +1480,6 @@ export function RecordList({
                           <dd>{nextContact(row.nextFollowUpAt)}</dd>
                         </div>
                       )}
-                      <div>
-                        <dt>业务编号</dt>
-                        <dd className={styles.recordNo}>{row.recordNo}</dd>
-                      </div>
                       {layout.showOwner ? (
                         <div>
                           <dt>负责人</dt>
@@ -1447,9 +1487,18 @@ export function RecordList({
                         </div>
                       ) : null}
                       {cardFields.extras.map((field) => (
-                        <div key={field.fieldKey}>
+                        <div
+                          key={field.fieldKey}
+                          data-span={
+                            CARD_LINE_TYPES.has(field.type) ? "full" : undefined
+                          }
+                        >
                           <dt>{field.label}</dt>
-                          <dd>
+                          <dd
+                            data-lead={
+                              field.fieldKey === leadKey ? true : undefined
+                            }
+                          >
                             {field.type === "ATTACHMENT" ? (
                               attachmentCell(row, field)
                             ) : (
