@@ -5,7 +5,7 @@ import type { TelephonyCall } from "./telephony-api";
 import styles from "./telephony.module.css";
 
 type Recording = Pick<TelephonyCall, "mode"> & { recordingUrl?: string | null };
-function recordingHref(call: Recording) {
+export function recordingHref(call: Recording) {
   return call.mode === "YUNSHENG" && call.recordingUrl?.startsWith("https://")
     ? call.recordingUrl
     : null;

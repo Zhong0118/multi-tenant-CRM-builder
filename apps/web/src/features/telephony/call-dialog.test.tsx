@@ -138,12 +138,53 @@ describe("call duration metrics", () => {
           status={undefined}
           selectStatus={vi.fn()}
           filtered={false}
+          trendKey="trend"
         />,
       );
-      expect(screen.getByText("今日 01:01:05")).toBeInTheDocument();
-      expect(screen.getByText(`今日 ${expected}`)).toBeInTheDocument();
+      const shown = screen
+        .getAllByText("今日")
+        .map((label) => label.parentElement?.textContent);
+      expect(shown).toContain("今日 01:01:05");
+      expect(shown).toContain(`今日 ${expected}`);
     },
   );
+});
+
+describe("call trend", () => {
+  const show = () =>
+    render(
+      <CallInsights
+        data={{ ...overview, mode: "MOCK", totals: counters, members: [] }}
+        status={undefined}
+        selectStatus={vi.fn()}
+        filtered={false}
+        trendKey="trend"
+      />,
+    );
+  const toggle = () => screen.getByRole("button", { name: /近 7 天趋势/ });
+  afterEach(() => localStorage.clear());
+
+  it("is open on a computer and remembers that a member closed it", () => {
+    const first = show();
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByRole("img", { name: "11-07，呼叫总数 1，已接通 1" }),
+    ).toBeInTheDocument();
+    fireEvent.click(toggle());
+    expect(screen.queryAllByRole("img", { name: /呼叫总数/ })).toHaveLength(0);
+    first.unmount();
+    show();
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("starts closed on a phone", () => {
+    const media = vi
+      .spyOn(window, "matchMedia")
+      .mockReturnValue({ matches: true } as MediaQueryList);
+    show();
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    media.mockRestore();
+  });
 });
 
 describe("manual phone workspace", () => {
@@ -290,6 +331,19 @@ describe("manual phone workspace", () => {
         </QueryClientProvider>,
       );
       expect(await screen.findByText("近 7 天趋势")).toBeInTheDocument();
+      expect(screen.queryByText("模拟话单")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "更多" }));
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "模拟话单" }),
+      );
+      await waitFor(() =>
+        expect(calls).toHaveBeenLastCalledWith(
+          "acme",
+          expect.objectContaining({ mode: "MOCK" }),
+        ),
+      );
+      expect(screen.getAllByText("模拟话单")).toHaveLength(2);
+      fireEvent.click(screen.getByRole("menuitem", { name: "真实话单" }));
       fireEvent.click(screen.getByText("日/月统计"));
       expect(await screen.findByText("全量合计")).toBeInTheDocument();
       fireEvent.click(screen.getByText("按月"));

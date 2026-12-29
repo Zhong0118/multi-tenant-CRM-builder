@@ -3,6 +3,7 @@
 import {
   Button,
   Checkbox,
+  Dropdown,
   Skeleton,
   DatePicker,
   Empty,
@@ -23,13 +24,17 @@ import { StatusTag } from "@/components/workbench/status-tag";
 import { LoadError } from "@/features/ai-governance/view-feedback";
 import { formatDateTime } from "@/features/records/record-display-value";
 
-import { PhoneOutlined } from "@ant-design/icons";
+import {
+  DownloadOutlined,
+  EllipsisOutlined,
+  PhoneOutlined,
+} from "@ant-design/icons";
 import { TeamCalls } from "./team-calls";
 import { CallInsights, Periods, Ranking } from "./call-insights";
 import { MySeat } from "./my-seat";
 import { useWorkspacePhone, type PhoneIntent } from "./phone-workspace";
 import { useTelephonyRuntime } from "./use-telephony";
-import { RecordingLink, RecordingNote } from "./call-recording";
+import { RecordingLink, RecordingNote, recordingHref } from "./call-recording";
 import {
   CALL_STATUS,
   formatDuration,
@@ -183,6 +188,9 @@ export function CallsPage({
       ? `/workspace/${tenantCode}/objects/${call.objectCode}/${call.recordId}`
       : null;
   const data = calls.data;
+  // An empty column keeps its place but gives its width to the others.
+  const recorded = !!data?.items.some(recordingHref);
+  const noted = !!data?.items.some((call) => call.note);
   const scope = {
     mode,
     groupId: query.groupId,
@@ -261,9 +269,17 @@ export function CallsPage({
   };
 
   return (
-    <Page width="full">
+    <Page width="full" className={styles.page}>
       <PageHeader
         title="通话记录"
+        status={
+          runtime.data &&
+          (mode === "MOCK" ? (
+            <StatusTag tone="warning">模拟话单</StatusTag>
+          ) : mode !== runtime.data.mode ? (
+            <StatusTag>真实话单</StatusTag>
+          ) : null)
+        }
         extra={
           <>
             {runtime.data?.enabled && (
@@ -296,17 +312,29 @@ export function CallsPage({
       <PageToolbar
         ariaLabel="通话筛选"
         end={
-          !team && (
-            <Button
-              type={reviewing ? "primary" : "default"}
-              aria-pressed={reviewing}
-              onClick={() =>
-                selectStatus(reviewing ? undefined : "LAST_MISSED")
-              }
-            >
-              回访建议
-            </Button>
-          )
+          <Dropdown
+            trigger={["click"]}
+            placement="bottomRight"
+            menu={{
+              selectable: true,
+              selectedKeys: [mode],
+              onClick: ({ key }) =>
+                filter({ ...filters, mode: key as Filters["mode"] }),
+              items: [
+                {
+                  key: "line",
+                  type: "group",
+                  label: "话单类型",
+                  children: [
+                    { key: "YUNSHENG", label: "真实话单" },
+                    { key: "MOCK", label: "模拟话单" },
+                  ],
+                },
+              ],
+            }}
+          >
+            <Button aria-label="更多" icon={<EllipsisOutlined />} />
+          </Dropdown>
         }
         start={
           <>
@@ -330,17 +358,6 @@ export function CallsPage({
                 }}
               />
             )}
-            <Segmented
-              aria-label="话单类型"
-              value={mode}
-              options={[
-                { label: "真实话单", value: "YUNSHENG" },
-                { label: "模拟话单", value: "MOCK" },
-              ]}
-              onChange={(value) =>
-                filter({ ...filters, mode: value as Filters["mode"] })
-              }
-            />
             {(isAdmin || team) && (
               <TelephonyGroupFilter
                 admin={isAdmin}
@@ -417,9 +434,12 @@ export function CallsPage({
           filtered={!!(filters.from || filters.to)}
           status={filters.status}
           selectStatus={selectStatus}
+          trendKey={`crm-calls-trend:${tenantCode}:${memberId}`}
         />
       ) : (
-        <Skeleton active title={false} paragraph={{ rows: 2 }} />
+        <div className={styles.insightsLoading}>
+          <Skeleton active title={false} paragraph={{ rows: 3 }} />
+        </div>
       )}
       <PageToolbar
         ariaLabel="通话视图"
@@ -427,6 +447,7 @@ export function CallsPage({
           <>
             <Segmented
               aria-label="通话视图"
+              className={styles.views}
               value={details ? "通话明细" : tab}
               options={[
                 "通话明细",
@@ -467,6 +488,7 @@ export function CallsPage({
                 {!reviewing && (
                   <Segmented
                     aria-label="按时长筛选"
+                    className={styles.durations}
                     value={filters.minDurationSeconds ?? 0}
                     options={[
                       { label: "全部", value: 0 },
@@ -496,15 +518,32 @@ export function CallsPage({
           </>
         }
         end={
-          details &&
-          isAdmin && (
-            <Button
-              loading={download.isPending}
-              onClick={() => download.mutate()}
-            >
-              导出 CSV
-            </Button>
-          )
+          <>
+            {!team && (
+              <Button
+                color={reviewing ? "primary" : "default"}
+                variant={reviewing ? "filled" : "outlined"}
+                className={styles.callback}
+                aria-pressed={reviewing}
+                onClick={() =>
+                  selectStatus(reviewing ? undefined : "LAST_MISSED")
+                }
+              >
+                回访建议
+              </Button>
+            )}
+            {details && isAdmin && (
+              <Button
+                className={styles.export}
+                aria-label="导出 CSV"
+                icon={<DownloadOutlined />}
+                loading={download.isPending}
+                onClick={() => download.mutate()}
+              >
+                导出 CSV
+              </Button>
+            )}
+          </>
         }
       />
       {download.isError && details && (
@@ -611,6 +650,9 @@ export function CallsPage({
             dataSource={data?.items ?? []}
             pagination={false}
             scroll={{ x: 940 }}
+            rowClassName={(call) =>
+              recordHref(call) || call.unlinked ? "" : styles.restricted
+            }
             columns={[
               {
                 title: "时间",
@@ -664,6 +706,7 @@ export function CallsPage({
               {
                 title: "结果",
                 key: "status",
+                width: 150,
                 render: (_, call) => <CallResult call={call} />,
               },
               {
@@ -680,12 +723,13 @@ export function CallsPage({
               {
                 title: "录音",
                 key: "recording",
-                width: 166,
+                width: recorded ? 166 : 64,
                 render: (_, call) => <RecordingLink call={call} />,
               },
               {
                 title: "纪要",
                 key: "note",
+                width: noted ? undefined : 64,
                 ellipsis: true,
                 render: (_, call) => (
                   <span title={call.note ?? undefined}>{call.note || "—"}</span>
@@ -768,8 +812,6 @@ function CallResult({ call }: { call: TelephonyCall }) {
         <span className={styles.muted} title={call.failureReason}>
           {call.failureReason}
         </span>
-      ) : call.mode === "MOCK" ? (
-        <span className={styles.muted}>模拟</span>
       ) : null}
     </span>
   );

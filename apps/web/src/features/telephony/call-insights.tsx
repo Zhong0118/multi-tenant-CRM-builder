@@ -1,5 +1,10 @@
 "use client";
 
+import {
+  DownOutlined,
+  InfoCircleOutlined,
+  RightOutlined,
+} from "@ant-design/icons";
 import { Button, Empty, Pagination, Segmented, Tooltip } from "antd";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -50,49 +55,50 @@ function value(row: CallTotals, field: (typeof columns)[number][0]) {
   return n.toLocaleString("zh-CN");
 }
 
-function Trend({ days }: { days: Report["trend"] }) {
-  const [minutes, setMinutes] = useState(false);
+/** One bar per day: its height is the total, its dark part the answered calls. */
+function Trend({ days, minutes }: { days: Report["trend"]; minutes: boolean }) {
   const max = Math.max(
     1,
     ...days.map((day) => (minutes ? day.billedMinutes : day.total)),
   );
   return (
-    <details className={styles.trend} open>
-      <summary>近 7 天趋势</summary>
-      <div className={styles.legend}>
-        <Segmented
-          size="small"
-          aria-label="趋势指标"
-          value={minutes ? "计费分钟" : "通话次数"}
-          options={["通话次数", "计费分钟"]}
-          onChange={(v) => setMinutes(v === "计费分钟")}
-        />
-        {!minutes && <span>呼叫总数 / 已接通</span>}
-      </div>
-      <div className={styles.series}>
-        {days.map((day) => (
-          <div key={day.date}>
-            <span>
-              {minutes ? day.billedMinutes : day.total + " / " + day.connected}
-            </span>
-            <div className={styles.bars}>
-              <i
-                style={{
-                  height:
-                    (100 * (minutes ? day.billedMinutes : day.total)) / max +
-                    "%",
-                }}
-              />
-              {!minutes && (
-                <i style={{ height: (100 * day.connected) / max + "%" }} />
-              )}
+    <div className={styles.series}>
+      {days.map((day) => {
+        const count = minutes ? day.billedMinutes : day.total;
+        const text = minutes
+          ? `${day.date.slice(5)}，计费分钟 ${count}`
+          : `${day.date.slice(5)}，呼叫总数 ${count}，已接通 ${day.connected}`;
+        return (
+          <Tooltip key={day.date} title={text} trigger={["hover", "click"]}>
+            <div role="img" aria-label={text}>
+              <span>{count}</span>
+              <div className={styles.bars}>
+                <i
+                  data-part={minutes ? undefined : "total"}
+                  style={{ height: (100 * count) / max + "%" }}
+                />
+                {!minutes && (
+                  <i style={{ height: (100 * day.connected) / max + "%" }} />
+                )}
+              </div>
+              <time dateTime={day.date}>{day.date.slice(5)}</time>
             </div>
-            <time dateTime={day.date}>{day.date.slice(5)}</time>
-          </div>
-        ))}
-      </div>
-    </details>
+          </Tooltip>
+        );
+      })}
+    </div>
   );
+}
+
+/** Open on a computer and closed on a phone until the member chooses. */
+function readTrendOpen(key: string) {
+  try {
+    const saved = window.localStorage.getItem(key);
+    if (saved) return saved === "open";
+  } catch {
+    // Storage is blocked: fall back to the default for this screen.
+  }
+  return !window.matchMedia("(max-width: 767px)").matches;
 }
 
 export function CallInsights({
@@ -100,28 +106,46 @@ export function CallInsights({
   status,
   selectStatus,
   filtered,
+  trendKey,
 }: {
   data: Report;
   status: Result;
   selectStatus: (s: Result) => void;
   filtered: boolean;
+  /** Where this member's choice to show the trend is kept on this device. */
+  trendKey: string;
 }) {
   const { totals } = data;
+  const [open, setOpen] = useState(() => readTrendOpen(trendKey));
+  const [minutes, setMinutes] = useState(false);
+  const [allMetrics, setAllMetrics] = useState(false);
   function toggle(s: Result) {
     selectStatus(status === s ? undefined : s);
   }
+  function toggleTrend() {
+    setOpen(!open);
+    try {
+      window.localStorage.setItem(trendKey, open ? "closed" : "open");
+    } catch {
+      // The choice still holds until the page is left.
+    }
+  }
   return (
     <section className={styles.insights} aria-label="通话统计">
-      <div className={styles.metrics}>
+      <div className={styles.metrics} data-all={allMetrics || undefined}>
         {columns.map(([field, label]) => {
           if (field === "missed") return null;
           const content = (
             <>
               <span>{label}</span>
-              <strong>今日 {value(data.today, field)}</strong>
-              <span>本月 {value(data.thisMonth, field)}</span>
-              <span>
-                {filtered ? "所选" : "全部"} <b>{value(totals, field)}</b>
+              <strong>
+                <small>今日</small> {value(data.today, field)}
+              </strong>
+              <span className={styles.periods}>
+                <span>本月 {value(data.thisMonth, field)}</span>
+                <span>
+                  {filtered ? "所选" : "全部"} <b>{value(totals, field)}</b>
+                </span>
               </span>
             </>
           );
@@ -150,35 +174,74 @@ export function CallInsights({
           );
         })}
       </div>
-      <div className={styles.insightNote}>
-        <span>
-          {data.timezone} · {filtered ? "所选日期" : "全部日期"} ·
-          结果和时长仅筛选明细
-        </span>
-        {(
-          [
-            ["NOT_CONNECTED", totals.missed],
-            ["UNKNOWN", totals.unknown],
-            ["REQUESTED", totals.requested],
-            ["ACCEPTED", totals.accepted],
-            ["FAILED", totals.failed],
-            ["ENDED", totals.ended],
-          ] as const
-        ).map(
-          ([result, n]) =>
-            n > 0 && (
-              <button
-                key={result}
-                type="button"
-                aria-pressed={status === result}
-                onClick={() => toggle(result)}
-              >
-                {CALL_STATUS[result].label} {n}
-              </button>
-            ),
+      <div className={styles.trendHead}>
+        <button type="button" aria-expanded={open} onClick={toggleTrend}>
+          {open ? <DownOutlined /> : <RightOutlined />} 近 7 天趋势
+        </button>
+        {open && (
+          <>
+            <Segmented
+              size="small"
+              aria-label="趋势指标"
+              value={minutes ? "计费分钟" : "通话次数"}
+              options={["通话次数", "计费分钟"]}
+              onChange={(v) => setMinutes(v === "计费分钟")}
+            />
+            {!minutes && (
+              <span className={styles.legend}>
+                <i data-part="total" />
+                呼叫总数
+                <i />
+                已接通
+              </span>
+            )}
+          </>
         )}
+        <button
+          type="button"
+          className={styles.moreMetrics}
+          aria-expanded={allMetrics}
+          onClick={() => setAllMetrics(!allMetrics)}
+        >
+          {allMetrics ? "收起指标" : "全部指标"}
+        </button>
+        <span className={styles.scope}>
+          {(
+            [
+              ["NOT_CONNECTED", totals.missed],
+              ["UNKNOWN", totals.unknown],
+              ["REQUESTED", totals.requested],
+              ["ACCEPTED", totals.accepted],
+              ["FAILED", totals.failed],
+              ["ENDED", totals.ended],
+            ] as const
+          ).map(
+            ([result, n]) =>
+              n > 0 && (
+                <button
+                  key={result}
+                  type="button"
+                  aria-pressed={status === result}
+                  onClick={() => toggle(result)}
+                >
+                  {CALL_STATUS[result].label} {n}
+                </button>
+              ),
+          )}
+          <span>
+            {data.timezone} · {filtered ? "所选日期" : "全部日期"}
+          </span>
+          <Tooltip
+            title="结果和时长仅筛选明细，不影响上方指标"
+            trigger={["hover", "focus", "click"]}
+          >
+            <button type="button" aria-label="统计范围说明">
+              <InfoCircleOutlined />
+            </button>
+          </Tooltip>
+        </span>
       </div>
-      <Trend days={data.trend} />
+      {open && <Trend days={data.trend} minutes={minutes} />}
     </section>
   );
 }

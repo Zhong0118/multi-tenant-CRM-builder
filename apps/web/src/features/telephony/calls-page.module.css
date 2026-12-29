@@ -7,6 +7,49 @@
   width: 248px;
 }
 
+/* The 12px under a toolbar already includes the air inside the 36px header. */
+.page [role="toolbar"] {
+  min-height: 32px;
+}
+
+.page header {
+  margin-bottom: var(--space-3);
+}
+
+.table {
+  margin-top: calc(-1 * var(--space-1));
+}
+
+.table
+  :global(
+    .ant-table.ant-table-small .ant-table-thead > tr > th.ant-table-cell
+  ) {
+  height: 36px;
+  padding-block: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.table
+  :global(.ant-table.ant-table-small .ant-table-tbody > tr.ant-table-row > td) {
+  height: var(--row-dense);
+  padding-block: 0;
+}
+
+.table .actions :global(.ant-btn-link) {
+  padding-inline: 0;
+}
+
+/* The customer is the link in a row; its action turns green when reached. */
+.actions :global(.ant-btn-link):not(:hover, :focus-visible) {
+  color: var(--text-secondary);
+}
+
+.restricted,
+.restricted :is(.time, .phone, .muted) {
+  color: var(--text-tertiary);
+}
+
 .empty {
   padding: 48px 0;
 }
@@ -103,32 +146,39 @@
 
 .actions {
   display: inline-flex;
+  gap: var(--space-3);
   align-items: center;
 }
 
 .insights {
-  margin: 4px 0 16px;
+  container-type: inline-size;
+  margin-bottom: var(--space-3);
   border-block: 1px solid var(--border-default);
 }
 
+.insightsLoading {
+  height: 160px;
+  margin-bottom: var(--space-3);
+  padding: var(--space-4) var(--space-3);
+  border-block: 1px solid var(--border-default);
+}
+
+/* Columns follow their content, so a long duration does not wrap at 1280. */
 .metrics {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(6, auto);
 }
 
 .metrics > div,
 .metrics > button {
   min-width: 0;
-  display: grid;
-  gap: 3px;
-  align-content: start;
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
-  padding: 12px;
+  padding: 4px 12px;
   color: var(--text-secondary);
   font: inherit;
   font-size: 13px;
+  line-height: 20px;
   text-align: left;
+  font-variant-numeric: tabular-nums;
   background: transparent;
   border: 0;
 }
@@ -141,19 +191,44 @@
 
 .metrics > button:hover,
 .metrics > button[aria-pressed="true"] {
-  background: var(--bg-surface-subtle);
+  background: var(--bg-hover);
 }
 
 .metrics strong {
   display: block;
-  margin-top: 3px;
   color: var(--text-primary);
-  font-size: clamp(15px, 1.25vw, 20px);
+  font-size: var(--font-size-metric-sm);
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  line-height: 24px;
 }
 
-.metrics [aria-pressed="true"] strong,
+.metrics small {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.metrics b {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.periods {
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.periods > span {
+  white-space: nowrap;
+}
+
+.periods > span:first-child::after {
+  content: "·";
+  margin-inline: 4px;
+}
+
 .insightNote button[aria-pressed="true"] {
   color: var(--color-primary);
 }
@@ -188,14 +263,74 @@
   text-decoration: underline;
 }
 
-.trend {
+/* One line: the trend with its settings, then what these numbers cover. */
+.trendHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: center;
+  min-height: 28px;
+  padding-inline: 12px;
+  color: var(--text-secondary);
+  font-size: 12px;
   border-top: 1px solid var(--border-hairline);
+}
+
+.trendHead > button,
+.scope button {
+  padding: 0 4px;
+  color: inherit;
+  font: inherit;
+  line-height: 24px;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.trendHead > button {
+  margin-left: -4px;
+  color: var(--text-primary);
   font-size: 13px;
 }
 
-.trend summary {
-  padding: 9px 12px;
-  cursor: pointer;
+.trendHead > button:hover,
+.scope button:hover {
+  background: var(--bg-hover);
+}
+
+.scope button[aria-pressed="true"] {
+  color: var(--color-primary);
+  background: var(--bg-selected);
+}
+
+.scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  align-items: center;
+  margin-left: auto;
+}
+
+.legend {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.legend i {
+  width: 8px;
+  height: 8px;
+  background: var(--color-primary);
+  border-radius: 2px;
+}
+
+.legend i:not(:first-child) {
+  margin-left: var(--space-2);
+}
+
+.trendHead .moreMetrics {
+  display: none;
 }
 
 .teamHeading {
@@ -250,62 +385,42 @@
 .comparison [aria-sort="descending"] button {
   color: var(--color-primary);
 }
-.metrics b {
-  font-weight: 500;
-  color: var(--text-primary);
-}
-.trend {
-  position: relative;
-}
-.legend {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  color: var(--text-secondary);
-  position: absolute;
-  right: 12px;
-  top: 6px;
-}
 .series {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
+  padding-bottom: 2px;
+  font-size: 12px;
+  line-height: 14px;
   text-align: center;
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  padding: 6px 0 10px;
-  overflow-wrap: anywhere;
 }
+
 .series time {
   color: var(--text-secondary);
 }
+
 .bars {
-  display: flex;
-  align-items: end;
-  justify-content: center;
-  gap: 3px;
-  height: 52px;
-  margin: 3px 0;
-  border-bottom: 1px solid var(--border-hairline);
+  position: relative;
+  height: 30px;
+  border-bottom: 1px solid var(--border-default);
 }
+
 .bars i {
-  display: block;
-  width: min(16px, 26%);
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 24px;
   background: var(--color-primary);
   border-radius: 2px 2px 0 0;
+  transform: translateX(-50%);
 }
-.bars i:first-child:not(:last-child) {
-  opacity: 0.35;
+
+.bars i[data-part="total"],
+.legend i[data-part="total"] {
+  background: var(--color-primary-border);
 }
+
 @media (max-width: 600px) {
-  .legend {
-    position: static;
-    padding: 0 8px;
-    font-size: 12px;
-  }
-  .series {
-    font-size: 11px;
-  }
   .cardMeta .phone {
     white-space: normal;
     overflow-wrap: anywhere;
@@ -330,25 +445,121 @@
     height: auto;
   }
 }
-@media (max-width: 1120px) {
+/* Beside the docked assistant the six metrics take two rows. */
+@container (max-width: 900px) {
   .metrics {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .metrics strong {
-    font-size: 17px;
-  }
 }
 
-@media (max-width: 520px) {
-  .metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (max-width: 767px) {
+  .page [role="toolbar"] {
+    flex-flow: row wrap;
+    gap: var(--space-2);
   }
+
+  .page [role="toolbar"] > div {
+    display: contents;
+  }
+
+  .page
+    [role="toolbar"]
+    :global(:is(.ant-btn, .ant-select, .ant-picker, .ant-segmented)) {
+    min-height: 40px;
+  }
+
+  .page [role="toolbar"] :global(.ant-segmented-item-label) {
+    min-height: 36px;
+    line-height: 36px;
+  }
+
+  .page [role="toolbar"] .filter:global(.ant-select) {
+    flex: 1 1 96px;
+    min-width: 0;
+  }
+
+  /* Dates sit under the group and member; results under the views. */
+  .page [role="toolbar"] .dates:global(.ant-picker) {
+    flex: 1 1 240px;
+    order: 1;
+    width: auto;
+  }
+
+  .views {
+    flex: 1 1 auto;
+  }
+
+  .page [role="toolbar"] .views ~ .filter,
+  .page [role="toolbar"] .durations,
+  .page [role="toolbar"] .export {
+    order: 1;
+  }
+
+  .page [role="toolbar"] .export {
+    flex: 0 0 40px;
+    padding: 0;
+    font-size: 0;
+  }
+
+  .page [role="toolbar"] .export :global(.anticon) {
+    font-size: 14px;
+  }
+
+  .metrics:not([data-all]) > :nth-child(n + 4) {
+    display: none;
+  }
+
   .metrics > div,
   .metrics > button {
-    padding: 8px;
+    padding: 4px 8px;
   }
-  .metrics strong {
-    font-size: 16px;
+
+  .periods {
+    display: block;
+  }
+
+  .periods > span {
+    display: block;
+  }
+
+  .periods > span:first-child::after {
+    content: none;
+  }
+
+  /* A 40px target that does not make the card taller. */
+  .cardMeta .actions {
+    margin-block: -8px;
+    margin-left: auto;
+  }
+
+  .cardMeta .actions :global(.ant-btn) {
+    min-width: 40px;
+    height: 40px;
+    padding-inline: 4px 0;
+    justify-content: flex-end;
+  }
+
+  .trendHead {
+    padding-inline: 8px;
+  }
+
+  .trendHead > button {
+    min-height: 40px;
+  }
+
+  .trendHead .moreMetrics {
+    display: block;
+    margin-left: auto;
+  }
+
+  .scope {
+    width: 100%;
+    margin-left: -4px;
+    padding-bottom: 4px;
+  }
+
+  .insightsLoading {
+    height: 170px;
   }
 }
 
