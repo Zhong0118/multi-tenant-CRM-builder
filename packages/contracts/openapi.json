@@ -1685,6 +1685,37 @@
         ],
         "type": "object"
       },
+      "CallCountDto": {
+        "properties": {
+          "count": {
+            "type": "number"
+          },
+          "fieldKey": {
+            "type": "string"
+          },
+          "recordId": {
+            "type": "string"
+          }
+        },
+        "required": ["recordId", "fieldKey", "count"],
+        "type": "object"
+      },
+      "CallCountsQueryDto": {
+        "properties": {
+          "objectCode": {
+            "type": "string"
+          },
+          "recordIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          }
+        },
+        "required": ["objectCode", "recordIds"],
+        "type": "object"
+      },
       "CallDayDto": {
         "properties": {
           "accepted": {
@@ -1818,6 +1849,22 @@
           }
         },
         "required": ["items", "totals"],
+        "type": "object"
+      },
+      "CallProtectionDto": {
+        "properties": {
+          "expiresAt": {
+            "type": "string"
+          },
+          "stage": {
+            "enum": ["PENDING_CONTACT", "FOLLOWING"],
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": ["stage", "expiresAt", "version"],
         "type": "object"
       },
       "CallTotalsDto": {
@@ -9792,6 +9839,18 @@
         "required": ["category"],
         "type": "object"
       },
+      "SyncCallNoteDto": {
+        "properties": {
+          "note": {
+            "type": "string"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": ["version", "note"],
+        "type": "object"
+      },
       "TableBlueprint": {
         "additionalProperties": false,
         "properties": {
@@ -10698,6 +10757,9 @@
           "objectCode": {
             "nullable": true,
             "type": "string"
+          },
+          "protection": {
+            "$ref": "#/components/schemas/CallProtectionDto"
           },
           "recordId": {
             "nullable": true,
@@ -30590,6 +30652,52 @@
         "tags": ["team-activity"]
       }
     },
+    "/api/v1/workspaces/{tenantCode}/telephony/call-counts": {
+      "post": {
+        "operationId": "TelephonyController_callCounts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallCountsQueryDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CallCountDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["telephony"]
+      }
+    },
     "/api/v1/workspaces/{tenantCode}/telephony/calls": {
       "get": {
         "operationId": "TelephonyController_calls",
@@ -30660,6 +30768,15 @@
               "default": 20,
               "maximum": 100,
               "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mine",
+            "required": false,
+            "schema": {
+              "enum": ["true"],
+              "type": "string"
             }
           },
           {
@@ -30840,6 +30957,15 @@
           },
           {
             "in": "query",
+            "name": "mine",
+            "required": false,
+            "schema": {
+              "enum": ["true"],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "objectCode",
             "required": false,
             "schema": {
@@ -31015,6 +31141,58 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TelephonyCallResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["telephony"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/telephony/calls/{callId}/follow-up": {
+      "post": {
+        "operationId": "TelephonyController_syncNote",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "callId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncCallNoteDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedResponseDto"
                 }
               }
             },
@@ -31333,6 +31511,42 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AcceptedResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["telephony"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/telephony/my-seat/verified-phones": {
+      "get": {
+        "operationId": "TelephonyController_verifiedPhones",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 }
               }
             },

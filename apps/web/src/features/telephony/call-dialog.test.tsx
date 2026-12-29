@@ -2,6 +2,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { recordPoolApi } from "@/features/records/record-pool-api";
+import { useRecordCalling } from "./use-record-calling";
+import type { RecordSummary } from "@/features/objects/object-types";
 import { followUpApi } from "@/features/follow-ups/follow-up-api";
 import { extractNumbers } from "./manual-number";
 import { PhoneWorkspace, useWorkspacePhone } from "./phone-workspace";
@@ -405,6 +408,180 @@ describe("manual phone workspace", () => {
       ),
     ).toEqual(["13810000006", "13911112222"]);
     expect(extractNumbers("工单 12313810000006 / 138100000060")).toEqual([]);
+  });
+
+  it("fetches one page of counts and displays only positive record-field pairs", async () => {
+    vi.spyOn(telephonyApi, "runtime").mockResolvedValue(runtime);
+    const counts = vi
+      .spyOn(telephonyApi, "callCounts")
+      .mockResolvedValue([{ recordId: "a", fieldKey: "phone", count: 3 }]);
+    function Rows() {
+      const calling = useRecordCalling("acme", "leads", ["a", "b"]);
+      return (
+        <>
+          {["a", "b"].map((id) => (
+            <div key={id}>
+              {runtime.fields.map((field) => (
+                <span key={field.fieldKey}>
+                  {calling.renderButton(
+                    { id, values: target.values } as RecordSummary,
+                    field,
+                  )}
+                </span>
+              ))}
+            </div>
+          ))}
+        </>
+      );
+    }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Rows />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("3次")).toBeTruthy();
+    expect(screen.getAllByText(/次$/)).toHaveLength(1);
+    expect(counts).toHaveBeenCalledTimes(1);
+    expect(counts).toHaveBeenCalledWith("acme", "leads", ["a", "b"]);
+  });
+
+  it("prefills a recent number and separates same-number targets until explicit confirmation", async () => {
+    vi.spyOn(telephonyApi, "runtime").mockResolvedValue({
+      ...runtime,
+      allowManual: true,
+    });
+    const history = vi
+      .spyOn(telephonyApi, "calls")
+      .mockResolvedValue({
+        items: [
+          call(),
+          call({
+            id: "hidden",
+            calleePhone: null,
+            recordTitle: null,
+            canAnnotate: false,
+          }),
+        ],
+        total: 2,
+        page: 1,
+        limit: 5,
+      });
+    vi.spyOn(telephonyApi, "matches").mockResolvedValue({
+      items: ["甲", "乙"].map((title, i) => ({
+        title,
+        objectCode: "leads",
+        objectName: "线索",
+        fieldKey: "backup",
+        recordId: title,
+        recordNo: String(i + 1),
+      })),
+      createTargets: [],
+    });
+    const create = vi
+      .spyOn(telephonyApi, "createCall")
+      .mockRejectedValue({ status: 400, message: "请重新确认" });
+    const manual = vi
+      .spyOn(telephonyApi, "manualCall")
+      .mockRejectedValue({ status: 400, message: "手动确认" });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CallDialog tenantCode="acme" target="manual" onClose={() => {}} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByText(/138 1000 0006 华东客户/));
+    expect(history).toHaveBeenCalledWith("acme", {
+      mode: "YUNSHENG",
+      mine: "true",
+      page: 1,
+      limit: 5,
+    });
+    expect(screen.getByLabelText("客户手机号")).toHaveValue("13810000006");
+    const dial = async () =>
+      fireEvent.click(await screen.findByRole("button", { name: /呼\s?叫/ }));
+    for (const title of ["甲", "乙"]) {
+      fireEvent.click(await screen.findByText(new RegExp("线索 · " + title)));
+      await screen.findByText("拨给 " + title);
+      expect(create).toHaveBeenCalledTimes(title === "甲" ? 0 : 1);
+      await dial();
+      await screen.findByText("请重新确认");
+      expect(create).toHaveBeenLastCalledWith(
+        "acme",
+        expect.objectContaining({
+          recordId: title,
+          objectCode: "leads",
+          fieldKey: "backup",
+        }),
+      );
+    }
+    expect(create.mock.calls[0][1].requestId).not.toBe(
+      create.mock.calls[1][1].requestId,
+    );
+    fireEvent.change(screen.getByLabelText("客户手机号"), {
+      target: { value: "13810000007" },
+    });
+    await dial();
+    await waitFor(() => expect(manual).toHaveBeenCalledTimes(1));
+  });
+
+  it("saves a journal separately, confirms contact then explicitly syncs the saved note", async () => {
+    const pending = call({
+      status: "CONNECTED",
+      protection: {
+        stage: "PENDING_CONTACT",
+        version: 1,
+        expiresAt: "2030-01-01T00:00:00Z",
+      },
+    });
+    let latest = pending;
+    vi.spyOn(telephonyApi, "runtime").mockResolvedValue(runtime);
+    vi.spyOn(telephonyApi, "call").mockImplementation(async () => latest);
+    vi.spyOn(telephonyApi, "updateNote").mockImplementation(
+      async () => (latest = { ...pending, note: "确认需求" }),
+    );
+    const confirm = vi
+      .spyOn(recordPoolApi, "changeOwnership")
+      .mockImplementation(async () => {
+        latest = {
+          ...latest,
+          protection: {
+            ...pending.protection!,
+            stage: "FOLLOWING",
+            version: 2,
+          },
+        };
+        return {} as Awaited<ReturnType<typeof recordPoolApi.changeOwnership>>;
+      });
+    const sync = vi
+      .spyOn(telephonyApi, "syncNote")
+      .mockResolvedValue({ accepted: true });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CallDialog
+          tenantCode="acme"
+          target={{ resumeId: pending.id }}
+          onClose={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+    fireEvent.change(await screen.findByLabelText("通话纪要"), {
+      target: { value: "确认需求" },
+    });
+    fireEvent.click(screen.getByText("保存纪要"));
+    await screen.findByText("纪要已保存，客户保护期限未改变");
+    expect(confirm).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("确认建立联系"));
+    const follow = await screen.findByText("同步记为人工跟进以延长保护期");
+    expect(confirm).toHaveBeenCalledWith("acme", "leads", target.recordId, {
+      action: "CONFIRM_CONTACT",
+      version: 1,
+    });
+    expect(sync).not.toHaveBeenCalled();
+    fireEvent.click(follow);
+    await screen.findByText("已同步为人工跟进");
+    expect(sync).toHaveBeenCalledWith("acme", pending.id, {
+      version: 2,
+      note: "确认需求",
+    });
   });
 
   it("keeps a draft when minimized, requires an explicit dial and attaches the selected call", async () => {
