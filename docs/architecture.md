@@ -54,6 +54,7 @@
 | files → attachments | 公司资料按版本和生效范围选择，个人文件仅本人，表和记录附件另查实时授权。元数据与磁盘原件都要恢复。历史数据库原件与磁盘文件可同时存在 |
 | 小组 → 主管通话报表 | [小组管理](../apps/api/src/modules/memberships/member-groups.service.ts)在名册锁和版本检查下维护同组汇报关系，直属主管与组长分开存储。公司内复合外键约束成员，关系变化重置生效时间。[直属报表](../apps/api/src/modules/integrations/telephony/telephony-reports.ts)在同一可重复读事务中重查在职关系、按每人的生效时间汇总并只选必要字段，普通话单和记录详情权限保持独立 |
 | 跟进待办 → 电话外呼 | 连续回访按当前页生成内存队列，每次读取当前记录。拨号请求携带配对的待办 ID 和版本。首次请求在成员、记录和待办加锁后核对权限、归属与状态，沿用原有呼叫幂等键。完成使用独立的跟进更新命令，保留话单结果和任务状态的区别。测试见 telephony、member-groups、call-queue |
+| 电话坐席与报表 | [坐席登记命令](../packages/database/prisma/migrations/0084_telephony_self_seat_provision/migration.sql)由非登录角色 `crm_telephony_writer` 持有，仅授予 `crm_app` 执行权。自助换号在供应商请求后重新核对成员、授权和已消费的验证码，登记与本地换绑分事务。[报表](../apps/api/src/modules/integrations/telephony/telephony-reports.ts)在租户事务内按公司时区实时聚合，主管范围与生效时间取交集。管理员 CSV 复用明细权限投影并写入审计。测试见 telephony E2E |
 | AI、电话与通知 | AI 在功能开关、用量和用户权限下生成候选，确认前重验并复用领域命令。电话接口校验绑定、套餐和号码字段，回调单独认证并按已有呼叫核对。通知按收件人查询，跳转时重验目标。测试使用假供应商或受控回调，不能代替外部送达、计费和可用性验收 |
 
 列表助手在提问和重试时使用 `context.viewId` 标识保存视图，手动改变条件后用 `context.appliedList` 表达已生效的完整条件。`filterDraft` 仅供预览。服务端在租户事务内重新核对视图、字段和成员权限。[搜索与聚合工具](../apps/api/src/modules/ai/tools/list-scope.ts)将同表的模型条件与列表条件交给[记录查询](../apps/api/src/modules/records/record-list-query.ts)分别编译，取交集。模型不能替换关联的视图。客户端传入的页面信息不授予权限。

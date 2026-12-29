@@ -145,6 +145,22 @@ export const telephonyApi = {
         params: { path: { tenantCode, callId } },
       }),
     ),
+  periods: async (
+    tenantCode: string,
+    query: operations["TelephonyController_periods"]["parameters"]["query"],
+  ) =>
+    dataOrThrow(
+      await browserApiClient.GET(`${BASE}/periods`, {
+        params: { path: { tenantCode }, query },
+      }),
+    ),
+  exportCalls: async (tenantCode: string, query: TelephonyCallQuery) =>
+    dataOrThrow(
+      await browserApiClient.GET(`${BASE}/calls/export`, {
+        params: { path: { tenantCode }, query },
+        parseAs: "blob",
+      }),
+    ),
   summary: async (tenantCode: string, query: TelephonyReportQuery) =>
     dataOrThrow(
       await browserApiClient.GET(`${BASE}/summary`, {

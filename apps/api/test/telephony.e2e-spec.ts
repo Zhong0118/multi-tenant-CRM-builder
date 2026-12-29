@@ -1,3 +1,4 @@
+import { AuthService } from '../src/modules/auth/auth.service';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
@@ -657,6 +658,133 @@ describe('tenant telephony', () => {
     ).toBe(400);
   });
 
+  it('uses company midnights through DST, weights averages, sorts and exports only authorized details', async () => {
+    await setup();
+    const tenantId = f.tenantA.id;
+    await h.adminDatabase.tenant.update({
+      where: { id: tenantId },
+      data: { timezone: 'America/New_York' },
+    });
+    const row = (
+      date: string,
+      durationSeconds: number | null,
+      actorMemberId = f.employee.memberId,
+    ) => ({
+      tenantId,
+      actorMemberId,
+      manual: true,
+      mode: 'YUNSHENG',
+      status: 'CONNECTED',
+      requestId: randomUUID(),
+      createdAt: new Date(date),
+      durationSeconds,
+      callerPhone: '13911113002',
+      calleePhone: '13812345678',
+      seatId: '13911113002',
+      note: '  =SUM(A1,A2)',
+    });
+    await h.adminDatabase.telephonyCall.createMany({
+      data: [
+        row('2020-03-08T04:59:59.999Z', 11),
+        row('2020-03-08T05:00:00Z', 30),
+        row('2020-03-08T08:00:00Z', null),
+        row('2020-03-08T09:00:00Z', 60),
+        row('2020-03-09T03:59:59.999Z', 120, f.otherEmployee.memberId),
+        row('2020-03-09T04:00:00Z', 20),
+        row(new Date().toISOString(), 65),
+      ],
+    });
+    const range = 'dateFrom=2020-03-08&dateTo=2020-03-08';
+    const summary = await get(
+      base() + '/summary?' + range + '&sortBy=billedMinutes&order=desc',
+    ).expect(200);
+    const totals = {
+      total: 4,
+      connected: 4,
+      connectedSeconds: 210,
+      avgConnectedSeconds: 70,
+      billedMinutes: 4,
+    };
+    expect(summary.body).toMatchObject({
+      timezone: 'America/New_York',
+      totals,
+      today: { total: 1, billedMinutes: 2 },
+      thisMonth: { billedMinutes: 2 },
+      members: [
+        { memberId: [f.employee.memberId, f.otherEmployee.memberId].sort()[0] },
+        expect.anything(),
+      ],
+    });
+    const { trend } = summary.body as { trend: { total: number }[] };
+    expect(trend).toHaveLength(7);
+    expect(trend[6].total).toBe(1);
+    expect(JSON.stringify(summary.body)).not.toMatch(/cost|price|amount/i);
+    expect(
+      (await get(base() + '/summary?dateFrom=2099-01-01&includeZero=true'))
+        .body,
+    ).toMatchObject({
+      members: [
+        { memberId: f.employee.memberId, total: 0, avgConnectedSeconds: null },
+      ],
+    });
+    await get(base() + '/summary?sortBy=cost_per_minute').expect(400);
+    const periods = base() + '/periods?' + range;
+    expect((await get(periods + '&granularity=day')).body).toMatchObject({
+      totals,
+      items: [{ period: '2020-03-08' }, { period: '2020-03-08' }],
+    });
+    expect(
+      (
+        await get(
+          periods + '&granularity=month&memberId=' + f.otherEmployee.memberId,
+          f.employee.cookie,
+        )
+      ).body,
+    ).toMatchObject({
+      totals: { total: 3, avgConnectedSeconds: 45 },
+      items: [{ memberId: f.employee.memberId, period: '2020-03' }],
+    });
+    await get(
+      periods + '&granularity=day&scope=team',
+      f.employee.cookie,
+    ).expect(403);
+    const filters =
+      '?' + range + '&minDurationSeconds=30&maxDurationSeconds=45';
+    expect((await get(base() + '/calls' + filters)).body).toMatchObject({
+      total: 1,
+      items: [{ durationSeconds: 30 }],
+    });
+    await get(
+      base() + '/calls?minDurationSeconds=60&maxDurationSeconds=30',
+    ).expect(400);
+    const csv = base() + '/calls/export' + filters;
+    await get(csv, f.employee.cookie).expect(403);
+    const file = await get(csv)
+      .expect(200)
+      .expect('Content-Type', /text\/csv/);
+    expect(file.text.split('\r\n')).toHaveLength(2);
+    expect(file.text).toContain('"\'  =SUM(A1,A2)"');
+    expect(
+      await h.adminDatabase.auditLog.count({
+        where: { tenantId, action: 'telephony.calls_exported' },
+      }),
+    ).toBe(1);
+  });
+
+  it('refuses oversized CSV without silently truncating or logging success', async () => {
+    await setup();
+    await h.adminDatabase.$executeRaw`
+      INSERT INTO telephony_calls(tenant_id,actor_member_id,manual,mode,status,request_id,caller_phone,callee_phone,seat_id)
+      SELECT ${f.tenantA.id}::uuid,${f.employee.memberId}::uuid,true,'MOCK','NOT_CONNECTED',gen_random_uuid(),'13911113002','13812345678','MOCK-13911113002'
+      FROM generate_series(1,5001)`;
+    await get(base() + '/calls/export?mode=MOCK&limit=1').expect(400);
+    expect(
+      await h.adminDatabase.auditLog.count({
+        where: { tenantId: f.tenantA.id, action: 'telephony.calls_exported' },
+      }),
+    ).toBe(0);
+  });
+
   it('limits supervisory reporting to active direct assignments and never exposes phone or CRM details', async () => {
     await setup();
     const tenantId = f.tenantA.id;
@@ -719,6 +847,19 @@ describe('tenant telephony', () => {
     expect(
       (await get(base() + '/runtime', f.employee.cookie)).body,
     ).toMatchObject({ hasDirectReports: true });
+    const periods = base() + '/periods?mode=MOCK&scope=team&granularity=month';
+    expect((await get(periods, f.employee.cookie)).body).toMatchObject({
+      totals: { total: 2 },
+      items: [{ memberId: report, period: '2026-12' }],
+    });
+    await get(periods + '&memberId=' + indirect.id, f.employee.cookie).expect(
+      403,
+    );
+    expect((await team('&minDurationSeconds=30')).body).toMatchObject({
+      totals: { total: 2 },
+      total: 0,
+      items: [],
+    });
     const scoped = await team('&status=CONNECTED');
     expect(scoped.status).toBe(200);
     expect(scoped.body).toMatchObject({
@@ -912,6 +1053,83 @@ describe('tenant telephony', () => {
     } finally {
       ensure.mockRestore();
     }
+  });
+
+  it.each(['success', 'partial', 'revoked'])(
+    'live self provision: %s',
+    async (outcome) => {
+      await setup('YUNSHENG');
+      await authorizeChange().expect(200);
+      const config = h.app.get(ConfigService);
+      config.set('TELEPHONY_LIVE_ENABLED', 'true');
+      const delivery = jest
+        .spyOn(h.app.get(AuthService), 'seatDelivery', 'get')
+        .mockReturnValue('SMS');
+      const provider = h.app.get(YunshengProvider);
+      const add = jest.spyOn(provider, 'addUser').mockResolvedValue(undefined);
+      const callback = jest
+        .spyOn(provider, 'useCallback')
+        .mockResolvedValue(undefined);
+      const number = jest
+        .spyOn(provider, 'ensureCallbackNumber')
+        .mockImplementation(async () => {
+          if (outcome === 'partial') throw new YunshengError('小号不足');
+          if (outcome === 'revoked')
+            await authorizeChange(2, false).expect(200);
+          return '01012345678';
+        });
+      try {
+        const target = {
+          ...changeTarget,
+          mode: 'YUNSHENG',
+          phone:
+            outcome === 'partial'
+              ? '13812340113'
+              : outcome === 'revoked'
+                ? '13812340114'
+                : '13812340115',
+        };
+        await post('/my-seat/verification', target).expect(202);
+        const response = await confirmSeat('123456', target);
+        expect(add).toHaveBeenCalledTimes(1);
+        expect(number).toHaveBeenCalledTimes(1);
+        expect(response.status).toBe(
+          outcome === 'success' ? 200 : outcome === 'partial' ? 400 : 409,
+        );
+        expect(
+          await h.adminDatabase.telephonySeatProvision.count({
+            where: { tenantId: f.tenantA.id, seatId: target.phone },
+          }),
+        ).toBe(outcome === 'revoked' ? 0 : 1);
+        expect(
+          await h.adminDatabase.telephonyMemberBinding.findFirst({
+            where: { tenantId: f.tenantA.id, memberId: f.employee.memberId },
+          }),
+        ).toMatchObject({
+          phone: outcome === 'success' ? target.phone : '13911113002',
+          callbackNumber:
+            outcome === 'success'
+              ? '01012345678'
+              : VERIFIED_CALLBACK.callbackNumber,
+          allowPhoneChange: outcome !== 'revoked',
+        });
+      } finally {
+        for (const spy of [delivery, add, callback, number]) spy.mockRestore();
+        config.set('TELEPHONY_LIVE_ENABLED', 'false');
+      }
+    },
+  );
+
+  it('denies direct provision without permission or a matching verification', async () => {
+    await setup('YUNSHENG');
+    const attempt = () =>
+      h.runtimeDatabase.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.tenant_id',${f.tenantA.id},true),set_config('app.user_id',${f.employee.userId},true)`;
+        return tx.$queryRaw`SELECT current_user AS role, telephony_note_provision(${f.employee.memberId}::uuid,${changeTarget.phone}) AS ok`;
+      });
+    expect(await attempt()).toEqual([{ role: 'crm_app', ok: false }]);
+    await authorizeChange().expect(200);
+    expect(await attempt()).toEqual([{ role: 'crm_app', ok: false }]);
   });
 
   it('cannot use development verification codes to bind a live line', async () => {

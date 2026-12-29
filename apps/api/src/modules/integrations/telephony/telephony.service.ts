@@ -10,6 +10,8 @@ import {
 } from '../../../infrastructure/rate-limit/rate-limiter';
 import {
   reportScope,
+  callPeriods,
+  durationFilter,
   directReports,
   teamCallReport,
   summarizeCalls,
@@ -31,6 +33,7 @@ import {
   requireConfigured,
   requireManual,
 } from './telephony-targets';
+import { csvCell } from '../../records/record-export';
 import { lockMembers } from '../../records/record-ownership-locks';
 import {
   allowance,
@@ -58,7 +61,8 @@ import type {
   TelephonyNoteDto,
   TelephonyBindingResponseDto,
   TelephonyCallQueryDto,
-  TelephonyReportQueryDto,
+  CallRankingQueryDto,
+  CallPeriodQueryDto,
   TeamCallQueryDto,
   TelephonySummaryDto,
   TelephonyCallResponseDto,
@@ -669,12 +673,13 @@ export class TelephonyService {
   }
 
   private noteProvision(context: TenantContext, phone: string) {
-    return this.runner.withTenant(
-      context,
-      (tx) =>
-        tx.$executeRaw`INSERT INTO telephony_seat_provisions(tenant_id,seat_id)
-        VALUES(${context.tenantId}::uuid,${phone}) ON CONFLICT DO NOTHING`,
-    );
+    return this.runner.withTenant(context, async (tx) => {
+      await lockMembers(tx, context);
+      const [result] = await tx.$queryRaw<
+        { ok: boolean }[]
+      >`SELECT telephony_note_provision(${context.memberId}::uuid,${phone}) AS ok`;
+      if (!result.ok) throw new ApiException('CONFIG_VERSION_CONFLICT', 409);
+    });
   }
 
   /** The first unmet condition, in the order the specification lists them. */
@@ -1230,30 +1235,60 @@ export class TelephonyService {
 
   async summary(
     context: TenantContext,
-    query: TelephonyReportQueryDto,
+    query: CallRankingQueryDto,
   ): Promise<TelephonySummaryDto> {
-    const { totals, mode, members } = await this.runner.withTenant(
+    return this.runner.withTenant(
       context,
-      (tx) => summarizeCalls(tx, context, query),
+      async (tx) => (await summarizeCalls(tx, context, query)).overview,
+      { isolationLevel: 'RepeatableRead' },
     );
-    if (context.role !== 'TENANT_ADMIN') return { totals, mode, members: [] };
-    const names = await this.actorNames(context, [...members.keys()]);
-    return {
-      totals,
-      mode,
-      members: [...members]
-        .map(([memberId, metrics]) => ({
-          ...metrics,
-          memberId,
-          displayName: names.get(memberId) ?? '已离职成员',
-        }))
-        .sort(
-          (a, b) =>
-            b.connected - a.connected ||
-            b.total - a.total ||
-            a.memberId.localeCompare(b.memberId),
-        ),
-    };
+  }
+
+  periods(context: TenantContext, query: CallPeriodQueryDto) {
+    return this.runner.withTenant(
+      context,
+      (tx) => callPeriods(tx, context, query),
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+
+  async exportCalls(context: TenantContext, query: TelephonyCallQueryDto) {
+    admin(context);
+    const { items } = await this.listCalls(context, {
+      ...query,
+      page: 1,
+      limit: 5001,
+    });
+    await this.runner.withTenant(context, async (tx) => {
+      await lockMembers(tx, context);
+      await this.audit.append(tx, {
+        tenantId: context.tenantId,
+        actorId: context.userId,
+        actorType: 'USER',
+        requestId: randomUUID(),
+        action: 'telephony.calls_exported',
+        resourceType: 'telephony_call',
+        after: { count: items.length, mode: query.mode ?? 'ALL' },
+      });
+    });
+    const rows = items.map((call) =>
+      [
+        call.createdAt,
+        call.actorName,
+        call.mode,
+        call.recordTitle,
+        call.calleePhone,
+        call.status,
+        call.durationSeconds,
+        call.note,
+      ]
+        .map((value) => csvCell(String(value ?? '')))
+        .join(','),
+    );
+    return [
+      '\uFEFF呼叫时间（UTC）,成员,线路,客户,被叫号码,结果,时长（秒）,纪要',
+      ...rows,
+    ].join('\r\n');
   }
 
   team(context: TenantContext, query: TeamCallQueryDto) {
@@ -1272,20 +1307,21 @@ export class TelephonyService {
       : null;
     if (historyRecord && isPoolPreview(context, historyRecord))
       throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
-    const where: Prisma.TelephonyCallWhereInput = {
-      ...reportScope(context, query, !!query.recordId),
-      ...(query.objectCode ? { objectCode: query.objectCode } : {}),
-      ...(query.recordId
-        ? {
-            recordId: query.recordId,
-            fieldKey: { in: Object.keys(historyRecord!.values) },
-          }
-        : {}),
-      ...(query.status ? { status: query.status } : {}),
-    };
     const result = await this.runner.withTenant(context, async (tx) => {
       if (query.status === 'LAST_MISSED')
         return lastMissedCalls(tx, context, query);
+      const where: Prisma.TelephonyCallWhereInput = {
+        ...(await reportScope(tx, context, query, !!query.recordId)),
+        durationSeconds: durationFilter(query),
+        ...(query.objectCode ? { objectCode: query.objectCode } : {}),
+        ...(query.recordId
+          ? {
+              recordId: query.recordId,
+              fieldKey: { in: Object.keys(historyRecord!.values) },
+            }
+          : {}),
+        ...(query.status ? { status: query.status } : {}),
+      };
       return {
         calls: await tx.telephonyCall.findMany({
           where,
@@ -1296,14 +1332,29 @@ export class TelephonyService {
         total: await tx.telephonyCall.count({ where }),
       };
     });
+    if (
+      result.calls.length > 5000 ||
+      (query.limit > 5000 && result.total > 5000)
+    )
+      throw new ApiException('VALIDATION_FAILED', 400, {
+        message: '一次最多导出 5000 条通话，请缩小筛选范围。',
+      });
     const cache = new Map<string, Promise<RecordResponse | null>>();
     const names = await this.actorNames(
       context,
       result.calls.map((call) => call.actorMemberId),
     );
-    const projected = await Promise.all(
-      result.calls.map((call) => this.project(context, call, cache, names)),
-    );
+    // Bound concurrent record permission reads even for a full export.
+    const projected: TelephonyCallResponseDto[] = [];
+    for (let i = 0; i < result.calls.length; i += 20) {
+      projected.push(
+        ...(await Promise.all(
+          result.calls
+            .slice(i, i + 20)
+            .map((call) => this.project(context, call, cache, names)),
+        )),
+      );
+    }
     // Record history may contain other actors' calls only while the selected phone field remains readable.
     const items = query.recordId
       ? projected.filter((call) => call.recordId !== null)

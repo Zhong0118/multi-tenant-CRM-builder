@@ -20,7 +20,11 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  IntersectionType,
+  ApiProperty,
+  ApiPropertyOptional,
+} from '@nestjs/swagger';
 
 export const TELEPHONY_MODES = ['MOCK', 'YUNSHENG'] as const;
 export const CALL_STATUSES = [
@@ -240,14 +244,56 @@ export class TelephonyNoteDto {
 }
 export class TelephonyReportQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsUUID() memberId?: string;
-  @ApiPropertyOptional() @IsOptional() @IsDateString() dateFrom?: string;
-  @ApiPropertyOptional() @IsOptional() @IsDateString() dateTo?: string;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString({ strict: true })
+  dateFrom?: string;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString({ strict: true })
+  dateTo?: string;
   @ApiPropertyOptional({ enum: TELEPHONY_MODES })
   @IsOptional()
   @IsIn(TELEPHONY_MODES)
   mode?: (typeof TELEPHONY_MODES)[number];
 }
+const SORT_FIELDS = [
+  'displayName',
+  'total',
+  'connected',
+  'missed',
+  'rate',
+  'connectedSeconds',
+  'avgConnectedSeconds',
+  'billedMinutes',
+] as const;
+export class CallRankingQueryDto extends TelephonyReportQueryDto {
+  @ApiPropertyOptional({ enum: SORT_FIELDS })
+  @IsOptional()
+  @IsIn(SORT_FIELDS)
+  sortBy?: (typeof SORT_FIELDS)[number];
+  @ApiPropertyOptional({ enum: ['asc', 'desc'] })
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  order?: 'asc' | 'desc';
+  @ApiPropertyOptional({ enum: ['true', 'false'] })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  includeZero?: 'true' | 'false';
+}
+export class CallPeriodQueryDto extends TelephonyReportQueryDto {
+  @ApiProperty({ enum: ['day', 'month'] })
+  @IsIn(['day', 'month'])
+  granularity!: 'day' | 'month';
+  @ApiPropertyOptional({ enum: ['team'] })
+  @IsOptional()
+  @IsIn(['team'])
+  scope?: 'team';
+}
 export class CallTotalsDto {
+  @ApiProperty({ type: Number, nullable: true }) avgConnectedSeconds!:
+    number | null;
+  @ApiProperty() billedMinutes!: number;
   @ApiProperty() total!: number;
   @ApiProperty() connected!: number;
   @ApiProperty() missed!: number;
@@ -262,7 +308,23 @@ export class MemberCallTotalsDto extends CallTotalsDto {
   @ApiProperty() memberId!: string;
   @ApiProperty() displayName!: string;
 }
-export class TelephonySummaryDto {
+export class CallPeriodDto extends MemberCallTotalsDto {
+  @ApiProperty() period!: string;
+}
+export class CallPeriodsDto {
+  @ApiProperty({ type: [CallPeriodDto] }) items!: CallPeriodDto[];
+  @ApiProperty({ type: CallTotalsDto }) totals!: CallTotalsDto;
+}
+export class CallDayDto extends CallTotalsDto {
+  @ApiProperty() date!: string;
+}
+class CallOverviewDto {
+  @ApiProperty() timezone!: string;
+  @ApiProperty({ type: CallTotalsDto }) today!: CallTotalsDto;
+  @ApiProperty({ type: CallTotalsDto }) thisMonth!: CallTotalsDto;
+  @ApiProperty({ type: [CallDayDto] }) trend!: CallDayDto[];
+}
+export class TelephonySummaryDto extends CallOverviewDto {
   @ApiProperty({ enum: TELEPHONY_MODES })
   mode!: (typeof TELEPHONY_MODES)[number];
   @ApiProperty({ type: CallTotalsDto }) totals!: CallTotalsDto;
@@ -270,6 +332,20 @@ export class TelephonySummaryDto {
 }
 
 class PagedCallReportQueryDto extends TelephonyReportQueryDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  minDurationSeconds?: number;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(2147483647)
+  maxDurationSeconds?: number;
   @ApiPropertyOptional({ default: 1 })
   @Type(() => Number)
   @IsInt()
@@ -282,7 +358,10 @@ class PagedCallReportQueryDto extends TelephonyReportQueryDto {
   @Max(100)
   limit: number = 20;
 }
-export class TeamCallQueryDto extends PagedCallReportQueryDto {
+export class TeamCallQueryDto extends IntersectionType(
+  PagedCallReportQueryDto,
+  CallRankingQueryDto,
+) {
   @ApiPropertyOptional({ enum: CALL_STATUSES })
   @IsOptional()
   @IsIn(CALL_STATUSES)
@@ -298,7 +377,7 @@ export class TeamCallItemDto {
   @ApiProperty({ type: Number, nullable: true }) durationSeconds!:
     number | null;
 }
-export class TeamCallReportDto {
+export class TeamCallReportDto extends CallOverviewDto {
   @ApiProperty({ enum: TELEPHONY_MODES })
   mode!: (typeof TELEPHONY_MODES)[number];
   @ApiProperty({ type: CallTotalsDto }) totals!: CallTotalsDto;
