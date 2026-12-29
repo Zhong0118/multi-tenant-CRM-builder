@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Input, Modal } from "antd";
 
 import { useToast } from "@/components/feedback/use-toast";
@@ -14,6 +14,7 @@ import {
   telephonyApi,
   type TelephonyRuntime,
 } from "./telephony-api";
+import { CarrierHint } from "./carrier-hint";
 import styles from "./telephony.module.css";
 
 type SeatProps = { tenantCode: string; runtime: TelephonyRuntime };
@@ -81,6 +82,18 @@ function SeatDialog({
   const [code, setCode] = useState("");
   const [sentTo, setSentTo] = useState("");
   const [problem, setProblem] = useState("");
+  const history = useQuery({
+    queryKey: ["telephony-verified-phones", tenantCode, seat?.version],
+    queryFn: () => telephonyApi.verifiedPhones(tenantCode),
+    enabled: !blocked && runtime.mode === "YUNSHENG",
+    gcTime: 0,
+    retry: false,
+  });
+  function fillPhone(next: string) {
+    setValue(next);
+    setCode("");
+    setProblem("");
+  }
   const wait = useCountdown();
   const phone = value
     .normalize("NFKC")
@@ -180,6 +193,9 @@ function SeatDialog({
             </div>
           )}
         </dl>
+        {runtime.mode === "YUNSHENG" && (
+          <CarrierHint phone={runtime.callerPhone} />
+        )}
         {blocked ? (
           <p className={styles.callNote}>{blocked}</p>
         ) : (
@@ -188,6 +204,34 @@ function SeatDialog({
               公司线路会先拨打这部手机。换号只影响当前公司的坐席，登录手机号保持不变。
             </p>
             <div className={styles.formSection}>
+              {history.isError && (
+                <span className={styles.muted}>
+                  暂时无法读取历史号码，可手动输入
+                </span>
+              )}
+              {!history.isError &&
+                !history.isFetching &&
+                !!history.data?.length && (
+                  <>
+                    <span>历史已核验号码</span>
+                    <div className={styles.choices}>
+                      {history.data.map((number) => (
+                        <Button
+                          key={number}
+                          size="small"
+                          disabled={busy}
+                          onClick={() => fillPhone(number)}
+                        >
+                          {formatPhone(number)}
+                        </Button>
+                      ))}
+                    </div>
+                    <span className={styles.muted}>
+                      仅回填号码。切回仍需 6
+                      位短信验证码并重新核验云升用户和小号，可能产生费用。
+                    </span>
+                  </>
+                )}
               <label htmlFor="new-seat-phone">新接听手机</label>
               <Input
                 id="new-seat-phone"
@@ -198,12 +242,9 @@ function SeatDialog({
                 maxLength={20}
                 disabled={busy}
                 value={value}
-                onChange={(event) => {
-                  setValue(event.target.value);
-                  setCode("");
-                  setProblem("");
-                }}
+                onChange={(event) => fillPhone(event.target.value)}
               />
+              {runtime.mode === "YUNSHENG" && <CarrierHint phone={phone} />}
               {unchanged && (
                 <span className={styles.muted}>新号码与当前接听手机相同</span>
               )}

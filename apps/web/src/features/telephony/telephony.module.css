@@ -159,8 +159,9 @@
   text-overflow: ellipsis;
 }
 
-.memberMain > .muted {
-  flex-shrink: 0;
+.seatSummary {
+  display: grid;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 

@@ -64,6 +64,23 @@ export const telephonyApi = {
         body,
       }),
     ),
+  verifiedPhones: async (tenantCode: string) =>
+    dataOrThrow(
+      await browserApiClient.GET(`${BASE}/my-seat/verified-phones`, {
+        params: { path: { tenantCode } },
+      }),
+    ),
+  syncNote: async (
+    tenantCode: string,
+    callId: string,
+    body: Schemas["SyncCallNoteDto"],
+  ) =>
+    dataOrThrow(
+      await browserApiClient.POST(`${BASE}/calls/{callId}/follow-up`, {
+        params: { path: { tenantCode, callId } },
+        body,
+      }),
+    ),
   requestSeatCode: async (
     tenantCode: string,
     body: Schemas["SeatPhoneCodeDto"],

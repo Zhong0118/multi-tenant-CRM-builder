@@ -26,6 +26,11 @@ import {
   type RecordResponse,
 } from '../../records/records.service';
 import type { RecordsRepository } from '../../records/records.repository';
+import {
+  createRecordActivityCommand,
+  requireVisibleRecord,
+  projectRecord,
+} from '../../records/record-command';
 import { recordOwnerFilter } from '../../objects/record-read-scope';
 import { recordFieldAccess } from '../../objects/effective-access';
 import { isPoolPreview } from '../../records/record-visibility';
@@ -36,7 +41,10 @@ import {
   requireManual,
 } from './telephony-targets';
 import { csvCell } from '../../records/record-export';
-import { lockMembers } from '../../records/record-ownership-locks';
+import {
+  lockMembers,
+  lockRecordActivityTarget,
+} from '../../records/record-ownership-locks';
 import {
   allowance,
   readUsage,
@@ -53,6 +61,8 @@ import {
 } from './telephony-provider';
 import { seatUsable, TelephonySeats, type Seat } from './telephony-seats';
 import type {
+  SyncCallNoteDto,
+  CallProtectionDto,
   CallCountsQueryDto,
   CreateTelephonyCallDto,
   SeatPhoneCodeDto,
@@ -398,6 +408,30 @@ export class TelephonyService {
     return this.auth.requestSeatCode(input.phone, scope, context.userId, ip);
   }
 
+  async verifiedPhones(context: TenantContext) {
+    return this.runner.withTenant(context, async (tx) => {
+      const binding = await this.binding(tx, context);
+      const line = await this.line.read(tx);
+      if (
+        !binding?.enabled ||
+        !binding.allowPhoneChange ||
+        line.mode !== 'YUNSHENG'
+      )
+        return [];
+      const rows = await tx.telephonyVerifiedPhone.findMany({
+        where: {
+          tenantId: context.tenantId,
+          memberId: context.memberId,
+          accountRef: accountRef(line.appKey),
+          phone: { not: binding.phone },
+        },
+        select: { phone: true },
+        orderBy: { verifiedAt: 'desc' },
+      });
+      return rows.map((row) => row.phone);
+    });
+  }
+
   async changeSeatPhone(context: TenantContext, input: ChangeSeatPhoneDto) {
     const lease =
       'telephony-change:' + context.tenantId + ':' + context.memberId;
@@ -601,6 +635,19 @@ export class TelephonyService {
         create: { tenantId: context.tenantId, memberId, ...data },
         update: data,
       });
+      if (!full && seat?.callbackNumber && verifiedNumber(binding, line)) {
+        const key = {
+          tenantId: context.tenantId,
+          memberId,
+          accountRef: accountRef(line.appKey),
+          phone,
+        };
+        await tx.telephonyVerifiedPhone.upsert({
+          where: { tenantId_memberId_accountRef_phone: key },
+          create: key,
+          update: { verifiedAt: new Date() },
+        });
+      }
       await this.audit.append(tx, {
         tenantId: context.tenantId,
         actorType: 'USER',
@@ -1228,6 +1275,75 @@ export class TelephonyService {
     return this.project(context, call);
   }
 
+  async syncNote(
+    context: TenantContext,
+    callId: string,
+    input: SyncCallNoteDto,
+  ) {
+    const view = await this.callDetail(context, callId);
+    if (!view.canAnnotate || !view.objectCode || !view.recordId)
+      throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
+    const initial = await this.objects.resolveRuntimeSchema(
+      context,
+      view.objectCode,
+    );
+    const recordId = view.recordId;
+    return this.repository.withTenantTransaction(
+      context,
+      async ({ tx, store }) => {
+        // Lock actor and owner in domain order. The actor lock also serializes
+        // edits to the note, so a callback can keep its own call-row lock.
+        await lockRecordActivityTarget(tx, context, initial, recordId);
+        const resolved = await store.resolveCurrentObject(initial);
+        const record = await requireVisibleRecord(
+          store,
+          resolved,
+          context,
+          recordId,
+          'UPDATE',
+        );
+        const call = await tx.telephonyCall.findFirst({
+          where: {
+            id: callId,
+            tenantId: context.tenantId,
+            actorMemberId: context.memberId,
+            recordId,
+            objectId: resolved.schema.object.id,
+          },
+          select: { note: true, fieldKey: true },
+        });
+        if (
+          !call ||
+          !call.fieldKey ||
+          !Object.hasOwn(projectRecord(record, resolved).values, call.fieldKey)
+        )
+          throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
+        if (
+          !resolved.poolEnabled ||
+          !resolved.poolLifecycleEnabled ||
+          record.poolStage !== 'FOLLOWING' ||
+          !record.ownershipExpiresAt ||
+          record.version !== input.version ||
+          call.note !== input.note
+        )
+          throw new ApiException('RECORD_VERSION_CONFLICT', 409, {
+            message: '纪要或保护状态已变化，请刷新后重新确认。',
+          });
+        await createRecordActivityCommand({
+          store,
+          resolved,
+          context,
+          recordId,
+          input: { activityType: 'NOTE', content: call.note },
+          meta: { requestId: randomUUID() },
+          clock: () => new Date(),
+          idGenerator: randomUUID,
+        });
+        return { accepted: true };
+      },
+    );
+  }
+
   async updateNote(
     context: TenantContext,
     callId: string,
@@ -1532,7 +1648,35 @@ export class TelephonyService {
             call.fieldKey &&
             Object.hasOwn(record.values, call.fieldKey),
     );
+    // Only a single call in the journal needs the current protection action.
+    let protection: CallProtectionDto | undefined;
+    if (
+      !cache &&
+      visible &&
+      call.actorMemberId === context.memberId &&
+      call.objectCode &&
+      record?.ownershipExpiresAt &&
+      (record.poolStage === 'PENDING_CONTACT' ||
+        record.poolStage === 'FOLLOWING') &&
+      (context.role === 'TENANT_ADMIN' ||
+        record.ownerMemberId === context.memberId)
+    ) {
+      const { access, poolEnabled, poolLifecycleEnabled } =
+        await this.objects.resolveRuntimeSchema(context, call.objectCode);
+      if (
+        poolEnabled &&
+        poolLifecycleEnabled &&
+        access.canUpdate &&
+        access.updateScope !== 'NONE'
+      )
+        protection = {
+          stage: record.poolStage,
+          expiresAt: record.ownershipExpiresAt,
+          version: record.version,
+        };
+    }
     return {
+      ...(protection && { protection }),
       id: call.id,
       manual: call.manual,
       unlinked: call.recordId === null,
