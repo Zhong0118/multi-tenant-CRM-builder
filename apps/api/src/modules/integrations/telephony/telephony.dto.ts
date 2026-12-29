@@ -385,7 +385,25 @@ export class TeamCallReportDto extends CallOverviewDto {
   @ApiProperty({ type: [TeamCallItemDto] }) items!: TeamCallItemDto[];
   @ApiProperty() total!: number;
 }
+export class CallCountsQueryDto {
+  @ApiProperty() @IsString() @MinLength(1) @MaxLength(64) objectCode!: string;
+  @ApiProperty({ type: [String], maxItems: 1000 })
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  recordIds!: string[];
+}
+export class CallCountDto {
+  @ApiProperty() recordId!: string;
+  @ApiProperty() fieldKey!: string;
+  @ApiProperty() count!: number;
+}
 export class TelephonyCallQueryDto extends PagedCallReportQueryDto {
+  @ApiPropertyOptional({ enum: ['true'] })
+  @IsOptional()
+  @IsIn(['true'])
+  mine?: 'true';
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()

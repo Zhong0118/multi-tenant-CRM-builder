@@ -93,6 +93,17 @@ export const telephonyApi = {
         params: { path: { tenantCode }, query },
       }),
     ),
+  callCounts: async (
+    tenantCode: string,
+    objectCode: string,
+    recordIds: string[],
+  ) =>
+    dataOrThrow(
+      await browserApiClient.POST(`${BASE}/call-counts`, {
+        params: { path: { tenantCode } },
+        body: { objectCode, recordIds },
+      }),
+    ),
   createCall: async (tenantCode: string, body: CreateTelephonyCall) =>
     dataOrThrow(
       await browserApiClient.POST(`${BASE}/calls`, {

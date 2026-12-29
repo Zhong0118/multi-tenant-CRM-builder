@@ -40,6 +40,8 @@ import type { TenantContext } from '../../../common/tenancy/tenant-context';
 import { WorkspaceGuard } from '../../../common/tenancy/workspace.guard';
 import { SessionAuthGuard } from '../../auth/session-auth.guard';
 import {
+  CallCountsQueryDto,
+  CallCountDto,
   CreateTelephonyCallDto,
   SeatPhoneCodeDto,
   ChangeSeatPhoneDto,
@@ -151,6 +153,15 @@ export class TelephonyController {
     @Body() input: ManualTelephonyCallDto,
   ) {
     return this.telephony.createCall(context, input);
+  }
+  @Post('call-counts')
+  @HttpCode(200)
+  @ApiOkResponse({ type: [CallCountDto] })
+  callCounts(
+    @CurrentTenant() context: TenantContext,
+    @Body() input: CallCountsQueryDto,
+  ) {
+    return this.telephony.callCounts(context, input);
   }
   @Post('matches')
   @HttpCode(200)

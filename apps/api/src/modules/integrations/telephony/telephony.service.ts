@@ -26,6 +26,8 @@ import {
   type RecordResponse,
 } from '../../records/records.service';
 import type { RecordsRepository } from '../../records/records.repository';
+import { recordOwnerFilter } from '../../objects/record-read-scope';
+import { recordFieldAccess } from '../../objects/effective-access';
 import { isPoolPreview } from '../../records/record-visibility';
 import {
   matchPhoneRecords,
@@ -51,6 +53,7 @@ import {
 } from './telephony-provider';
 import { seatUsable, TelephonySeats, type Seat } from './telephony-seats';
 import type {
+  CallCountsQueryDto,
   CreateTelephonyCallDto,
   SeatPhoneCodeDto,
   ChangeSeatPhoneDto,
@@ -760,9 +763,9 @@ export class TelephonyService {
             ['PHONE', 'TEXT'].includes(field.type) &&
             (record
               ? Object.hasOwn(record.values, field.fieldKey)
-              : visibleSchema.queryFieldKeys
-                ? visibleSchema.queryFieldKeys.includes(field.fieldKey)
-                : field.access !== 'HIDDEN'),
+              : field.access !== 'HIDDEN' ||
+                (visibleSchema.groupFieldAccess?.[field.fieldKey] ??
+                  'HIDDEN') !== 'HIDDEN'),
         )
         .map(({ fieldKey, label }) => {
           const value = record?.values[fieldKey];
@@ -793,6 +796,89 @@ export class TelephonyService {
       openCallId: openIds.size === 1 ? [...openIds][0] : null,
       fields,
     };
+  }
+
+  async callCounts(
+    context: TenantContext,
+    { objectCode, recordIds }: CallCountsQueryDto,
+  ) {
+    const initial = await this.objects.resolveRuntimeSchema(
+      context,
+      objectCode,
+    );
+    const { tenantId, memberId } = context;
+    return this.repository.withTenantTransaction(
+      context,
+      async ({ tx, store }) => {
+        const { schema, access } = await store.resolveCurrentObject(initial);
+        if (!access.canRead || access.readScope === 'NONE' || !recordIds.length)
+          return [];
+        const settings = await tx.telephonySettings.findUnique({
+          where: { tenantId },
+        });
+        const configured = fieldsOf(settings).find(
+          (entry) => entry.objectCode === objectCode,
+        )?.fieldKeys;
+        const keys = schema.fields
+          .filter(
+            (field) =>
+              configured?.includes(field.fieldKey) &&
+              ['PHONE', 'TEXT'].includes(field.type),
+          )
+          .map((field) => field.fieldKey);
+        if (!keys.length) return [];
+        const objectId = schema.object.id;
+        const records = await tx.record.findMany({
+          where: {
+            tenantId,
+            objectId,
+            id: { in: recordIds },
+            deletedAt: null,
+            ownerMemberId: recordOwnerFilter(access, memberId),
+            ...(context.role !== 'TENANT_ADMIN' && { inPublicPool: false }),
+          },
+          select: {
+            id: true,
+            ownerMemberId: true,
+            inPublicPool: true,
+            data: true,
+          },
+        });
+        // GROUP permissions can differ per row, even for identical numbers.
+        const visible = new Map<string, Set<string>>();
+        for (const row of records) {
+          const fields = recordFieldAccess(access, row);
+          const data = row.data as Record<string, unknown>;
+          const allowed = keys.filter((key) => {
+            const value = data[key];
+            return (
+              (fields[key] ?? 'HIDDEN') !== 'HIDDEN' &&
+              typeof value === 'string' &&
+              /^(\+86)?1[3-9]\d{9}$/.test(value)
+            );
+          });
+          if (allowed.length) visible.set(row.id, new Set(allowed));
+        }
+        if (!visible.size) return [];
+        const { mode } = await this.line.read(tx);
+        const groups = await tx.telephonyCall.groupBy({
+          by: ['recordId', 'fieldKey'],
+          where: {
+            tenantId,
+            objectId,
+            mode,
+            recordId: { in: [...visible.keys()] },
+            fieldKey: { in: keys },
+          },
+          _count: { _all: true },
+        });
+        return groups.flatMap(({ recordId, fieldKey, _count }) =>
+          recordId && fieldKey && visible.get(recordId)?.has(fieldKey)
+            ? [{ recordId, fieldKey, count: _count._all }]
+            : [],
+        );
+      },
+    );
   }
 
   async matches(context: TenantContext, value: string) {
@@ -1302,6 +1388,7 @@ export class TelephonyService {
   async listCalls(context: TenantContext, query: TelephonyCallQueryDto) {
     if (query.recordId && !query.objectCode)
       throw new ApiException('VALIDATION_FAILED', 400);
+    if (query.mine) query = { ...query, memberId: context.memberId };
     const historyRecord = query.recordId
       ? await this.records.detail(context, query.objectCode!, query.recordId)
       : null;

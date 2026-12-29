@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type {
@@ -9,12 +10,13 @@ import type {
 import { useWorkspacePhone } from "./phone-workspace";
 import { CallButton } from "./call-button";
 import type { CallTarget } from "./call-dialog";
-import { dialable, UNAVAILABLE_REASON } from "./telephony-api";
+import { telephonyApi, dialable, UNAVAILABLE_REASON } from "./telephony-api";
 import { useTelephonyRuntime } from "./use-telephony";
 
 export function useRecordCalling(
   tenantCode: string,
   objectCode: string,
+  recordIds: string[],
   recordId?: string,
 ) {
   const runtime = useTelephonyRuntime(tenantCode, objectCode, recordId).data;
@@ -22,6 +24,25 @@ export function useRecordCalling(
   const [target, setTarget] = useState<CallTarget | null>(null);
   const fields = new Set(
     runtime?.enabled ? runtime.fields.map((field) => field.fieldKey) : [],
+  );
+  const counts = useQuery({
+    queryKey: [
+      "telephony-calls",
+      tenantCode,
+      "counts",
+      objectCode,
+      runtime?.mode,
+      recordIds,
+    ],
+    queryFn: () => telephonyApi.callCounts(tenantCode, objectCode, recordIds),
+    enabled: !!fields.size && !!recordIds.length,
+    retry: false,
+  });
+  const byField = new Map(
+    (counts.isError ? [] : (counts.data ?? [])).map((item) => [
+      item.recordId + "." + item.fieldKey,
+      item.count,
+    ]),
   );
   const disabledReason = runtime?.available
     ? null
@@ -35,6 +56,7 @@ export function useRecordCalling(
       return null;
     return (
       <CallButton
+        count={byField.get(record.id + "." + field.fieldKey)}
         label={`拨打${field.label}`}
         disabledReason={disabledReason}
         onCall={() =>
