@@ -15,7 +15,6 @@ import Link from "next/link";
 
 export function EmployeeWorkbench({
   tenantCode,
-  userName,
   overview,
   businessObjects,
 }: {
@@ -31,7 +30,7 @@ export function EmployeeWorkbench({
         title="我的工作台"
         extra={
           <Link
-            className={page.primary}
+            className={page.secondary}
             href={statisticsPath(
               tenantCode,
               overview.dashboardCode,
@@ -41,16 +40,13 @@ export function EmployeeWorkbench({
             数据分析
           </Link>
         }
-        description={
-          <>
-            {`${userName}，`}
-            <span>数据只显示你当前有权查看的结果。</span>
-          </>
-        }
       />
       <PersonalFollowUpWorkbench tenantCode={tenantCode} />
       <div className={styles.workbenchChrome}>
-        <h2 className={styles.sectionTitle}>{overview.title}</h2>
+        <div className={styles.sectionHead}>
+          <h2>{overview.title}</h2>
+          <p>数据只显示你当前有权查看的结果。</p>
+        </div>
         <WorkbenchSwitcher
           tenantCode={tenantCode}
           currentCode={overview.dashboardCode}

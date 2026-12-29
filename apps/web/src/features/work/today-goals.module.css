@@ -1,42 +1,86 @@
-.goals,
-.goals div {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
+/* 今日目标: the last cell of the workbench's strip of figures. */
 .goals {
+  display: flex;
+  flex: 2.4 1 0;
   flex-wrap: wrap;
-  gap: 10px 24px;
-  font-size: 13px;
+  gap: 0 var(--space-6);
+  align-content: start;
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border-left: 1px solid var(--border-default);
   color: var(--text-secondary);
+  font-size: var(--font-size-sm);
 }
-.goals a {
-  font-weight: 600;
+
+.goals > a {
+  flex-basis: 100%;
+  line-height: 20px;
 }
+
+.goals > a:hover {
+  color: var(--color-primary);
+}
+
+.goals > div {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 32px;
+  white-space: nowrap;
+}
+
 .goals progress {
-  width: 72px;
-  height: 8px;
-  accent-color: var(--color-primary);
+  width: 64px;
+  height: 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  appearance: none;
+  background: var(--bg-track);
 }
+
+.goals progress::-webkit-progress-bar {
+  background: var(--bg-track);
+}
+
+.goals progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--color-primary);
+}
+
+.goals progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: var(--color-primary);
+}
+
 .goals strong {
   color: var(--text-primary);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+
 .retry {
+  align-self: center;
   width: fit-content;
+  padding: var(--space-3) var(--space-4);
   border: 0;
   background: none;
   color: var(--color-danger);
   cursor: pointer;
 }
-@media (max-width: 560px) {
-  .goals a {
-    width: 100%;
-  }
+
+@container (max-width: 760px) {
   .goals {
-    gap: 6px 12px;
+    border-top: 1px solid var(--border-hairline);
+    border-left: 0;
   }
+
+  .goals > div {
+    flex: 1 1 140px;
+  }
+
   .goals progress {
-    width: 44px;
+    flex: 1;
+    min-width: 24px;
   }
 }

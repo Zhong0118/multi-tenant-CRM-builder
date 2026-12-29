@@ -73,6 +73,7 @@ export function CallQueueButton({
     );
   return (
     <Button
+      type="primary"
       icon={<PhoneOutlined />}
       title="按本页顺序逐项确认号码，跳过的待办会保留"
       onClick={() => phone.open({ tasks: own, index: 0, timeZone, returnTo })}

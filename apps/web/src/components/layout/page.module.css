@@ -182,3 +182,22 @@
   color: white;
   background: var(--color-primary-hover);
 }
+
+/* A link to another page beside the title: a button's shape, without the
+   weight of the page's one main action. */
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.secondary:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}

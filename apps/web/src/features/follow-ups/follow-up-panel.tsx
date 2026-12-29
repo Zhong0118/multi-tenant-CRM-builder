@@ -7,7 +7,6 @@ import {
   Alert,
   Button,
   Dropdown,
-  Empty,
   Form,
   Input,
   Modal,
@@ -27,11 +26,13 @@ import {
   type FollowUp,
   type FollowUpStatus,
 } from "./follow-up-api";
+import { FollowUpDue } from "./follow-up-due";
+import rows from "./follow-up-rows.module.css";
 import styles from "./follow-ups.module.css";
 import { OVERLAY_SIZE } from "@/components/feedback/overlay-size";
 import { useToast } from "@/components/feedback/use-toast";
-import { DueLabel } from "@/components/workbench/due-label";
-import { StatusTag } from "@/components/workbench/status-tag";
+import { EmptyState } from "@/components/workbench/empty-state";
+import { calendarDate } from "@/lib/format/due";
 import { useNow } from "@/lib/format/use-now";
 import { useTenantTimezone } from "./use-tenant-timezone";
 import { FollowUpCompletionDialog, FollowUpSavedResult } from "./follow-up-completion";
@@ -248,6 +249,129 @@ export function FollowUpPanel({
   });
   const validDate = (value: string) =>
     !!value && Number.isFinite(new Date(value).getTime());
+  // The list is already in due order, so the page only needs dividing lines.
+  const today = calendarDate(new Date(now), timeZone);
+  const items = query.data?.items ?? [];
+  const groups: { key: string; label?: string; items: FollowUp[] }[] =
+    record || status !== "OPEN"
+      ? [{ key: "all", items }]
+      : [
+          {
+            key: "overdue",
+            label: "已逾期",
+            items: items.filter((task) => isLate(task, now)),
+          },
+          {
+            key: "today",
+            label: "今日",
+            items: items.filter(
+              (task) =>
+                !isLate(task, now) &&
+                calendarDate(task.dueAt, timeZone) === today,
+            ),
+          },
+          {
+            key: "later",
+            label: "以后",
+            items: items.filter(
+              (task) =>
+                !isLate(task, now) && calendarDate(task.dueAt, timeZone) !== today,
+            ),
+          },
+        ].filter((group) => group.items.length);
+  const row = (task: FollowUp) => (
+    <li
+      key={task.id}
+      ref={task.id === followUpId ? targetRef : undefined}
+      tabIndex={task.id === followUpId ? -1 : undefined}
+      className={rows.row}
+    >
+      <strong className={rows.title}>{task.title}</strong>
+      {record ? (
+        <span className={rows.source}>
+          事项负责人：{task.assigneeName ?? "成员"}
+        </span>
+      ) : (
+        <Link
+          className={rows.source}
+          href={sourceRecordHref(
+            tenantCode,
+            task.objectCode,
+            task.recordId,
+            returnTo,
+            task.id,
+          )}
+        >
+          {task.recordTitle} <span>· {task.objectName}</span>
+        </Link>
+      )}
+      <FollowUpDue
+        dueAt={task.dueAt}
+        timeZone={timeZone}
+        now={now}
+        settled={task.status !== "OPEN"}
+      />
+      {task.status === "OPEN" && task.canManage && (
+        <div className={rows.actions}>
+          <Button
+            size="small"
+            disabled={update.isPending || !!completing}
+            onClick={() => setCompleting(task)}
+          >
+            完成
+          </Button>
+          <Dropdown
+            trigger={["click"]}
+            placement="bottomRight"
+            menu={{
+              items: [
+                {
+                  key: "reschedule",
+                  label: "改期",
+                  disabled: update.isPending,
+                  onClick: () => {
+                    setRescheduling(task);
+                    setNewDate(toLocalInput(task.dueAt));
+                  },
+                },
+                {
+                  key: "reassign",
+                  label: "转交",
+                  onClick: () => {
+                    setReassigning(task);
+                    setAssignee(undefined);
+                  },
+                },
+                { type: "divider" },
+                {
+                  key: "cancel",
+                  label: "取消跟进",
+                  danger: true,
+                  disabled: update.isPending,
+                  onClick: () => setCancelling(task),
+                },
+              ],
+            }}
+          >
+            <Button
+              size="small"
+              type="text"
+              aria-label={`更多操作 ${task.title}`}
+              icon={<EllipsisOutlined aria-hidden />}
+            />
+          </Dropdown>
+        </div>
+      )}
+      {task.status === "DONE" && task.completionResult ? (
+        <div className={rows.note}>
+          <FollowUpSavedResult
+            result={task.completionResult}
+            timeZone={timeZone}
+          />
+        </div>
+      ) : null}
+    </li>
+  );
   return (
     <section
       className={record ? `${styles.panel} ${styles.embedded}` : `${styles.panel} ${styles.page}`}
@@ -259,7 +383,7 @@ export function FollowUpPanel({
         <PageHeader
           title="跟进待办"
           count={query.data?.total}
-          description="分配给你、且你有权查看的记录事项；到期未完成即为逾期。"
+          description="只列出分配给你、且你有权查看的事项。"
         />
       )}
       {beforeList}
@@ -368,9 +492,8 @@ export function FollowUpPanel({
         />
       )}
       {query.data?.items.length === 0 && (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description={
+        <EmptyState
+          title={
             status === "OVERDUE"
               ? "目前没有逾期事项"
               : status === "OPEN"
@@ -381,97 +504,18 @@ export function FollowUpPanel({
           }
         />
       )}
-      <ul className={styles.list}>
-        {query.data?.items.map((task) => (
-          <li
-            key={task.id}
-            ref={task.id === followUpId ? targetRef : undefined}
-            tabIndex={task.id === followUpId ? -1 : undefined}
-            className={styles.task}
-          >
-            <div className={styles.taskBody}>
-              <div className={styles.taskTitle}>
-                <strong>{task.title}</strong>
-                {task.status === "DONE" ? (
-                  <StatusTag tone="success">已完成</StatusTag>
-                ) : task.status === "CANCELLED" ? (
-                  <StatusTag tone="neutral">已取消</StatusTag>
-                ) : task.overdue ? (
-                  <StatusTag tone="danger">已逾期</StatusTag>
-                ) : null}
-              </div>
-              {!record && (
-                <Link
-                  href={sourceRecordHref(tenantCode, task.objectCode, task.recordId, returnTo, task.id)}
-                >
-                  {task.recordTitle}{" "}
-                  <span className={styles.muted}>· {task.objectName}</span>
-                </Link>
-              )}
-              {record && (
-                <span className={styles.muted}>
-                  事项负责人：{task.assigneeName ?? "成员"}
-                </span>
-              )}
-              {task.status === "DONE" && task.completionResult ? <FollowUpSavedResult result={task.completionResult} timeZone={timeZone} /> : null}
-              <DueLabel
-                dueAt={task.dueAt}
-                timeZone={timeZone}
-                now={now}
-                settled={task.status !== "OPEN"}
-                prefix={task.status === "OPEN" ? "到期" : "原定"}
-              />
-            </div>
-            {task.status === "OPEN" && task.canManage && (
-              <div className={styles.actions}>
-                <Button
-                  size="small"
-                  type="primary"
-                  disabled={update.isPending || !!completing}
-                  onClick={() => setCompleting(task)}
-                >
-                  完成
-                </Button>
-                <Dropdown
-                  trigger={["click"]}
-                  placement="bottomRight"
-                  menu={{
-                    items: [
-                      {
-                        key: "reschedule",
-                        label: "改期",
-                        disabled: update.isPending,
-                        onClick: () => {
-                          setRescheduling(task);
-                          setNewDate(toLocalInput(task.dueAt));
-                        },
-                      },
-                      {
-                        key: "reassign",
-                        label: "转交",
-                        onClick: () => {
-                          setReassigning(task);
-                          setAssignee(undefined);
-                        },
-                      },
-                      { type: "divider" },
-                      {
-                        key: "cancel",
-                        label: "取消跟进",
-                        danger: true,
-                        disabled: update.isPending,
-                        onClick: () => setCancelling(task),
-                      },
-                    ],
-                  }}
-                >
-                  <Button size="small" type="text" aria-label={`更多操作 ${task.title}`} icon={<EllipsisOutlined aria-hidden />} />
-                </Dropdown>
-              </div>
-            )}
-          </li>
+      <div className={`${rows.listing} ${rows.flat}`}>
+        {groups.map((group) => (
+          <section key={group.label ?? "all"} aria-label={group.label}>
+            {group.label ? (
+              <h2 className={rows.group} data-group={group.key}>
+                {group.label}
+              </h2>
+            ) : null}
+            <ul className={rows.rows}>{group.items.map(row)}</ul>
+          </section>
         ))}
-      </ul>
+      </div>
       {query.data && query.data.total > query.data.limit && (
         <Pagination
           size="small"
@@ -557,6 +601,10 @@ export function FollowUpPanel({
     </section>
   );
 }
+function isLate(task: FollowUp, now: number) {
+  return new Date(task.dueAt).getTime() < now;
+}
+
 function toLocalInput(value: string) {
   const date = new Date(value);
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000)

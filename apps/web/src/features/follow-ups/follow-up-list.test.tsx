@@ -36,6 +36,19 @@ describe("follow-up list URL state", () => {
     view.rerender(<QueryClientProvider client={new QueryClient()}><FollowUpList tenantCode="northwind" /></QueryClientProvider>);
     expect(radio).toHaveFocus();
   });
+  it("divides the open list by company day and drops days with nothing due", async () => {
+    navigation.search = "";
+    const hours = (n: number) => new Date(Date.now() + n * 3_600_000).toISOString();
+    const open = { ...task, status: "OPEN" };
+    vi.mocked(followUpApi.list).mockResolvedValue({ items: [
+      { ...open, id: "late", title: "补发报价单", dueAt: hours(-50) },
+      { ...open, id: "later", title: "准备续约方案", dueAt: hours(72) },
+    ], total: 2, limit: 20, page: 1, openCount: 2, overdueCount: 1 } as never);
+    mount();
+    expect(await screen.findByRole("region", { name: "已逾期" })).toHaveTextContent("补发报价单");
+    expect(screen.getByRole("region", { name: "以后" })).toHaveTextContent("准备续约方案");
+    expect(screen.queryByRole("region", { name: "今日" })).not.toBeInTheDocument();
+  });
   it("reads direct URL state and carries it with the exact task to detail", async () => {
     mount();
     const link = await screen.findByRole("link", { name: "订单 A · 订单" });

@@ -125,7 +125,7 @@ function DetailDrawer(props: MetricDetailsProps) {
             <RightOutlined aria-hidden />
           </>
         ) : (
-          "查看明细"
+          <RightOutlined aria-hidden />
         )}
       </button>
     );
