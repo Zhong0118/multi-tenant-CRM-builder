@@ -28,12 +28,23 @@
   overflow-wrap: anywhere;
 }
 
+/* Above the card-wide button, so the definition can still be opened. */
 details.caption {
-  margin-top: 8px;
+  position: relative;
+  z-index: 1;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 0;
 }
 
 .caption summary {
+  color: var(--text-tertiary);
   cursor: pointer;
+  list-style: none;
+}
+
+.caption summary::-webkit-details-marker {
+  display: none;
 }
 
 .caption summary:hover,
@@ -46,7 +57,7 @@ details.caption {
 }
 
 .comparison {
-  margin-top: 8px;
+  margin-top: 0;
   gap: 2px 12px;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
@@ -67,12 +78,16 @@ details.caption {
 }
 
 .detailsButton {
-  min-height: 28px;
   flex: none;
   padding: 0;
   border: 0;
   background: none;
-  font-size: 12px;
+  color: var(--text-tertiary);
+  font-size: 10px;
+}
+
+.detailsButton:hover {
+  color: var(--color-primary);
 }
 
 .compare {
@@ -87,7 +102,6 @@ details.caption {
   background: var(--bg-selected);
 }
 
-.detailsButton:hover,
 .link:hover {
   text-decoration: underline;
 }
@@ -110,7 +124,8 @@ details.caption {
   font-size: 10px;
 }
 
-/* Keep a single keyboard target while making the full row clickable. */
+/* Keep a single keyboard target while making the full row or card clickable. */
+.detailsButton::after,
 .groupButton::after {
   content: "";
   position: absolute;
@@ -118,6 +133,7 @@ details.caption {
   border-radius: var(--radius-control);
 }
 
+.detailsButton:focus-visible,
 .groupButton:focus-visible {
   outline: none;
 }
@@ -125,6 +141,12 @@ details.caption {
 .groupButton:focus-visible::after {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
+}
+
+/* The card clips what falls outside it. */
+.detailsButton:focus-visible::after {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
 }
 
 .groupButton:hover {

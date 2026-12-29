@@ -25,9 +25,24 @@
   align-items: center;
   margin: 0;
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
-  line-height: 22px;
+  line-height: 24px;
+}
+/* Three kinds with their counts have to fit a 340px column. */
+.kinds:global(.ant-segmented) {
+  max-width: 100%;
+  margin-top: 8px;
+  overflow-x: auto;
+  font-size: 13px;
+  scrollbar-width: none;
+}
+.kinds :global(.ant-segmented-item-label) {
+  padding-inline: 9px;
+}
+.all:global(.ant-btn) {
+  padding-inline: 0;
+  color: var(--text-secondary);
 }
 .aiMark {
   color: var(--color-ai);
@@ -156,9 +171,23 @@
   list-style: none;
 }
 .records li {
+  flex-wrap: nowrap;
+  min-height: 40px;
   padding: 8px 0;
   border-bottom: 1px solid var(--border-hairline);
   font-size: 14px;
+}
+.records li a {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.records li a:hover {
+  color: var(--color-primary);
+}
+.records li span {
+  flex: none;
 }
 .records li:last-child {
   border-bottom: 0;

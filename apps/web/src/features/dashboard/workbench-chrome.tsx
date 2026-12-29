@@ -8,8 +8,6 @@ import { Button } from "antd";
 
 import { StatePanel } from "@/components/workbench/state-panel";
 
-import { StatusTag } from "@/components/workbench/status-tag";
-
 import type { DashboardListItem, DashboardRuntime } from "./dashboard-types";
 import {
   WORKBENCH_PERIOD_PRESETS,
@@ -62,7 +60,6 @@ export function WorkbenchPeriodNav({
       aria-label="工作台统计时段"
       title="适用于趋势图和设置了“跟随工作台时段”的组件。"
     >
-      <span>统计时段</span>
       <PeriodLabel period={period} publication={publication} />
       <span className={styles.presets}>
         {WORKBENCH_PERIOD_PRESETS.map((preset) => (
@@ -154,13 +151,16 @@ export function PeriodLabel({
   publication?: { number: number; publishedAt: string };
 }) {
   return (
-    <StatusTag tone="neutral">
+    <span className={styles.period}>
       {formatDate(period.from, period.timezone)} 至{" "}
       {formatDate(Date.parse(period.to) - 1, period.timezone)}
-      {publication
-        ? ` · 工作台于 ${formatDate(publication.publishedAt, period.timezone)}发布`
-        : null}
-    </StatusTag>
+      {publication ? (
+        <small>
+          {" "}
+          · 工作台于 {formatDate(publication.publishedAt, period.timezone)}发布
+        </small>
+      ) : null}
+    </span>
   );
 }
 

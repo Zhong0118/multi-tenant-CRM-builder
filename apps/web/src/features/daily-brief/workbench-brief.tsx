@@ -337,6 +337,8 @@ export function AttentionList({
         <h3>需要关注</h3>
         <Button
           size="small"
+          type="link"
+          className={styles.all}
           disabled={!section.total}
           onClick={() => setOpen(true)}
         >
@@ -344,6 +346,7 @@ export function AttentionList({
         </Button>
       </div>
       <Segmented
+        className={styles.kinds}
         value={group}
         onChange={(v) => setChosen(v as Attention)}
         options={options}

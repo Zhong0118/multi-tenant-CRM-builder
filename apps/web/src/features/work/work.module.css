@@ -88,11 +88,6 @@
 }
 
 @media (max-width: 560px) {
-  .taskActions[data-preview] {
-    grid-column: 1 / -1;
-  }
-
-  .taskActions[data-preview] button,
   .completeForm button {
     flex: 1;
     min-height: 44px;

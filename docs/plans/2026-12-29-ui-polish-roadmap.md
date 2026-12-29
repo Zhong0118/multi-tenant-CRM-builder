@@ -1,6 +1,6 @@
 # UI 审美与交互升级：现状审计、统一标尺与 5 波次计划
 
-2026-12-29 · 基线 `133614d8` · 状态：**已定稿，第 0 波已实施待合并，第 1 至 5 波未开始**
+2026-12-29 · 基线 `133614d8` · 状态：**第 0 波已合并，第 1 波样板页（员工工作台）待用户确认**
 
 目标是在不降低信息密度的前提下，让主次更清楚、扫描更快、各页像同一个产品。沿用白底、一个绿主色、细分隔线和 Ant Design，以及 2026-11 已定的方向 A「安静工作台」。
 
@@ -239,6 +239,16 @@
 - 图表卡：标题 14/600，口径说明不超过一行。状态分布的颜色跟随选项颜色，不再固定 5 种高饱和色。
 - 跟进待办改成 56px 双行：第一行事项，第二行客户、来源表和到期。「完成」改默认按钮，页面唯一主按钮给「连续回访」。
 - 手机：完成按钮放回行尾，首屏至少看到 5 项待办。
+
+**样板页结果（员工工作台）**
+
+改前改后见 [ui-polish-wave-1](../audits/2026-12-29/ui-polish-wave-1/)，数据为演示库加 [seed-workload.sql](../audits/2026-12-29/ui-polish/seed-workload.sql) 的一天工作量（12 条跟进、3 项任务）。
+
+- 顶部改成一条数字：逾期、今日、未来 7 天、待跟进和今日目标。逾期与待跟进可直接打开对应清单。
+- 主列只放跟进，按逾期、今日、近期分组，桌面一行一条，整行可点进记录。预览之外的条数写明"还有 N 项"。
+- 我的任务移到右列，首屏就能看到，下面是需要关注。经营数据整体下移为次要区块。
+- 1440×900 首屏从 12 条事项增至全部 14 条预览。390px 首屏从 4 条增至 6 条。
+- 指标卡、图表卡、时段切换和明细表是与管理工作台、数据分析共用的组件，那两页也已随之变化，待铺开时再整体调整。
 
 **主要文件**：`features/dashboard/workbench.module.css`、`dashboard-analysis.module.css`、`team-attention.module.css`、`admin-workbench.tsx`、`employee-workbench.tsx`、`workbench-chrome.tsx`、`dashboard-renderer.tsx`、`workbench-charts.tsx`；`features/follow-ups/follow-ups.module.css`、`follow-up-workbench.tsx`、`follow-up-panel.tsx`；`features/daily-brief/brief.module.css`；`features/work/today-goals.module.css`。
 

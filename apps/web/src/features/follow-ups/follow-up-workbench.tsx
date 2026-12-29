@@ -33,7 +33,7 @@ import {
   type WorkApi,
   type WorkTaskPage,
 } from "@/features/work/work-api";
-import styles from "./follow-ups.module.css";
+import styles from "./follow-up-workbench.module.css";
 
 const OPEN_TASKS = { scope: "mine", status: "OPEN", limit: 5 } as const;
 
@@ -101,191 +101,221 @@ export function PersonalFollowUpWorkbench({
     !data.pendingContacts.count &&
     tasks.isSuccess &&
     tasks.data.total === 0;
+  const count = (label: string, value: number, key: string, tone?: string) => (
+    <>
+      <span>{label}</span>
+      <strong data-testid={`workbench-count-${key}`} data-tone={tone}>
+        {value}
+      </strong>
+    </>
+  );
+  const followUps = `/workspace/${tenantCode}/follow-ups`;
+  const showTasks = data ? !quiet : query.isError;
+  const showAside =
+    showTasks || hasAttention || Boolean(data?.pendingContacts.count);
   return (
     <section
       className={styles.agenda}
       data-testid="personal-follow-up-workbench"
       aria-label="我的跟进"
-      data-quiet={quiet || undefined}
     >
-      <header className={styles.agendaHead}>
-        <h2>今天要处理</h2>
-        {data ? (
-          <ul className={styles.agendaCounts} aria-label="跟进待办数量">
+      <div className={styles.summary}>
+        {data && (showGoals || data.counts.allOpen > 0) ? (
+          <ul className={styles.counts} aria-label="跟进待办数量">
             <li>
-              待跟进
-              <strong data-testid="workbench-count-all">
-                {data.counts.allOpen}
-              </strong>
-            </li>
-            <li data-tone={data.counts.overdue ? "danger" : undefined}>
-              逾期跟进
-              <strong data-testid="workbench-count-overdue">
-                {data.counts.overdue}
-              </strong>
-            </li>
-            <li data-tone={data.counts.today ? "warning" : undefined}>
-              今日跟进
-              <strong data-testid="workbench-count-today">
-                {data.counts.today}
-              </strong>
+              <Link href={`${followUps}?status=OVERDUE`}>
+                {count(
+                  "逾期跟进",
+                  data.counts.overdue,
+                  "overdue",
+                  data.counts.overdue ? "danger" : undefined,
+                )}
+              </Link>
             </li>
             <li>
-              未来 7 天
-              <strong data-testid="workbench-count-upcoming">
-                {data.counts.upcoming}
-              </strong>
+              {count(
+                "今日跟进",
+                data.counts.today,
+                "today",
+                data.counts.today ? "warning" : undefined,
+              )}
+            </li>
+            <li>{count("未来 7 天", data.counts.upcoming, "upcoming")}</li>
+            <li>
+              <Link href={followUps}>
+                {count("待跟进", data.counts.allOpen, "all")}
+              </Link>
             </li>
           </ul>
         ) : null}
-        <span className={styles.agendaLinks}>
-          <Link href={`/workspace/${tenantCode}/follow-ups`}>查看全部跟进</Link>
-          <Link href={`/workspace/${tenantCode}/work`}>任务与日报</Link>
-        </span>
-      </header>
-      {showGoals && memberId && (
-        <TodayGoals tenantCode={tenantCode} memberId={memberId} />
-      )}
-      {allowed &&
-        memberId &&
-        brief &&
-        brief.groups.some((group) => group.total > 0) && (
-          <BriefSuggestions
-            key={tenantCode + memberId + brief.localDate}
-            tenantCode={tenantCode}
-            memberId={memberId}
-            localDate={brief.localDate}
-            timezone={brief.timezone}
-            hasCandidates={brief.groups.some((group) => group.total > 0)}
-          />
+        {showGoals && memberId && (
+          <TodayGoals tenantCode={tenantCode} memberId={memberId} />
         )}
-      {query.isLoading && <Skeleton active paragraph={{ rows: 2 }} />}
-      {query.isError && (
-        <Alert
-          type="error"
-          title="跟进事项暂时无法加载"
-          action={
-            <Button
-              data-testid="workbench-retry"
-              onClick={() => void query.refetch()}
-            >
-              重试
-            </Button>
-          }
-        />
-      )}
-      {query.isError && !data && (
-        <MyOpenTasks tenantCode={tenantCode} now={now} query={tasks} work={work} />
-      )}
-      {data && quiet ? (
-        <p className={styles.workbenchEmpty}>
-          今天没有需要处理的跟进事项，也没有进行中的任务。
-        </p>
-      ) : null}
-      {data && !quiet ? (
-        <div
-          className={styles.agendaBody}
-          data-wide={
-            (!data.pendingContacts.count && !hasAttention) || undefined
-          }
-        >
-          <div className={styles.agendaColumn}>
-            <h3 className={styles.agendaColumnTitle}>跟进</h3>
-            {!hasItems && (
-              <p className={styles.workbenchEmpty}>
-                今天没有需要处理的跟进事项
-              </p>
+      </div>
+      <div className={styles.columns} data-aside={showAside || undefined}>
+        <div className={styles.main}>
+          {allowed &&
+            memberId &&
+            brief &&
+            brief.groups.some((group) => group.total > 0) && (
+              <BriefSuggestions
+                key={tenantCode + memberId + brief.localDate}
+                tenantCode={tenantCode}
+                memberId={memberId}
+                localDate={brief.localDate}
+                timezone={brief.timezone}
+                hasCandidates={brief.groups.some((group) => group.total > 0)}
+              />
             )}
-            {BUCKETS.map((bucket) => {
-              const items = data.preview[bucket.key];
-              if (!items.length) return null;
-              return (
-                <section
-                  key={bucket.key}
-                  className={styles.bucket}
-                  data-testid={`workbench-bucket-${bucket.key}`}
-                  aria-label={bucket.label}
-                >
-                  <h4 className={styles.bucketTitle}>{bucket.label}</h4>
-                  <ul className={styles.list}>
-                    {items.map((task) => {
-                      const due = describeDue(task.dueAt, data.timezone, now);
-                      return (
-                        <li
-                          key={task.id}
-                          className={styles.task}
-                          data-testid={`workbench-item-${task.id}`}
-                        >
-                          <div className={styles.taskBody}>
-                            <div className={styles.taskTitle}>
-                              <strong>{task.title}</strong>
-                            </div>
-                            <Link
-                              data-testid={`workbench-link-${task.id}`}
-                              href={sourceRecordHref(
-                                tenantCode,
-                                task.objectCode,
-                                task.recordId,
-                                source,
-                                task.id,
-                              )}
+          <div className={`${styles.card} ${styles.queue}`}>
+            <header className={styles.head}>
+              <h2>今天要处理</h2>
+              <Link href={followUps}>查看全部跟进</Link>
+            </header>
+            {query.isLoading && <Skeleton active paragraph={{ rows: 6 }} />}
+            {query.isError && (
+              <Alert
+                type="error"
+                title="跟进事项暂时无法加载"
+                action={
+                  <Button
+                    data-testid="workbench-retry"
+                    onClick={() => void query.refetch()}
+                  >
+                    重试
+                  </Button>
+                }
+              />
+            )}
+            {data && quiet ? (
+              <p className={styles.empty}>
+                今天没有需要处理的跟进事项，也没有进行中的任务。
+              </p>
+            ) : null}
+            {data && !quiet ? (
+              <>
+                <h3 className={styles.srOnly}>跟进</h3>
+                {!hasItems && (
+                  <p className={styles.empty}>今天没有需要处理的跟进事项</p>
+                )}
+                {BUCKETS.map((bucket) => {
+                  const items = data.preview[bucket.key];
+                  if (!items.length) return null;
+                  const more = data.counts[bucket.key] - items.length;
+                  return (
+                    <section
+                      key={bucket.key}
+                      data-testid={`workbench-bucket-${bucket.key}`}
+                      aria-label={bucket.label}
+                    >
+                      <h4 className={styles.group} data-group={bucket.key}>
+                        跟进 · {bucket.label}
+                        <span>{data.counts[bucket.key]}</span>
+                      </h4>
+                      <ul className={styles.rows}>
+                        {items.map((task) => {
+                          const due = describeDue(
+                            task.dueAt,
+                            data.timezone,
+                            now,
+                          );
+                          return (
+                            <li
+                              key={task.id}
+                              className={styles.row}
+                              data-testid={`workbench-item-${task.id}`}
                             >
-                              {task.recordTitle}{" "}
-                              <span className={styles.muted}>
-                                · {task.objectName}
-                              </span>
-                            </Link>
-                          </div>
-                          <time
-                            dateTime={task.dueAt}
-                            title={due.full}
-                            className={styles.due}
-                            data-tone={due.tone}
-                          >
-                            {/今天|明天/.test(due.label)
-                              ? null
-                              : formatTenantDue(task.dueAt, data.timezone)}
-                            <span>{due.label}</span>
-                          </time>
-                          {task.canManage && (
-                            <div className={styles.actions}>
-                              <Button
-                                size="small"
-                                data-testid={`workbench-complete-${task.id}`}
-                                disabled={!!completing}
-                                onClick={() => setCompleting(task)}
+                              <strong className={styles.title}>
+                                {task.title}
+                              </strong>
+                              <Link
+                                className={styles.source}
+                                data-testid={`workbench-link-${task.id}`}
+                                href={sourceRecordHref(
+                                  tenantCode,
+                                  task.objectCode,
+                                  task.recordId,
+                                  source,
+                                  task.id,
+                                )}
                               >
-                                完成
-                              </Button>
-                            </div>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </section>
-              );
-            })}
+                                {task.recordTitle}{" "}
+                                <span>· {task.objectName}</span>
+                              </Link>
+                              <time
+                                dateTime={task.dueAt}
+                                title={due.full}
+                                className={styles.due}
+                                data-tone={due.tone}
+                              >
+                                {/今天|明天/.test(due.label) ? null : (
+                                  <span className={styles.dueDate}>
+                                    {due.overdue
+                                      ? formatTenantDue(
+                                          task.dueAt,
+                                          data.timezone,
+                                        )
+                                      : formatTenantDue(
+                                          task.dueAt,
+                                          data.timezone,
+                                        ).slice(0, 5)}
+                                  </span>
+                                )}
+                                <span>{due.label}</span>
+                              </time>
+                              {task.canManage && (
+                                <Button
+                                  size="small"
+                                  data-testid={`workbench-complete-${task.id}`}
+                                  disabled={!!completing}
+                                  onClick={() => setCompleting(task)}
+                                >
+                                  完成
+                                </Button>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      {more > 0 ? (
+                        <Link
+                          className={styles.more}
+                          href={
+                            bucket.key === "overdue"
+                              ? `${followUps}?status=OVERDUE`
+                              : followUps
+                          }
+                        >
+                          还有 {more} 项{bucket.label}跟进
+                        </Link>
+                      ) : null}
+                    </section>
+                  );
+                })}
+              </>
+            ) : null}
           </div>
-          <div className={styles.agendaColumn}>
-            <MyOpenTasks
-              tenantCode={tenantCode}
-              timeZone={data.timezone}
-              now={now}
-              query={tasks}
-              work={work}
-            />
-          </div>
-          {data.pendingContacts.count || hasAttention ? (
-            <div className={styles.agendaColumn}>
-              <PendingContacts tenantCode={tenantCode} data={data} />
-              {hasAttention && brief && (
-                <AttentionList tenantCode={tenantCode} data={brief} />
-              )}
-            </div>
-          ) : null}
         </div>
-      ) : null}
+        {showAside ? (
+          <div className={styles.aside}>
+            {data?.pendingContacts.count ? (
+              <PendingContacts tenantCode={tenantCode} data={data} />
+            ) : null}
+            {showTasks ? (
+              <MyOpenTasks
+                tenantCode={tenantCode}
+                timeZone={data?.timezone}
+                now={now}
+                query={tasks}
+                work={work}
+              />
+            ) : null}
+            {hasAttention && brief ? (
+              <AttentionList tenantCode={tenantCode} data={brief} />
+            ) : null}
+          </div>
+        ) : null}
+      </div>
       {memberId && rules.isLoading && (
         <Skeleton active paragraph={{ rows: 1 }} />
       )}
@@ -295,9 +325,6 @@ export function PersonalFollowUpWorkbench({
           title="关注清单加载失败"
           action={<Button onClick={() => void rules.refetch()}>重试</Button>}
         />
-      )}
-      {(quiet || !data) && hasAttention && brief && (
-        <AttentionList tenantCode={tenantCode} data={brief} />
       )}
       {completing ? (
         <FollowUpCompletionDialog
@@ -330,11 +357,14 @@ function MyOpenTasks({
     .sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
   const total = query.data?.total ?? 0;
   return (
-    <section className={styles.bucket} aria-label="我的任务">
-      <h3 className={styles.agendaColumnTitle}>
-        我的任务
-        {total ? <span className={styles.muted}>{total} 项进行中</span> : null}
-      </h3>
+    <section className={styles.card} aria-label="我的任务">
+      <header className={styles.head}>
+        <h3>
+          我的任务
+          {total ? <span>{total} 项进行中</span> : null}
+        </h3>
+        <Link href={`/workspace/${tenantCode}/work`}>任务与日报</Link>
+      </header>
       {query.isError ? (
         <Alert
           type="error"
@@ -348,27 +378,26 @@ function MyOpenTasks({
       ) : query.isLoading ? (
         <Skeleton active paragraph={{ rows: 1 }} title={false} />
       ) : open.length === 0 ? (
-        <p className={styles.workbenchEmpty}>没有进行中的任务</p>
+        <p className={styles.empty}>没有进行中的任务</p>
       ) : (
-        <ul className={styles.list}>
+        <ul className={styles.rows}>
           {open.slice(0, OPEN_TASKS.limit).map((task) => {
             const due = timeZone
               ? describeDue(task.dueAt, timeZone, now)
               : undefined;
             return (
-              <li key={task.id} className={styles.task}>
-                <div className={styles.taskBody}>
-                  <div className={styles.taskTitle}>
-                    <Link href={`/workspace/${tenantCode}/work#task-${task.id}`}>
-                      <strong>{task.title}</strong>
-                    </Link>
-                  </div>
-                  <span className={styles.muted}>
-                    {task.createdByMemberId === task.assigneeMemberId
-                      ? "自己的计划"
-                      : `${task.createdByName} 安排`}
-                  </span>
-                </div>
+              <li key={task.id} className={styles.row}>
+                <Link
+                  className={styles.title}
+                  href={`/workspace/${tenantCode}/work#task-${task.id}`}
+                >
+                  {task.title}
+                </Link>
+                <span className={styles.source}>
+                  {task.createdByMemberId === task.assigneeMemberId
+                    ? "自己的计划"
+                    : `${task.createdByName} 安排`}
+                </span>
                 <time
                   dateTime={task.dueAt}
                   title={due?.full}
@@ -395,7 +424,7 @@ function MyOpenTasks({
       )}
       {total > OPEN_TASKS.limit ? (
         <Link
-          className={styles.workbenchAll}
+          className={styles.more}
           href={`/workspace/${tenantCode}/work`}
         >
           还有 {total - OPEN_TASKS.limit} 项，去任务与日报

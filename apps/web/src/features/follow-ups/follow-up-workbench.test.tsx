@@ -138,6 +138,19 @@ describe("PersonalFollowUpWorkbench", () => {
     );
   });
 
+  it("says how many follow-ups a preview leaves out and where to find them", async () => {
+    setup();
+
+    expect(
+      await screen.findByRole("link", { name: "还有 1 项已逾期跟进" }),
+    ).toHaveAttribute("href", "/workspace/northwind/follow-ups?status=OVERDUE");
+    expect(
+      screen.getByRole("link", { name: "还有 3 项近期跟进" }),
+    ).toHaveAttribute("href", "/workspace/northwind/follow-ups");
+    // Everything due today is already listed.
+    expect(screen.queryByText(/项今日跟进/)).not.toBeInTheDocument();
+  });
+
   it("links each item to its record and renders the due time in the tenant zone", async () => {
     setup();
 

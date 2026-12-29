@@ -16,7 +16,7 @@
   gap: 10px;
   align-items: center;
   justify-content: space-between;
-  margin-top: 4px;
+  margin-top: var(--space-3);
 }
 
 .workbenchSwitcher {
@@ -56,31 +56,49 @@
   text-decoration: underline;
 }
 
-.periodNav,
-.presets {
+.periodNav {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-2) var(--space-3);
   align-items: center;
 }
 
-.presets {
-  min-width: 0;
-}
-
-.periodNav a {
-  padding: 4px 10px;
+.period {
   color: var(--text-secondary);
-  border: 1px solid var(--border-default);
-  border-radius: 2px;
-  font-size: 12px;
-  font-weight: 650;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
 }
 
-.periodNav a[aria-current="true"] {
-  color: var(--color-primary);
-  background: var(--bg-selected);
-  border-color: var(--color-primary);
+.period small {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+}
+
+/* Links, because a period is part of the address, drawn as the same
+   segmented control every other switch uses. */
+.presets {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--bg-track);
+}
+
+.presets a {
+  padding: 2px 11px;
+  border-radius: var(--radius-control);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: 22px;
+}
+
+.presets a:hover {
+  color: var(--text-primary);
+}
+
+.presets a[aria-current="true"] {
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-panel);
+  color: var(--text-primary);
 }
 
 .shortcuts {
@@ -434,23 +452,18 @@
   background: transparent;
 }
 
-.workbenchTable :global(.ant-table-container) {
-  border: 1px solid var(--border-default);
-  border-radius: 2px !important;
+.workbenchTable :global(.ant-table.ant-table .ant-table-thead > tr > th:first-child),
+.workbenchTable :global(.ant-table.ant-table .ant-table-tbody > tr > td:first-child) {
+  padding-left: 0;
 }
 
-.workbenchTable :global(.ant-table-thead > tr > th) {
-  height: 40px;
-  color: #44515c;
-  background: #f2f5f7 !important;
-  border-bottom-color: var(--border-strong) !important;
-  font-size: 12px;
-  font-weight: 650;
+.workbenchTable :global(.ant-table.ant-table .ant-table-thead > tr > th:last-child),
+.workbenchTable :global(.ant-table.ant-table .ant-table-tbody > tr > td:last-child) {
+  padding-right: 0;
 }
 
-.workbenchTable :global(.ant-table-tbody > tr > td) {
-  min-height: 46px;
-  font-size: 13px;
+.workbenchTable :global(.ant-table.ant-table .ant-table-tbody > tr:last-child > td) {
+  border-bottom: 0;
 }
 
 .workbenchTable :global(.ant-table-tbody > tr.leadingRow > td) {
@@ -459,7 +472,7 @@
 
 .recordLink {
   color: var(--text-primary);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .recordLink:hover {
@@ -548,9 +561,9 @@
   min-height: 164px;
   padding: 16px;
   overflow: hidden;
-  background: #fff;
-  border: 1px solid #d8e0e5;
-  border-radius: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-panel);
 }
 
 .widgetQuarter {
@@ -580,22 +593,22 @@
 
 .metricWidget .widgetHeading {
   align-items: center;
-  min-height: 28px;
-  padding-left: 0;
-  margin-bottom: 5px;
+  margin-bottom: 0;
 }
 
 .metricWidget .widgetHeading h2 {
   color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 18px;
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+  line-height: 20px;
 }
 
 .metricWidget .metricValue {
-  padding: 0;
   overflow-wrap: anywhere;
-  font-size: clamp(22px, 12cqw, 30px);
+}
+
+.metricWidget:has(button:hover) {
+  background: var(--bg-surface-subtle);
 }
 
 .metricWidget .unavailable,
@@ -621,17 +634,16 @@
   gap: 12px;
   align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: 18px;
-  padding-left: 4px;
+  margin-bottom: var(--space-3);
 }
 
 .widgetHeading h2 {
   margin: 0;
   overflow-wrap: anywhere;
-  color: #17232d;
-  font-size: 15px;
-  font-weight: 650;
-  line-height: 1.35;
+  color: var(--text-primary);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  line-height: 22px;
 }
 
 .widgetHeading p {
@@ -643,12 +655,10 @@
 
 .metricValue {
   display: block;
-  padding: 10px 4px 4px;
-  color: #17232d;
-  font-size: clamp(26px, 3.2vw, 40px);
-  font-weight: 680;
-  letter-spacing: -0.035em;
-  line-height: 1;
+  color: var(--text-primary);
+  font-size: var(--font-size-metric);
+  font-weight: 600;
+  line-height: 32px;
 }
 
 .distributionList {
@@ -706,7 +716,7 @@
   gap: 7px;
   align-items: center;
   overflow-wrap: anywhere;
-  color: #17232d;
+  color: var(--text-primary);
   font-size: 13px;
 }
 
@@ -740,7 +750,7 @@
 .distributionPositive {
   display: flex;
   height: 8px;
-  background: #f3f6f8;
+  background: var(--bg-hover);
 }
 
 .distributionNegative {
@@ -780,9 +790,9 @@
 }
 
 .distributionItem strong {
-  color: #17232d;
+  color: var(--text-primary);
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 500;
 }
 
 .funnelList {
@@ -917,54 +927,46 @@
 
 .objectBar {
   display: flex;
-  gap: 20px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 14px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-control);
+  gap: var(--space-2) var(--space-5);
+  align-items: baseline;
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-hairline);
+  font-size: var(--font-size-sm);
 }
 
 .objectBar > div {
   display: flex;
-  gap: 8px;
+  flex: none;
+  gap: var(--space-2);
   align-items: baseline;
-  white-space: nowrap;
 }
 
 .objectBar > div strong {
-  font-size: 13px;
+  font-weight: 500;
 }
 
 .objectBar > div span {
   color: var(--text-tertiary);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .objectBar nav {
   display: flex;
   min-width: 0;
   flex-wrap: wrap;
-  gap: 6px;
-  justify-content: flex-end;
+  gap: var(--space-1) var(--space-4);
 }
 
 .objectBar nav a {
   display: inline-flex;
-  gap: 8px;
-  align-items: center;
-  padding: 6px 9px;
+  gap: var(--space-1);
   color: var(--text-secondary);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-control);
-  font-size: 12px;
+  line-height: 24px;
 }
 
 .objectBar nav a:hover {
   color: var(--color-primary);
-  background: var(--bg-selected);
-  border-color: var(--color-primary);
 }
 
 @media (max-width: 1180px) {
@@ -1142,16 +1144,6 @@
   font-size: 11px;
   line-height: 1.5;
 }
-.widget {
-  border-radius: 12px;
-  box-shadow: 0 3px 14px #17232d06;
-}
-/* Metrics are cells of one band, not cards of their own. */
-.metricWidget {
-  border-radius: 0;
-  box-shadow: none;
-}
-.periodNav a,
 .workbenchSwitcher a,
 .shortcuts a {
   border-radius: 8px;
@@ -1167,7 +1159,8 @@
   color: var(--text-secondary);
 }
 .singleTrend strong {
-  font-size: 28px;
+  font-size: var(--font-size-metric);
+  font-weight: 600;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
@@ -1180,7 +1173,7 @@
 /* ── Published layout: saved order and width ───────────────────────────────
    Four columns on desktop; a quarter, half or full row per the configurator.
    The dashboard folds by its own width (the sidebar may be open): two
-   columns below 880px, one below 560px. */
+   columns below 880px. Below 560px only figures still sit side by side. */
 .dashboard {
   display: block;
 }
@@ -1188,7 +1181,7 @@
 .dashboardGrid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  gap: var(--space-3);
   align-items: stretch;
 }
 
@@ -1206,8 +1199,8 @@
 
 /* A metric is its own card now that it can sit beside any other widget. */
 .dashboardGrid > .metricWidget {
-  min-height: 112px;
-  padding: 14px 16px;
+  min-height: 0;
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-panel);
   background: var(--bg-surface);
@@ -1275,17 +1268,35 @@
 }
 
 @container dashboard (max-width: 560px) {
-  .dashboardGrid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .dashboardGrid > [data-width] {
+  .dashboardGrid > :not(.metricWidget) {
     grid-column: 1 / -1;
   }
 
-  .dashboardGrid > .trendWidget {
-    min-height: 300px;
+  .dashboardGrid > .metricWidget {
+    padding: 10px var(--space-3);
+  }
+
+  .metricWidget .metricValue {
+    font-size: var(--font-size-metric-sm);
+    line-height: 28px;
   }
 }
 
-.sectionTitle {font-size:16px;font-weight:600;margin:0;}
+.sectionHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: baseline;
+}
+
+.sectionHead h2 {
+  color: var(--text-primary);
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  line-height: 24px;
+}
+
+.sectionHead p {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-sm);
+}
