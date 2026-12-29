@@ -434,7 +434,12 @@ export function RecordDetailPage({
   const keyFields = [
     fields.find((field) => field.type === "SINGLE_SELECT"),
     fields.find((field) => field.type === "MONEY"),
-  ].filter((field) => field !== undefined);
+  ].filter(
+    (field) =>
+      field !== undefined &&
+      record.values[field.fieldKey] != null &&
+      record.values[field.fieldKey] !== "",
+  ) as PublishedFieldView[];
   const keyFacts = (
     <dl className={styles.keyFacts} aria-label="关键信息">
       {keyFields.map((field) => (
