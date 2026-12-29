@@ -9,7 +9,7 @@ import type {
   TelephonyReportQueryDto,
   TelephonyCallQueryDto,
   TeamCallQueryDto,
-  TeamCallReportDto,
+  TeamCallItemDto,
 } from './telephony.dto';
 
 type Tx = Prisma.TransactionClient;
@@ -72,48 +72,96 @@ export async function reportScope(
       context.role === 'TENANT_ADMIN' || recordHistory
         ? query.memberId
         : context.memberId,
+    actor:
+      context.role === 'TENANT_ADMIN' && query.groupId
+        ? groupFilter(query.groupId)
+        : undefined,
     mode: query.mode,
     createdAt: { gte: start ?? undefined, lt: end ?? undefined },
   };
 }
 
-// No authority derives from being the group leader or supervising a supervisor.
-export async function directReports(
-  tx: Prisma.TransactionClient,
+export function groupFilter(groupId: string) {
+  return { OR: [{ groupId }, { group: { parentId: groupId } }] };
+}
+
+function adminGroupSql(context: TenantContext, groupId?: string) {
+  return context.role === 'TENANT_ADMIN' && groupId
+    ? Prisma.sql`AND actor_member_id IN (
+   SELECT m.id FROM tenant_members m JOIN member_groups g ON g.tenant_id=m.tenant_id AND g.id=m.group_id
+   WHERE m.tenant_id=${context.tenantId}::uuid AND (g.id=${groupId}::uuid OR g.parent_id=${groupId}::uuid)
+ )`
+    : Prisma.empty;
+}
+
+type Report = {
+  id: string;
+  displayName: string;
+  groupId: string;
+  groupName: string;
+  parentId: string | null;
+  parentName: string | null;
+  since: Date;
+  directSince: Date | null;
+  reviewSince: Date | null;
+  enabled: boolean;
+};
+
+// Each independent path has its own clock. A direct report never contributes
+// a recording grant, even if it predates an overlapping group assignment.
+export async function teamRoster(
+  tx: Tx,
   context: TenantContext,
-  take?: number,
-) {
+): Promise<Report[]> {
   if (context.role !== 'EMPLOYEE') return [];
-  const active = {
-    tenantId: context.tenantId,
-    role: 'EMPLOYEE' as const,
-    status: 'ACTIVE' as const,
-    user: { status: 'ACTIVE' as const },
-  };
-  const supervisor = await tx.tenantMember.findFirst({
-    where: { ...active, id: context.memberId, userId: context.userId },
-    select: { groupId: true },
-  });
-  if (!supervisor?.groupId) return [];
-  return tx.tenantMember.findMany({
-    where: {
-      ...active,
-      groupId: supervisor.groupId,
-      supervisorMemberId: context.memberId,
-      supervisorSince: { not: null },
-    },
-    select: {
-      id: true,
-      displayName: true,
-      supervisorSince: true,
-      telephonyBindings: {
-        where: { tenantId: context.tenantId, enabled: true },
-        select: { enabled: true },
-      },
-      user: { select: { displayName: true } },
-    },
-    take,
-  });
+  return tx.$queryRaw<Report[]>`
+  WITH paths AS (
+    SELECT m.id,m.group_id,m.supervisor_since AS start_at,m.supervisor_since AS direct_at,NULL::timestamptz AS review_at,NULL::uuid AS parent
+    FROM tenant_members m JOIN tenant_members s ON s.id=m.supervisor_member_id AND s.tenant_id=m.tenant_id AND s.group_id=m.group_id
+    WHERE m.tenant_id=${context.tenantId}::uuid AND s.id=${context.memberId}::uuid AND m.supervisor_since IS NOT NULL
+    UNION ALL
+    SELECT m.id,m.group_id,clock.start_at,NULL::timestamptz,
+      CASE WHEN a.can_view_recordings THEN greatest(clock.start_at,a.recordings_granted_at) END,
+      CASE WHEN g.parent_id=a.group_id THEN g.parent_id END
+    FROM member_group_telephony_managers a
+    JOIN member_groups g ON g.tenant_id=a.tenant_id AND a.group_id IN (g.id,g.parent_id)
+    JOIN tenant_members m ON m.tenant_id=g.tenant_id AND m.group_id=g.id
+    CROSS JOIN LATERAL (SELECT greatest(a.granted_at,m.group_joined_at,
+      CASE WHEN g.parent_id=a.group_id THEN g.parent_linked_at END) AS start_at) clock
+    WHERE a.tenant_id=${context.tenantId}::uuid AND a.member_id=${context.memberId}::uuid
+  )
+  SELECT m.id,coalesce(m.display_name,u.display_name) AS "displayName",g.id AS "groupId",g.name AS "groupName",
+    (array_agg(p.id) FILTER(WHERE p.id IS NOT NULL))[1] AS "parentId",max(p.name) AS "parentName",
+    min(paths.start_at) AS since,min(paths.direct_at) AS "directSince",min(paths.review_at) AS "reviewSince",coalesce(b.enabled,false) AS enabled
+  FROM paths JOIN tenant_members m ON m.id=paths.id
+  JOIN users u ON u.id=m.user_id AND u.status='ACTIVE'
+  JOIN member_groups g ON g.id=paths.group_id
+  LEFT JOIN member_groups p ON p.id=paths.parent
+  LEFT JOIN telephony_member_bindings b ON b.tenant_id=m.tenant_id AND b.member_id=m.id
+  WHERE m.tenant_id=${context.tenantId}::uuid AND m.role='EMPLOYEE' AND m.status='ACTIVE'
+    AND EXISTS (SELECT 1 FROM tenant_members s JOIN users su ON su.id=s.user_id
+      WHERE s.tenant_id=m.tenant_id AND s.id=${context.memberId}::uuid AND s.user_id=${context.userId}::uuid
+        AND s.role='EMPLOYEE' AND s.status='ACTIVE' AND su.status='ACTIVE')
+  GROUP BY m.id,u.display_name,g.id,b.enabled ORDER BY 2,1`;
+}
+
+export async function selectedReports(
+  tx: Tx,
+  context: TenantContext,
+  query: TelephonyReportQueryDto,
+) {
+  const reports = (await teamRoster(tx, context)).filter(
+    (m) =>
+      (!query.memberId || query.memberId === m.id) &&
+      (!query.groupId ||
+        query.groupId === m.groupId ||
+        query.groupId === m.parentId),
+  );
+  if (!reports.length)
+    throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403, {
+      message: '当前没有可查看的团队成员，请刷新通话记录。',
+    });
+  return reports;
 }
 
 async function reportAccess(
@@ -122,31 +170,21 @@ async function reportAccess(
   query: TelephonyReportQueryDto,
   team: boolean,
 ) {
-  const reports = team
-    ? (await directReports(tx, context)).filter(
-        (m) => !query.memberId || query.memberId === m.id,
-      )
-    : [];
-  if (team && !reports.length)
-    throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403, {
-      message: '当前没有可查看的直属成员，请刷新通话记录。',
-    });
+  const reports = team ? await selectedReports(tx, context, query) : [];
   const mode = query.mode ?? 'YUNSHENG';
   const actor =
     context.role === 'TENANT_ADMIN' ? query.memberId : context.memberId;
+  // 0080 includes the exact assignment instant. Group grants are strictly later.
+  const join = team
+    ? Prisma.sql`JOIN jsonb_to_recordset(${JSON.stringify(reports.map(({ id, since, directSince }) => ({ id, since, inclusive: directSince?.getTime() === since.getTime() })))}::jsonb)
+    AS roster(id uuid,since timestamptz,inclusive boolean) ON actor_member_id=roster.id
+    AND (created_at>roster.since OR (roster.inclusive AND created_at=roster.since))`
+    : Prisma.empty;
   const access = team
-    ? Prisma.sql`AND (${Prisma.join(
-        reports.map(
-          (m) =>
-            Prisma.sql`(actor_member_id=${m.id}::uuid AND created_at>=${m.supervisorSince!})`,
-        ),
-        ' OR ',
-      )})`
-    : actor
-      ? Prisma.sql`AND actor_member_id=${actor}::uuid`
-      : Prisma.empty;
+    ? Prisma.empty
+    : Prisma.sql`${actor ? Prisma.sql`AND actor_member_id=${actor}::uuid` : Prisma.empty} ${adminGroupSql(context, query.groupId)}`;
   const dates = await calendar(tx, context.tenantId, query);
-  const where = Prisma.sql`tenant_id=${context.tenantId}::uuid AND mode=${mode} ${access}`;
+  const where = Prisma.sql`${join} WHERE tenant_id=${context.tenantId}::uuid AND mode=${mode} ${access}`;
   const selected = Prisma.sql`${where}
     ${dates.start ? Prisma.sql`AND created_at>=${dates.start}` : Prisma.empty}
     ${dates.end ? Prisma.sql`AND created_at<${dates.end}` : Prisma.empty}`;
@@ -179,13 +217,11 @@ async function groups(
     : Prisma.sql`NULL::text`;
   const rows = await tx.$queryRaw<Group[]>`
     SELECT actor_member_id AS "memberId", ${period} AS period, ${metrics}
-    FROM telephony_calls WHERE ${access.selected}
+    FROM telephony_calls ${access.selected}
     GROUP BY GROUPING SETS ((1,2),()) ORDER BY grouping(actor_member_id) DESC,2 DESC,1`;
   const total = rows.shift()!;
   const totals = counts(total);
-  const names = new Map(
-    access.reports.map((m) => [m.id, m.displayName ?? m.user.displayName]),
-  );
+  const names = new Map(access.reports.map((m) => [m.id, m.displayName]));
   if (!access.reports.length) {
     const active =
       query.includeZero === 'true' &&
@@ -200,6 +236,7 @@ async function groups(
             ? [
                 {
                   id: query.memberId,
+                  ...(query.groupId ? groupFilter(query.groupId) : {}),
                   telephonyBindings: {
                     some: { tenantId: context.tenantId, enabled: true },
                   },
@@ -337,20 +374,18 @@ export async function summarizeCalls(
           !ranked.has(memberId) &&
           (!team ||
             query.includeZero === undefined ||
-            reports.some(
-              (m) => m.id === memberId && m.telephonyBindings.length,
-            ))
+            reports.some((m) => m.id === memberId && m.enabled))
         )
           ranked.set(memberId, { ...empty, memberId, displayName });
   }
   const { timezone, today } = dates;
   const days = await tx.$queryRaw<(CallTotalsDto & { date: string })[]>`
   SELECT to_char(created_at AT TIME ZONE ${timezone},'YYYY-MM-DD') AS date, ${metrics}
-  FROM telephony_calls WHERE ${access.where} AND created_at>=${dates.recent} AND created_at<${dates.tomorrow}
+  FROM telephony_calls ${access.where} AND created_at>=${dates.recent} AND created_at<${dates.tomorrow}
   GROUP BY 1`;
   const [thisMonth] = await tx.$queryRaw<
     CallTotalsDto[]
-  >`SELECT ${metrics} FROM telephony_calls WHERE ${access.where}
+  >`SELECT ${metrics} FROM telephony_calls ${access.where}
     AND created_at>=date_trunc('month',${today}::date::timestamp) AT TIME ZONE ${timezone}
     AND created_at<(date_trunc('month',${today}::date::timestamp)+interval '1 month') AT TIME ZONE ${timezone}`;
   const trend = Array.from({ length: 7 }, (_, i) => {
@@ -371,7 +406,7 @@ export async function summarizeCalls(
       members: [...ranked.values()].sort(rank(query)),
     },
     reports,
-    dates,
+    selected: access.selected,
   };
 }
 
@@ -379,57 +414,66 @@ export async function teamCallReport(
   tx: Tx,
   context: TenantContext,
   query: TeamCallQueryDto,
-): Promise<TeamCallReportDto> {
-  const { reports, dates, overview } = await summarizeCalls(
+) {
+  const { reports, selected, overview } = await summarizeCalls(
     tx,
     context,
     query,
     true,
   );
-  const since = new Map(
-    reports.map((m) => [m.id, m.supervisorSince!.toISOString()]),
-  );
-  const detail = {
-    tenantId: context.tenantId,
-    mode: overview.mode,
-    status: query.status,
-    durationSeconds: durationFilter(query),
-    createdAt: { gte: dates.start ?? undefined, lt: dates.end ?? undefined },
-    OR: reports.map((m) => ({
-      actorMemberId: m.id,
-      createdAt: { gte: m.supervisorSince! },
-    })),
-  };
-  const items = await tx.telephonyCall.findMany({
-    where: detail,
+  const byId = new Map(reports.map((m) => [m.id, m]));
+  const duration = durationFilter(query);
+  const [page] = await tx.$queryRaw<{ ids: string[]; total: number }[]>`
+   WITH filtered AS (
+     SELECT telephony_calls.id,created_at FROM telephony_calls ${selected}
+     ${query.status ? Prisma.sql`AND status=${query.status}` : Prisma.empty}
+     ${duration?.gte !== undefined ? Prisma.sql`AND duration_seconds>=${duration.gte}` : Prisma.empty}
+     ${duration?.lte !== undefined ? Prisma.sql`AND duration_seconds<=${duration.lte}` : Prisma.empty}
+   )
+   SELECT count(*)::int AS total,ARRAY(SELECT id FROM filtered ORDER BY created_at DESC,id DESC
+     LIMIT ${query.limit} OFFSET ${(query.page - 1) * query.limit}) AS ids FROM filtered`;
+  const calls = await tx.telephonyCall.findMany({
+    where: { tenantId: context.tenantId, id: { in: page.ids } },
     select: {
       actorMemberId: true,
       createdAt: true,
       status: true,
       durationSeconds: true,
+      billedMinutes: true,
+      recordId: true,
+      objectCode: true,
+      fieldKey: true,
+      note: true,
+      recordingUrl: true,
+      calleePhone: true,
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    skip: (query.page - 1) * query.limit,
-    take: query.limit,
+  });
+  const items: TeamCallItemDto[] = calls.map(
+    ({ actorMemberId, createdAt, status, durationSeconds, billedMinutes }) => ({
+      memberId: actorMemberId,
+      groupName: byId.get(actorMemberId)!.groupName,
+      createdAt: createdAt.toISOString(),
+      status,
+      durationSeconds,
+      billedMinutes,
+    }),
+  );
+  const reviews = calls.map((call) => {
+    const since = byId.get(call.actorMemberId)!.reviewSince;
+    return since && call.createdAt > since && call.recordId ? call : null;
   });
   return {
-    ...overview,
-    members: overview.members.map((m) => ({
-      ...m,
-      since: since.get(m.memberId)!,
-    })),
-    items: items.map(
-      ({ actorMemberId, createdAt, status, durationSeconds }) => ({
-        memberId: actorMemberId,
-        createdAt: createdAt.toISOString(),
-        status,
-        durationSeconds,
-      }),
-    ),
-    total:
-      query.status || detail.durationSeconds
-        ? await tx.telephonyCall.count({ where: detail })
-        : overview.totals.total,
+    report: {
+      ...overview,
+      members: overview.members.map((m) => ({
+        ...m,
+        since: byId.get(m.memberId)!.since.toISOString(),
+      })),
+      items,
+      total: page.total,
+    },
+    reviews,
   };
 }
 export async function lastMissedCalls(
@@ -456,6 +500,7 @@ export async function lastMissedCalls(
       SELECT DISTINCT ON (actor_member_id,callee_phone) id,status,created_at,duration_seconds
       FROM telephony_calls
       WHERE tenant_id=${tenantId}::uuid AND mode=${mode}
+        ${adminGroupSql(context, query.groupId)}
         AND (${actor}::uuid IS NULL OR actor_member_id=${actor}::uuid)
         AND (${from}::timestamptz IS NULL OR created_at>=${from}::timestamptz)
       ORDER BY actor_member_id,callee_phone,created_at DESC,id DESC

@@ -4,7 +4,9 @@ import {
   ArrayMaxSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsInt,
+  IsObject,
   IsString,
   IsUUID,
   Max,
@@ -20,7 +22,29 @@ export class ReportingLineDto {
   @ApiProperty({ format: 'uuid' }) @IsUUID() supervisorMemberId!: string;
 }
 
+export class TelephonyManagerDto {
+  @ApiProperty({ format: 'uuid' }) @IsUUID() memberId!: string;
+  @ApiPropertyOptional({ default: false })
+  @ValidateIf((_, v: unknown) => v !== undefined)
+  @IsBoolean()
+  canViewRecordings?: boolean;
+}
+
 export class CreateMemberGroupDto {
+  @ApiPropertyOptional({ type: String, format: 'uuid', nullable: true })
+  @ValidateIf((_, v: unknown) => v != null)
+  @IsUUID()
+  parentId?: string | null;
+
+  @ApiPropertyOptional({ type: [TelephonyManagerDto], maxItems: 1000 })
+  @ValidateIf((_, v: unknown) => v !== undefined)
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => TelephonyManagerDto)
+  telephonyManagers?: TelephonyManagerDto[];
+
   @ApiProperty({ maxLength: 100 })
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,
@@ -72,6 +96,10 @@ export class DeleteMemberGroupDto {
 }
 
 export class MemberGroupDto {
+  @ApiProperty({ type: String, format: 'uuid', nullable: true }) parentId!:
+    string | null;
+  @ApiProperty({ type: [TelephonyManagerDto] })
+  telephonyManagers!: TelephonyManagerDto[];
   @ApiProperty({ format: 'uuid' }) id!: string;
   @ApiProperty() name!: string;
   @ApiProperty() version!: number;

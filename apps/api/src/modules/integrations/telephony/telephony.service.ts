@@ -12,7 +12,9 @@ import {
   reportScope,
   callPeriods,
   durationFilter,
-  directReports,
+  teamRoster,
+  selectedReports,
+  groupFilter,
   teamCallReport,
   summarizeCalls,
   lastMissedCalls,
@@ -143,6 +145,12 @@ function notEnabled(): never {
     fieldErrors: { telephony: ['NOT_ENABLED'] },
   });
 }
+function maskPhone(phone?: string | null) {
+  return phone && /^\d{11}$/.test(phone)
+    ? phone.slice(0, 3) + '****' + phone.slice(-4)
+    : '';
+}
+
 function seatsFull(seats: number): never {
   throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
     message: `坐席已满：套餐含 ${seats} 个坐席，已全部开出。如需更多坐席，请联系平台管理员。`,
@@ -323,12 +331,15 @@ export class TelephonyService {
     });
   }
 
-  members(context: TenantContext) {
+  members(context: TenantContext, groupId?: string) {
     admin(context);
     return this.runner.withTenant(context, async (tx) => {
       const [members, bindings] = await Promise.all([
         tx.tenantMember.findMany({
-          where: { tenantId: context.tenantId },
+          where: {
+            tenantId: context.tenantId,
+            ...(groupId ? groupFilter(groupId) : {}),
+          },
           include: { user: { select: { displayName: true } } },
           orderBy: { createdAt: 'asc' },
         }),
@@ -754,7 +765,7 @@ export class TelephonyService {
   async runtime(context: TenantContext, query: TelephonyRuntimeQueryDto) {
     if (query.recordId && !query.objectCode)
       throw new ApiException('VALIDATION_FAILED', 400);
-    const { settings, binding, open, usage, line, history, hasDirectReports } =
+    const { settings, binding, open, usage, line, history, roster } =
       await this.runner.withTenant(context, async (tx) => ({
         settings: await tx.telephonySettings.findUnique({
           where: { tenantId: context.tenantId },
@@ -780,8 +791,7 @@ export class TelephonyService {
           : [],
         usage: await readUsage(tx, context.tenantId),
         line: await this.line.read(tx),
-        hasDirectReports:
-          !query.objectCode && (await directReports(tx, context, 1)).length > 0,
+        roster: query.objectCode ? [] : await teamRoster(tx, context),
         history: await tx.telephonyCall.findFirst({
           where: { tenantId: context.tenantId },
           select: { id: true },
@@ -830,7 +840,18 @@ export class TelephonyService {
     return {
       enabled: Boolean(usage.planId),
       hasHistory: Boolean(history),
-      hasDirectReports,
+      hasDirectReports: roster.length > 0,
+      teamGroups: Array.from(
+        new Map(
+          roster.flatMap((m) => [
+            [m.groupId, m.groupName] as const,
+            ...(m.parentId && m.parentName
+              ? [[m.parentId, m.parentName] as const]
+              : []),
+          ]),
+        ),
+        ([id, name]) => ({ id, name }),
+      ),
       seat: binding && usage.planId ? this.seatView(binding, line) : null,
       allowManual: Boolean(
         usage.planId && binding?.enabled && binding.allowManual,
@@ -1493,12 +1514,63 @@ export class TelephonyService {
     ].join('\r\n');
   }
 
-  team(context: TenantContext, query: TeamCallQueryDto) {
+  teamSeats(context: TenantContext, groupId?: string) {
     return this.runner.withTenant(
+      context,
+      async (tx) => {
+        const reports = await selectedReports(tx, context, { groupId });
+        const bindings = await tx.telephonyMemberBinding.findMany({
+          where: {
+            tenantId: context.tenantId,
+            memberId: { in: reports.map((m) => m.id) },
+          },
+        });
+        const byId = new Map(bindings.map((b) => [b.memberId, b]));
+        const line = await this.line.read(tx);
+        return reports.map(({ id, displayName, groupName }) => {
+          const binding = byId.get(id);
+          const seat = this.seatView(binding ?? null, line);
+          return {
+            memberId: id,
+            displayName,
+            groupName,
+            enabled: seat.enabled,
+            seatStatus: seat.status,
+            maskedPhone: maskPhone(binding?.phone),
+          };
+        });
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+
+  async team(context: TenantContext, query: TeamCallQueryDto) {
+    const { report, reviews } = await this.runner.withTenant(
       context,
       (tx) => teamCallReport(tx, context, query),
       { isolationLevel: 'RepeatableRead' },
     );
+    const cache = new Map<string, Promise<RecordResponse | null>>();
+    for (const [index, call] of reviews.entries()) {
+      if (!call) continue;
+      const record = await this.readRecord(context, call, cache);
+      if (
+        !record ||
+        isPoolPreview(context, record) ||
+        !call.fieldKey ||
+        !Object.hasOwn(record.values, call.fieldKey)
+      )
+        continue;
+      Object.assign(report.items[index], {
+        recordId: call.recordId,
+        objectCode: call.objectCode,
+        recordTitle: record.title,
+        calleePhone: call.calleePhone,
+        note: call.note ?? undefined,
+        recordingUrl: call.recordingUrl ?? undefined,
+      });
+    }
+    return report;
   }
 
   async listCalls(context: TenantContext, query: TelephonyCallQueryDto) {
@@ -1510,9 +1582,15 @@ export class TelephonyService {
       : null;
     if (historyRecord && isPoolPreview(context, historyRecord))
       throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
+    const reviews = new Map<string, Date | null>();
     const result = await this.runner.withTenant(context, async (tx) => {
       if (query.status === 'LAST_MISSED')
         return lastMissedCalls(tx, context, query);
+      if (query.recordId && context.role === 'EMPLOYEE') {
+        for (const member of await teamRoster(tx, context))
+          if (member.id !== context.memberId)
+            reviews.set(member.id, member.reviewSince);
+      }
       const where: Prisma.TelephonyCallWhereInput = {
         ...(await reportScope(tx, context, query, !!query.recordId)),
         durationSeconds: durationFilter(query),
@@ -1525,6 +1603,19 @@ export class TelephonyService {
           : {}),
         ...(query.status ? { status: query.status } : {}),
       };
+      // Apply the recording window before pagination. Other CRM history keeps
+      // its independent record/field access, without coworker notes or audio.
+      if (reviews.size) {
+        const eligible = await tx.$queryRaw<{ id: string }[]>`
+          SELECT c.id FROM telephony_calls c
+          JOIN jsonb_to_recordset(${JSON.stringify(Array.from(reviews, ([id, since]) => ({ id, since })))}::jsonb)
+            AS r(id uuid,since timestamptz) ON c.actor_member_id=r.id AND c.created_at>r.since
+          WHERE c.tenant_id=${context.tenantId}::uuid AND c.record_id=${query.recordId}::uuid`;
+        where.OR = [
+          { actorMemberId: { notIn: [...reviews.keys()] } },
+          { id: { in: eligible.map((c) => c.id) } },
+        ];
+      }
       return {
         calls: await tx.telephonyCall.findMany({
           where,
@@ -1554,7 +1645,15 @@ export class TelephonyService {
         ...(await Promise.all(
           result.calls
             .slice(i, i + 20)
-            .map((call) => this.project(context, call, cache, names)),
+            .map((call) =>
+              this.project(
+                context,
+                call,
+                cache,
+                names,
+                reviews.get(call.actorMemberId),
+              ),
+            ),
         )),
       );
     }
@@ -1577,11 +1676,29 @@ export class TelephonyService {
       }),
     );
     if (!call) throw new ApiException('RECORD_NOT_FOUND', 404);
-    const projected = await this.project(context, call);
+    const reviewSince =
+      context.role === 'EMPLOYEE' && call.actorMemberId !== context.memberId
+        ? await this.runner.withTenant(
+            context,
+            async (tx) =>
+              (await teamRoster(tx, context)).find(
+                (m) => m.id === call.actorMemberId,
+              )?.reviewSince,
+          )
+        : undefined;
+    const projected = await this.project(
+      context,
+      call,
+      undefined,
+      undefined,
+      reviewSince,
+    );
     if (
       context.role !== 'TENANT_ADMIN' &&
       call.actorMemberId !== context.memberId &&
-      projected.recordId === null
+      (!reviewSince ||
+        call.createdAt <= reviewSince ||
+        projected.recordId === null)
     )
       throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
     return projected;
@@ -1589,7 +1706,7 @@ export class TelephonyService {
 
   private readRecord(
     context: TenantContext,
-    call: TelephonyCall,
+    call: Pick<TelephonyCall, 'objectCode' | 'recordId'>,
     cache?: Map<string, Promise<RecordResponse | null>>,
   ) {
     if (!call.objectCode || !call.recordId) return null;
@@ -1634,11 +1751,17 @@ export class TelephonyService {
     call: TelephonyCall,
     cache?: Map<string, Promise<RecordResponse | null>>,
     names?: Map<string, string>,
+    reviewSince?: Date | null,
   ): Promise<TelephonyCallResponseDto> {
     const [record, actorNames] = await Promise.all([
       this.readRecord(context, call, cache),
       names ?? this.actorNames(context, [call.actorMemberId]),
     ]);
+    const ownOrAdmin =
+      call.actorMemberId === context.memberId ||
+      context.role === 'TENANT_ADMIN';
+    const review =
+      ownOrAdmin || Boolean(reviewSince && call.createdAt > reviewSince);
     const visible = Boolean(
       call.recordId === null
         ? call.actorMemberId === context.memberId ||
@@ -1681,20 +1804,20 @@ export class TelephonyService {
       manual: call.manual,
       unlinked: call.recordId === null,
       canAnnotate: visible && call.actorMemberId === context.memberId,
-      note: visible ? call.note : null,
+      note: visible && review ? call.note : null,
       requestId: call.requestId,
       actorMemberId: call.actorMemberId,
       actorName: actorNames.get(call.actorMemberId) ?? '',
       mode: call.mode as LineMode,
       status: call.status,
-      callerPhone: call.callerPhone,
+      callerPhone: ownOrAdmin ? call.callerPhone : maskPhone(call.callerPhone),
       calleePhone: visible ? call.calleePhone : null,
       objectCode: visible ? call.objectCode : null,
       recordId: visible ? call.recordId : null,
       recordTitle: visible ? (record?.title ?? null) : null,
       fieldKey: visible ? call.fieldKey : null,
-      recordingUrl: visible ? call.recordingUrl : null,
-      failureReason: call.failureReason,
+      recordingUrl: visible && review ? call.recordingUrl : null,
+      failureReason: ownOrAdmin ? call.failureReason : null,
       durationSeconds: call.durationSeconds,
       beganAt: call.beganAt?.toISOString() ?? null,
       endedAt: call.endedAt?.toISOString() ?? null,

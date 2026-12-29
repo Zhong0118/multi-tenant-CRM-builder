@@ -59,6 +59,8 @@ import {
   CallPeriodQueryDto,
   CallPeriodsDto,
   TeamCallQueryDto,
+  TeamSeatDto,
+  TelephonyGroupQueryDto,
   TeamCallReportDto,
   TelephonySummaryDto,
   TelephonyCallResponseDto,
@@ -94,8 +96,11 @@ export class TelephonyController {
   }
   @Get('members')
   @ApiOkResponse({ type: TelephonyBindingsResponseDto })
-  members(@CurrentTenant() context: TenantContext) {
-    return this.telephony.members(context);
+  members(
+    @CurrentTenant() context: TenantContext,
+    @Query() query: TelephonyGroupQueryDto,
+  ) {
+    return this.telephony.members(context, query.groupId);
   }
   @Patch('members/:memberId')
   @ApiParam({ name: 'memberId', format: 'uuid' })
@@ -241,6 +246,14 @@ export class TelephonyController {
       type: 'text/csv; charset=utf-8',
       disposition: 'attachment; filename="calls.csv"',
     });
+  }
+  @Get('team/seats')
+  @ApiOkResponse({ type: [TeamSeatDto] })
+  teamSeats(
+    @CurrentTenant() context: TenantContext,
+    @Query() query: TelephonyGroupQueryDto,
+  ) {
+    return this.telephony.teamSeats(context, query.groupId);
   }
   @Get('team')
   @ApiOkResponse({ type: TeamCallReportDto })
