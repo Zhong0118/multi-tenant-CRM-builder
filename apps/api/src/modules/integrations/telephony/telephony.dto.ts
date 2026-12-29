@@ -155,7 +155,13 @@ export class MyTelephonySeatDto {
   @ApiProperty({ enum: ['SMS', 'SIMULATED'], nullable: true })
   phoneVerification!: 'SMS' | 'SIMULATED' | null;
 }
+export class TelephonyGroupDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+}
 export class TelephonyRuntimeResponseDto {
+  @ApiPropertyOptional({ type: [TelephonyGroupDto] })
+  teamGroups?: TelephonyGroupDto[];
   /** Available on the workspace runtime only, never a data-access grant. */
   @ApiPropertyOptional() hasDirectReports?: boolean;
   @ApiProperty({ type: MyTelephonySeatDto, nullable: true })
@@ -242,7 +248,13 @@ export class TelephonyNoteDto {
   @ApiProperty() @IsString() @MaxLength(1000) note!: string;
   @ApiProperty() @IsString() @MaxLength(1000) previousNote!: string;
 }
-export class TelephonyReportQueryDto {
+export class TelephonyGroupQueryDto {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  groupId?: string;
+}
+export class TelephonyReportQueryDto extends TelephonyGroupQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsUUID() memberId?: string;
   @ApiPropertyOptional()
   @IsOptional()
@@ -370,7 +382,24 @@ export class TeamCallQueryDto extends IntersectionType(
 export class TeamCallMemberDto extends MemberCallTotalsDto {
   @ApiProperty({ format: 'date-time' }) since!: string;
 }
+export class TeamSeatDto {
+  @ApiProperty() memberId!: string;
+  @ApiProperty() displayName!: string;
+  @ApiProperty() groupName!: string;
+  @ApiProperty() enabled!: boolean;
+  @ApiProperty({ enum: SEAT_STATUSES })
+  seatStatus!: TelephonyBindingResponseDto['seatStatus'];
+  @ApiProperty() maskedPhone!: string;
+}
 export class TeamCallItemDto {
+  @ApiProperty() groupName!: string;
+  @ApiProperty() billedMinutes!: number;
+  @ApiPropertyOptional() recordId?: string;
+  @ApiPropertyOptional() objectCode?: string;
+  @ApiPropertyOptional() recordTitle?: string;
+  @ApiPropertyOptional() calleePhone?: string;
+  @ApiPropertyOptional() note?: string;
+  @ApiPropertyOptional() recordingUrl?: string;
   @ApiProperty() memberId!: string;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ enum: CALL_STATUSES }) status!: string;

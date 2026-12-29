@@ -2756,9 +2756,21 @@
             "maxLength": 100,
             "type": "string"
           },
+          "parentId": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
           "reportingLines": {
             "items": {
               "$ref": "#/components/schemas/ReportingLineDto"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          },
+          "telephonyManagers": {
+            "items": {
+              "$ref": "#/components/schemas/TelephonyManagerDto"
             },
             "maxItems": 1000,
             "type": "array"
@@ -6352,9 +6364,20 @@
           "name": {
             "type": "string"
           },
+          "parentId": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
           "reportingLines": {
             "items": {
               "$ref": "#/components/schemas/ReportingLineDto"
+            },
+            "type": "array"
+          },
+          "telephonyManagers": {
+            "items": {
+              "$ref": "#/components/schemas/TelephonyManagerDto"
             },
             "type": "array"
           },
@@ -6363,6 +6386,8 @@
           }
         },
         "required": [
+          "parentId",
+          "telephonyManagers",
           "id",
           "name",
           "version",
@@ -10451,6 +10476,12 @@
       },
       "TeamCallItemDto": {
         "properties": {
+          "billedMinutes": {
+            "type": "number"
+          },
+          "calleePhone": {
+            "type": "string"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -10459,7 +10490,25 @@
             "nullable": true,
             "type": "number"
           },
+          "groupName": {
+            "type": "string"
+          },
           "memberId": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "objectCode": {
+            "type": "string"
+          },
+          "recordId": {
+            "type": "string"
+          },
+          "recordTitle": {
+            "type": "string"
+          },
+          "recordingUrl": {
             "type": "string"
           },
           "status": {
@@ -10475,7 +10524,14 @@
             "type": "string"
           }
         },
-        "required": ["memberId", "createdAt", "status", "durationSeconds"],
+        "required": [
+          "groupName",
+          "billedMinutes",
+          "memberId",
+          "createdAt",
+          "status",
+          "durationSeconds"
+        ],
         "type": "object"
       },
       "TeamCallMemberDto": {
@@ -10593,6 +10649,38 @@
           "members",
           "items",
           "total"
+        ],
+        "type": "object"
+      },
+      "TeamSeatDto": {
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "groupName": {
+            "type": "string"
+          },
+          "maskedPhone": {
+            "type": "string"
+          },
+          "memberId": {
+            "type": "string"
+          },
+          "seatStatus": {
+            "enum": ["NONE", "PENDING", "READY", "FAILED"],
+            "type": "string"
+          }
+        },
+        "required": [
+          "memberId",
+          "displayName",
+          "groupName",
+          "enabled",
+          "seatStatus",
+          "maskedPhone"
         ],
         "type": "object"
       },
@@ -10818,6 +10906,18 @@
         ],
         "type": "object"
       },
+      "TelephonyGroupDto": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "name"],
+        "type": "object"
+      },
       "TelephonyHookDto": {
         "properties": {
           "bindId": {
@@ -10863,6 +10963,20 @@
           }
         },
         "required": ["code", "message"],
+        "type": "object"
+      },
+      "TelephonyManagerDto": {
+        "properties": {
+          "canViewRecordings": {
+            "default": false,
+            "type": "boolean"
+          },
+          "memberId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["memberId"],
         "type": "object"
       },
       "TelephonyMatchDto": {
@@ -11233,6 +11347,12 @@
             ],
             "nullable": true,
             "type": "object"
+          },
+          "teamGroups": {
+            "items": {
+              "$ref": "#/components/schemas/TelephonyGroupDto"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -12764,9 +12884,21 @@
             "maxLength": 100,
             "type": "string"
           },
+          "parentId": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
           "reportingLines": {
             "items": {
               "$ref": "#/components/schemas/ReportingLineDto"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          },
+          "telephonyManagers": {
+            "items": {
+              "$ref": "#/components/schemas/TelephonyManagerDto"
             },
             "maxItems": 1000,
             "type": "array"
@@ -30704,6 +30836,15 @@
         "parameters": [
           {
             "in": "query",
+            "name": "groupId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "memberId",
             "required": false,
             "schema": {
@@ -30887,6 +31028,15 @@
       "get": {
         "operationId": "TelephonyController_exportCalls",
         "parameters": [
+          {
+            "in": "query",
+            "name": "groupId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "memberId",
@@ -31359,6 +31509,15 @@
         "operationId": "TelephonyController_members",
         "parameters": [
           {
+            "in": "query",
+            "name": "groupId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
             "in": "path",
             "name": "tenantCode",
             "required": true,
@@ -31565,6 +31724,15 @@
       "get": {
         "operationId": "TelephonyController_periods",
         "parameters": [
+          {
+            "in": "query",
+            "name": "groupId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "memberId",
@@ -31774,6 +31942,15 @@
         "parameters": [
           {
             "in": "query",
+            "name": "groupId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "memberId",
             "required": false,
             "schema": {
@@ -31874,6 +32051,15 @@
       "get": {
         "operationId": "TelephonyController_team",
         "parameters": [
+          {
+            "in": "query",
+            "name": "groupId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "memberId",
@@ -32010,6 +32196,51 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TeamCallReportDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["telephony"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/telephony/team/seats": {
+      "get": {
+        "operationId": "TelephonyController_teamSeats",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "groupId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TeamSeatDto"
+                  },
+                  "type": "array"
                 }
               }
             },

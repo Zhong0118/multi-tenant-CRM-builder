@@ -47,10 +47,16 @@ export const telephonyApi = {
         body,
       }),
     ),
-  members: async (tenantCode: string) =>
+  teamSeats: async (tenantCode: string, groupId?: string) =>
+    dataOrThrow(
+      await browserApiClient.GET(`${BASE}/team/seats`, {
+        params: { path: { tenantCode }, query: { groupId } },
+      }),
+    ),
+  members: async (tenantCode: string, groupId?: string) =>
     dataOrThrow(
       await browserApiClient.GET(`${BASE}/members`, {
-        params: { path: { tenantCode } },
+        params: { path: { tenantCode }, query: { groupId } },
       }),
     ),
   updateMember: async (

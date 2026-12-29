@@ -67,6 +67,7 @@ describe('membership grants after offboarding (HTTP + PostgreSQL)', () => {
     await write('post', 'member-groups', {
       name: '销售一组',
       leaderMemberId: memberId,
+      telephonyManagers: [{ memberId, canViewRecordings: true }],
       memberIds: [memberId, f.otherEmployee.memberId],
       reportingLines: [
         { memberId: f.otherEmployee.memberId, supervisorMemberId: memberId },
@@ -105,6 +106,11 @@ describe('membership grants after offboarding (HTTP + PostgreSQL)', () => {
     await write('post', 'members/' + memberId + '/offboarding', {
       recipientMemberId: f.admin.memberId,
     }).expect(201);
+    expect(
+      await db.memberGroupTelephonyManager.count({
+        where: { tenantId, memberId },
+      }),
+    ).toBe(0);
     expect(await binding(tenantId, memberId)).toMatchObject({
       enabled: false,
       allowPhoneChange: false,

@@ -148,7 +148,10 @@ export interface MembershipStore {
     displayName: string | undefined,
     jobTitle?: string | null,
   ): Promise<TenantMemberSummary>;
-  updateMemberRole(id: string, role: MemberRole): Promise<TenantMemberSummary>;
+  updateMemberRole(
+    id: string,
+    role: MemberRole,
+  ): Promise<TenantMemberSummary & { revokedTelephonyGroups?: number }>;
   offboardingCounts(
     id: string,
   ): Promise<{ records: number; openTasks: number }>;
@@ -410,7 +413,8 @@ export class MembershipsService {
         (await store.countActiveAdmins()) <= 1
       )
         throw new ApiException('TENANT_ADMIN_REQUIRED', 409);
-      const result = await store.updateMemberRole(memberId, role);
+      const { revokedTelephonyGroups, ...result } =
+        await store.updateMemberRole(memberId, role);
       await store.appendAudit({
         tenantId: context.tenantId,
         actorType: 'USER',
@@ -419,7 +423,7 @@ export class MembershipsService {
         resourceType: 'tenant_member',
         resourceId: memberId,
         before: { role: member.role },
-        after: { role },
+        after: { role, revokedTelephonyGroups },
         ...meta,
       });
       return result;
@@ -442,7 +446,10 @@ export class MembershipsService {
         recipient.id === context.memberId
       )
         throw new ApiException('MEMBERSHIP_INACTIVE', 409);
-      await store.updateMemberRole(recipient.id, 'TENANT_ADMIN');
+      const { revokedTelephonyGroups } = await store.updateMemberRole(
+        recipient.id,
+        'TENANT_ADMIN',
+      );
       await store.updateMemberRole(context.memberId, 'EMPLOYEE');
       await store.appendAudit({
         tenantId: context.tenantId,
@@ -452,7 +459,7 @@ export class MembershipsService {
         resourceType: 'tenant_member',
         resourceId: context.memberId,
         before: { role: 'TENANT_ADMIN', recipientRole: recipient.role },
-        after: { role: 'EMPLOYEE', recipientMemberId },
+        after: { role: 'EMPLOYEE', recipientMemberId, revokedTelephonyGroups },
         ...meta,
       });
       return { accepted: true };

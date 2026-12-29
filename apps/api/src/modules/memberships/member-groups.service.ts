@@ -14,6 +14,10 @@ import type {
 } from './dto/member-groups.dto';
 
 const include = {
+  telephonyManagers: {
+    select: { memberId: true, canViewRecordings: true },
+    orderBy: { memberId: 'asc' },
+  },
   members: {
     select: { id: true, supervisorMemberId: true },
     orderBy: { id: 'asc' },
@@ -89,6 +93,44 @@ export class MemberGroupsService {
           before.version !== input.expectedVersion)
       )
         throw new ApiException('RECORD_VERSION_CONFLICT', 409);
+      const tenantId = context.tenantId;
+      const parentId =
+        input.parentId === undefined
+          ? (before?.parentId ?? null)
+          : (input.parentId?.toLowerCase() ?? null);
+      if (
+        parentId &&
+        (parentId === before?.id ||
+          !(await tx.memberGroup.count({
+            where: { tenantId, id: parentId, parentId: null },
+          })) ||
+          (before &&
+            (await tx.memberGroup.count({
+              where: { tenantId, parentId: before.id },
+            }))))
+      )
+        throw new ApiException('VALIDATION_FAILED', 400, {
+          message: '小组最多两层，请选择其他顶级分组，并先移出已有子小组。',
+        });
+      const managers = input.telephonyManagers?.map((m) => ({
+        memberId: m.memberId.toLowerCase(),
+        canViewRecordings: m.canViewRecordings ?? false,
+      }));
+      if (
+        managers?.length &&
+        (await tx.tenantMember.count({
+          where: {
+            tenantId,
+            id: { in: managers.map((m) => m.memberId) },
+            status: 'ACTIVE',
+            role: 'EMPLOYEE',
+            user: { status: 'ACTIVE' },
+          },
+        })) !== managers.length
+      )
+        throw new ApiException('VALIDATION_FAILED', 400, {
+          message: '外呼主管须为本公司在职员工，且不能重复。',
+        });
       const name = input.name.trim();
       if (
         !name ||
@@ -177,6 +219,7 @@ export class MemberGroupsService {
             where: { id: before.id, tenantId: context.tenantId },
             data: {
               name,
+              parentId,
               leaderMemberId: input.leaderMemberId,
               version: { increment: 1 },
             },
@@ -185,6 +228,7 @@ export class MemberGroupsService {
             data: {
               tenantId: context.tenantId,
               name,
+              parentId,
               leaderMemberId: input.leaderMemberId,
             },
           });
@@ -215,7 +259,30 @@ export class MemberGroupsService {
             updated_at = statement_timestamp()
           FROM jsonb_to_recordset(${JSON.stringify(members)}::jsonb) AS line(id uuid, "supervisorMemberId" uuid)
           WHERE m.tenant_id = ${context.tenantId}::uuid AND m.id = line.id`;
-      const after = present({ ...group, members });
+      if (managers) {
+        await tx.memberGroupTelephonyManager.deleteMany({
+          where: {
+            tenantId,
+            groupId: group.id,
+            memberId: { notIn: managers.map((m) => m.memberId) },
+          },
+        });
+        if (managers.length)
+          await tx.$executeRaw`
+          INSERT INTO member_group_telephony_managers AS current_grant
+            (tenant_id,group_id,member_id,can_view_recordings,granted_at,recordings_granted_at)
+          SELECT ${tenantId}::uuid,${group.id}::uuid,"memberId","canViewRecordings",
+            statement_timestamp(),CASE WHEN "canViewRecordings" THEN statement_timestamp() END
+          FROM jsonb_to_recordset(${JSON.stringify(managers)}::jsonb) AS grants("memberId" uuid,"canViewRecordings" boolean)
+          ON CONFLICT (tenant_id,group_id,member_id) DO UPDATE
+            SET can_view_recordings=excluded.can_view_recordings,recordings_granted_at=excluded.recordings_granted_at
+            WHERE current_grant.can_view_recordings<>excluded.can_view_recordings`;
+      }
+      const after = present({
+        ...group,
+        members,
+        telephonyManagers: managers ?? before?.telephonyManagers ?? [],
+      });
       await this.audit.append(tx, {
         tenantId: context.tenantId,
         actorType: 'USER',
@@ -245,6 +312,14 @@ export class MemberGroupsService {
       if (!before) throw missingGroup();
       if (before.version !== expectedVersion)
         throw new ApiException('RECORD_VERSION_CONFLICT', 409);
+      if (
+        await tx.memberGroup.count({
+          where: { tenantId: context.tenantId, parentId: id },
+        })
+      )
+        throw new ApiException('VALIDATION_FAILED', 409, {
+          message: '请先移出或解散子小组。',
+        });
       await tx.memberGroup.update({
         where: { id, tenantId: context.tenantId },
         data: { leaderMemberId: null },
@@ -368,6 +443,8 @@ function buildRoster(
 function present(group: Group): MemberGroupDto {
   return {
     id: group.id,
+    parentId: group.parentId,
+    telephonyManagers: group.telephonyManagers,
     name: group.name,
     version: group.version,
     leaderMemberId: group.leaderMemberId,

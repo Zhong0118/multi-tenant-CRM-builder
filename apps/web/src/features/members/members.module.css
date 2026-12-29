@@ -721,3 +721,17 @@
     transition: none;
   }
 }
+
+.childGroup {
+  display: inline-block;
+  padding-inline-start: 20px;
+}
+
+.managerReview {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 8px;
+  border-top: 1px solid var(--border-hairline);
+}

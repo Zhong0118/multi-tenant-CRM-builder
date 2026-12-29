@@ -829,6 +829,251 @@ describe('tenant telephony', () => {
     ).toBe(0);
   });
 
+  it('intersects parent, membership and QA clocks across team, record history and call detail', async () => {
+    await setup();
+    const db = h.adminDatabase;
+    const tenantId = f.tenantA.id;
+    const supervisor = f.employee.memberId;
+    const actorMemberId = f.otherEmployee.memberId;
+    const groupPath = '/api/v1/workspaces/' + f.tenantA.code + '/member-groups';
+    const empty = { leaderMemberId: null, memberIds: [] };
+    const create = async (body: object) =>
+      json(
+        await request(h.app.getHttpServer())
+          .post(groupPath)
+          .set('Cookie', f.admin.cookie)
+          .set('Origin', origin)
+          .send({ ...empty, ...body })
+          .expect(201),
+      ).id;
+    const grant = (canViewRecordings: boolean) => [
+      { memberId: supervisor, canViewRecordings },
+    ];
+    const root = await create({
+      name: '华东',
+      telephonyManagers: grant(false),
+    });
+    const child = await create({
+      name: '杭州',
+      parentId: root,
+      memberIds: [actorMemberId],
+    });
+    const other = await create({ name: '华南' });
+    const team = (groupId = root) =>
+      get(base() + '/team?mode=YUNSHENG&groupId=' + groupId, f.employee.cookie);
+    const history = () =>
+      get(
+        base() + '/calls?objectCode=leads&recordId=' + f.ownedRecord.id,
+        f.employee.cookie,
+      );
+    const linked = {
+      actorMemberId,
+      note: '质检纪要',
+      recordingUrl: 'https://example.org/audio.mp3',
+      status: 'CONNECTED',
+    };
+    const old = await acceptedCall({
+      ...linked,
+      createdAt: new Date('2020-01-01'),
+    });
+    const before = await acceptedCall(linked);
+    const detail = (id: string) =>
+      get(base() + '/calls/' + id, f.employee.cookie);
+    await team(other).expect(403);
+    await team(f.tenantB.id).expect(403);
+    await detail(before.id).expect(403);
+    expect((await history()).body).toMatchObject({ total: 0, items: [] });
+    expect((await team()).body).toMatchObject({
+      total: 1,
+      items: [{ groupName: '杭州' }],
+    });
+    expect((await team()).text).not.toMatch(
+      /纪要|audio|calleePhone|recordId|callerPhone/,
+    );
+    await patch(groupPath + '/' + root, {
+      ...empty,
+      name: '华东',
+      expectedVersion: 1,
+      telephonyManagers: grant(true),
+    }).expect(200);
+    const allowed = await acceptedCall(linked);
+    const manual = await acceptedCall({
+      ...linked,
+      manual: true,
+      fieldKey: null,
+      objectId: null,
+      objectCode: null,
+      recordId: null,
+    });
+    await detail(old.id).expect(403);
+    await detail(before.id).expect(403);
+    await detail(manual.id).expect(403);
+    expect((await detail(allowed.id)).body).toMatchObject({
+      note: linked.note,
+      recordingUrl: linked.recordingUrl,
+      callerPhone: '139****3002',
+    });
+    expect((await history()).body).toMatchObject({
+      total: 1,
+      items: [{ id: allowed.id, note: linked.note }],
+    });
+    const result = await team(child).expect(200);
+    expect(result.body).toMatchObject({ total: 3, totals: { total: 3 } });
+    expect(result.text.match(/质检纪要/g)).toHaveLength(1);
+    expect(result.text.match(/13812345678/g)).toHaveLength(1);
+    expect(result.text).not.toContain('13911113002');
+    await db.telephonyMemberBinding.create({
+      data: {
+        tenantId,
+        memberId: actorMemberId,
+        enabled: true,
+        seatId: '13812345678',
+        phone: '13812345678',
+      },
+    });
+    const seats = await get(
+      base() + '/team/seats?groupId=' + root,
+      f.employee.cookie,
+    ).expect(200);
+    expect(seats.body).toEqual([
+      {
+        memberId: actorMemberId,
+        displayName: (
+          await db.tenantMember.findUniqueOrThrow({
+            where: { id: actorMemberId },
+            include: { user: true },
+          })
+        ).user.displayName,
+        groupName: '杭州',
+        maskedPhone: '138****5678',
+        enabled: true,
+        seatStatus: 'READY',
+      },
+    ]);
+    await get(base() + '/members?groupId=' + root, f.employee.cookie).expect(
+      403,
+    );
+    await acceptedCall({ note: '组外' });
+    expect((await get(base() + '/members?groupId=' + root)).body).toMatchObject(
+      { members: [{ memberId: actorMemberId }] },
+    );
+    for (const endpoint of [
+      'summary?includeZero=true',
+      'periods?granularity=day',
+    ]) {
+      const response = await get(
+        base() + '/' + endpoint + '&groupId=' + root,
+      ).expect(200);
+      expect(response.body).toMatchObject({ totals: { total: 4 } });
+      expect(response.text).not.toContain(supervisor);
+    }
+    expect(json(await get(base() + '/calls?groupId=' + root)).total).toBe(4);
+    expect(
+      (await get(base() + '/calls/export?groupId=' + root).expect(200)).text,
+    ).not.toContain('组外');
+    const publication = await db.objectPublication.findFirstOrThrow({
+      where: { tenantId, objectId: f.object.id },
+    });
+    const schema = publication.configuration as unknown as {
+      fields: Array<{
+        id: string;
+        fieldKey: string;
+        label: string;
+        type: 'TEXT' | 'TEXTAREA';
+      }>;
+    };
+    const field = await db.fieldDefinition.create({
+      data: {
+        ...schema.fields.find((f) => f.fieldKey === 'reviewCode')!,
+        tenantId,
+        objectId: f.object.id,
+      },
+    });
+    const hidden = await db.memberFieldPermission.create({
+      data: {
+        tenantId,
+        objectId: f.object.id,
+        fieldId: field.id,
+        memberId: supervisor,
+        access: 'HIDDEN',
+      },
+    });
+    try {
+      expect((await team().expect(200)).text).not.toMatch(
+        /质检纪要|audio|calleePhone|recordId/,
+      );
+      await detail(allowed.id).expect(403);
+      expect(json(await history()).total).toBe(0);
+    } finally {
+      await db.memberFieldPermission.delete({ where: { id: hidden.id } });
+    }
+    await detail(allowed.id).expect(200);
+    await db.record.update({
+      where: { id: f.ownedRecord.id },
+      data: { ownerMemberId: actorMemberId },
+    });
+    expect((await team()).text).not.toContain(linked.note);
+    await detail(allowed.id).expect(403);
+    const change = async (
+      expectedVersion: number,
+      parentId: string,
+      memberIds: string[],
+    ) =>
+      patch(groupPath + '/' + child, {
+        ...empty,
+        name: '杭州',
+        expectedVersion,
+        parentId,
+        memberIds,
+      }).expect(200);
+    await change(1, other, [actorMemberId]);
+    await team().expect(403);
+    await change(2, root, [actorMemberId]);
+    expect(json(await team()).total).toBe(0);
+    await acceptedCall(linked);
+    expect(json(await team()).total).toBe(1);
+    await change(3, root, []);
+    await team().expect(403);
+    await change(4, root, [actorMemberId]);
+    expect(json(await team()).total).toBe(0);
+    const edge = await db.tenantMember.findUniqueOrThrow({
+      where: { id: actorMemberId },
+    });
+    const boundary = await acceptedCall({
+      ...linked,
+      createdAt: edge.groupJoinedAt,
+    });
+    expect(json(await team()).total).toBe(0);
+    await db.tenantMember.update({
+      where: { id: supervisor },
+      data: { groupId: child },
+    });
+    await db.tenantMember.update({
+      where: { id: actorMemberId },
+      data: {
+        supervisorMemberId: supervisor,
+        supervisorSince: boundary.createdAt,
+      },
+    });
+    const overlap = await acceptedCall(linked);
+    expect(json(await team()).total).toBe(2);
+    await detail(boundary.id).expect(403);
+    await db.record.update({
+      where: { id: f.ownedRecord.id },
+      data: { ownerMemberId: supervisor },
+    });
+    await detail(boundary.id).expect(403);
+    await detail(overlap.id).expect(200);
+    await patch(groupPath + '/' + root, {
+      ...empty,
+      name: '华东',
+      expectedVersion: 2,
+      telephonyManagers: grant(false),
+    }).expect(200);
+    await detail(overlap.id).expect(403);
+    expect((await team()).text).not.toContain(linked.note);
+  });
+
   it('limits supervisory reporting to active direct assignments and never exposes phone or CRM details', async () => {
     await setup();
     const tenantId = f.tenantA.id;
@@ -915,6 +1160,8 @@ describe('tenant telephony', () => {
       {
         memberId: report,
         createdAt: new Date('2026-12-11').toISOString(),
+        groupName: '回访小组',
+        billedMinutes: 1,
         status: 'CONNECTED',
         durationSeconds: 15,
       },

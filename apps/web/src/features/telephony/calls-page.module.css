@@ -236,7 +236,6 @@
   text-align: left;
 }
 
-
 .comparison tfoot {
   background: var(--bg-surface-subtle);
   color: var(--text-primary);
@@ -351,4 +350,21 @@
   .metrics strong {
     font-size: 16px;
   }
+}
+
+.seats {
+  margin-block: 12px;
+  color: var(--text-secondary);
+}
+
+.seats summary {
+  cursor: pointer;
+  padding-block: 8px;
+}
+
+.review {
+  min-width: 12rem;
+  max-width: 24rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

@@ -146,6 +146,8 @@ describe("MemberTable", () => {
             leaderMemberId: members[1].id,
             memberIds: [members[1].id],
             reportingLines: [],
+            parentId: null,
+            telephonyManagers: [],
           },
         ]}
         api={api}

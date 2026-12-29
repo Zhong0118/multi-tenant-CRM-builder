@@ -185,9 +185,19 @@ class PrismaMembershipStore implements MembershipStore {
     // Bump the roster version to prevent a stale group editor from regranting
     // reporting lines on suspension or restoring a former leader on departure.
     await this.transaction.memberGroup.updateMany({
-      where: { tenantId: this.tenantId, members: { some: { id } } },
+      where: {
+        tenantId: this.tenantId,
+        OR: [
+          { members: { some: { id } } },
+          { telephonyManagers: { some: { memberId: id } } },
+        ],
+      },
       data: { version: { increment: 1 } },
     });
+    const revoked =
+      await this.transaction.memberGroupTelephonyManager.deleteMany({
+        where: { tenantId: this.tenantId, memberId: id },
+      });
     await this.revokeReportingLines(id);
     if (leaveGroup) {
       await this.transaction.memberGroup.updateMany({
@@ -195,16 +205,23 @@ class PrismaMembershipStore implements MembershipStore {
         data: { leaderMemberId: null },
       });
     }
+    return revoked.count;
   }
 
   async updateMemberRole(id: string, role: 'TENANT_ADMIN' | 'EMPLOYEE') {
     const promoted = role === 'TENANT_ADMIN';
-    if (promoted) await this.revokeGroupAccess(id, true);
+    const revokedTelephonyGroups = promoted
+      ? await this.revokeGroupAccess(id, true)
+      : 0;
     const member = await this.transaction.tenantMember.update({
       where: { id, tenantId: this.tenantId },
       data: { role, ...(promoted ? { groupId: null } : {}) },
     });
-    return { ...member, displayName: member.displayName ?? undefined };
+    return {
+      ...member,
+      revokedTelephonyGroups,
+      displayName: member.displayName ?? undefined,
+    };
   }
 
   async offboardingCounts(id: string) {
@@ -462,8 +479,10 @@ class PrismaMembershipStore implements MembershipStore {
     resetAccess: boolean,
   ) {
     const tenantId = this.tenantId;
-    if (status === 'DISABLED' || resetAccess)
-      await this.revokeGroupAccess(id, resetAccess);
+    const revokedTelephonyGroups =
+      status === 'DISABLED' || resetAccess
+        ? await this.revokeGroupAccess(id, resetAccess)
+        : 0;
 
     // Local authorization only. Keep the supplier seat, historical calls and
     // billing intact; stale phone-change challenges carry the old binding version.
@@ -528,6 +547,7 @@ class PrismaMembershipStore implements MembershipStore {
     });
     return {
       member,
+      revokedTelephonyGroups,
       seatDisabled: seat.count > 0,
       blockedObjects,
       hiddenFields,

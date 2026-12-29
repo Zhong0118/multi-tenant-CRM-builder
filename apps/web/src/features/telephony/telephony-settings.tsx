@@ -17,6 +17,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { TelephonyGroupFilter } from "./telephony-group-filter";
 import { useState } from "react";
 
 import { Page, PageSection, SettingRow } from "@/components/layout/page";
@@ -79,7 +80,8 @@ export function TelephonySettingsPage({
   const client = useQueryClient();
   const toast = useToast();
   const key = ["telephony-settings", tenantCode, memberId];
-  const membersKey = ["telephony-members", tenantCode, memberId];
+  const [groupId, setGroupId] = useState<string>();
+  const membersKey = ["telephony-members", tenantCode, memberId, groupId];
   const settings = useQuery({
     queryKey: key,
     queryFn: () => telephonyApi.settings(tenantCode),
@@ -87,7 +89,7 @@ export function TelephonySettingsPage({
   const open = Boolean(settings.data?.plan);
   const members = useQuery({
     queryKey: membersKey,
-    queryFn: () => telephonyApi.members(tenantCode),
+    queryFn: () => telephonyApi.members(tenantCode, groupId),
     enabled: open,
   });
   const objects = useQuery({
@@ -156,6 +158,10 @@ export function TelephonySettingsPage({
             ),
           },
       );
+      void client.invalidateQueries({
+        queryKey: ["telephony-members", tenantCode, memberId],
+        refetchType: "none",
+      });
       // The seat count lives on the settings.
       void client.invalidateQueries({ queryKey: key });
       void client.invalidateQueries({
@@ -380,9 +386,17 @@ export function TelephonySettingsPage({
         <PageSection
           title="成员坐席"
           extra={
-            <span className={styles.count}>
-              {`已开 ${usage.seatsEnabled} / ${plan.seats}`}
-            </span>
+            <>
+              <TelephonyGroupFilter
+                tenantCode={tenantCode}
+                admin
+                value={groupId}
+                onChange={setGroupId}
+              />
+              <span className={styles.count}>
+                {`已开 ${usage.seatsEnabled} / ${plan.seats}`}
+              </span>
+            </>
           }
         >
           <div className={styles.group}>
@@ -393,6 +407,8 @@ export function TelephonySettingsPage({
               />
             ) : !members.data ? (
               <Skeleton active paragraph={{ rows: 3 }} title={false} />
+            ) : !bindings.length ? (
+              <p>当前小组暂无成员</p>
             ) : (
               <ul className={styles.members}>
                 {bindings.map((binding) => (
