@@ -113,15 +113,17 @@
 
 .metrics {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(180px, 1.4fr) minmax(
-      0,
-      1fr
-    );
+  grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 
 .metrics > div,
 .metrics > button {
   min-width: 0;
+  display: grid;
+  gap: 3px;
+  align-content: start;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
   padding: 12px;
   color: var(--text-secondary);
   font: inherit;
@@ -132,7 +134,7 @@
 }
 
 .metrics > button,
-.team button,
+.comparison thead button,
 .insightNote button {
   cursor: pointer;
 }
@@ -146,7 +148,7 @@
   display: block;
   margin-top: 3px;
   color: var(--text-primary);
-  font-size: 21px;
+  font-size: clamp(15px, 1.25vw, 20px);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -173,7 +175,7 @@
 }
 
 .insightNote button,
-.team button {
+.comparison thead button {
   padding: 0;
   color: inherit;
   font: inherit;
@@ -182,16 +184,16 @@
 }
 
 .insightNote button:hover,
-.team button:hover {
+.comparison thead button:hover {
   text-decoration: underline;
 }
 
-.team {
+.trend {
   border-top: 1px solid var(--border-hairline);
   font-size: 13px;
 }
 
-.team summary {
+.trend summary {
   padding: 9px 12px;
   cursor: pointer;
 }
@@ -203,11 +205,8 @@
   color: var(--text-primary);
 }
 
-.team .comparison {
-  max-height: 300px;
-}
-
 .comparison {
+  max-width: 100%;
   overflow: auto;
 }
 
@@ -237,25 +236,102 @@
   text-align: left;
 }
 
-.team button {
+
+.comparison tfoot {
+  background: var(--bg-surface-subtle);
+  color: var(--text-primary);
+}
+.comparison tfoot :is(th, td) {
+  font-weight: 600;
+}
+.comparison thead button {
+  color: var(--text-secondary);
+}
+.comparison [aria-sort="ascending"] button,
+.comparison [aria-sort="descending"] button {
   color: var(--color-primary);
 }
-
-.rate {
-  display: inline-flex;
-  gap: 8px;
+.metrics b {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.trend {
+  position: relative;
+}
+.legend {
+  display: flex;
   align-items: center;
-  justify-content: space-between;
-  min-width: 140px;
+  gap: 12px;
+  flex-wrap: wrap;
+  color: var(--text-secondary);
+  position: absolute;
+  right: 12px;
+  top: 6px;
 }
-
-.rate meter {
-  width: 72px;
-  height: 10px;
-  accent-color: var(--color-primary);
+.series {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  padding: 6px 0 10px;
+  overflow-wrap: anywhere;
 }
-
-@media (max-width: 900px) {
+.series time {
+  color: var(--text-secondary);
+}
+.bars {
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  gap: 3px;
+  height: 52px;
+  margin: 3px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+.bars i {
+  display: block;
+  width: min(16px, 26%);
+  background: var(--color-primary);
+  border-radius: 2px 2px 0 0;
+}
+.bars i:first-child:not(:last-child) {
+  opacity: 0.35;
+}
+@media (max-width: 600px) {
+  .legend {
+    position: static;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  .series {
+    font-size: 11px;
+  }
+  .cardMeta .phone {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+  }
+  .comparison th,
+  .comparison td {
+    padding: 7px 8px;
+  }
+  .comparison tr > :first-child {
+    position: sticky;
+    left: 0;
+    background: var(--bg-surface-subtle);
+    max-width: 110px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .comparison tr > :first-child button {
+    padding: 0;
+    max-width: 100%;
+    white-space: normal;
+    height: auto;
+  }
+}
+@media (max-width: 1120px) {
   .metrics {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

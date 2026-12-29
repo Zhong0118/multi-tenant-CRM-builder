@@ -1,3 +1,6 @@
+"use client";
+import { useState } from "react";
+import { Button } from "antd";
 import type { TelephonyCall } from "./telephony-api";
 import styles from "./telephony.module.css";
 
@@ -8,17 +11,44 @@ function recordingHref(call: TelephonyCall) {
 }
 
 export function RecordingLink({ call }: { call: TelephonyCall }) {
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
   const href = recordingHref(call);
   if (!href) return null;
   return (
-    <a
-      className={styles.recording}
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-    >
-      录音链接
-    </a>
+    <span className={styles.player}>
+      <Button
+        type="link"
+        size="small"
+        aria-expanded={open}
+        onClick={() => {
+          setFailed(false);
+          setOpen(!open);
+        }}
+      >
+        {open ? "收起" : "试播"}
+      </Button>{" "}
+      <a
+        className={styles.recording}
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        录音链接
+      </a>
+      {open &&
+        (failed ? (
+          <span role="alert">试播失败，请在新窗口打开录音链接</span>
+        ) : (
+          <audio
+            controls
+            preload="none"
+            aria-label="通话录音"
+            src={href}
+            onError={() => setFailed(true)}
+          />
+        ))}
+    </span>
   );
 }
 

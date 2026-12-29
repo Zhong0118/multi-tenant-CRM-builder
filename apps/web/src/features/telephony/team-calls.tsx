@@ -1,59 +1,32 @@
-"use client";
-
-import { Button, Empty, Pagination, Skeleton } from "antd";
-import { useQuery } from "@tanstack/react-query";
+import { Button, Empty, Pagination } from "antd";
 import { StatusTag } from "@/components/workbench/status-tag";
-import { LoadError } from "@/features/ai-governance/view-feedback";
 import { formatDateTime } from "@/features/records/record-display-value";
-import { CallMetrics } from "./call-insights";
 import {
   CALL_STATUS,
   formatDuration,
-  telephonyApi,
-  type TeamCallQuery,
-  type TelephonyCallQuery,
-  type TelephonyReportQuery,
+  type TeamCallReport,
 } from "./telephony-api";
 import styles from "./calls-page.module.css";
 
 export function TeamCalls({
-  tenantCode,
-  memberId,
-  scope,
-  status,
+  data,
   page,
   limit,
   onPage,
-  selectStatus,
   selectMember,
+  memberId,
 }: {
-  tenantCode: string;
-  memberId: string;
-  scope: TelephonyReportQuery;
-  status: TeamCallQuery["status"];
+  data: TeamCallReport;
   page: number;
   limit: number;
   onPage: (page: number) => void;
-  selectStatus: (status: TelephonyCallQuery["status"]) => void;
-  selectMember: (memberId?: string) => void;
+  selectMember: (id?: string) => void;
+  memberId?: string;
 }) {
-  const query = { ...scope, status, page, limit };
-  const report = useQuery({
-    queryKey: ["telephony-calls", tenantCode, "team", memberId, query],
-    queryFn: () => telephonyApi.team(tenantCode, query),
-    gcTime: 0,
-    retry: false,
-  });
-  if (report.isError)
-    return (
-      <LoadError error={report.error} retry={() => void report.refetch()} />
-    );
-  const data = report.data;
-  if (!data) return <Skeleton active paragraph={{ rows: 3 }} />;
   const names = new Map(
     data.members.map((member) => [member.memberId, member.displayName]),
   );
-  const selected = scope.memberId ? data.members[0] : undefined;
+  const selected = memberId ? data.members[0] : undefined;
   return (
     <>
       {selected && (
@@ -62,17 +35,24 @@ export function TeamCalls({
             全部直属成员
           </Button>
           <strong>{selected.displayName}</strong>自{" "}
-          {formatDateTime(selected.since)} 起
+          {formatDateTime(selected.since, data.timezone)} 起
         </div>
       )}
-      <CallMetrics
-        data={data}
-        scope={scope}
-        status={status}
-        selectMember={selectMember}
-        selectStatus={selectStatus}
-        showMembers
-      />
+      {!memberId && (
+        <div className={styles.insightNote}>
+          直属成员{" "}
+          {data.members.map((m) => (
+            <Button
+              key={m.memberId}
+              type="link"
+              size="small"
+              onClick={() => selectMember(m.memberId)}
+            >
+              {m.displayName}
+            </Button>
+          ))}
+        </div>
+      )}
       <h2 className={styles.teamHeading}>外呼明细 · {data.total} 通</h2>
       {!data.items.length ? (
         <Empty
@@ -97,7 +77,7 @@ export function TeamCalls({
                   <tr key={index}>
                     <td>
                       <time dateTime={item.createdAt}>
-                        {formatDateTime(item.createdAt)}
+                        {formatDateTime(item.createdAt, data.timezone)}
                       </time>
                     </td>
                     <td>{names.get(item.memberId)}</td>

@@ -2,6 +2,8 @@
 
 import {
   Button,
+  Checkbox,
+  Skeleton,
   DatePicker,
   Empty,
   Pagination,
@@ -9,7 +11,7 @@ import {
   Select,
   Table,
 } from "antd";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import Link from "next/link";
 import { useState } from "react";
@@ -22,7 +24,7 @@ import { formatDateTime } from "@/features/records/record-display-value";
 
 import { PhoneOutlined } from "@ant-design/icons";
 import { TeamCalls } from "./team-calls";
-import { CallInsights } from "./call-insights";
+import { CallInsights, Periods, Ranking } from "./call-insights";
 import { MySeat } from "./my-seat";
 import { useWorkspacePhone, type PhoneIntent } from "./phone-workspace";
 import { useTelephonyRuntime } from "./use-telephony";
@@ -35,6 +37,7 @@ import {
   type TelephonyCall,
   type TelephonyCallQuery,
   type TelephonyRuntime,
+  type TelephonyReportQuery,
 } from "./telephony-api";
 import styles from "./calls-page.module.css";
 
@@ -54,6 +57,7 @@ interface Filters {
   mode?: TelephonyCallQuery["mode"];
   memberId?: string;
   status?: TelephonyCallQuery["status"];
+  minDurationSeconds?: number;
   from?: string;
   to?: string;
 }
@@ -100,7 +104,16 @@ export function CallsPage({
   const [filters, setFilters] = useState<Filters>({});
   const [view, setView] = useState("mine");
   const canSupervise = !isAdmin && runtime.data?.hasDirectReports;
-  const team = canSupervise && view === "team";
+  const team = !!canSupervise && view === "team";
+  const [datesOpen, setDatesOpen] = useState(false);
+  const [tab, setTab] = useState("通话明细");
+  const ranking = tab === "外呼排行" && (team || isAdmin);
+  const details = tab !== "日/月统计" && !ranking;
+  const [sort, setSort] = useState<TelephonyReportQuery>({
+    sortBy: "total",
+    order: "desc",
+    includeZero: "false",
+  });
   const reviewing = !team && filters.status === "LAST_MISSED";
   const mode = filters.mode ?? runtime.data?.mode ?? "YUNSHENG";
   const ready = !!runtime.data || runtime.isError;
@@ -137,17 +150,14 @@ export function CallsPage({
     limit: LIMIT,
     memberId: filters.memberId,
     status: filters.status,
-    dateFrom: filters.from
-      ? dayjs(filters.from).startOf("day").toISOString()
-      : undefined,
-    dateTo: filters.to
-      ? dayjs(filters.to).endOf("day").toISOString()
-      : undefined,
+    dateFrom: filters.from,
+    dateTo: filters.to,
+    minDurationSeconds: filters.minDurationSeconds,
   };
   const calls = useQuery({
     queryKey: ["telephony-calls", tenantCode, memberId, query],
     queryFn: () => telephonyApi.calls(tenantCode, query),
-    enabled: ready && !team,
+    enabled: ready && !team && details,
   });
   const members = useQuery({
     queryKey: ["telephony-members", tenantCode, memberId],
@@ -159,7 +169,11 @@ export function CallsPage({
     setPage(1);
   };
   const filtered =
-    filters.memberId || filters.status || filters.from || filters.to;
+    filters.minDurationSeconds ||
+    filters.memberId ||
+    filters.status ||
+    filters.from ||
+    filters.to;
   const recordHref = (call: TelephonyCall) =>
     call.objectCode && call.recordId
       ? `/workspace/${tenantCode}/objects/${call.objectCode}/${call.recordId}`
@@ -171,13 +185,78 @@ export function CallsPage({
     dateFrom: query.dateFrom,
     dateTo: query.dateTo,
   };
-  const selectStatus = (status: Filters["status"]) =>
-    filter({ ...filters, status });
-  const selectMember = (memberId?: string) =>
-    filter({ ...filters, memberId, status: undefined });
+  const reportScope = ranking ? { ...scope, ...sort } : scope;
+  const summary = useQuery({
+    queryKey: ["telephony-calls", tenantCode, "summary", memberId, reportScope],
+    queryFn: () => telephonyApi.summary(tenantCode, reportScope),
+    enabled: ready && !team,
+    retry: false,
+  });
+  const teamQuery = {
+    ...reportScope,
+    page,
+    limit: LIMIT,
+    status:
+      details && filters.status !== "LAST_MISSED" ? filters.status : undefined,
+    minDurationSeconds: details ? filters.minDurationSeconds : undefined,
+  };
+  const direct = useQuery({
+    queryKey: ["telephony-calls", tenantCode, "team", memberId, teamQuery],
+    queryFn: () => telephonyApi.team(tenantCode, teamQuery),
+    enabled: team,
+    retry: false,
+    gcTime: 0,
+  });
+  const report = team ? direct : summary;
+  const overview = report.data;
+  const today = overview?.trend.at(-1)?.date;
+  const now = dayjs(today);
+  const monday = now.subtract((now.day() + 6) % 7, "day");
+  const presets: [string, dayjs.Dayjs, dayjs.Dayjs][] = [
+    ["今日", now, now],
+    ["昨日", now.subtract(1, "day"), now.subtract(1, "day")],
+    ["近 7 天", now.subtract(6, "day"), now],
+    ["本周", monday, now],
+    ["上周", monday.subtract(7, "day"), monday.subtract(1, "day")],
+    ["本月", now.startOf("month"), now],
+    [
+      "上月",
+      now.subtract(1, "month").startOf("month"),
+      now.startOf("month").subtract(1, "day"),
+    ],
+  ];
+  const download = useMutation({
+    mutationFn: () => telephonyApi.exportCalls(tenantCode, query),
+    onSuccess: (blob) => {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "通话明细.csv";
+      link.click();
+      URL.revokeObjectURL(url);
+    },
+  });
+  const selectStatus = (status: Filters["status"]) => {
+    setTab("通话明细");
+    filter({
+      ...filters,
+      status,
+      minDurationSeconds:
+        status === "LAST_MISSED" ? undefined : filters.minDurationSeconds,
+    });
+  };
+  const selectMember = (memberId?: string) => {
+    setTab("通话明细");
+    filter({
+      ...filters,
+      memberId,
+      status: undefined,
+      minDurationSeconds: undefined,
+    });
+  };
 
   return (
-    <Page width="reading">
+    <Page width="full">
       <PageHeader
         title="通话记录"
         extra={
@@ -200,7 +279,7 @@ export function CallsPage({
             )}
           </>
         }
-        count={team ? undefined : data?.total}
+        count={!details ? undefined : team ? direct.data?.total : data?.total}
         description={
           team
             ? "仅统计本次建立直属关系后的外呼。客户资料、号码、录音和纪要不在此展示。"
@@ -217,10 +296,7 @@ export function CallsPage({
               type={reviewing ? "primary" : "default"}
               aria-pressed={reviewing}
               onClick={() =>
-                filter({
-                  ...filters,
-                  status: reviewing ? undefined : "LAST_MISSED",
-                })
+                selectStatus(reviewing ? undefined : "LAST_MISSED")
               }
             >
               回访建议
@@ -239,6 +315,7 @@ export function CallsPage({
                 ]}
                 onChange={(value) => {
                   setView(value);
+                  setTab("通话明细");
                   filter({
                     ...filters,
                     memberId: undefined,
@@ -277,40 +354,19 @@ export function CallsPage({
                 }))}
               />
             ) : null}
-            <Select
-              aria-label="按结果筛选"
-              allowClear
-              placeholder="全部结果"
-              className={styles.filter}
-              popupMatchSelectWidth={false}
-              value={filters.status}
-              onChange={(value?: Filters["status"]) =>
-                filter({ ...filters, status: value })
-              }
-              options={RESULTS.filter(
-                (value) => !team || value !== "LAST_MISSED",
-              ).map((value) => ({
-                value,
-                label:
-                  value === "LAST_MISSED"
-                    ? "回访建议"
-                    : CALL_STATUS[value].label,
-              }))}
-            />
             <DatePicker.RangePicker
               aria-label="按日期筛选"
+              open={datesOpen}
+              onOpenChange={setDatesOpen}
               allowEmpty={[true, true]}
-              presets={[
-                { label: "今天", value: () => [dayjs(), dayjs()] },
-                {
-                  label: "近 7 天",
-                  value: () => [dayjs().subtract(6, "day"), dayjs()],
-                },
-                {
-                  label: "本月",
-                  value: () => [dayjs().startOf("month"), dayjs()],
-                },
-              ]}
+              presets={
+                today
+                  ? presets.map(([label, start, end]) => ({
+                      label,
+                      value: [start, end],
+                    }))
+                  : []
+              }
               className={styles.dates}
               placeholder={["开始日期", "结束日期"]}
               value={[
@@ -336,37 +392,182 @@ export function CallsPage({
           </>
         }
       />
-      {team ? (
-        <TeamCalls
+      {report.isError ? (
+        <LoadError error={report.error} retry={() => void report.refetch()} />
+      ) : overview ? (
+        <CallInsights
+          data={overview}
+          filtered={!!(filters.from || filters.to)}
+          status={filters.status}
+          selectStatus={selectStatus}
+        />
+      ) : (
+        <Skeleton active title={false} paragraph={{ rows: 2 }} />
+      )}
+      <PageToolbar
+        ariaLabel="通话视图"
+        start={
+          <>
+            <Segmented
+              aria-label="通话视图"
+              value={details ? "通话明细" : tab}
+              options={[
+                "通话明细",
+                "日/月统计",
+                ...(isAdmin || team ? ["外呼排行"] : []),
+              ]}
+              onChange={(v) => {
+                setTab(v);
+                filter({
+                  ...filters,
+                  status: undefined,
+                  minDurationSeconds: undefined,
+                  ...(v === "外呼排行" ? { memberId: undefined } : {}),
+                });
+              }}
+            />
+            {details && (
+              <>
+                <Select
+                  aria-label="按结果筛选"
+                  allowClear
+                  placeholder="全部结果"
+                  className={styles.filter}
+                  popupMatchSelectWidth={false}
+                  value={filters.status}
+                  onChange={(value?: Filters["status"]) => selectStatus(value)}
+                  options={RESULTS.filter(
+                    (value) => !team || value !== "LAST_MISSED",
+                  ).map((value) => ({
+                    value,
+                    label:
+                      value === "LAST_MISSED"
+                        ? "回访建议"
+                        : CALL_STATUS[value].label,
+                  }))}
+                />
+
+                {!reviewing && (
+                  <Segmented
+                    aria-label="按时长筛选"
+                    value={filters.minDurationSeconds ?? 0}
+                    options={[
+                      { label: "全部", value: 0 },
+                      { label: "≥30 秒", value: 30 },
+                      { label: "≥60 秒", value: 60 },
+                    ]}
+                    onChange={(v) =>
+                      filter({ ...filters, minDurationSeconds: v || undefined })
+                    }
+                  />
+                )}
+              </>
+            )}
+            {ranking && (
+              <Checkbox
+                checked={sort.includeZero === "true"}
+                onChange={(e) =>
+                  setSort({
+                    ...sort,
+                    includeZero: e.target.checked ? "true" : "false",
+                  })
+                }
+              >
+                显示零通话坐席
+              </Checkbox>
+            )}
+          </>
+        }
+        end={
+          details &&
+          isAdmin && (
+            <Button
+              loading={download.isPending}
+              onClick={() => download.mutate()}
+            >
+              导出 CSV
+            </Button>
+          )
+        }
+      />
+      {download.isError && details && (
+        <LoadError error={download.error} retry={() => download.mutate()} />
+      )}
+      {ranking && (
+        <>
+          <div className={styles.insightNote}>
+            {today &&
+              presets
+                .filter(([name]) => name !== "近 7 天")
+                .map(([name, start, end]) => (
+                  <Button
+                    type="text"
+                    size="small"
+                    key={name}
+                    aria-pressed={
+                      filters.from === start.format("YYYY-MM-DD") &&
+                      filters.to === end.format("YYYY-MM-DD")
+                    }
+                    onClick={() =>
+                      filter({
+                        ...filters,
+                        from: start.format("YYYY-MM-DD"),
+                        to: end.format("YYYY-MM-DD"),
+                      })
+                    }
+                  >
+                    {name}
+                  </Button>
+                ))}
+            <Button type="text" size="small" onClick={() => setDatesOpen(true)}>
+              自定义
+            </Button>
+          </div>
+          {overview && !report.isError && (
+            <Ranking
+              data={overview}
+              scope={reportScope}
+              sort={(field) =>
+                setSort({
+                  ...sort,
+                  sortBy: field,
+                  order:
+                    sort.sortBy === field && sort.order === "desc"
+                      ? "asc"
+                      : "desc",
+                })
+              }
+              selectMember={selectMember}
+            />
+          )}
+        </>
+      )}
+      {tab === "日/月统计" && (
+        <Periods
+          key={JSON.stringify(scope)}
           tenantCode={tenantCode}
           memberId={memberId}
           scope={scope}
-          status={filters.status === "LAST_MISSED" ? undefined : filters.status}
+          team={team}
+          showMember={team || isAdmin}
+        />
+      )}
+      {details && team && direct.data && !direct.isError && (
+        <TeamCalls
+          data={direct.data}
+          memberId={filters.memberId}
           page={page}
           limit={LIMIT}
           onPage={setPage}
-          selectStatus={selectStatus}
           selectMember={selectMember}
         />
-      ) : (
-        ready && (
-          <CallInsights
-            tenantCode={tenantCode}
-            memberId={memberId}
-            isAdmin={isAdmin}
-            scope={scope}
-            status={filters.status}
-            selectStatus={selectStatus}
-            selectMember={selectMember}
-          />
-        )
       )}
       {reviewing && (
         <p className={styles.recallNote}>
           按成员和号码去重，仅显示最后一次外呼未接通的号码。点击回访后，确认号码再拨出。
         </p>
       )}
-      {team ? null : calls.isError ? (
+      {team || !details ? null : calls.isError ? (
         <LoadError error={calls.error} retry={() => void calls.refetch()} />
       ) : data && !data.items.length ? (
         <Empty
@@ -397,7 +598,9 @@ export function CallsPage({
                 width: 132,
                 render: (_, call) => (
                   <time className={styles.time} dateTime={call.createdAt}>
-                    {formatDateTime(call.createdAt).slice(5)}
+                    {formatDateTime(call.createdAt, overview?.timezone).slice(
+                      5,
+                    )}
                   </time>
                 ),
               },
@@ -457,7 +660,7 @@ export function CallsPage({
               {
                 title: "录音",
                 key: "recording",
-                width: 84,
+                width: 166,
                 render: (_, call) => <RecordingLink call={call} />,
               },
               {
@@ -493,7 +696,9 @@ export function CallsPage({
                       </span>
                     )}
                     <time className={styles.time} dateTime={call.createdAt}>
-                      {formatDateTime(call.createdAt).slice(5)}
+                      {formatDateTime(call.createdAt, overview?.timezone).slice(
+                        5,
+                      )}
                     </time>
                   </div>
                   <div className={styles.cardMeta}>

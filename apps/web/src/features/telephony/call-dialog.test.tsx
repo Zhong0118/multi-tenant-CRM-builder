@@ -85,24 +85,38 @@ function show(overrides: Partial<TelephonyRuntime> = {}) {
 }
 afterEach(() => vi.restoreAllMocks());
 
+const counters = {
+  total: 1,
+  connected: 1,
+  missed: 0,
+  connectedSeconds: 46,
+  avgConnectedSeconds: 46,
+  billedMinutes: 1,
+  requested: 0,
+  accepted: 0,
+  unknown: 0,
+  failed: 0,
+  ended: 0,
+};
+const overview = {
+  timezone: "Asia/Shanghai",
+  today: counters,
+  thisMonth: counters,
+  trend: Array.from({ length: 7 }, (_, i) => ({
+    ...counters,
+    date: "2026-11-0" + (i + 1),
+  })),
+};
+
 describe("manual phone workspace", () => {
   it("separates a supervisor's team results from personal call actions", async () => {
-    const totals = {
-      total: 1,
-      connected: 1,
-      missed: 0,
-      connectedSeconds: 46,
-      requested: 0,
-      accepted: 0,
-      unknown: 0,
-      failed: 0,
-      ended: 0,
-    };
+    const totals = counters;
     vi.spyOn(telephonyApi, "runtime").mockResolvedValue({
       ...runtime,
       hasDirectReports: true,
     });
     vi.spyOn(telephonyApi, "summary").mockResolvedValue({
+      ...overview,
       mode: "YUNSHENG",
       totals,
       members: [],
@@ -114,6 +128,7 @@ describe("manual phone workspace", () => {
       items: [call()],
     });
     const team = vi.spyOn(telephonyApi, "team").mockResolvedValue({
+      ...overview,
       mode: "YUNSHENG",
       totals,
       total: 1,
@@ -165,18 +180,113 @@ describe("manual phone workspace", () => {
     expect(screen.queryByText("张岚")).not.toBeInTheDocument();
   });
 
+  it("uses the company date for ranking, switches periods and exports the drilled-down filters", async () => {
+    vi.spyOn(telephonyApi, "runtime").mockResolvedValue(runtime);
+    vi.spyOn(telephonyApi, "members").mockResolvedValue({ members: [] });
+    const member = { ...counters, memberId: "sales", displayName: "林经理" };
+    const summary = vi
+      .spyOn(telephonyApi, "summary")
+      .mockResolvedValue({
+        ...overview,
+        mode: "YUNSHENG",
+        totals: counters,
+        members: [member],
+      });
+    const periods = vi
+      .spyOn(telephonyApi, "periods")
+      .mockResolvedValue({
+        totals: counters,
+        items: [{ ...member, period: "2026-11" }],
+      });
+    const calls = vi
+      .spyOn(telephonyApi, "calls")
+      .mockResolvedValue({ items: [], page: 1, limit: 20, total: 0 });
+    const download = vi
+      .spyOn(telephonyApi, "exportCalls")
+      .mockResolvedValue(new Blob(["test"]));
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static createObjectURL() {
+          return "blob:test";
+        }
+        static revokeObjectURL() {}
+      },
+    );
+    try {
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <PhoneWorkspace>
+            <CallsPage tenantCode="acme" memberId="admin" isAdmin />
+          </PhoneWorkspace>
+        </QueryClientProvider>,
+      );
+      expect(await screen.findByText("近 7 天趋势")).toBeInTheDocument();
+      fireEvent.click(screen.getByText("日/月统计"));
+      expect(await screen.findByText("全量合计")).toBeInTheDocument();
+      fireEvent.click(screen.getByText("按月"));
+      await waitFor(() =>
+        expect(periods).toHaveBeenLastCalledWith(
+          "acme",
+          expect.objectContaining({ granularity: "month" }),
+        ),
+      );
+      fireEvent.click(screen.getByText("外呼排行"));
+      fireEvent.click(await screen.findByRole("button", { name: /上\s*周/ }));
+      const range = { dateFrom: "2026-10-26", dateTo: "2026-11-01" };
+      await waitFor(() =>
+        expect(summary).toHaveBeenLastCalledWith(
+          "acme",
+          expect.objectContaining(range),
+        ),
+      );
+      fireEvent.click(await screen.findByRole("button", { name: /平均时长/ }));
+      await waitFor(() =>
+        expect(summary).toHaveBeenLastCalledWith(
+          "acme",
+          expect.objectContaining({
+            ...range,
+            sortBy: "avgConnectedSeconds",
+            order: "desc",
+          }),
+        ),
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "林经理" }));
+      fireEvent.click(screen.getByText("≥60 秒"));
+      const detail = expect.objectContaining({
+        ...range,
+        memberId: "sales",
+        minDurationSeconds: 60,
+      });
+      await waitFor(() =>
+        expect(calls).toHaveBeenLastCalledWith("acme", detail),
+      );
+      fireEvent.click(screen.getByText("导出 CSV"));
+      await waitFor(() => expect(click).toHaveBeenCalledOnce());
+      expect(download).toHaveBeenCalledWith("acme", detail);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps the rate stable when drilling down and confirms a callback before dialing", async () => {
     vi.spyOn(telephonyApi, "runtime").mockResolvedValue({
       ...runtime,
       allowManual: true,
     });
     vi.spyOn(telephonyApi, "summary").mockResolvedValue({
+      ...overview,
       mode: "YUNSHENG",
       totals: {
         total: 5,
         connected: 1,
         missed: 3,
         connectedSeconds: 63,
+        avgConnectedSeconds: 63,
+        billedMinutes: 2,
         requested: 0,
         accepted: 1,
         unknown: 0,
@@ -219,6 +329,16 @@ describe("manual phone workspace", () => {
       </QueryClientProvider>,
     );
     expect(await screen.findByText("25.0%")).toBeInTheDocument();
+    expect(screen.queryByText("导出 CSV")).toBeNull();
+    expect(screen.queryByText("外呼排行")).toBeNull();
+    fireEvent.click(screen.getByText("≥30 秒"));
+    await waitFor(() =>
+      expect(calls).toHaveBeenLastCalledWith(
+        "acme",
+        expect.objectContaining({ minDurationSeconds: 30 }),
+      ),
+    );
+    expect(screen.getByText("25.0%")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /未接通/ }));
     await waitFor(() =>
       expect(calls).toHaveBeenLastCalledWith(
@@ -536,6 +656,13 @@ describe("record call recordings", () => {
       "href",
       recordingUrl,
     );
+    expect(document.querySelector("audio")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /试\s*播/ }));
+    const audio = screen.getByLabelText("通话录音");
+    expect(audio).toHaveAttribute("preload", "none");
+    fireEvent.error(audio);
+    expect(screen.getByRole("alert")).toHaveTextContent("新窗口");
+    expect(screen.getByRole("link")).toHaveAttribute("target", "_blank");
     expect(screen.getByText(/30、60、120 分钟/)).toBeTruthy();
   });
 
