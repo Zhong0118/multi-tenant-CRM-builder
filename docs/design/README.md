@@ -1,6 +1,6 @@
 # 百杰 CRM 设计与交互规范
 
-2026-12-14 更新。这里维护公开体验、个人账号与登录后工作区的共同约定。[产品地图](../product.md)定义身份和数据范围，[架构说明](../architecture.md)定义运行边界。本页下半部的历史资料用于追溯设计决策。
+2026-12-29 更新。这里维护公开体验、个人账号与登录后工作区的共同约定。[产品地图](../product.md)定义身份和数据范围，[架构说明](../architecture.md)定义运行边界。本页下半部的历史资料用于追溯设计决策。
 
 ## 方向与取舍
 
@@ -30,6 +30,19 @@
 | 状态与危险操作 | 已完成用 `--color-success`，逾期、失败与破坏性确认用 `--color-danger`。状态必须有文字。区分主动停用、尚未启用与加载失败。提示框四边等宽，选中的资料、会话和片段用浅底色与选中状态标明，避免加粗左侧色条 |
 | 密度与边界 | 行间用 `--border-hairline`，分组用 `--border-default`。控件用 `--radius-control`，设置分组用 `--radius-reading`。同一组字段共用标签列宽，长内容可换行 |
 
+### 尺寸标尺
+
+新增或改动页面按下表取值，取舍原因与各波次计划见 [UI 升级路线图](../plans/2026-12-29-ui-polish-roadmap.md#4-第-0-波统一标尺)。尚未轮到的旧页面可能还没有对齐。
+
+| 用途 | 取值 |
+| --- | --- |
+| 字号 | 页标题 20，区块标题 16，正文与行标题 14，说明与表头 13，标签与时间 12。工作台指标 `--font-size-metric`，多指标条 `--font-size-metric-sm`。业务页不小于 12，头像单字除外 |
+| 字重 | 只用 400、500、600 |
+| 行高 | 纯数据表 `--row-dense`，业务记录 `--row-default`，姓名加副行 `--row-identity` |
+| 间距 | `--space-*`。控件之间 8，工具条到内容 12，区块之间 24 |
+| 三级文字 | 只放在白底上。侧栏灰底和分段控件里用 `--text-secondary`，否则对比度不足 4.5 |
+| 手机号 | 不截断、不折行。空间不够时先让出按钮和次数 |
+
 ## 可用组件与交互
 
 | 场景 | 入口和规则 |
@@ -38,7 +51,7 @@
 | 筛选与表格 | [FilterBar](../../apps/web/src/components/workbench/filter-bar.tsx) 和 [StatusTag](../../apps/web/src/components/workbench/status-tag.tsx) 配合使用。筛选、排序或切换视图时同步处理页码、选择和待确认操作。窄屏优先保留名称、状态与主动作，宽表仅在自身区域滚动 |
 | 表单与确认 | PageSection 按任务分组，SettingRow 对齐标签。错误贴近输入项并与输入框关联，提交中防重复，失败保留输入。个人资料可按 Esc 放弃当前字段。撤销会话前显示目标设备、最近使用时间与后果 |
 | 分析与下钻 | [工作台时段](../../apps/web/src/features/dashboard/workbench-period.ts) 保留起止时间与工作台，比较开关只作用于分析页。明确时区、单位、字段和是否受时段影响。空值、零值、失权和查询失败分别呈现。无配置时不填演示数字 |
-| 状态与恢复 | 复用 [StatePanel](../../apps/web/src/components/workbench/state-panel.tsx)、[路由状态](../../apps/web/src/components/feedback/route-states.tsx)与[弹层宽度](../../apps/web/src/components/feedback/overlay-size.ts)。加载时保留位置，失败给出恢复入口和可用的请求编号。批量结果分成功、失败、跳过 |
+| 状态与恢复 | 整页为空、出错或无权限用 [StatePanel](../../apps/web/src/components/workbench/state-panel.tsx)，页面里某一块没有内容用一行高的 [EmptyState](../../apps/web/src/components/workbench/empty-state.tsx)。复用[路由状态](../../apps/web/src/components/feedback/route-states.tsx)与[弹层宽度](../../apps/web/src/components/feedback/overlay-size.ts)。加载时保留位置，失败给出恢复入口和可用的请求编号。批量结果分成功、失败、跳过 |
 | 键盘与移动 | 焦点可见，关闭弹层恢复焦点，异步列表定位到原对象。轻动效限于切换和操作反馈，尊重 prefers-reduced-motion。使用长名称、空数据和受限身份复看桌面及窄屏，检查键盘、触摸和整页横向溢出 |
 
 ## 样板页面
