@@ -5,7 +5,6 @@ import {
   DeleteOutlined,
   DownOutlined,
   EditOutlined,
-  TableOutlined,
 } from "@ant-design/icons";
 import { hashKey, useQueryClient } from "@tanstack/react-query";
 import {
@@ -362,8 +361,8 @@ function ViewPickerSession({
         disabled={busy}
       >
         <Button
+          type="text"
           className={styles.trigger}
-          icon={<TableOutlined />}
           aria-label="切换记录视图"
           aria-haspopup="menu"
           aria-expanded={menuOpen}

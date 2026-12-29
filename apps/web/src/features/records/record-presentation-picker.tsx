@@ -90,11 +90,12 @@ export function RecordPresentationPicker({
     <>
       <Dropdown trigger={["click"]} menu={{ selectedKeys: [current], items }}>
         <Button
+          type="text"
           aria-label={`切换展示方式，当前${layouts[current].label}`}
           icon={layouts[current].icon}
         >
           {layouts[current].label}
-          <DownOutlined />
+          <DownOutlined className={styles.caret} />
         </Button>
       </Dropdown>
       {group || (mode !== "table" && covers.length > 1) ? (

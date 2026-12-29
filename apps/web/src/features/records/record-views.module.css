@@ -13,14 +13,8 @@
 .trigger:global(.ant-btn) {
   min-width: 0;
   max-width: min(270px, 75vw);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-primary);
-  transition:
-    background-color 0.16s ease,
-    transform 0.16s ease;
-}
-.trigger:global(.ant-btn:hover) {
-  transform: translateY(-1px);
 }
 .trigger:global(.ant-btn:active) {
   transform: scale(0.98);
@@ -113,16 +107,15 @@
 }
 @media (max-width: 767px) {
   .picker {
-    max-width: 32vw;
+    max-width: 45vw;
     flex: 0 1 auto;
     flex-wrap: nowrap;
   }
   .trigger:global(.ant-btn) {
     max-width: 100%;
-    min-height: 36px;
+    min-height: 32px;
     gap: 4px;
   }
-  .trigger :global(.ant-btn-icon),
   .changed {
     display: none;
   }

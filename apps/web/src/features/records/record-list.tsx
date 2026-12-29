@@ -23,16 +23,17 @@ import {
 import { canTransfer } from "@/features/objects/record-transfer-permissions";
 import {
   CloseOutlined,
+  ControlOutlined,
   DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
   EllipsisOutlined,
   FilterOutlined,
+  InfoCircleOutlined,
   PlusOutlined,
   SearchOutlined,
   SettingOutlined,
   HistoryOutlined,
-  TableOutlined,
   UploadOutlined,
   UserSwitchOutlined,
 } from "@ant-design/icons";
@@ -48,6 +49,7 @@ import {
   Popover,
   Segmented,
   Select,
+  Tooltip,
 } from "antd";
 import type { MenuProps } from "antd";
 import { useRouter } from "next/navigation";
@@ -223,6 +225,7 @@ export function RecordList({
   const [error, setError] = useState<string>();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
+  const displayTrigger = useRef<HTMLButtonElement>(null);
   const [duplicatesOpen, setDuplicatesOpen] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [importOpen, setImportOpen] = useState<false | "file" | "jobs">(false);
@@ -433,7 +436,7 @@ export function RecordList({
         format="dateAndWeekday"
       />
     ) : (
-      "—"
+      <span className={rl.emptyValue}>—</span>
     );
   }
   const [activityRecord, setActivityRecord] = useState<RecordSummary>();
@@ -861,7 +864,18 @@ export function RecordList({
             </span>
           }
           count={page.total}
-          description={schema.object.description}
+          status={
+            schema.object.description ? (
+              <Tooltip title={schema.object.description}>
+                <button type="button" className={rl.about}>
+                  <InfoCircleOutlined aria-hidden />
+                  <span className={styles.visuallyHidden}>
+                    {schema.object.description}
+                  </span>
+                </button>
+              </Tooltip>
+            ) : null
+          }
           extra={
             <>
               {canImport &&
@@ -907,118 +921,126 @@ export function RecordList({
               {schema.actions.canCreate ? (
                 <Button
                   type="primary"
+                  className={rl.create}
+                  aria-label={`新建${schema.object.name}`}
                   icon={<PlusOutlined aria-hidden />}
                   onClick={() => go(`${listPath}/new`)}
                 >
-                  新建{schema.object.name}
+                  <span className={rl.desktopOnly}>
+                    新建{schema.object.name}
+                  </span>
                 </Button>
               ) : null}
             </>
           }
         />
 
-        {poolConfig?.enabled ? (
-          <Segmented
-            className={rl.scope}
-            aria-label="记录范围"
-            value={
-              poolConfig.lifecycleEnabled
-                ? (query.poolStage ?? "all")
-                : (query.scope ??
-                  (owned ? "mine" : groupRead ? "group" : "all"))
-            }
-            onChange={(value) => {
-              const view = String(value);
-              if (!poolConfig.lifecycleEnabled)
-                return apply({
-                  ...query,
-                  scope: view as RecordQuery["scope"],
-                  poolStage: undefined,
-                  page: 1,
-                  ownerMemberId: undefined,
-                });
-              const privateStage = [
-                "PENDING_CONTACT",
-                "FOLLOWING",
-                "PROTECTED",
-              ].includes(view);
-              const publicStage =
-                view === "LEAD_POOL" || view === "CUSTOMER_POOL";
-              apply({
-                ...query,
-                poolStage:
-                  view === "all" ? undefined : (view as PoolStageFilter),
-                scope: groupRead
-                  ? !publicStage && query.scope === "group"
-                    ? "group"
-                    : "mine"
-                  : privateStage && !canFilterByOwner
-                    ? "mine"
-                    : undefined,
-                page: 1,
-                ownerMemberId:
-                  groupRead && !publicStage ? query.ownerMemberId : undefined,
-              });
-            }}
-            options={
-              poolConfig.lifecycleEnabled
-                ? [
-                    ...POOL_STAGES.map((stage) => ({
-                      value: stage,
-                      label: (
-                        <span className={rl.scopeLabel}>
-                          <span>
-                            {
-                              {
-                                ...DEFAULT_POOL_LABELS,
-                                ...poolConfig.labels,
-                              }[POOL_LABEL_KEYS[stage]]
-                            }
-                          </span>{" "}
-                          {records.data?.poolCounts?.[stage] !== undefined ? (
-                            <span className={rl.scopeCount}>
-                              {records.data.poolCounts[stage]}
-                            </span>
-                          ) : null}
-                        </span>
-                      ),
-                    })),
-                    {
-                      value: "LEGACY",
-                      label: (
-                        <span className={rl.scopeLabel}>
-                          <span>旧记录</span>{" "}
-                          {records.data?.poolCounts?.LEGACY !== undefined ? (
-                            <span className={rl.scopeCount}>
-                              {records.data.poolCounts.LEGACY}
-                            </span>
-                          ) : null}
-                        </span>
-                      ),
-                    },
-                    {
-                      value: "all",
-                      label:
-                        canFilterByOwner || schema.scopes.read === "ALL"
-                          ? "全部记录"
-                          : "全部可见记录",
-                    },
-                  ]
-                : [
-                    { value: "mine", label: "我的记录" },
-                    { value: "pool", label: "公共池" },
-                    ...(groupRead
-                      ? [{ value: "group", label: "本组记录" }]
-                      : []),
-                    ...(schema.scopes.read === "ALL"
-                      ? [{ value: "all", label: "全部记录" }]
-                      : []),
-                  ]
-            }
-          />
-        ) : null}
         <div className={rl.viewRow}>
           <div className={rl.rowStart}>
+            {poolConfig?.enabled ? (
+              <Segmented
+                className={rl.scope}
+                aria-label="记录范围"
+                value={
+                  poolConfig.lifecycleEnabled
+                    ? (query.poolStage ?? "all")
+                    : (query.scope ??
+                      (owned ? "mine" : groupRead ? "group" : "all"))
+                }
+                onChange={(value) => {
+                  const view = String(value);
+                  if (!poolConfig.lifecycleEnabled)
+                    return apply({
+                      ...query,
+                      scope: view as RecordQuery["scope"],
+                      poolStage: undefined,
+                      page: 1,
+                      ownerMemberId: undefined,
+                    });
+                  const privateStage = [
+                    "PENDING_CONTACT",
+                    "FOLLOWING",
+                    "PROTECTED",
+                  ].includes(view);
+                  const publicStage =
+                    view === "LEAD_POOL" || view === "CUSTOMER_POOL";
+                  apply({
+                    ...query,
+                    poolStage:
+                      view === "all" ? undefined : (view as PoolStageFilter),
+                    scope: groupRead
+                      ? !publicStage && query.scope === "group"
+                        ? "group"
+                        : "mine"
+                      : privateStage && !canFilterByOwner
+                        ? "mine"
+                        : undefined,
+                    page: 1,
+                    ownerMemberId:
+                      groupRead && !publicStage
+                        ? query.ownerMemberId
+                        : undefined,
+                  });
+                }}
+                options={
+                  poolConfig.lifecycleEnabled
+                    ? [
+                        ...POOL_STAGES.map((stage) => ({
+                          value: stage,
+                          label: (
+                            <span className={rl.scopeLabel}>
+                              <span>
+                                {
+                                  {
+                                    ...DEFAULT_POOL_LABELS,
+                                    ...poolConfig.labels,
+                                  }[POOL_LABEL_KEYS[stage]]
+                                }
+                              </span>{" "}
+                              {records.data?.poolCounts?.[stage] !==
+                              undefined ? (
+                                <span className={rl.scopeCount}>
+                                  {records.data.poolCounts[stage]}
+                                </span>
+                              ) : null}
+                            </span>
+                          ),
+                        })),
+                        {
+                          value: "LEGACY",
+                          label: (
+                            <span className={rl.scopeLabel}>
+                              <span>旧记录</span>{" "}
+                              {records.data?.poolCounts?.LEGACY !==
+                              undefined ? (
+                                <span className={rl.scopeCount}>
+                                  {records.data.poolCounts.LEGACY}
+                                </span>
+                              ) : null}
+                            </span>
+                          ),
+                        },
+                        {
+                          value: "all",
+                          label:
+                            canFilterByOwner || schema.scopes.read === "ALL"
+                              ? "全部记录"
+                              : "全部可见记录",
+                        },
+                      ]
+                    : [
+                        { value: "mine", label: "我的记录" },
+                        { value: "pool", label: "公共池" },
+                        ...(groupRead
+                          ? [{ value: "group", label: "本组记录" }]
+                          : []),
+                        ...(schema.scopes.read === "ALL"
+                          ? [{ value: "all", label: "全部记录" }]
+                          : []),
+                      ]
+                }
+              />
+            ) : null}
             {currentMemberId ? (
               <RecordViewPicker
                 tenantCode={tenantCode}
@@ -1075,6 +1097,10 @@ export function RecordList({
               destroyOnHidden
               fresh
               onOpenChange={setColumnsOpen}
+              afterOpenChange={(open) => {
+                if (!open && document.activeElement === document.body)
+                  displayTrigger.current?.focus({ preventScroll: true });
+              }}
               content={
                 <>
                   {columnsOpen && (
@@ -1084,12 +1110,13 @@ export function RecordList({
               }
             >
               <Button
-                icon={<TableOutlined aria-hidden />}
-                className={rl.desktopOnly}
+                ref={displayTrigger}
+                type="text"
+                icon={<ControlOutlined aria-hidden />}
                 aria-label="显示设置"
                 aria-expanded={columnsOpen}
               >
-                显示
+                <span className={rl.desktopOnly}>显示</span>
               </Button>
             </Popover>
           </div>

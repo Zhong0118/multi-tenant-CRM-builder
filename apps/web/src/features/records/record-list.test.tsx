@@ -2857,11 +2857,19 @@ it.each(["name", "actions"])(
         .every((cell) => !cell.classList.contains("ant-table-cell-fix")),
     ).toBe(true);
     expect(cells.at(-1)).toHaveClass("ant-table-cell-fix-end");
-    fireEvent.click(
-      within(entry === "name" ? cells[1] : cells.at(-1)!).getByRole("button", {
-        name: "整理沟通",
-      }),
-    );
+    if (entry === "name") {
+      fireEvent.click(
+        within(cells[1]).getByRole("button", { name: "整理沟通" }),
+      );
+    } else {
+      // The pinned column holds the row menu alone; the draft is one of its items.
+      const actions = within(cells.at(-1)!).getAllByRole("button");
+      expect(actions).toHaveLength(1);
+      fireEvent.click(actions[0]);
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "整理本次沟通" }),
+      );
+    }
     expect(await screen.findByLabelText("沟通原文")).toBeInTheDocument();
     expect(navigate).not.toHaveBeenCalled();
   },

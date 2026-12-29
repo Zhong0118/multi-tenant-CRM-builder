@@ -4,8 +4,8 @@
   gap: 6px;
 }
 .trigger[aria-expanded="true"] {
+  background: var(--bg-hover);
   color: var(--color-primary);
-  border-color: var(--color-primary);
 }
 .count {
   min-width: 18px;
