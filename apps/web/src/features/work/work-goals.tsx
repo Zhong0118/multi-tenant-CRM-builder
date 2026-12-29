@@ -11,7 +11,6 @@ import {
   Button,
   Checkbox,
   Drawer,
-  Empty,
   Input,
   Modal,
   Progress,
@@ -26,6 +25,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { MemberIdentity } from "@/components/identity/member-identity";
 import { PageSection } from "@/components/layout/page";
+import { EmptyState } from "@/components/workbench/empty-state";
 import { StatusTag } from "@/components/workbench/status-tag";
 import { toApiError } from "@/lib/api/api-error";
 import { useLeaveGuard } from "@/lib/hooks/use-leave-guard";
@@ -210,9 +210,8 @@ function GoalPanel({
         </Spin>
       )}
       {progress.isSuccess && items.length === 0 && (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description={
+        <EmptyState
+          title={
             manage ? "尚未配置启用中的每日目标" : "目前没有分配给你的每日目标"
           }
         />

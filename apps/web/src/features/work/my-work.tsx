@@ -10,7 +10,6 @@ import {
   Alert,
   Button,
   DatePicker,
-  Empty,
   Input,
   Modal,
   Pagination,
@@ -22,6 +21,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useToast } from "@/components/feedback/use-toast";
 import { DueLabel } from "@/components/workbench/due-label";
+import { EmptyState } from "@/components/workbench/empty-state";
 import { StatusTag } from "@/components/workbench/status-tag";
 import { useTenantTimezone } from "@/features/follow-ups/use-tenant-timezone";
 import { useNow } from "@/lib/format/use-now";
@@ -164,9 +164,8 @@ function MyTasks({ tenantCode, api }: { tenantCode: string; api: WorkApi }) {
         ))}
       </ul>
       {query.isSuccess && query.data.items.length === 0 ? (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description={
+        <EmptyState
+          title={
             status === "OPEN"
               ? "没有进行中的任务"
               : status === "DONE"

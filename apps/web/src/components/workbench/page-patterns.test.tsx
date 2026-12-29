@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { PageHeader } from "@/components/layout/page-header";
 
+import { EmptyState } from "./empty-state";
 import { FilterBar } from "./filter-bar";
 import { StatePanel } from "./state-panel";
 import { StatusTag } from "./status-tag";
@@ -40,6 +41,16 @@ describe("workbench page patterns", () => {
       "href",
       "/objects/new",
     );
+  });
+
+  it("keeps an empty block to its text and next step", () => {
+    render(
+      <EmptyState title="没有进行中的任务" action={<button>添加任务</button>} />,
+    );
+
+    expect(screen.getByText("没有进行中的任务")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "添加任务" })).toBeEnabled();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
 
   it("names a compact filter and batch action region", () => {
