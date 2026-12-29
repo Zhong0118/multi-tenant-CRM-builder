@@ -4,13 +4,14 @@ import { Button } from "antd";
 import type { TelephonyCall } from "./telephony-api";
 import styles from "./telephony.module.css";
 
-function recordingHref(call: TelephonyCall) {
+type Recording = Pick<TelephonyCall, "mode"> & { recordingUrl?: string | null };
+function recordingHref(call: Recording) {
   return call.mode === "YUNSHENG" && call.recordingUrl?.startsWith("https://")
     ? call.recordingUrl
     : null;
 }
 
-export function RecordingLink({ call }: { call: TelephonyCall }) {
+export function RecordingLink({ call }: { call: Recording }) {
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
   const href = recordingHref(call);

@@ -14,6 +14,7 @@ import {
 import { useQuery, useMutation } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import Link from "next/link";
+import { TelephonyGroupFilter } from "./telephony-group-filter";
 import { useState } from "react";
 
 import { Page, PageToolbar } from "@/components/layout/page";
@@ -54,6 +55,7 @@ const RESULTS = [
 ] as const;
 
 interface Filters {
+  groupId?: string;
   mode?: TelephonyCallQuery["mode"];
   memberId?: string;
   status?: TelephonyCallQuery["status"];
@@ -148,6 +150,7 @@ export function CallsPage({
     mode,
     page,
     limit: LIMIT,
+    groupId: filters.groupId,
     memberId: filters.memberId,
     status: filters.status,
     dateFrom: filters.from,
@@ -160,8 +163,8 @@ export function CallsPage({
     enabled: ready && !team && details,
   });
   const members = useQuery({
-    queryKey: ["telephony-members", tenantCode, memberId],
-    queryFn: () => telephonyApi.members(tenantCode),
+    queryKey: ["telephony-members", tenantCode, memberId, filters.groupId],
+    queryFn: () => telephonyApi.members(tenantCode, filters.groupId),
     enabled: isAdmin,
   });
   const filter = (next: Filters) => {
@@ -170,6 +173,7 @@ export function CallsPage({
   };
   const filtered =
     filters.minDurationSeconds ||
+    filters.groupId ||
     filters.memberId ||
     filters.status ||
     filters.from ||
@@ -181,6 +185,7 @@ export function CallsPage({
   const data = calls.data;
   const scope = {
     mode,
+    groupId: query.groupId,
     memberId: query.memberId,
     dateFrom: query.dateFrom,
     dateTo: query.dateTo,
@@ -282,7 +287,7 @@ export function CallsPage({
         count={!details ? undefined : team ? direct.data?.total : data?.total}
         description={
           team
-            ? "仅统计本次建立直属关系后的外呼。客户资料、号码、录音和纪要不在此展示。"
+            ? "仅统计授权生效后的外呼。录音与纪要还需质检授权及当前记录和号码列的读取权限。"
             : isAdmin
               ? undefined
               : "只显示你拨出的电话。"
@@ -311,13 +316,14 @@ export function CallsPage({
                 value={view}
                 options={[
                   { label: "我的通话", value: "mine" },
-                  { label: "直属团队", value: "team" },
+                  { label: "团队通话", value: "team" },
                 ]}
                 onChange={(value) => {
                   setView(value);
                   setTab("通话明细");
                   filter({
                     ...filters,
+                    groupId: undefined,
                     memberId: undefined,
                     status: undefined,
                   });
@@ -335,6 +341,17 @@ export function CallsPage({
                 filter({ ...filters, mode: value as Filters["mode"] })
               }
             />
+            {(isAdmin || team) && (
+              <TelephonyGroupFilter
+                admin={isAdmin}
+                tenantCode={tenantCode}
+                groups={runtime.data?.teamGroups}
+                value={filters.groupId}
+                onChange={(groupId) =>
+                  filter({ ...filters, groupId, memberId: undefined })
+                }
+              />
+            )}
             {isAdmin ? (
               <Select
                 aria-label="按成员筛选"
@@ -554,6 +571,9 @@ export function CallsPage({
       )}
       {details && team && direct.data && !direct.isError && (
         <TeamCalls
+          tenantCode={tenantCode}
+          viewerId={memberId}
+          groupId={filters.groupId}
           data={direct.data}
           memberId={filters.memberId}
           page={page}

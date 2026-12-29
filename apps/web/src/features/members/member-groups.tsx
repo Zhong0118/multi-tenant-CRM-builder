@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
+  Checkbox,
   Drawer,
   Empty,
   Form,
@@ -50,6 +51,21 @@ export function MemberGroups({
   });
   const items = groups.data?.items ?? [];
   const members = groups.data?.members ?? [];
+  const [managers, setManagers] = useState<MemberGroup["telephonyManagers"]>(
+    [],
+  );
+  const roots = items.filter((g) => !g.parentId);
+  const children = new Map<string, MemberGroup[]>();
+  for (const g of items)
+    if (g.parentId) {
+      const list = children.get(g.parentId) ?? [];
+      list.push(g);
+      children.set(g.parentId, list);
+    }
+  const rows = roots.flatMap((g) => [g, ...(children.get(g.id) ?? [])]);
+  const employees = members.filter(
+    (m) => m.role === "EMPLOYEE" && m.status === "ACTIVE",
+  );
   const activeGroup = editing && editing !== "new" ? editing : undefined;
   const selected = new Set(selectedIds);
   const groupMembers = members.filter(
@@ -67,6 +83,12 @@ export function MemberGroups({
       (line) => previous.get(line.memberId) !== line.supervisorMemberId,
     );
   const refresh = () => {
+    for (const key of [
+      "telephony-runtime",
+      "telephony-members",
+      "telephony-calls",
+    ])
+      void client.invalidateQueries({ queryKey: [key, tenantCode] });
     void client.invalidateQueries({
       queryKey: ["workspace", tenantCode, "member-groups"],
     });
@@ -113,6 +135,7 @@ export function MemberGroups({
   });
   function openEditor(group: MemberGroup | "new") {
     setError(undefined);
+    setManagers(group === "new" ? [] : (group.telephonyManagers ?? []));
     setSelectedIds(group === "new" ? [] : group.memberIds);
     setLines(group === "new" ? [] : (group.reportingLines ?? []));
     form.resetFields();
@@ -159,7 +182,7 @@ export function MemberGroups({
         rowKey="id"
         aria-label="小组列表"
         className={styles.table}
-        dataSource={items}
+        dataSource={rows}
         loading={groups.isFetching}
         pagination={false}
         locale={{
@@ -175,7 +198,21 @@ export function MemberGroups({
           ),
         }}
         columns={[
-          { title: "小组", dataIndex: "name" },
+          {
+            title: "小组",
+            dataIndex: "name",
+            render: (_, group) =>
+              group.parentId ? (
+                <span className={styles.childGroup}>
+                  {group.name}{" "}
+                  <span className={styles.muted}>
+                    上级 · {roots.find((g) => g.id === group.parentId)?.name}
+                  </span>
+                </span>
+              ) : (
+                group.name
+              ),
+          },
           {
             title: "组长",
             key: "leader",
@@ -232,6 +269,12 @@ export function MemberGroups({
                     type="text"
                     size="small"
                     danger
+                    disabled={children.has(group.id)}
+                    title={
+                      children.has(group.id)
+                        ? "请先移出或解散子小组"
+                        : undefined
+                    }
                     onClick={() => {
                       setError(undefined);
                       setRemoving(group);
@@ -291,6 +334,14 @@ export function MemberGroups({
               name: values.name.trim(),
               memberIds: values.memberIds ?? [],
               leaderMemberId: values.leaderMemberId ?? null,
+              ...((values.parentId ?? null) !==
+                (activeGroup?.parentId ?? null) && {
+                parentId: values.parentId ?? null,
+              }),
+              ...(managers !== activeGroup?.telephonyManagers &&
+              (managers.length || activeGroup?.telephonyManagers?.length)
+                ? { telephonyManagers: managers }
+                : {}),
               ...(linesChanged && { reportingLines: lines }),
             })
           }
@@ -303,6 +354,20 @@ export function MemberGroups({
             ]}
           >
             <Input aria-label="小组名称" autoComplete="off" />
+          </Form.Item>
+          <Form.Item label="上级分组（可选，最多两层）" name="parentId">
+            <Select
+              aria-label="上级分组"
+              allowClear
+              placeholder="无上级分组"
+              disabled={
+                save.isPending ||
+                (!!activeGroup && children.has(activeGroup.id))
+              }
+              options={roots
+                .filter((g) => g.id !== activeGroup?.id)
+                .map((g) => ({ label: g.name, value: g.id }))}
+            />
           </Form.Item>
           <Form.Item
             label="小组成员"
@@ -389,6 +454,57 @@ export function MemberGroups({
             onChange={setLines}
             disabled={save.isPending}
           />
+          <Form.Item
+            label="外呼二级主管"
+            extra="可查看本组及子组的外呼统计与只读坐席。授权生效后起算，不回溯历史，不改变业务表权限。"
+          >
+            <Select
+              aria-label="外呼二级主管"
+              mode="multiple"
+              showSearch={{ optionFilterProp: "label" }}
+              placeholder="选择在职员工"
+              value={managers.map((m) => m.memberId)}
+              options={employees.map((m) => ({
+                label: m.displayName,
+                value: m.id,
+              }))}
+              onChange={(ids: string[]) =>
+                setManagers(
+                  ids.map(
+                    (memberId) =>
+                      managers.find((m) => m.memberId === memberId) ?? {
+                        memberId,
+                        canViewRecordings: false,
+                      },
+                  ),
+                )
+              }
+            />
+          </Form.Item>
+          {managers.map((m) => (
+            <div key={m.memberId} className={styles.managerReview}>
+              <span>
+                {
+                  members.find((member) => member.id === m.memberId)
+                    ?.displayName
+                }
+              </span>
+              <Checkbox
+                checked={m.canViewRecordings}
+                onChange={(e) =>
+                  setManagers(
+                    managers.map((entry) =>
+                      entry === m
+                        ? { ...m, canViewRecordings: e.target.checked }
+                        : entry,
+                    ),
+                  )
+                }
+              >
+                允许查看授权通话录音与纪要
+              </Checkbox>
+            </div>
+          ))}
         </Form>
       </Drawer>
       <Modal
