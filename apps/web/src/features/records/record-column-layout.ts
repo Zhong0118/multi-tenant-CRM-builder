@@ -17,8 +17,9 @@ type FieldType = PublishedFieldView["type"];
 const BY_TYPE: Record<string, ColumnBounds> = {
   TEXT: { width: 180, min: 96, max: 560 },
   TEXTAREA: { width: 280, min: 140, max: 720 },
-  // Room for the number, the phone button and the copy button on hover.
-  PHONE: { width: 180, min: 128, max: 260 },
+  // Room for the whole number, the phone button with its call count, and the
+  // copy button on hover.
+  PHONE: { width: 212, min: 128, max: 280 },
   EMAIL: { width: 220, min: 140, max: 400 },
   NUMBER: { width: 120, min: 72, max: 240 },
   MONEY: { width: 136, min: 88, max: 260 },

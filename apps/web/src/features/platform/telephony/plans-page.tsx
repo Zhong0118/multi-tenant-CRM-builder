@@ -131,6 +131,7 @@ export function PlatformTelephonyPlans() {
                   className={styles.table}
                   dataSource={plans.data}
                   pagination={false}
+                  scroll={{ x: "max-content" }}
                   locale={{
                     emptyText: <Empty description="还没有通话套餐" />,
                   }}

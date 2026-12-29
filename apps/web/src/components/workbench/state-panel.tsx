@@ -1,3 +1,7 @@
+// Server components render this panel too, and the icons need React context.
+"use client";
+
+import { CloseCircleOutlined, InfoCircleOutlined } from "@ant-design/icons";
 import type { ReactNode } from "react";
 
 import { ReadingPanel } from "./surface";
@@ -17,9 +21,16 @@ export function StatePanel({
   return (
     <ReadingPanel className={styles.panel} ariaLabel={title}>
       <div className={styles.content} data-tone={tone}>
-        <h2>{title}</h2>
-        <p>{description}</p>
-        {action ? <div className={styles.action}>{action}</div> : null}
+        {tone === "empty" ? null : (
+          <span className={styles.icon} aria-hidden>
+            {tone === "error" ? <CloseCircleOutlined /> : <InfoCircleOutlined />}
+          </span>
+        )}
+        <div>
+          <h2>{title}</h2>
+          <p>{description}</p>
+          {action ? <div className={styles.action}>{action}</div> : null}
+        </div>
       </div>
     </ReadingPanel>
   );

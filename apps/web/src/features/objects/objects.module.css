@@ -106,7 +106,7 @@
   padding: 10px 12px;
   border-left: 3px solid var(--rule);
   border-radius: 4px;
-  background: var(--bg-subtle, transparent);
+  background: var(--bg-surface-subtle);
 }
 
 .actionEditorHead {

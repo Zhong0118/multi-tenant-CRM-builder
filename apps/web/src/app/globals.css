@@ -67,6 +67,8 @@
   --background: var(--bg-page);
   --foreground: var(--text-primary);
 
+  /* Aliases of the first palette. Do not use them in new styles; they go once
+     the last module stops reading them. */
   --ledger-ink: var(--shell-ink);
   --working-blue: var(--color-primary);
   --canvas: var(--bg-page);
@@ -93,10 +95,18 @@
   --font-size-md: 14px;
   --font-size-lg: 16px;
   --font-size-title: 20px;
+  /* Figures: a dashboard card, and a dense strip of several figures. */
+  --font-size-metric: 24px;
+  --font-size-metric-sm: 18px;
   --line-height-body: 22px;
 
   --control-height-sm: 26px;
   --control-height: 32px;
+
+  /* Rows: figures only, business records, a person or company on two lines. */
+  --row-dense: 40px;
+  --row-default: 44px;
+  --row-identity: 56px;
 
   --radius-panel: 10px;
   --radius-overlay: 12px;
@@ -131,6 +141,9 @@ body {
   color: var(--foreground);
   background: var(--background);
   font-family: var(--font-ui);
+  /* Plain tables, lists and links sit beside Ant Design's 14px text; without
+     this they fall back to the browser's 16px. */
+  font-size: var(--font-size-md);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -163,6 +176,12 @@ textarea {
 table,
 [data-numeric] {
   font-variant-numeric: tabular-nums;
+}
+
+/* Column headers label the data, they do not compete with it. */
+.ant-table-wrapper .ant-table .ant-table-thead > tr > th {
+  font-size: 13px;
+  font-weight: 500;
 }
 
 /* Dialogs and drawers share one grammar: a 16px title, the consequence in one

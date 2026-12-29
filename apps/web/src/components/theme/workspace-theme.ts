@@ -121,7 +121,7 @@ export const WORKSPACE_THEME: ThemeConfig = {
       cellPaddingInlineSM: 12,
       borderColor: T.hairline,
       headerBg: T.surface,
-      headerColor: T.textTertiary,
+      headerColor: T.textSecondary,
       headerSplitColor: "transparent",
       headerSortActiveBg: T.surface,
       headerSortHoverBg: T.hover,

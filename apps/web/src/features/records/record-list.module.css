@@ -73,8 +73,9 @@
 /* Lifecycle tables add a scope per pool stage; scroll them rather than run
    under the search box. */
 .scope:global(.ant-segmented) {
-  flex: 0 1 auto;
+  align-self: flex-start;
   max-width: 100%;
+  margin-bottom: 8px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -863,6 +864,11 @@ th[data-resizing="true"] .columnResizer::after {
 
 .copyable > :first-child {
   min-width: 0;
+}
+
+/* In a narrow column the buttons give way before the number does. */
+.copyable[data-type="PHONE"] > :first-child {
+  flex: none;
 }
 
 .copyButton:global(.ant-btn) {

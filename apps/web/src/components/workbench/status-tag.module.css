@@ -1,18 +1,18 @@
 .tag {
   display: inline-flex;
-  min-height: 22px;
+  min-height: 20px;
   align-items: center;
-  padding: 2px 8px;
+  padding: 1px 8px;
   border-radius: var(--radius-status);
   font-size: 12px;
   line-height: 18px;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 
 .tag[data-tone="neutral"] {
   color: var(--text-secondary);
-  background: var(--color-neutral-soft, var(--bg-hover));
+  background: var(--color-neutral-soft);
 }
 
 .tag[data-tone="info"] {
@@ -22,15 +22,15 @@
 
 .tag[data-tone="success"] {
   color: var(--color-success);
-  background: var(--color-success-soft, var(--color-primary-soft));
+  background: var(--color-success-soft);
 }
 
 .tag[data-tone="warning"] {
-  color: #8a4b0e;
+  color: var(--color-warning);
   background: var(--color-warning-soft);
 }
 
 .tag[data-tone="danger"] {
   color: var(--color-danger);
-  background: var(--color-danger-soft, #fef0ef);
+  background: var(--color-danger-soft);
 }

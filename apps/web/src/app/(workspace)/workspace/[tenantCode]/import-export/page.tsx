@@ -4,6 +4,8 @@ import { PageHeader } from "@/components/layout/page-header";
 import { requireRuntimeObjects } from "@/lib/auth/require-runtime-objects";
 import { requireWorkspace } from "@/lib/auth/require-workspace";
 
+import styles from "./import-export.module.css";
+
 export default async function ImportExportPage({
   params,
 }: {
@@ -20,7 +22,7 @@ export default async function ImportExportPage({
       />
       <PageSection title="选择业务表">
         {objects.length ? (
-          <ul>
+          <ul className={styles.tables}>
             {objects.map((object) => (
               <li key={object.code}>
                 <Link href={`/workspace/${tenantCode}/objects/${object.code}`}>

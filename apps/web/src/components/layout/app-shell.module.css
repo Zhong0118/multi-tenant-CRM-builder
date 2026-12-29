@@ -192,8 +192,10 @@
 
 .navGroupLabel {
   padding: 14px 8px 4px;
-  color: var(--text-tertiary);
-  font-size: 13px;
+  /* Tertiary text misses 4.5:1 on the sidebar grey. */
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
   line-height: 20px;
 }
 

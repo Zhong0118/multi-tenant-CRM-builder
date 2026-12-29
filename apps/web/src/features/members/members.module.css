@@ -122,6 +122,11 @@
 }
 
 @media (max-width: 767px) {
+  /* Name with role and number, group and menu fit a phone without scrolling. */
+  .table.table :global(:is(.ant-table-thead > tr > th, .ant-table-tbody > tr > td)) {
+    padding-inline: 5px;
+  }
+
   .toolbar {
     flex-direction: column;
     align-items: stretch;
