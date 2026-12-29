@@ -82,7 +82,7 @@ it("collapses groups locally and drills into another group from the sidebar", ()
   fireEvent.click(screen.getByRole("button", { name: "收起待跟进" }));
   expect(screen.queryByText("北星")).toBeNull();
   expect(props.onSelect).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("分栏"));
+  fireEvent.click(screen.getByText("分组导航"));
   expect(screen.getByText("北星")).toBeInTheDocument();
   fireEvent.click(screen.getByText("已签约"));
   expect(props.onSelect).toHaveBeenCalledWith("signed");

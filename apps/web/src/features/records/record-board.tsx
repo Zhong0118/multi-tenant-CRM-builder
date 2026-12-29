@@ -183,9 +183,9 @@ export function RecordBoard(props: RecordBoardProps) {
           value={layout}
           onChange={setLayout}
           options={[
-            { label: "看板", value: "board" },
+            { label: "按列", value: "board" },
             { label: "分组列表", value: "list" },
-            { label: "分栏", value: "split" },
+            { label: "分组导航", value: "split" },
           ]}
         />
         {loading && <Spin size="small" />}

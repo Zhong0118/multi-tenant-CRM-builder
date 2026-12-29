@@ -84,7 +84,7 @@ import {
   MAX_DELETE_RECORDS,
   RecordBatchDeleteDrawer,
 } from "./record-batch-delete";
-import { recordCardFields } from "./record-card-fields";
+import { leadFieldKey, recordCardFields } from "./record-card-fields";
 import { CellReaderProvider, RecordCellValue } from "./record-cell";
 import { RecordGallery } from "./record-gallery";
 import { RecordPresentationPicker } from "./record-presentation-picker";
@@ -158,6 +158,15 @@ const SEARCH_DEBOUNCE_MS = 300;
  * a record keeps the context the member left. An `OWN` scope says so in the
  * title rather than offering an "all records" switch that would only fail.
  */
+/** Values a half-width card cell would cut short: they get a line of their own. */
+const CARD_LINE_TYPES = new Set([
+  "PHONE",
+  "EMAIL",
+  "TEXTAREA",
+  "MULTI_SELECT",
+  "ATTACHMENT",
+]);
+
 export function RecordList({
   tenantCode,
   currentMemberId,
@@ -1295,43 +1304,47 @@ export function RecordList({
                 清除
               </Button>
             ) : null}
-            <div
-              className={rl.mobileSort}
-              data-gallery={mode !== "table" || !!query.group}
-            >
-              <Select
-                aria-label="卡片排序字段"
-                value={query.sort}
-                onChange={(sort) => apply({ ...query, sort, page: 1 })}
-                options={[
-                  { value: "recordNo", label: "业务编号" },
-                  { value: "nextFollowUpAt", label: "下次跟进" },
-                  { value: "createdAt", label: "创建时间" },
-                  { value: "updatedAt", label: "更新时间" },
-                  ...queryableFields
-                    .filter((field) =>
-                      (SORTABLE_FIELD_TYPES as readonly string[]).includes(
-                        field.type,
-                      ),
-                    )
-                    .map((field) => ({
-                      value: field.fieldKey,
-                      label: field.label,
-                    })),
-                ]}
-              />
-              <Select
-                aria-label="卡片排序方向"
-                value={query.direction}
-                onChange={(direction) =>
-                  apply({ ...query, direction, page: 1 })
-                }
-                options={[
-                  { value: "asc", label: "升序" },
-                  { value: "desc", label: "降序" },
-                ]}
-              />
-            </div>
+            {/* A calendar is ordered by its days. The chosen sort stays in
+                the query and applies again in the other views. */}
+            {query.group?.groupMonth ? null : (
+              <div
+                className={rl.mobileSort}
+                data-gallery={mode !== "table" || !!query.group}
+              >
+                <Select
+                  aria-label="卡片排序字段"
+                  value={query.sort}
+                  onChange={(sort) => apply({ ...query, sort, page: 1 })}
+                  options={[
+                    { value: "recordNo", label: "业务编号" },
+                    { value: "nextFollowUpAt", label: "下次跟进" },
+                    { value: "createdAt", label: "创建时间" },
+                    { value: "updatedAt", label: "更新时间" },
+                    ...queryableFields
+                      .filter((field) =>
+                        (SORTABLE_FIELD_TYPES as readonly string[]).includes(
+                          field.type,
+                        ),
+                      )
+                      .map((field) => ({
+                        value: field.fieldKey,
+                        label: field.label,
+                      })),
+                  ]}
+                />
+                <Select
+                  aria-label="卡片排序方向"
+                  value={query.direction}
+                  onChange={(direction) =>
+                    apply({ ...query, direction, page: 1 })
+                  }
+                  options={[
+                    { value: "asc", label: "升序" },
+                    { value: "desc", label: "降序" },
+                  ]}
+                />
+              </div>
+            )}
           </div>
         </div>
 
@@ -1424,6 +1437,7 @@ export function RecordList({
                   },
                   layout.columnFieldKeys,
                 );
+                const leadKey = leadFieldKey(cardFields.extras);
                 const ownerName = (
                   <RecordOwner
                     ownerMemberId={row.ownerMemberId}
@@ -1454,6 +1468,9 @@ export function RecordList({
                             members,
                           )
                         : null}
+                      <span className={rl.cardNo} title="业务编号">
+                        #{row.recordNo}
+                      </span>
                       <span className={rl.cardMenu}>{rowMenu(row)}</span>
                     </div>
                     <dl className={rl.cardMeta}>
@@ -1463,10 +1480,6 @@ export function RecordList({
                           <dd>{nextContact(row.nextFollowUpAt)}</dd>
                         </div>
                       )}
-                      <div>
-                        <dt>业务编号</dt>
-                        <dd className={styles.recordNo}>{row.recordNo}</dd>
-                      </div>
                       {layout.showOwner ? (
                         <div>
                           <dt>负责人</dt>
@@ -1474,9 +1487,18 @@ export function RecordList({
                         </div>
                       ) : null}
                       {cardFields.extras.map((field) => (
-                        <div key={field.fieldKey}>
+                        <div
+                          key={field.fieldKey}
+                          data-span={
+                            CARD_LINE_TYPES.has(field.type) ? "full" : undefined
+                          }
+                        >
                           <dt>{field.label}</dt>
-                          <dd>
+                          <dd
+                            data-lead={
+                              field.fieldKey === leadKey ? true : undefined
+                            }
+                          >
                             {field.type === "ATTACHMENT" ? (
                               attachmentCell(row, field)
                             ) : (

@@ -720,8 +720,15 @@ th[data-resizing="true"] .columnResizer::after {
   min-width: 0;
 }
 
-.cardMenu {
+.cardMenu,
+.cardNo {
   flex: none;
+}
+
+.cardNo {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .cardPool {
@@ -736,19 +743,41 @@ th[data-resizing="true"] .columnResizer::after {
 .cardMeta {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 12px;
-  margin-top: 8px;
+  gap: 4px 12px;
+  margin-top: 6px;
   font-size: 13px;
+  line-height: 20px;
+}
+
+.cardMeta > div {
+  display: grid;
+  grid-template-columns: fit-content(72px) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.cardMeta > [data-span="full"] {
+  grid-column: 1 / -1;
 }
 
 .cardMeta dt {
+  overflow: hidden;
   color: var(--text-tertiary);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cardMeta dd {
   min-width: 0;
   overflow: hidden;
   color: var(--text-primary);
+}
+
+.cardMeta dd[data-lead] {
+  font-size: 14px;
+  font-weight: 500;
 }
 
 @media (max-width: 767px) {

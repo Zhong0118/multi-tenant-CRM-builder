@@ -429,6 +429,46 @@ export function RecordDetailPage({
     />
   );
 
+  // What people look for first, in one line under the title: the table's first
+  // status and amount, the next contact and who owns it.
+  const keyFields = [
+    fields.find((field) => field.type === "SINGLE_SELECT"),
+    fields.find((field) => field.type === "MONEY"),
+  ].filter((field) => field !== undefined);
+  const keyFacts = (
+    <dl className={styles.keyFacts} aria-label="关键信息">
+      {keyFields.map((field) => (
+        <div key={field.id}>
+          <dt>{field.label}</dt>
+          <dd>
+            {displayValue(
+              field,
+              record.values[field.fieldKey],
+              members,
+              timeZone,
+            )}
+          </dd>
+        </div>
+      ))}
+      {record.nextFollowUpAt ? (
+        <div>
+          <dt>下次跟进</dt>
+          <dd>{formatDateTime(record.nextFollowUpAt, timeZone)}</dd>
+        </div>
+      ) : null}
+      <div>
+        <dt>负责人</dt>
+        <dd>
+          <RecordOwner
+            ownerMemberId={record.ownerMemberId}
+            members={members}
+            currentMemberId={currentMemberId}
+          />
+        </dd>
+      </div>
+    </dl>
+  );
+
   const ownership = (
     <section className={styles.railBlock} aria-label="负责人与流转">
       {/* The actions sit on the heading's line, which is as wide as the
@@ -636,6 +676,7 @@ export function RecordDetailPage({
         >
           <div className={styles.head}>
             <h1 className={styles.title}>{record.title}</h1>
+            {editing || deleted ? null : keyFacts}
             <p className={styles.meta}>
               <span className={styles.no}>#{record.recordNo}</span>
               <span aria-hidden>·</span>

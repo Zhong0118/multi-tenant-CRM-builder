@@ -369,6 +369,34 @@ it("limits presentation choices to queryable fields and keeps filters on a board
   expect(target.searchParams.has("page")).toBe(false);
 });
 
+it("hides the sort on a calendar, and keeps the chosen one for the views after it", async () => {
+  const navigate = vi.fn();
+  const due = {
+    ...schema.fields[0],
+    id: "due",
+    fieldKey: "due",
+    label: "到期日",
+    type: "DATE" as const,
+  };
+  renderList(
+    navigate,
+    {
+      ...DEFAULT_RECORD_QUERY,
+      sort: "createdAt",
+      direction: "asc",
+      group: { groupField: "due", groupMonth: "2026-12" },
+    },
+    { schema: { ...schema, fields: [...schema.fields, due] } },
+  );
+  expect(await screen.findByLabelText("到期日日历")).toBeInTheDocument();
+  expect(screen.queryByLabelText("卡片排序字段")).toBeNull();
+  fireEvent.click(screen.getByLabelText("切换展示方式，当前日历"));
+  fireEvent.click(await screen.findByText("看板"));
+  const target = new URL(navigate.mock.lastCall![0], "http://localhost");
+  expect(target.searchParams.get("sort")).toBe("createdAt");
+  expect(target.searchParams.get("direction")).toBe("asc");
+});
+
 it("preserves a board focus on detail links and can return to all groups", async () => {
   const navigate = vi.fn();
   renderList(
@@ -1565,7 +1593,7 @@ describe("RecordList table sorting", () => {
 
     const cards = screen.getByRole("list", { name: "客户记录卡片" });
     expect(within(cards).getByText("天际科技")).toBeInTheDocument();
-    expect(within(cards).getByText("8")).toBeInTheDocument();
+    expect(within(cards).getByText("#8")).toBeInTheDocument();
     expect(within(cards).getByText("待联系")).toBeInTheDocument();
     expect(within(cards).getByText("李明")).toBeInTheDocument();
     // A card carries the same ⋯ menu as its table row.

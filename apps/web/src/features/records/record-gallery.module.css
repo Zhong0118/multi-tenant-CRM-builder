@@ -1,6 +1,6 @@
 .list {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -74,7 +74,7 @@
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  padding: 10px 14px;
+  padding: 12px;
 }
 .head,
 .foot {
@@ -83,14 +83,35 @@
   align-items: center;
   justify-content: space-between;
 }
+.gallery .head {
+  align-items: start;
+}
+.gallery .head > :last-child {
+  margin: -4px -6px 0 0;
+}
 .title,
 .pick {
   overflow: hidden;
   color: var(--text-primary);
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.gallery .title,
+.detail .title {
+  display: -webkit-box;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 20px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.detail .title {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
 }
 .title:hover,
 .pick:hover {
@@ -98,8 +119,8 @@
 }
 .meta {
   display: grid;
-  gap: 4px;
-  margin: 6px 0 12px;
+  gap: 2px;
+  margin: 6px 0 8px;
   font-size: 13px;
   line-height: 20px;
 }
@@ -125,9 +146,16 @@
   color: var(--text-secondary);
   font-size: 12px;
 }
+.meta dd[data-lead] {
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
 .foot {
   margin-top: auto;
-  padding-top: 8px;
+}
+.detail .foot {
+  padding-top: 12px;
   border-top: 1px solid var(--border-hairline);
 }
 .number {
@@ -157,9 +185,10 @@
 }
 .split .card {
   flex-direction: row;
-  gap: 14px;
+  gap: 12px;
   align-items: center;
-  padding: 8px 12px;
+  min-height: var(--row-default);
+  padding: 4px 12px;
   border: none;
   border-bottom: 1px solid var(--border-hairline);
   border-radius: 0;
@@ -173,7 +202,6 @@
 }
 .split .card[data-active="true"] {
   background: var(--bg-selected);
-  box-shadow: inset 3px 0 var(--color-primary);
 }
 .pick {
   display: flex;
@@ -181,7 +209,7 @@
   gap: 14px;
   align-items: center;
   min-width: 0;
-  min-height: 36px;
+  min-height: 32px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -208,7 +236,7 @@
 }
 .split .card .meta {
   flex: 1;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   min-width: 0;
   margin: 0;
@@ -217,9 +245,13 @@
   display: block;
   min-width: 0;
 }
+/* Every row repeats the same fields; the names are for assistive technology. */
 .split .card dt {
-  color: var(--text-secondary);
-  font-size: 12px;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .owner {
   max-width: 22%;
@@ -234,11 +266,19 @@
   padding: 20px;
 }
 .detail .body {
-  padding: 18px;
+  padding: 16px;
 }
 .detail .meta {
-  gap: 10px;
-  margin: 14px 0 18px;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+.detail .meta > div {
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: baseline;
+}
+.detail .meta dd {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 @media (max-width: 1160px) {
   .split .card .meta {
@@ -293,8 +333,8 @@
     font-size: 14px;
   }
   .gallery .meta > div {
-    grid-template-columns: 28% minmax(0, 1fr);
-    gap: 3px;
+    grid-template-columns: 60px minmax(0, 1fr);
+    gap: 4px;
     font-size: 12px;
   }
   .gallery .card > :global(.ant-checkbox-wrapper) {
