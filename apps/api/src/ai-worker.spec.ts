@@ -44,6 +44,7 @@ it.each(['ai-worker-env', 'offline-env'])(
           AI_API_KEY: 'test',
           DATABASE_ADMIN_URL: 'test',
           ATTACHMENTS_STORAGE_DIR: 'test',
+          FILE_OCR_ENABLED: 'false',
           SMTP_PASSWORD: 'test',
         },
       },
@@ -60,3 +61,37 @@ it.each(['ai-worker-env', 'offline-env'])(
       expect(keys.includes(key)).toBe(name === 'ai-worker-env');
   },
 );
+
+it('allows the storage path only for OCR and rejects import/parse mixes even with both flags', async () => {
+  const env = {
+    FILE_OCR_ENABLED: 'true',
+    FILE_VECTOR_ENABLED: 'true',
+    ATTACHMENTS_STORAGE_DIR: '/files',
+    AI_MODEL_KEYRING: 'fixture',
+    REDIS_URL: 'redis://localhost',
+  };
+  const read = (name: string) =>
+    execFileSync(
+      process.execPath,
+      [
+        '--require',
+        join(__dirname, '..', name + '.cjs'),
+        '-e',
+        'console.log(process.env.FILE_OCR_ENABLED,process.env.ATTACHMENTS_STORAGE_DIR)',
+      ],
+      { encoding: 'utf8', env },
+    ).trim();
+  expect(read('ai-worker-env')).toBe('true /files');
+  expect(read('offline-env')).toBe('undefined /files');
+  jest.replaceProperty(process, 'env', env);
+  for (const kind of [
+    'FILE_OCR,FILE_PARSE',
+    'FILE_OCR,IMPORT',
+    'RECORD_IMPORT',
+  ]) {
+    process.env.BACKGROUND_WORKER_KINDS = kind;
+    await expect(startAiWorker()).rejects.toThrow(
+      'Invalid AI worker configuration',
+    );
+  }
+});

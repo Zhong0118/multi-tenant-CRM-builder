@@ -24,6 +24,11 @@ export type Handler = (
   signal: AbortSignal,
 ) => Promise<Outcome>;
 export type PreparedHandler = {
+  recheck?: (
+    tx: Prisma.TransactionClient,
+    claim: Claim,
+    data: JobData,
+  ) => Promise<unknown>;
   prepare: (
     tx: Prisma.TransactionClient,
     claim: Claim,
@@ -94,6 +99,22 @@ export class BackgroundJobWorker {
           { signal },
         );
         if (signal.aborted) return;
+        const handler = this.handlers[c.kind];
+        if (typeof handler === 'object' && handler.recheck) {
+          try {
+            if (!(await this.jobs.prepare(c, handler.recheck))) {
+              controller.abort();
+              return;
+            }
+          } catch (error) {
+            controller.abort();
+            if (error instanceof ApiException && error.getStatus() < 500) {
+              await this.jobs.fail(c, 'ACCESS_DENIED');
+              return;
+            }
+            throw error;
+          }
+        }
         if (!(await this.jobs.renewLease(c))) {
           controller.abort();
           return;

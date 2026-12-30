@@ -13,7 +13,11 @@ function pngIsAnimated(bytes: Buffer): boolean {
   return false;
 }
 
-export async function attachmentThumbnail(filename: string, bytes: Buffer) {
+export async function staticImage(
+  filename: string,
+  bytes: Buffer,
+  ocr = false,
+) {
   const extension = /\.(png|jpe?g|webp)$/i.exec(filename)?.[1].toLowerCase();
   if (!extension) return null;
   const format = extension === 'jpg' ? 'jpeg' : extension;
@@ -34,6 +38,13 @@ export async function attachmentThumbnail(filename: string, bytes: Buffer) {
     const metadata = await image.metadata();
     if (metadata.format !== format || (metadata.pages ?? 1) !== 1)
       throw new Error();
+    if (ocr)
+      return await image
+        .rotate()
+        .resize(1800, 1800, { fit: 'inside', withoutEnlargement: true })
+        .flatten({ background: 'white' })
+        .jpeg({ quality: 85 })
+        .toBuffer();
     return await image
       .rotate()
       .resize(160, 160, { fit: 'inside', withoutEnlargement: true })
@@ -45,4 +56,8 @@ export async function attachmentThumbnail(filename: string, bytes: Buffer) {
         '请上传格式与扩展名一致的静态 JPEG、PNG 或 WebP 图片，像素总数不超过 3200 万。',
     });
   }
+}
+
+export function attachmentThumbnail(filename: string, bytes: Buffer) {
+  return staticImage(filename, bytes);
 }

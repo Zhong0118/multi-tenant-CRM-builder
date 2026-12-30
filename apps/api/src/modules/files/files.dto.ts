@@ -283,3 +283,16 @@ export class FilesPageDto {
   @ApiProperty() page!: number;
   @ApiProperty() limit!: number;
 }
+
+export class FileOcrConfigDto extends FileSemanticModelDto {
+  @ApiProperty() model!: string;
+  @ApiProperty() provider!: string;
+}
+export class FileOcrStatusDto {
+  @ApiPropertyOptional() jobId?: string;
+  @ApiPropertyOptional() jobStatus?: string;
+  @ApiPropertyOptional() errorCode?: string;
+  @ApiPropertyOptional({ type: FileOcrConfigDto }) config?: FileOcrConfigDto;
+  @ApiProperty() total!: number;
+  @ApiProperty() completed!: number;
+}

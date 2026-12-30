@@ -56,6 +56,7 @@ const productionSchema = z
     ATTACHMENTS_STORAGE_DIR: z.string().trim().startsWith('/'),
     FILE_TEXT_ENABLED: z.enum(['true', 'false']).optional(),
     FILE_VECTOR_ENABLED: z.enum(['true', 'false']).optional(),
+    FILE_OCR_ENABLED: z.enum(['true', 'false']).optional(),
     SMS_PROVIDER: z.literal('tencent'),
     TENCENT_SMS_SECRET_ID: z.string().trim().min(1),
     TENCENT_SMS_SECRET_KEY: z.string().trim().min(1),

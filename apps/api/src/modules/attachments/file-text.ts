@@ -8,7 +8,7 @@ let activePdfReaders = 0;
 export const fileTextEnabled = () => process.env.FILE_TEXT_ENABLED !== 'false';
 
 export type Extracted =
-  | { status: 'READY'; text: string; metadata?: Block[]; error: null }
+  | { status: 'READY'; text: string; metadata?: Block[] | null; error: null }
   | { status: 'FAILED'; text: null; error: string }
   | { status: 'UNSUPPORTED' | 'PENDING'; text: null; error: null };
 const failure = (error: string): Extracted => ({
@@ -29,14 +29,16 @@ function normalize(text: string, pdf: boolean): Extracted {
   } else text = text.replaceAll('\f', '\n');
   if (!text.trim())
     return failure(
-      pdf
-        ? '未发现文字层，扫描件暂不支持文字识别。'
-        : '文件中没有可读取的正文。',
+      pdf ? '未发现文字层，请检查是否为扫描件。' : '文件中没有可读取的正文。',
     );
   return { status: 'READY', text, error: null };
 }
 
-function sendInput(child: ChildProcess, bytes: Buffer, signal?: AbortSignal) {
+export function sendInput(
+  child: ChildProcess,
+  bytes: Buffer,
+  signal?: AbortSignal,
+) {
   // execFile's timeout honors killSignal, but AbortSignal can use SIGTERM.
   const kill = () => {
     child.kill('SIGKILL');

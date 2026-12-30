@@ -1,3 +1,4 @@
+import { fileOcr } from './file-ocr';
 import {
   ArgumentsHost,
   Catch,
@@ -58,6 +59,7 @@ import {
   FileSemanticModelDto,
   FileSemanticQueryDto,
   FileSemanticStatusDto,
+  FileOcrStatusDto,
   PublishDto,
   SetKnowledgeDto,
   UploadFileDto,
@@ -301,6 +303,43 @@ export class FilesController {
       { category: null },
       meta(r),
     );
+  }
+  @Post(':id/versions/:versionId/ocr')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: FileOcrStatusDto })
+  startOcr(
+    @CurrentTenant() ctx: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Body() body: FileSemanticModelDto,
+  ) {
+    return this.files.run(ctx, (tx) =>
+      fileOcr(tx, ctx, id, versionId, body.modelKey),
+    );
+  }
+  @Put(':id/versions/:versionId/ocr')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: FileOcrStatusDto })
+  controlOcr(
+    @CurrentTenant() ctx: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Body() body: FileIndexControlDto,
+  ) {
+    return this.files.run(ctx, (tx) => fileOcr(tx, ctx, id, versionId, body));
+  }
+  @Get(':id/versions/:versionId/ocr')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: FileOcrStatusDto })
+  ocrStatus(
+    @CurrentTenant() ctx: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+  ) {
+    return this.files.run(ctx, (tx) => fileOcr(tx, ctx, id, versionId));
   }
   @Post(':id/versions/:versionId/parse')
   @HttpCode(200)

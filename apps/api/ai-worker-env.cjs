@@ -9,6 +9,8 @@ const allowed = new Set([
   'CRM_RECOVERY_MODE',
   'FILE_TEXT_ENABLED',
   'FILE_VECTOR_ENABLED',
+  'FILE_OCR_ENABLED',
+  'ATTACHMENTS_STORAGE_DIR',
   'REDIS_URL',
   'AI_MODEL_KEYRING',
   'BACKGROUND_WORKER_KINDS',
@@ -21,3 +23,4 @@ for (const name of Object.keys(process.env)) {
   if (!allowed.has(name) && !['PATH', 'LANG', 'TZ', 'TMPDIR'].includes(name))
     delete process.env[name];
 }
+if (process.env.FILE_OCR_ENABLED !== 'true') delete process.env.ATTACHMENTS_STORAGE_DIR;

@@ -109,6 +109,15 @@ export const featureCatalog = [
     outputLimit: 0,
     released: true,
   },
+  {
+    key: 'document_ocr',
+    label: '文档文字识别（OCR）',
+    purpose: 'vision',
+    group: '知识库',
+    requires: null,
+    outputLimit: 4096,
+    released: true,
+  },
 ] as const;
 export type FeatureKey = (typeof featureCatalog)[number]['key'];
 export type MeteredKey = Exclude<

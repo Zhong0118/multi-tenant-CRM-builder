@@ -734,12 +734,13 @@ test("the feature catalog keeps existing plans and rejects duplicate, unknown or
     admin,
     "SELECT key,released FROM ai_feature_catalog ORDER BY position",
   );
-  assert.equal(rows.length, 12);
+  assert.equal(rows.length, 13);
   assert.deepEqual(rows.slice(8), [
     { key: "import_assist", released: true },
     { key: "knowledge_search", released: true },
     { key: "knowledge_index", released: true },
     { key: "knowledge_rerank", released: true },
+    { key: "document_ocr", released: true },
   ]);
   const plans = await q(
     admin,
@@ -750,6 +751,21 @@ test("the feature catalog keeps existing plans and rejects duplicate, unknown or
   assert.equal(plans[0].features.includes("knowledge_search"), false);
   assert.equal(plans[0].features.includes("knowledge_index"), false);
   assert.equal(plans[0].features.includes("knowledge_rerank"), false);
+  assert.equal(plans[0].features.includes("document_ocr"), false);
+  assert.deepEqual(
+    await q(
+      admin,
+      "select purpose, output_limit from ai_feature_catalog where key='document_ocr'",
+    ),
+    [{ purpose: "vision", output_limit: 4096 }],
+  );
+  assert.deepEqual(
+    await q(
+      admin,
+      "select relrowsecurity,relforcerowsecurity from pg_class where oid='document_ocr_pages'::regclass",
+    ),
+    [{ relrowsecurity: true, relforcerowsecurity: true }],
+  );
   assert.deepEqual(
     rows.filter((r) => !r.released).map((r) => r.key),
     [],

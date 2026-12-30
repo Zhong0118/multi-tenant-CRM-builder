@@ -13,7 +13,8 @@
                                                        ├─ Redis 限流
                                                        ├─ 附件、工作区原件、头像
                                                        └─ 按部署启用的短信、邮件、AI、电话
-导入 Worker ─────────────────────────────────────→ PostgreSQL 18
+离线 Worker → PostgreSQL 18、只读附件卷（导入和本地解析）
+可选 ai-worker → PostgreSQL 18、Redis、批准的模型出口、仅 OCR 只读附件卷
 构建时  API DTO → OpenAPI → @crm/contracts → Web
 运行时  API、Web → @crm/contracts 中的共享校验与类型
 维护时  migrate / provision → 管理连接与受限角色授权
@@ -82,7 +83,7 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 
 - 调用方在业务事务中用原始会话时间入队。活动任务按租户、用户、类型和去重键唯一。键只使用业务标识和版本摘要。元信息只允许空对象或数字页码范围，不能传入正文、字节、密钥或提示词。RLS 限当前租户内的发起人或在职公司管理员。状态查询不返回来源、授权或租约令牌，也不授予原件读取权。
 - 领取函数跳过已锁行，跨租户仅返回身份和任务头。租约 90 秒，普通处理器每 20 秒续租，解析和索引每秒续租以检查取消或失租。处理前锁定并复核原成员、角色和会话截止时间，事务结束后再执行耗时工作。处理器须响应中止信号，并在读取和外发前检查来源权限、版本与授权。将结果写入放在返回的 `commit(tx)` 内，再次核验业务条件。作业终态更新与业务写入同事务提交，任一失败则一起回滚。失租可能导致重复计算，外部调用需要独立幂等和计量。
-- 排队或暂停时可直接取消。运行中的取消请求阻止续租与结果写入，消费者确认取消，崩溃时由后续轮询在租约到期后收尾。默认最多尝试 3 次，重排退避 2、4 秒。暂停后恢复会重置尝试次数，保留原始会话。终态保留 7 天，轮询时每次最多清理 5 条。离线进程串行工作。可选的 [ai-worker](../apps/api/src/ai-worker.ts) 只领 KNOWLEDGE_EMBED，使用独立的 Redis 租户锁及 5 秒冷却期，索引单独限频，仍使用相同的公司和个人预算。
+- 排队或暂停时可直接取消。运行中的取消请求阻止续租与结果写入，消费者确认取消，崩溃时由后续轮询在租约到期后收尾。默认最多尝试 3 次，重排退避 2、4 秒。暂停后恢复会重置尝试次数，保留原始会话。终态保留 7 天，轮询时每次最多清理 5 条。离线进程串行工作。可选的 [ai-worker](../apps/api/src/ai-worker.ts) 按开关领取 `KNOWLEDGE_EMBED` 和 `FILE_OCR`，使用独立的 Redis 租户锁及 5 秒冷却期，索引单独限频，仍使用相同的公司和个人预算。
 
 ### 记录附件字段
 
@@ -97,7 +98,7 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 
 ### 文件正文与版本
 
-工作区版本、记录附件及其独立副本在保存原件的业务事务内登记 `PENDING` 并[入队](../apps/api/src/modules/attachments/parse-queue.ts)。键由不可变来源 ID 和解析器版本组成。图片仍为 `UNSUPPORTED`。停用时保留待解析状态，不入队、不消费。历史资料由有权管理该版本的成员逐件发起。解析不自动收录，已收录条目重建分块时按下文授权处理。
+工作区版本、记录附件及其独立副本在保存原件的业务事务内登记 `PENDING` 并[入队](../apps/api/src/modules/attachments/parse-queue.ts)。键由不可变来源 ID 和解析器版本组成。图片上传时为 `UNSUPPORTED`。停用时保留待解析状态，不入队、不消费。历史资料由有权管理该版本的成员逐件发起。解析不自动收录，已收录条目重建分块时按下文授权处理。
 
 [解析任务](../apps/api/src/modules/files/file-parse.ts)在准备和提交事务中依次锁定运行配置、原成员及文件或父记录，复用[版本权限](../apps/api/src/modules/files/file-version-access.ts)检查角色、原会话截止时间、发布状态、归属与字段权限。准备时读取数据库原件或受限存储键，释放事务后才访问磁盘、解析和分词。结果与租约终态原子提交，撤回、转交后失权、删除、取消或失租均不能写回。审计只记标识、解析器版本和结果。
 
@@ -105,7 +106,15 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 
 [0088](../packages/database/prisma/migrations/0088_document_parse_metadata/migration.sql)在原行存纯文本、解析器版本、可空结构坐标，删除时一并清理。首次失败保留原件与错误，重解析失败保留已有正文、结构和索引。正文或结构变化时，来源触发器跨私人引用轮换 `vector_epoch`、删除可选的向量索引及租约，解析事务重建已有关键词块。触发器无调用参数，不向运行角色返回其他人的收录信息。向量扩展与迁移使用同一迁移角色。
 
-「全部文件」的[搜索](../apps/api/src/modules/files/file-visibility.ts)按可见版本查找字面子串，命中时最多返回 260 字符。打开正文时重新核对版本，响应禁止缓存。知识库另有关键词索引和可选的语义索引。目前不提供 OCR。停用方法见[部署手册](deployment/internal-trial-runbook.md#文件解析)。
+「全部文件」的[搜索](../apps/api/src/modules/files/file-visibility.ts)按可见版本查找字面子串，命中时最多返回 260 字符。打开正文时重新核对版本，响应禁止缓存。知识库另有关键词索引和可选的语义索引。停用方法见[部署手册](deployment/internal-trial-runbook.md#文件解析)。
+
+### 按需识别文字
+
+[内部解析接口](../apps/api/src/modules/attachments/document-parser.ts)统一返回状态、正文、结构、解析器修订和错误。离线解析按文件返回，[Vision 适配器](../apps/api/src/modules/attachments/vision-parser.ts)按页返回。两者共用原件读取、正文更新、审计与分块逻辑。没有外部文档解析服务。
+
+[0093](../packages/database/prisma/migrations/0093_document_ocr_governance/migration.sql)登记 `document_ocr`，不更改已有套餐。版本路径下的 `GET /ocr` 只查公开模型身份与本人作业。确认后的 `POST /ocr` 校验绑定版本、套餐、模型和分配修订的摘要，`PUT /ocr` 按作业 ID 控制暂停、继续和取消。无自动 OCR 路径。模型凭据只在调用时由 ai-worker 解密。[处理器](../apps/api/src/modules/files/ocr-handler.ts)在准备、每秒续租、ModelMeter 预留后的实际发送前和提交时重查成员、原件、记录和字段管理权、套餐、模型与租约。删除、转交、成员停用或角色变化、套餐撤销、模型重分配会撤销活动租约。已经发出的请求仍可能计费。
+
+每次领取最多转写一页。Poppler 仅经管道读写，不继承应用凭据。每页单独预留、限流和结算，不自动重试 SDK 请求。额度不足暂停，429 由队列退避。强制 RLS 的 `document_ocr_pages` 暂存已完成页，限原租户和发起人在运行态读写，终态触发清理。最后一页以换页符拼接正文，更新 `vision-1` 解析结果并在同一事务更新已有分块、按自动授权入队向量索引。中断或失败保留此前可用正文，未收录的文件继续遵守手动收录规则。
 
 ### 知识库引用
 

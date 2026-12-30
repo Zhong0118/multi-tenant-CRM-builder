@@ -2116,6 +2116,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/ocr": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["FilesController_ocrStatus"];
+    put: operations["FilesController_controlOcr"];
+    post: operations["FilesController_startOcr"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/files/{id}/versions/{versionId}/parse": {
     parameters: {
       query?: never;
@@ -5622,6 +5638,19 @@ export interface components {
       sheet?: string;
       slide?: number;
       table?: number;
+    };
+    FileOcrConfigDto: {
+      model: string;
+      modelKey: string;
+      provider: string;
+    };
+    FileOcrStatusDto: {
+      completed: number;
+      config?: components["schemas"]["FileOcrConfigDto"];
+      errorCode?: string;
+      jobId?: string;
+      jobStatus?: string;
+      total: number;
     };
     FileSearchHitDto: {
       /** @description 原文结束位置，不含该码点 */
@@ -9236,6 +9265,7 @@ export interface operations {
                 | "knowledge_search"
                 | "knowledge_index"
                 | "knowledge_rerank"
+                | "document_ocr"
               )[];
               month: string & string;
               name: string;
@@ -9822,6 +9852,7 @@ export interface operations {
               | "knowledge_search"
               | "knowledge_index"
               | "knowledge_rerank"
+              | "document_ocr"
             )[];
             /** Format: uuid */
             id: string;
@@ -9859,6 +9890,7 @@ export interface operations {
             | "knowledge_search"
             | "knowledge_index"
             | "knowledge_rerank"
+            | "document_ocr"
           )[];
           /** @description Exact token count in decimal notation */
           monthlyTokens: string;
@@ -9889,6 +9921,7 @@ export interface operations {
               | "knowledge_search"
               | "knowledge_index"
               | "knowledge_rerank"
+              | "document_ocr"
             )[];
             /** Format: uuid */
             id: string;
@@ -9934,6 +9967,7 @@ export interface operations {
               | "knowledge_search"
               | "knowledge_index"
               | "knowledge_rerank"
+              | "document_ocr"
             )[];
             /** Format: uuid */
             id: string;
@@ -10003,6 +10037,7 @@ export interface operations {
             | "knowledge_search"
             | "knowledge_index"
             | "knowledge_rerank"
+            | "document_ocr"
           )[];
           /** @description Exact token count in decimal notation */
           monthlyTokens: string;
@@ -10035,6 +10070,7 @@ export interface operations {
               | "knowledge_search"
               | "knowledge_index"
               | "knowledge_rerank"
+              | "document_ocr"
             )[];
             /** Format: uuid */
             id: string;
@@ -10074,6 +10110,7 @@ export interface operations {
             | "knowledge_search"
             | "knowledge_index"
             | "knowledge_rerank"
+            | "document_ocr"
           )[];
           /** @description Exact token count in decimal notation */
           monthlyTokens: string;
@@ -10105,6 +10142,7 @@ export interface operations {
               | "knowledge_search"
               | "knowledge_index"
               | "knowledge_rerank"
+              | "document_ocr"
             )[];
             version: number;
           };
@@ -10150,7 +10188,8 @@ export interface operations {
                 | "import_assist"
                 | "knowledge_search"
                 | "knowledge_index"
-                | "knowledge_rerank";
+                | "knowledge_rerank"
+                | "document_ocr";
               label: string;
               outputLimit: number | null;
               purpose: string;
@@ -10169,6 +10208,7 @@ export interface operations {
                 | "knowledge_search"
                 | "knowledge_index"
                 | "knowledge_rerank"
+                | "document_ocr"
                 | null;
             }[];
             configured: boolean;
@@ -10816,7 +10856,8 @@ export interface operations {
                 | "import_assist"
                 | "knowledge_search"
                 | "knowledge_index"
-                | "knowledge_rerank";
+                | "knowledge_rerank"
+                | "document_ocr";
               label: string;
               outputLimit: number | null;
               purpose: string;
@@ -10835,6 +10876,7 @@ export interface operations {
                 | "knowledge_search"
                 | "knowledge_index"
                 | "knowledge_rerank"
+                | "document_ocr"
                 | null;
             }[];
             code: string;
@@ -10861,6 +10903,7 @@ export interface operations {
               | "knowledge_search"
               | "knowledge_index"
               | "knowledge_rerank"
+              | "document_ocr"
             )[];
             month: string & string;
             name: string;
@@ -10904,7 +10947,8 @@ export interface operations {
                 | "import_assist"
                 | "knowledge_search"
                 | "knowledge_index"
-                | "knowledge_rerank";
+                | "knowledge_rerank"
+                | "document_ocr";
               /** @description Exact token count in decimal notation */
               inputTokens: string;
               /** @description Exact token count in decimal notation */
@@ -10965,6 +11009,7 @@ export interface operations {
               | "knowledge_search"
               | "knowledge_index"
               | "knowledge_rerank"
+              | "document_ocr"
             )[];
             month: string & string;
             name: string;
@@ -11028,6 +11073,7 @@ export interface operations {
               | "knowledge_search"
               | "knowledge_index"
               | "knowledge_rerank"
+              | "document_ocr"
             )[];
             confirmation: string;
             name: string;
@@ -11046,6 +11092,7 @@ export interface operations {
               | "knowledge_search"
               | "knowledge_index"
               | "knowledge_rerank"
+              | "document_ocr"
             )[];
             /** @description Exact token count in decimal notation */
             totalTokens: string;
@@ -11415,6 +11462,7 @@ export interface operations {
               | "knowledge_search"
               | "knowledge_index"
               | "knowledge_rerank"
+              | "document_ocr"
             )[];
             /** @enum {string|null} */
             notice: "company_warning" | "company_exhausted" | "personal" | null;
@@ -11702,7 +11750,8 @@ export interface operations {
           | "import_assist"
           | "knowledge_search"
           | "knowledge_index"
-          | "knowledge_rerank";
+          | "knowledge_rerank"
+          | "document_ocr";
         from?: string;
         limit?: number;
         memberId?: string;
@@ -11743,7 +11792,8 @@ export interface operations {
                 | "import_assist"
                 | "knowledge_search"
                 | "knowledge_index"
-                | "knowledge_rerank";
+                | "knowledge_rerank"
+                | "document_ocr";
               /** Format: uuid */
               id: string;
               /** Format: uuid */
@@ -11794,7 +11844,8 @@ export interface operations {
               | "import_assist"
               | "knowledge_search"
               | "knowledge_index"
-              | "knowledge_rerank";
+              | "knowledge_rerank"
+              | "document_ocr";
             /** Format: uuid */
             id: string;
             items: {
@@ -11929,7 +11980,8 @@ export interface operations {
                 | "import_assist"
                 | "knowledge_search"
                 | "knowledge_index"
-                | "knowledge_rerank";
+                | "knowledge_rerank"
+                | "document_ocr";
               label: string;
               outputLimit: number | null;
               purpose: string;
@@ -11948,6 +12000,7 @@ export interface operations {
                 | "knowledge_search"
                 | "knowledge_index"
                 | "knowledge_rerank"
+                | "document_ocr"
                 | null;
             }[];
             code: string;
@@ -11967,6 +12020,7 @@ export interface operations {
               | "knowledge_search"
               | "knowledge_index"
               | "knowledge_rerank"
+              | "document_ocr"
             )[];
             month: string & string;
             name: string;
@@ -12044,7 +12098,8 @@ export interface operations {
                 | "import_assist"
                 | "knowledge_search"
                 | "knowledge_index"
-                | "knowledge_rerank";
+                | "knowledge_rerank"
+                | "document_ocr";
               label: string;
               outputLimit: number | null;
               purpose: string;
@@ -12063,6 +12118,7 @@ export interface operations {
                 | "knowledge_search"
                 | "knowledge_index"
                 | "knowledge_rerank"
+                | "document_ocr"
                 | null;
             }[];
             code: string;
@@ -12082,6 +12138,7 @@ export interface operations {
               | "knowledge_search"
               | "knowledge_index"
               | "knowledge_rerank"
+              | "document_ocr"
             )[];
             month: string & string;
             name: string;
@@ -12569,7 +12626,8 @@ export interface operations {
                 | "import_assist"
                 | "knowledge_search"
                 | "knowledge_index"
-                | "knowledge_rerank";
+                | "knowledge_rerank"
+                | "document_ocr";
               /** @description Exact token count in decimal notation */
               inputTokens: string;
               /** @description Exact token count in decimal notation */
@@ -13548,6 +13606,83 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  FilesController_ocrStatus: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileOcrStatusDto"];
+        };
+      };
+    };
+  };
+  FilesController_controlOcr: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FileIndexControlDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileOcrStatusDto"];
+        };
+      };
+    };
+  };
+  FilesController_startOcr: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FileSemanticModelDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileOcrStatusDto"];
+        };
       };
     };
   };

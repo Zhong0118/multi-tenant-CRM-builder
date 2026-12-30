@@ -14,6 +14,7 @@ export type FilePage = Schemas["FilesPageDto"];
 export type SemanticConfig = Schemas["FileSemanticConfigDto"];
 export type SemanticMode = NonNullable<Schemas["FileSemanticQueryDto"]["mode"]>;
 export type SemanticStatus = Schemas["FileSemanticStatusDto"];
+export type OcrStatus = Schemas["FileOcrStatusDto"];
 export type Scope = FileItem["scope"];
 export const scopeLabel = {
   COMPANY: "公司资料",
@@ -111,7 +112,7 @@ export function unavailableOnRevocation(error: unknown) {
   throw error;
 }
 export async function fetchFiles<
-  T extends FileDetail | FilePage | FileText | SemanticStatus,
+  T extends FileDetail | FilePage | FileText | SemanticStatus | OcrStatus,
 >(url: string, signal: AbortSignal): Promise<T> {
   return (
     await fileRequest(url, { signal, cache: "no-store" })
