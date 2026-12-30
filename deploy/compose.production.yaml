@@ -65,6 +65,8 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
+  # Keep offline parsing on this private worker when its handler ships.
+  # Reserve the optional ai-worker profile for embedding/OCR (see runbook).
   worker:
     <<: *app
     # Direct Node entry so SIGTERM reaches the in-flight consumer.

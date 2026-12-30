@@ -92,6 +92,10 @@ pnpm dev
 
 `pnpm dev` 同时启动独立的导入进程。分开启动 Web 和 API 时，另用 `pnpm --filter @crm/worker dev` 启动消费者。导入任务需要迁移 0083 和受限角色 `crm_app`。详见[导入进程说明](../deployment/internal-trial-runbook.md#后台导入进程)。
 
+[知识库二期作业](../architecture.md#文件与知识库后台作业)需要 0087。当前未注册业务处理器，`pnpm dev` 不启动通用消费者。用下文的专用测试库完成迁移后，可运行 `pnpm --filter @crm/api test:e2e --runTestsByPath test/background-jobs.e2e-spec.ts test/record-import-jobs.e2e-spec.ts`，测试会等待一次真实的 20 秒续租。
+
+后续注册处理器后，可用 `pnpm --filter @crm/api bg-worker:dev` 或构建后用 `pnpm --filter @crm/api bg-worker:start`。配置受限的 `DATABASE_URL` 和独立的 `BACKGROUND_WORKER_HEARTBEAT` 文件路径。`BACKGROUND_WORKER_KINDS` 只填 `FILE_PARSE`，或从 `KNOWLEDGE_EMBED,FILE_OCR` 中选一项或两项。空配置、未注册类型和混合网络边界均拒绝启动。
+
 打开 [Web](http://localhost:3000)、[API 存活检查](http://localhost:3001/api/v1/health)、[依赖就绪检查](http://localhost:3001/api/v1/health/ready) 或[非生产 API 文档](http://localhost:3001/api/docs)。本地验证码见自己配置的 `DEV_VERIFICATION_CODE`，生产必须接入真实短信服务。
 
 先在注册页验证本地测试账号，再在新终端中为它授权。将 `LOCAL_ADMIN_PHONE` 设置成刚注册的测试号码。
