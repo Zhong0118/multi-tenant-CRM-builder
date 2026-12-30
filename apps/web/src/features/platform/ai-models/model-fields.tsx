@@ -60,7 +60,7 @@ export function ModelFields({
             }
           />
         </label>
-        {model.capabilities.some((c) => c !== "embedding") && (
+        {model.capabilities.some((c) => c === "text" || c === "vision") && (
           <label>
             最大输出 token
             <Input
@@ -78,6 +78,9 @@ export function ModelFields({
           </label>
         )}
       </div>
+      {model.capabilities.includes("rerank") && (
+        <span className={styles.caption}>精排只按输入单价计费</span>
+      )}
       <Collapse
         size="small"
         items={[

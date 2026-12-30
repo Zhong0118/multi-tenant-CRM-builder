@@ -6,6 +6,7 @@ export const purposeNames = {
   text: "文字模型",
   vision: "视觉模型",
   embedding: "向量模型",
+  rerank: "精排模型",
 } as const;
 export type Purpose = keyof typeof purposeNames;
 export const purposes = Object.keys(purposeNames) as Purpose[];
@@ -62,7 +63,9 @@ export function ineligible(
       text: "不支持文字生成",
       vision: "不支持图片输入",
       embedding: "不支持向量接口",
+      rerank: "不支持精排接口",
     }[purpose];
+  if (purpose === "rerank") return "";
   if (purpose === "embedding") return embeddings ? "" : "连接未开启向量接口";
   if (!m.contextTokens || !m.maxOutputTokens)
     return (

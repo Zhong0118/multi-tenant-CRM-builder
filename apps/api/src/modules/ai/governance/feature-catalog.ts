@@ -100,6 +100,15 @@ export const featureCatalog = [
     outputLimit: 0,
     released: true,
   },
+  {
+    key: 'knowledge_rerank',
+    label: '知识库精排',
+    purpose: 'rerank',
+    group: '知识库',
+    requires: 'assistant',
+    outputLimit: 0,
+    released: true,
+  },
 ] as const;
 export type FeatureKey = (typeof featureCatalog)[number]['key'];
 export type MeteredKey = Exclude<

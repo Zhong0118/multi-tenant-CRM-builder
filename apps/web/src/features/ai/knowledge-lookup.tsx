@@ -98,6 +98,7 @@ export function KnowledgeLookup(props: Props) {
         <KnowledgeDialog
           key={JSON.stringify([
             config.modelKey,
+            config.rerankKey,
             config.enabled,
             config.canManage,
           ])}
@@ -179,6 +180,7 @@ function KnowledgeDialog({
         library,
         enabled,
         modelKey,
+        rerankKey: config.rerankKey,
       };
       await fileRequest(base + "/assistant", {
         signal,
@@ -307,6 +309,12 @@ function KnowledgeDialog({
             <span className={styles.meta}>
               开启后，主助手和「帮我写」可自动将公司知识库中可读的原文、邻段和表头发送给上述文字模型，无需逐次确认。语义检索可用时，还会向已授权的向量模型发送检索词。请核对外发许可、服务地域和费用。
             </span>
+            {config.rerankModel && (
+              <span className={styles.meta}>
+                套餐支持精排时，检索词和候选片段（含本人允许参与的个人库资料）将发送给精排模型{" "}
+                {config.rerankProvider} · {config.rerankModel}，并消耗 AI 额度。
+              </span>
+            )}
             {config.assistantEnabled && (
               <>
                 <div className={styles.row}>

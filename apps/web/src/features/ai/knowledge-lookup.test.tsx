@@ -1,3 +1,4 @@
+import { ConfigProvider } from "antd";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
@@ -223,6 +224,9 @@ it("keeps assistant consent separate from manual confirmation and personal parti
     canManage: true,
     enabled: false,
     assistantEnabled: false,
+    rerankModel: "rank-demo",
+    rerankProvider: "example",
+    rerankKey: "rank-key",
     personalEnabled: false,
   };
   const writes: unknown[] = [];
@@ -242,19 +246,24 @@ it("keeps assistant consent separate from manual confirmation and personal parti
   );
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <KnowledgeLookup
-        tenantCode="demo"
-        memberId="admin"
-        draft=""
-        disabled={false}
-        onComplete={vi.fn()}
-      />
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <KnowledgeLookup
+          tenantCode="demo"
+          memberId="admin"
+          draft=""
+          disabled={false}
+          onComplete={vi.fn()}
+        />
+      </ConfigProvider>
     </QueryClientProvider>,
   );
   fireEvent.click(await screen.findByRole("button", { name: "查知识库" }));
   expect(
     screen.getByRole("switch", { name: "逐次确认问答" }),
   ).not.toBeChecked();
+  await waitFor(() =>
+    expect(screen.getByText(/候选片段.*example.*rank-demo/)).toBeVisible(),
+  );
   fireEvent.click(screen.getByRole("switch", { name: "企业知识库 AI 问答" }));
   const personal = await screen.findByRole("switch", {
     name: "我的知识库参与问答",
@@ -265,6 +274,7 @@ it("keeps assistant consent separate from manual confirmation and personal parti
   expect(writes).toEqual(
     ["COMPANY", "PERSONAL"].map((library) => ({
       library,
+      rerankKey: "rank-key",
       modelKey: "key",
       enabled: true,
     })),

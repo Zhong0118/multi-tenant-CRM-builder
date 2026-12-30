@@ -734,11 +734,12 @@ test("the feature catalog keeps existing plans and rejects duplicate, unknown or
     admin,
     "SELECT key,released FROM ai_feature_catalog ORDER BY position",
   );
-  assert.equal(rows.length, 11);
+  assert.equal(rows.length, 12);
   assert.deepEqual(rows.slice(8), [
     { key: "import_assist", released: true },
     { key: "knowledge_search", released: true },
     { key: "knowledge_index", released: true },
+    { key: "knowledge_rerank", released: true },
   ]);
   const plans = await q(
     admin,
@@ -748,6 +749,7 @@ test("the feature catalog keeps existing plans and rejects duplicate, unknown or
   assert.equal(plans[0].features.includes("import_assist"), false);
   assert.equal(plans[0].features.includes("knowledge_search"), false);
   assert.equal(plans[0].features.includes("knowledge_index"), false);
+  assert.equal(plans[0].features.includes("knowledge_rerank"), false);
   assert.deepEqual(
     rows.filter((r) => !r.released).map((r) => r.key),
     [],

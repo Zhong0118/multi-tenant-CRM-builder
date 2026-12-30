@@ -3,6 +3,9 @@ import { createHash } from 'node:crypto';
 import type { Prisma } from '@crm/database';
 import { Injectable } from '@nestjs/common';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
+import { KnowledgeRerankService } from '../ai/governance/knowledge-rerank.service';
+import { rerankWindow } from '../ai/governance/rerank';
+import { searchIdentifier } from './knowledge-search';
 import { FilesService } from './files.service';
 import { FileSemanticService } from './file-semantic.service';
 import { AssistantFileQuery } from './file-visibility';
@@ -79,6 +82,7 @@ export class KnowledgeRetrievalService {
   constructor(
     private readonly files: FilesService,
     private readonly semantic: FileSemanticService,
+    private readonly rerank: KnowledgeRerankService,
   ) {}
 
   async verify(ctx: TenantContext, refs: SourceRef[]) {
@@ -96,14 +100,22 @@ export class KnowledgeRetrievalService {
       library?: Library;
       category?: string;
       limit?: number;
+      rerankKey?: string | null;
     },
     beforeSend: () => Promise<void>,
+    signal?: AbortSignal,
   ) {
+    const limit = input.limit ?? 4;
+    const key = input.rerankKey;
+    const useRerank =
+      key &&
+      !searchIdentifier(input.query) &&
+      (await this.rerank.available(ctx, key).catch(() => false));
     const query = Object.assign(new AssistantFileQuery(), {
       library: input.library,
       category: input.category,
       q: input.query.trim(),
-      limit: input.limit ?? 4,
+      limit: useRerank ? rerankWindow : limit,
     });
     const page = await this.semantic.searchPage(
       ctx,
@@ -121,7 +133,7 @@ export class KnowledgeRetrievalService {
     const passages = await this.files.run(ctx, (tx) =>
       loadKnowledgePassages(tx, ctx, refs, true),
     );
-    return passages.flatMap((p, i) => {
+    const candidates = passages.flatMap((p, i) => {
       if (!p?.context) return [];
       const {
         entryId,
@@ -152,5 +164,28 @@ export class KnowledgeRetrievalService {
         },
       ];
     });
+    if (useRerank && candidates.length > 1) {
+      const order = await this.rerank
+        .rank(
+          ctx,
+          key,
+          query.q,
+          candidates.map((p) => p.expandedText),
+          async () => {
+            await beforeSend();
+            await this.verify(ctx, candidates);
+          },
+          signal,
+        )
+        .catch(() => undefined);
+      const selected = order
+        ? order.slice(0, limit).map((i) => candidates[i])
+        : candidates.slice(0, limit);
+      // A transfer or withdrawal can race even a failed upstream request.
+      // Check again before exposing titles in a sources.updated event.
+      await this.verify(ctx, selected);
+      return selected;
+    }
+    return candidates.slice(0, limit);
   }
 }

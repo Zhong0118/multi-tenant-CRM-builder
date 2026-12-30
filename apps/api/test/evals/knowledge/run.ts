@@ -7,6 +7,8 @@ import {
   type FileItemDto,
 } from '../../../src/modules/files/files.dto';
 import { FilesService } from '../../../src/modules/files/files.service';
+import { parseFiles } from '../../helpers/parse-files';
+import { rerankWindow } from '../../../src/modules/ai/governance/rerank';
 import { searchIdentifier } from '../../../src/modules/files/knowledge-search';
 import { claimBatch, saveBatch } from '../../../src/modules/files/vector-index';
 import { searchVectors } from '../../../src/modules/files/vector-search';
@@ -22,12 +24,49 @@ const samples = JSON.parse(
   documents: Record<string, string>;
   queries: [string, string, string | null][];
 };
-const vectors = JSON.parse(readFileSync(process.argv[2], 'utf8')) as Record<
-  string,
-  number[]
->;
+// Deterministic smoke inputs, independent of the relevance labels.
+function syntheticVector(text: string) {
+  const v = Array<number>(1024).fill(0);
+  for (const ch of text) v[ch.codePointAt(0)! % v.length]++;
+  return v;
+}
+const texts = [
+  ...Object.values(samples.documents),
+  ...samples.queries.map((q) => q[1]),
+];
+const vectors: Record<string, number[]> = process.argv[2]
+  ? (JSON.parse(readFileSync(process.argv[2], 'utf8')) as Record<
+      string,
+      number[]
+    >)
+  : Object.fromEntries(texts.map((t) => [t, syntheticVector(t)]));
+const scores: Record<string, Record<string, number>> | undefined = process
+  .argv[3]
+  ? (JSON.parse(readFileSync(process.argv[3], 'utf8')) as Record<
+      string,
+      Record<string, number>
+    >)
+  : undefined;
+console.log(
+  'vectors',
+  process.argv[2] ? 'precomputed' : 'synthetic',
+  'rerank',
+  scores ? 'precomputed' : 'synthetic',
+);
+function score(q: string, title: string) {
+  if (scores) {
+    const value = scores[q]?.[title];
+    if (!Number.isFinite(value))
+      throw new Error('Missing rerank score for ' + q + ' / ' + title);
+    return value;
+  }
+  const text = samples.documents[title];
+  return Array.from(q).filter(
+    (_, i) => i + 1 < q.length && text.includes(q.slice(i, i + 2)),
+  ).length;
+}
 const key = 'd'.repeat(64);
-const modes = ['keyword', 'semantic', 'hybrid'] as const;
+const modes = ['keyword', 'semantic', 'hybrid', 'hybrid+rerank'] as const;
 type Measurement = Awaited<ReturnType<typeof measure>>;
 
 async function measure(search: () => Promise<{ items: FileItemDto[] }>) {
@@ -42,10 +81,7 @@ async function measure(search: () => Promise<{ items: FileItemDto[] }>) {
 // Time restricted-role retrieval including its transaction, excluding model
 // inference, billing and HTTP. Never use a shared or production DB.
 async function run() {
-  for (const input of [
-    ...Object.values(samples.documents),
-    ...samples.queries.map((q) => q[1]),
-  ]) {
+  for (const input of texts) {
     if (
       vectors[input]?.length !== 1024 ||
       !vectors[input].every(Number.isFinite)
@@ -58,7 +94,15 @@ async function run() {
     process.env.FILE_TEXT_ENABLED = 'true';
     const f = await provisionCriticalFixture(h);
     const tenant = { tenantId: f.tenantA.id, tenantCode: f.tenantA.code };
-    const admin = { ...f.admin, ...tenant, role: 'TENANT_ADMIN' as const };
+    const session = await h.adminDatabase.session.findFirstOrThrow({
+      where: { userId: f.admin.userId },
+    });
+    const admin = {
+      sessionCreatedAt: session.createdAt,
+      ...f.admin,
+      ...tenant,
+      role: 'TENANT_ADMIN' as const,
+    };
     const reader = { ...f.employee, ...tenant, role: 'EMPLOYEE' as const };
     const files = h.app.get(FilesService);
     try {
@@ -70,6 +114,7 @@ async function run() {
           meta,
           { create: { scope: 'COMPANY', status: 'PUBLISHED', title } },
         );
+        await parseFiles(h);
         await files.manageKnowledge(
           admin,
           id,
@@ -107,6 +152,7 @@ async function run() {
         const query = Object.assign(new FileQueryDto(), {
           q,
           library: 'COMPANY' as const,
+          limit: rerankWindow,
         });
         const keyword = await measure(() => files.list(reader, query));
         const semantic = await measure(() =>
@@ -114,14 +160,32 @@ async function run() {
             searchVectors(tx, reader, query, key, vectors[q]),
           ),
         );
-        const hybrid = await measure(() =>
+        const retrieve = () =>
           searchIdentifier(q)
             ? files.list(reader, query)
             : files.run(reader, (tx) =>
                 searchVectors(tx, reader, query, key, vectors[q], 'hybrid'),
-              ),
-        );
-        const row = { label, q, target, keyword, semantic, hybrid };
+              );
+        const hybrid = await measure(retrieve);
+        const ranked = await measure(async () => {
+          const { items } = await retrieve();
+          if (searchIdentifier(q) || items.length < 2) return { items };
+          return {
+            items: items
+              .map((item) => ({ item, score: score(q, item.title) }))
+              .sort((a, b) => b.score - a.score)
+              .map((r) => r.item),
+          };
+        });
+        const row = {
+          label,
+          q,
+          target,
+          keyword,
+          semantic,
+          hybrid,
+          'hybrid+rerank': ranked,
+        };
         summary.push(row);
         console.log('sample', JSON.stringify(row));
       }
@@ -139,6 +203,14 @@ async function run() {
             top1: hits.filter((rank) => rank === 0).length,
             top3: hits.filter((rank) => rank >= 0 && rank < 3).length,
             positives: hits.length,
+            mrr: +(
+              hits.reduce((sum, i) => sum + (i < 0 ? 0 : 1 / (i + 1)), 0) /
+              hits.length
+            ).toFixed(4),
+            emptyRate: +(
+              negatives.filter((row) => !row[mode].titles.length).length /
+              negatives.length
+            ).toFixed(4),
             empty: negatives.filter((row) => !row[mode].titles.length).length,
             negatives: negatives.length,
             p50ms: times[Math.ceil(times.length * 0.5) - 1],

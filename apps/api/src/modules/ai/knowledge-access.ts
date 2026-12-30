@@ -12,11 +12,12 @@ import type {
   AssistantKnowledgeAccessDto,
   KnowledgeConfigDto,
 } from './dto/knowledge.dto';
+import { KnowledgeRerankService } from './governance/knowledge-rerank.service';
 import { AiLedgerService } from './governance/ai-ledger.service';
 
 const changed = () =>
   new ApiException('VALIDATION_FAILED', 409, {
-    message: '知识库问答授权或文字模型已变化，请刷新后重新确认。',
+    message: '知识库问答授权或模型已变化，请刷新后重新确认。',
   });
 
 @Injectable()
@@ -26,6 +27,7 @@ export class KnowledgeAccessService {
     private readonly db: DatabaseContextRunner,
     private readonly ledger: AiLedgerService,
     private readonly audit: AuditService,
+    private readonly rerank: KnowledgeRerankService,
   ) {}
 
   private grant(ctx: TenantContext, key: string) {
@@ -61,6 +63,7 @@ export class KnowledgeAccessService {
     const assistant = await this.assistantGrant(ctx, modelKey);
     if (!enabled && !canManage && !assistant) return off;
     return {
+      ...(await this.rerank.current(ctx)),
       enabled,
       assistantEnabled: !!assistant,
       personalEnabled: !!assistant?.personal,
@@ -95,9 +98,9 @@ export class KnowledgeAccessService {
     if (!fileTextEnabled()) return;
     return this.db.withTenant(ctx, async (tx) => {
       const [row] = await tx.$queryRaw<
-        { grantId: string; personal: boolean }[]
+        { grantId: string; personal: boolean; rerankKey: string | null }[]
       >`
-        SELECT a.grant_id AS "grantId",p.member_id IS NOT NULL AS personal
+        SELECT a.grant_id AS "grantId",a.rerank_key AS "rerankKey",p.member_id IS NOT NULL AS personal
         FROM assistant_knowledge_access a LEFT JOIN assistant_personal_knowledge p
           ON p.tenant_id=a.tenant_id AND p.grant_id=a.grant_id AND p.member_id=${ctx.memberId}::uuid
         WHERE a.tenant_id=${ctx.tenantId}::uuid AND a.model_key=${modelKey}`;
@@ -134,13 +137,17 @@ export class KnowledgeAccessService {
         if (enabled) {
           await this.ledger.assertFeature(ctx, 'assistant', tx);
           await this.current(ctx, modelKey);
+          // assertFeature holds the shared settings lock until commit. Bind
+          // consent to the model actually displayed before the PUT.
+          if ((await this.rerank.current(ctx, tx))?.rerankKey !== dto.rerankKey)
+            throw changed();
         }
         let affected: number;
         if (company) {
           if (enabled)
             await tx.$executeRaw`DELETE FROM assistant_knowledge_access WHERE tenant_id=${tenantId}::uuid AND model_key<>${modelKey}`;
           affected = enabled
-            ? await tx.$executeRaw`INSERT INTO assistant_knowledge_access(tenant_id,model_key) VALUES (${tenantId}::uuid,${modelKey}) ON CONFLICT DO NOTHING`
+            ? await tx.$executeRaw`INSERT INTO assistant_knowledge_access(tenant_id,model_key,rerank_key) VALUES (${tenantId}::uuid,${modelKey},${dto.rerankKey ?? null}) ON CONFLICT DO NOTHING`
             : await tx.$executeRaw`DELETE FROM assistant_knowledge_access WHERE tenant_id=${tenantId}::uuid AND model_key=${modelKey}`;
         } else {
           const grant = await tx.assistantKnowledgeAccess.findFirst({
@@ -168,7 +175,7 @@ export class KnowledgeAccessService {
             action: company
               ? 'file.assistant_access'
               : 'file.assistant_personal',
-            after: { enabled, modelKey },
+            after: { enabled, modelKey, rerankKey: dto.rerankKey },
           });
       })
       .catch((error: unknown) =>

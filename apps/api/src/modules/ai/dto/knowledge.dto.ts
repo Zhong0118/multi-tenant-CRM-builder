@@ -26,10 +26,17 @@ import {
 
 const libraries = ['COMPANY', 'PERSONAL'] as const;
 export class AssistantKnowledgeAccessDto extends FileSemanticAccessDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Matches(/^[a-f0-9]{64}$/)
+  rerankKey?: string;
   @ApiProperty({ enum: libraries }) @IsIn(libraries) library!: Library;
 }
 
 export class KnowledgeConfigDto {
+  @ApiPropertyOptional() rerankKey?: string;
+  @ApiPropertyOptional() rerankProvider?: string;
+  @ApiPropertyOptional() rerankModel?: string;
   @ApiProperty() assistantEnabled!: boolean;
   @ApiProperty() personalEnabled!: boolean;
   @ApiProperty() enabled!: boolean;

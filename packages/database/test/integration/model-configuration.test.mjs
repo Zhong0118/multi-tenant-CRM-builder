@@ -117,3 +117,43 @@ test("runtime and platform sessions cannot SELECT envelope rows; only administra
     );
   }
 });
+
+test("rerank assignment changes invalidate assistant grants, removal preserves them", async () => {
+  const rollback = new Error("rollback synthetic assignment");
+  await assert.rejects(
+    admin.$transaction(async (tx) => {
+      const tenant = company.id;
+      const [{ id: provider }] =
+        await tx.$queryRaw`INSERT INTO ai_model_providers(name,preset) VALUES ('rerank-test','custom') RETURNING id`;
+      const [{ id: revision }] =
+        await tx.$queryRaw`INSERT INTO ai_model_revisions(provider_id,preset,base_url,protocol,embeddings) VALUES (${provider}::uuid,'custom','https://example.com','chat',false) RETURNING id`;
+      await tx.$executeRaw`INSERT INTO ai_config_models(revision_id,name,capabilities) VALUES (${revision}::uuid,'a',ARRAY['rerank']),(${revision}::uuid,'b',ARRAY['rerank'])`;
+      const grant = () =>
+        tx.assistantKnowledgeAccess.create({
+          data: { tenantId: tenant, modelKey: "a".repeat(64) },
+        });
+      const count = () =>
+        tx.assistantKnowledgeAccess.count({ where: { tenantId: tenant } });
+      await grant();
+      await tx.$executeRaw`INSERT INTO ai_model_assignments(purpose,provider_id,revision_id,model_name,version) VALUES ('rerank',${provider}::uuid,${revision}::uuid,'a',1)`;
+      assert.equal(await count(), 0);
+      await grant();
+      await tx.$executeRaw`UPDATE ai_model_assignments SET version=2,model_name='b' WHERE purpose='rerank'`;
+      assert.equal(await count(), 0);
+      await grant();
+      await tx.$executeRaw`DELETE FROM ai_model_assignments WHERE purpose='rerank'`;
+      assert.equal(await count(), 1);
+      assert.equal(
+        await tx.auditLog.count({
+          where: {
+            tenantId: tenant,
+            action: "file.assistant_access_invalidated",
+          },
+        }),
+        2,
+      );
+      throw rollback;
+    }),
+    (error) => error === rollback,
+  );
+});

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const purpose = z.enum(['text', 'vision', 'embedding']);
+export const purpose = z.enum(['text', 'vision', 'embedding', 'rerank']);
 const version = z.int().positive();
 const price = z
   .string()
@@ -8,7 +8,7 @@ const price = z
   .nullable();
 const model = z.strictObject({
   name: z.string().trim().min(1).max(256),
-  capabilities: z.array(purpose).max(3),
+  capabilities: z.array(purpose).max(4),
   contextTokens: z.int().positive().max(2147483647).nullable(),
   maxOutputTokens: z.int().positive().max(2147483647).nullable(),
   inputPrice: price,
@@ -93,6 +93,11 @@ export const modelInputs = {
   revisionAction,
   test,
   activate: revisionAction.extend({ confirmReindex: z.boolean().optional() }),
+  unassign: z.strictObject({
+    providerId: z.uuid(),
+    revisionId: z.uuid(),
+    version,
+  }),
   assign: revisionAction.extend({
     providerId: z.uuid(),
     model: model.shape.name,

@@ -516,6 +516,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/platform/ai-models/assignments/rerank": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete: operations["ModelAdminController_unassignRerank"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/platform/ai-models/import-environment": {
     parameters: {
       query?: never;
@@ -4191,6 +4207,7 @@ export interface components {
       /** @enum {string} */
       library: "COMPANY" | "PERSONAL";
       modelKey: string;
+      rerankKey?: string;
     };
     AssistantKnowledgeSourceDto: {
       /** Format: uuid */
@@ -5972,6 +5989,9 @@ export interface components {
       modelKey?: string;
       personalEnabled: boolean;
       provider?: string;
+      rerankKey?: string;
+      rerankModel?: string;
+      rerankProvider?: string;
     };
     KnowledgePassageDto: {
       /** Format: uuid */
@@ -9215,6 +9235,7 @@ export interface operations {
                 | "import_assist"
                 | "knowledge_search"
                 | "knowledge_index"
+                | "knowledge_rerank"
               )[];
               month: string & string;
               name: string;
@@ -9266,7 +9287,7 @@ export interface operations {
               /** Format: uuid */
               providerId: string;
               /** @enum {string} */
-              purpose: "text" | "vision" | "embedding";
+              purpose: "text" | "vision" | "embedding" | "rerank";
               /** Format: uuid */
               revisionId: string;
               version: number;
@@ -9294,7 +9315,7 @@ export interface operations {
                 id: string;
                 keyLast4: string | null;
                 models: {
-                  capabilities: ("text" | "vision" | "embedding")[];
+                  capabilities: ("text" | "vision" | "embedding" | "rerank")[];
                   contextTokens: number | null;
                   currency: string | null;
                   inputPrice: string | null;
@@ -9315,7 +9336,7 @@ export interface operations {
                   model: string;
                   outputTokens: number;
                   /** @enum {string} */
-                  purpose: "text" | "vision" | "embedding";
+                  purpose: "text" | "vision" | "embedding" | "rerank";
                   sequence: number;
                   startedAt: string;
                   /** @enum {string} */
@@ -9357,6 +9378,37 @@ export interface operations {
           revisionId: string;
           /** Format: uuid */
           testId: string;
+          version: number;
+        };
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            ok: boolean;
+          };
+        };
+      };
+    };
+  };
+  ModelAdminController_unassignRerank: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** Format: uuid */
+          providerId: string;
+          /** Format: uuid */
+          revisionId: string;
           version: number;
         };
       };
@@ -9416,7 +9468,7 @@ export interface operations {
           baseURL: string;
           embeddings: boolean;
           models: {
-            capabilities: ("text" | "vision" | "embedding")[];
+            capabilities: ("text" | "vision" | "embedding" | "rerank")[];
             contextTokens: number | null;
             currency: string | null;
             inputPrice: string | null;
@@ -9492,7 +9544,7 @@ export interface operations {
           baseURL: string;
           embeddings: boolean;
           models: {
-            capabilities: ("text" | "vision" | "embedding")[];
+            capabilities: ("text" | "vision" | "embedding" | "rerank")[];
             contextTokens: number | null;
             currency: string | null;
             inputPrice: string | null;
@@ -9666,7 +9718,7 @@ export interface operations {
         "application/json": {
           model: string;
           /** @enum {string} */
-          purpose: "text" | "vision" | "embedding";
+          purpose: "text" | "vision" | "embedding" | "rerank";
           /** Format: uuid */
           revisionId: string;
           version: number;
@@ -9690,7 +9742,7 @@ export interface operations {
             model: string;
             outputTokens: number;
             /** @enum {string} */
-            purpose: "text" | "vision" | "embedding";
+            purpose: "text" | "vision" | "embedding" | "rerank";
             sequence: number;
             startedAt: string;
             /** @enum {string} */
@@ -9769,6 +9821,7 @@ export interface operations {
               | "import_assist"
               | "knowledge_search"
               | "knowledge_index"
+              | "knowledge_rerank"
             )[];
             /** Format: uuid */
             id: string;
@@ -9805,6 +9858,7 @@ export interface operations {
             | "import_assist"
             | "knowledge_search"
             | "knowledge_index"
+            | "knowledge_rerank"
           )[];
           /** @description Exact token count in decimal notation */
           monthlyTokens: string;
@@ -9834,6 +9888,7 @@ export interface operations {
               | "import_assist"
               | "knowledge_search"
               | "knowledge_index"
+              | "knowledge_rerank"
             )[];
             /** Format: uuid */
             id: string;
@@ -9878,6 +9933,7 @@ export interface operations {
               | "import_assist"
               | "knowledge_search"
               | "knowledge_index"
+              | "knowledge_rerank"
             )[];
             /** Format: uuid */
             id: string;
@@ -9946,6 +10002,7 @@ export interface operations {
             | "import_assist"
             | "knowledge_search"
             | "knowledge_index"
+            | "knowledge_rerank"
           )[];
           /** @description Exact token count in decimal notation */
           monthlyTokens: string;
@@ -9977,6 +10034,7 @@ export interface operations {
               | "import_assist"
               | "knowledge_search"
               | "knowledge_index"
+              | "knowledge_rerank"
             )[];
             /** Format: uuid */
             id: string;
@@ -10015,6 +10073,7 @@ export interface operations {
             | "import_assist"
             | "knowledge_search"
             | "knowledge_index"
+            | "knowledge_rerank"
           )[];
           /** @description Exact token count in decimal notation */
           monthlyTokens: string;
@@ -10045,6 +10104,7 @@ export interface operations {
               | "import_assist"
               | "knowledge_search"
               | "knowledge_index"
+              | "knowledge_rerank"
             )[];
             version: number;
           };
@@ -10089,7 +10149,8 @@ export interface operations {
                 | "daily_report"
                 | "import_assist"
                 | "knowledge_search"
-                | "knowledge_index";
+                | "knowledge_index"
+                | "knowledge_rerank";
               label: string;
               outputLimit: number | null;
               purpose: string;
@@ -10107,6 +10168,7 @@ export interface operations {
                 | "import_assist"
                 | "knowledge_search"
                 | "knowledge_index"
+                | "knowledge_rerank"
                 | null;
             }[];
             configured: boolean;
@@ -10753,7 +10815,8 @@ export interface operations {
                 | "daily_report"
                 | "import_assist"
                 | "knowledge_search"
-                | "knowledge_index";
+                | "knowledge_index"
+                | "knowledge_rerank";
               label: string;
               outputLimit: number | null;
               purpose: string;
@@ -10771,6 +10834,7 @@ export interface operations {
                 | "import_assist"
                 | "knowledge_search"
                 | "knowledge_index"
+                | "knowledge_rerank"
                 | null;
             }[];
             code: string;
@@ -10796,6 +10860,7 @@ export interface operations {
               | "import_assist"
               | "knowledge_search"
               | "knowledge_index"
+              | "knowledge_rerank"
             )[];
             month: string & string;
             name: string;
@@ -10838,7 +10903,8 @@ export interface operations {
                 | "daily_report"
                 | "import_assist"
                 | "knowledge_search"
-                | "knowledge_index";
+                | "knowledge_index"
+                | "knowledge_rerank";
               /** @description Exact token count in decimal notation */
               inputTokens: string;
               /** @description Exact token count in decimal notation */
@@ -10898,6 +10964,7 @@ export interface operations {
               | "import_assist"
               | "knowledge_search"
               | "knowledge_index"
+              | "knowledge_rerank"
             )[];
             month: string & string;
             name: string;
@@ -10960,6 +11027,7 @@ export interface operations {
               | "import_assist"
               | "knowledge_search"
               | "knowledge_index"
+              | "knowledge_rerank"
             )[];
             confirmation: string;
             name: string;
@@ -10977,6 +11045,7 @@ export interface operations {
               | "import_assist"
               | "knowledge_search"
               | "knowledge_index"
+              | "knowledge_rerank"
             )[];
             /** @description Exact token count in decimal notation */
             totalTokens: string;
@@ -11345,6 +11414,7 @@ export interface operations {
               | "import_assist"
               | "knowledge_search"
               | "knowledge_index"
+              | "knowledge_rerank"
             )[];
             /** @enum {string|null} */
             notice: "company_warning" | "company_exhausted" | "personal" | null;
@@ -11631,7 +11701,8 @@ export interface operations {
           | "daily_report"
           | "import_assist"
           | "knowledge_search"
-          | "knowledge_index";
+          | "knowledge_index"
+          | "knowledge_rerank";
         from?: string;
         limit?: number;
         memberId?: string;
@@ -11671,7 +11742,8 @@ export interface operations {
                 | "daily_report"
                 | "import_assist"
                 | "knowledge_search"
-                | "knowledge_index";
+                | "knowledge_index"
+                | "knowledge_rerank";
               /** Format: uuid */
               id: string;
               /** Format: uuid */
@@ -11721,7 +11793,8 @@ export interface operations {
               | "daily_report"
               | "import_assist"
               | "knowledge_search"
-              | "knowledge_index";
+              | "knowledge_index"
+              | "knowledge_rerank";
             /** Format: uuid */
             id: string;
             items: {
@@ -11855,7 +11928,8 @@ export interface operations {
                 | "daily_report"
                 | "import_assist"
                 | "knowledge_search"
-                | "knowledge_index";
+                | "knowledge_index"
+                | "knowledge_rerank";
               label: string;
               outputLimit: number | null;
               purpose: string;
@@ -11873,6 +11947,7 @@ export interface operations {
                 | "import_assist"
                 | "knowledge_search"
                 | "knowledge_index"
+                | "knowledge_rerank"
                 | null;
             }[];
             code: string;
@@ -11891,6 +11966,7 @@ export interface operations {
               | "import_assist"
               | "knowledge_search"
               | "knowledge_index"
+              | "knowledge_rerank"
             )[];
             month: string & string;
             name: string;
@@ -11967,7 +12043,8 @@ export interface operations {
                 | "daily_report"
                 | "import_assist"
                 | "knowledge_search"
-                | "knowledge_index";
+                | "knowledge_index"
+                | "knowledge_rerank";
               label: string;
               outputLimit: number | null;
               purpose: string;
@@ -11985,6 +12062,7 @@ export interface operations {
                 | "import_assist"
                 | "knowledge_search"
                 | "knowledge_index"
+                | "knowledge_rerank"
                 | null;
             }[];
             code: string;
@@ -12003,6 +12081,7 @@ export interface operations {
               | "import_assist"
               | "knowledge_search"
               | "knowledge_index"
+              | "knowledge_rerank"
             )[];
             month: string & string;
             name: string;
@@ -12489,7 +12568,8 @@ export interface operations {
                 | "daily_report"
                 | "import_assist"
                 | "knowledge_search"
-                | "knowledge_index";
+                | "knowledge_index"
+                | "knowledge_rerank";
               /** @description Exact token count in decimal notation */
               inputTokens: string;
               /** @description Exact token count in decimal notation */

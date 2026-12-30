@@ -219,7 +219,9 @@ export function AssignmentDialog({
               {purposeNames[purpose]} ·{" "}
               {purpose === "embedding"
                 ? "分配后需公司授权"
-                : "所有公司立即生效"}
+                : purpose === "rerank"
+                  ? "分配后各公司须重新开启企业知识库 AI 问答"
+                  : "所有公司立即生效"}
             </strong>
             <div>当前使用　{currentSource(data, purpose)}</div>
             <div>

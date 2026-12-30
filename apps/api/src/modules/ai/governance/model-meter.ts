@@ -12,7 +12,10 @@ import {
   type MeteredKey,
 } from './feature-catalog';
 export const outputLimit = generationLimits;
-export type GenerationFeature = Exclude<MeteredKey, EmbeddingFeature>;
+export type GenerationFeature = Exclude<
+  MeteredKey,
+  EmbeddingFeature | 'knowledge_rerank'
+>;
 export type ModelMeterFactory = (
   actor: TenantContext | undefined,
   feature: GenerationFeature,

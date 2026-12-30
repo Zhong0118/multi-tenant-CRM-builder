@@ -58,6 +58,7 @@ const provider = {
       keyLast4: "••••",
       models: [
         model("vector", ["embedding"]),
+        model("rank", ["rerank"], null),
         model("short", ["text"], 4096),
         model("writer", ["text"]),
         model("glm-4.6v", ["text", "vision"], null),
@@ -296,6 +297,62 @@ describe("平台模型设置", () => {
       requests.find((req) => req.path.endsWith("/providers"))?.body.protocol,
     ).toBe("responses");
     expect(requests.some((req) => req.path.endsWith("/activate"))).toBe(false);
+  });
+  it("精排无需最大输出，验证相关性后才允许分配", async () => {
+    const send = show((url, body) =>
+      url.endsWith("/test") && body.purpose === "rerank"
+        ? {
+            ...test,
+            model: "rank",
+            purpose: "rerank",
+            dimensions: null,
+            steps: [{ name: "rerank", ok: true, durationMs: 5 }],
+          }
+        : {},
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "更换精排模型" }),
+    );
+    await choose("供应商", "百炼北京");
+    await choose("模型", "rank");
+    expect(await screen.findByText(/退款条款相关性排序/)).toBeVisible();
+    expect(screen.getByText(/各公司须重新开启/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "确认更换" }));
+    await waitFor(() =>
+      expect(
+        send.mock.calls.some(
+          ([url, init]) =>
+            url.endsWith("/assignments/rerank") &&
+            JSON.parse(String(init?.body)).testId === "check",
+        ),
+      ).toBe(true),
+    );
+  });
+  it("停用精排仅移除当前精排分配", async () => {
+    const assignment = {
+      ...data.assignments[0],
+      purpose: "rerank",
+      model: "rank",
+      dimensions: null,
+    };
+    const send = show(undefined, () => ({
+      ...data,
+      assignments: [...data.assignments, assignment],
+    }));
+    fireEvent.click(await screen.findByRole("button", { name: "停用精排" }));
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        expect.stringMatching(/assignments\/rerank$/),
+        expect.objectContaining({
+          method: "DELETE",
+          body: JSON.stringify({
+            version: 2,
+            providerId: "p",
+            revisionId: "r",
+          }),
+        }),
+      ),
+    );
   });
   it("向量维度有变化时，确认重建资料索引后才能应用", async () => {
     const send = show(() => ({ ...test, dimensions: 2048 }));

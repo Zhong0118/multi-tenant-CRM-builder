@@ -645,6 +645,9 @@
           },
           "modelKey": {
             "type": "string"
+          },
+          "rerankKey": {
+            "type": "string"
           }
         },
         "required": ["modelKey", "enabled", "library"],
@@ -6159,6 +6162,15 @@
             "type": "boolean"
           },
           "provider": {
+            "type": "string"
+          },
+          "rerankKey": {
+            "type": "string"
+          },
+          "rerankModel": {
+            "type": "string"
+          },
+          "rerankProvider": {
             "type": "string"
           }
         },
@@ -15027,7 +15039,8 @@
                                 "daily_report",
                                 "import_assist",
                                 "knowledge_search",
-                                "knowledge_index"
+                                "knowledge_index",
+                                "knowledge_rerank"
                               ],
                               "type": "string"
                             },
@@ -15195,7 +15208,7 @@
                             "type": "string"
                           },
                           "purpose": {
-                            "enum": ["text", "vision", "embedding"],
+                            "enum": ["text", "vision", "embedding", "rerank"],
                             "type": "string"
                           },
                           "revisionId": {
@@ -15311,11 +15324,12 @@
                                           "enum": [
                                             "text",
                                             "vision",
-                                            "embedding"
+                                            "embedding",
+                                            "rerank"
                                           ],
                                           "type": "string"
                                         },
-                                        "maxItems": 3,
+                                        "maxItems": 4,
                                         "type": "array"
                                       },
                                       "contextTokens": {
@@ -15410,7 +15424,12 @@
                                         "type": "number"
                                       },
                                       "purpose": {
-                                        "enum": ["text", "vision", "embedding"],
+                                        "enum": [
+                                          "text",
+                                          "vision",
+                                          "embedding",
+                                          "rerank"
+                                        ],
                                         "type": "string"
                                       },
                                       "sequence": {
@@ -15518,6 +15537,67 @@
                     }
                   },
                   "required": ["providers", "assignments", "environment"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["platform-ai-models"]
+      }
+    },
+    "/api/v1/platform/ai-models/assignments/rerank": {
+      "delete": {
+        "operationId": "ModelAdminController_unassignRerank",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "providerId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "revisionId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "version": {
+                    "exclusiveMinimum": true,
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": ["providerId", "revisionId", "version"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["ok"],
                   "type": "object"
                 }
               }
@@ -15708,10 +15788,10 @@
                       "properties": {
                         "capabilities": {
                           "items": {
-                            "enum": ["text", "vision", "embedding"],
+                            "enum": ["text", "vision", "embedding", "rerank"],
                             "type": "string"
                           },
-                          "maxItems": 3,
+                          "maxItems": 4,
                           "type": "array"
                         },
                         "contextTokens": {
@@ -15923,10 +16003,10 @@
                       "properties": {
                         "capabilities": {
                           "items": {
-                            "enum": ["text", "vision", "embedding"],
+                            "enum": ["text", "vision", "embedding", "rerank"],
                             "type": "string"
                           },
-                          "maxItems": 3,
+                          "maxItems": 4,
                           "type": "array"
                         },
                         "contextTokens": {
@@ -16357,7 +16437,7 @@
                     "type": "string"
                   },
                   "purpose": {
-                    "enum": ["text", "vision", "embedding"],
+                    "enum": ["text", "vision", "embedding", "rerank"],
                     "type": "string"
                   },
                   "revisionId": {
@@ -16421,7 +16501,7 @@
                       "type": "number"
                     },
                     "purpose": {
-                      "enum": ["text", "vision", "embedding"],
+                      "enum": ["text", "vision", "embedding", "rerank"],
                       "type": "string"
                     },
                     "sequence": {
@@ -16602,7 +16682,8 @@
                             "daily_report",
                             "import_assist",
                             "knowledge_search",
-                            "knowledge_index"
+                            "knowledge_index",
+                            "knowledge_rerank"
                           ],
                           "type": "string"
                         },
@@ -16686,7 +16767,8 @@
                         "daily_report",
                         "import_assist",
                         "knowledge_search",
-                        "knowledge_index"
+                        "knowledge_index",
+                        "knowledge_rerank"
                       ],
                       "type": "string"
                     },
@@ -16748,7 +16830,8 @@
                           "daily_report",
                           "import_assist",
                           "knowledge_search",
-                          "knowledge_index"
+                          "knowledge_index",
+                          "knowledge_rerank"
                         ],
                         "type": "string"
                       },
@@ -16904,7 +16987,8 @@
                           "daily_report",
                           "import_assist",
                           "knowledge_search",
-                          "knowledge_index"
+                          "knowledge_index",
+                          "knowledge_rerank"
                         ],
                         "type": "string"
                       },
@@ -16998,7 +17082,8 @@
                         "daily_report",
                         "import_assist",
                         "knowledge_search",
-                        "knowledge_index"
+                        "knowledge_index",
+                        "knowledge_rerank"
                       ],
                       "type": "string"
                     },
@@ -17067,7 +17152,8 @@
                           "daily_report",
                           "import_assist",
                           "knowledge_search",
-                          "knowledge_index"
+                          "knowledge_index",
+                          "knowledge_rerank"
                         ],
                         "type": "string"
                       },
@@ -17159,7 +17245,8 @@
                         "daily_report",
                         "import_assist",
                         "knowledge_search",
-                        "knowledge_index"
+                        "knowledge_index",
+                        "knowledge_rerank"
                       ],
                       "type": "string"
                     },
@@ -17224,7 +17311,8 @@
                           "daily_report",
                           "import_assist",
                           "knowledge_search",
-                          "knowledge_index"
+                          "knowledge_index",
+                          "knowledge_rerank"
                         ],
                         "type": "string"
                       },
@@ -17316,7 +17404,8 @@
                               "daily_report",
                               "import_assist",
                               "knowledge_search",
-                              "knowledge_index"
+                              "knowledge_index",
+                              "knowledge_rerank"
                             ],
                             "type": "string"
                           },
@@ -17347,7 +17436,8 @@
                               "daily_report",
                               "import_assist",
                               "knowledge_search",
-                              "knowledge_index"
+                              "knowledge_index",
+                              "knowledge_rerank"
                             ],
                             "nullable": true,
                             "type": "string"
@@ -18601,7 +18691,8 @@
                               "daily_report",
                               "import_assist",
                               "knowledge_search",
-                              "knowledge_index"
+                              "knowledge_index",
+                              "knowledge_rerank"
                             ],
                             "type": "string"
                           },
@@ -18632,7 +18723,8 @@
                               "daily_report",
                               "import_assist",
                               "knowledge_search",
-                              "knowledge_index"
+                              "knowledge_index",
+                              "knowledge_rerank"
                             ],
                             "nullable": true,
                             "type": "string"
@@ -18704,7 +18796,8 @@
                           "daily_report",
                           "import_assist",
                           "knowledge_search",
-                          "knowledge_index"
+                          "knowledge_index",
+                          "knowledge_rerank"
                         ],
                         "type": "string"
                       },
@@ -18832,7 +18925,8 @@
                               "daily_report",
                               "import_assist",
                               "knowledge_search",
-                              "knowledge_index"
+                              "knowledge_index",
+                              "knowledge_rerank"
                             ],
                             "type": "string"
                           },
@@ -18989,7 +19083,8 @@
                           "daily_report",
                           "import_assist",
                           "knowledge_search",
-                          "knowledge_index"
+                          "knowledge_index",
+                          "knowledge_rerank"
                         ],
                         "type": "string"
                       },
@@ -19159,7 +19254,8 @@
                           "daily_report",
                           "import_assist",
                           "knowledge_search",
-                          "knowledge_index"
+                          "knowledge_index",
+                          "knowledge_rerank"
                         ],
                         "type": "string"
                       },
@@ -19191,7 +19287,8 @@
                           "daily_report",
                           "import_assist",
                           "knowledge_search",
-                          "knowledge_index"
+                          "knowledge_index",
+                          "knowledge_rerank"
                         ],
                         "type": "string"
                       },
@@ -19788,7 +19885,8 @@
                           "daily_report",
                           "import_assist",
                           "knowledge_search",
-                          "knowledge_index"
+                          "knowledge_index",
+                          "knowledge_rerank"
                         ],
                         "type": "string"
                       },
@@ -20384,7 +20482,8 @@
                 "daily_report",
                 "import_assist",
                 "knowledge_search",
-                "knowledge_index"
+                "knowledge_index",
+                "knowledge_rerank"
               ],
               "type": "string"
             }
@@ -20459,7 +20558,8 @@
                               "daily_report",
                               "import_assist",
                               "knowledge_search",
-                              "knowledge_index"
+                              "knowledge_index",
+                              "knowledge_rerank"
                             ],
                             "type": "string"
                           },
@@ -20573,7 +20673,8 @@
                         "daily_report",
                         "import_assist",
                         "knowledge_search",
-                        "knowledge_index"
+                        "knowledge_index",
+                        "knowledge_rerank"
                       ],
                       "type": "string"
                     },
@@ -20872,7 +20973,8 @@
                               "daily_report",
                               "import_assist",
                               "knowledge_search",
-                              "knowledge_index"
+                              "knowledge_index",
+                              "knowledge_rerank"
                             ],
                             "type": "string"
                           },
@@ -20903,7 +21005,8 @@
                               "daily_report",
                               "import_assist",
                               "knowledge_search",
-                              "knowledge_index"
+                              "knowledge_index",
+                              "knowledge_rerank"
                             ],
                             "nullable": true,
                             "type": "string"
@@ -20946,7 +21049,8 @@
                           "daily_report",
                           "import_assist",
                           "knowledge_search",
-                          "knowledge_index"
+                          "knowledge_index",
+                          "knowledge_rerank"
                         ],
                         "type": "string"
                       },
@@ -21166,7 +21270,8 @@
                               "daily_report",
                               "import_assist",
                               "knowledge_search",
-                              "knowledge_index"
+                              "knowledge_index",
+                              "knowledge_rerank"
                             ],
                             "type": "string"
                           },
@@ -21197,7 +21302,8 @@
                               "daily_report",
                               "import_assist",
                               "knowledge_search",
-                              "knowledge_index"
+                              "knowledge_index",
+                              "knowledge_rerank"
                             ],
                             "nullable": true,
                             "type": "string"
@@ -21240,7 +21346,8 @@
                           "daily_report",
                           "import_assist",
                           "knowledge_search",
-                          "knowledge_index"
+                          "knowledge_index",
+                          "knowledge_rerank"
                         ],
                         "type": "string"
                       },
@@ -22482,7 +22589,8 @@
                               "daily_report",
                               "import_assist",
                               "knowledge_search",
-                              "knowledge_index"
+                              "knowledge_index",
+                              "knowledge_rerank"
                             ],
                             "type": "string"
                           },

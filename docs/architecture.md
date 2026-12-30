@@ -142,11 +142,15 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 
 [0090](../packages/database/prisma/migrations/0090_assistant_knowledge_access/migration.sql) 为公司授权和成员选择分别启用强制 RLS。两表初始为空，无向量表依赖。管理员通过 `PUT …/ai/knowledge/assistant` 管理公司开关，成员只能管理自己的个人库。公司授权绑定文字模型标识和随机授权 ID，个人选择随该授权级联清除。平台文字模型分配新增、变更或删除时，触发器撤销授权并写入 `file.assistant_access_invalidated`。手动切换分别记录 `file.assistant_access` 和 `file.assistant_personal`。
 
+[0092](../packages/database/prisma/migrations/0092_rerank_governance/migration.sql) 增加平台 `rerank` 用途与依赖 `assistant` 的可选套餐项 `knowledge_rerank`，无需安装向量表。授权页只查询模型公开身份，不解封密钥。启用时在套餐校验持有的平台共享锁内比较页面提交的 `rerankKey`，它绑定供应商、修订、分配版本与模型名。公司授权持久化该标识。首次分配、重新分配或激活新修订会沿用 0090 的撤权审计并级联清理个人选择。平台通过 `DELETE …/ai-models/assignments/rerank` 停用精排，保留问答授权。限制性 RLS 策略仅允许平台管理员删除精排分配。
+
 [只读工具](../apps/api/src/modules/ai/tools/search-knowledge.tool.ts) 仅在启用文件正文、具备 `assistant` 权限且当前文字模型获授权时提供。检索前后和实际外发前复核授权。语义查询沿用向量模型授权与计量。工具结果标为不可信业务资料，命中后该轮禁止继续创建独立保存的提议、追问或草稿。写作路由由专用服务检索，路由模型不接收知识片段和写作正文。
 
 [统一检索](../apps/api/src/modules/files/knowledge-retrieval.service.ts) 在同一次排名中合并公司库和本人选择参与的个人库，在排名前按当前生效版本与可见收录筛选。记录附件还要求记录未入公海且有负责人。默认取 4 份，最多 5 份。完整编号走本地精确匹配。当前模型存在可用索引时用混合检索，缺少扩展、授权、可用索引或语义请求失败时回退关键词。按租户和 `source_id` 重查命中块，保留位置，只扩展同页、同标题、同工作表或幻灯片内的直接邻块。表格按工作表、表格和表头行号补表头。每份最多 3,200 个 Unicode 码点，优先保留命中正文。
 
 工具通过 SSE 报告查阅进度和命中数。命中资料按收录和位置去重并在本轮连续编号，跨分片过滤越界脚标。一般资料在外发前复核后可流式回答。命中任一私人记录附件时，服务端缓冲回答和来源，提交成功后一次返回。提交事务锁定配置、成员、来源文件和附件所属记录，复核授权、收录、版本、列权限、归属和含邻段的内容摘要。校验失败、取消或生成失败时丢弃正文。
+
+[精排服务](../apps/api/src/modules/ai/governance/knowledge-rerank.service.ts) 仅处理主助手与写作的候选。完整编号跳过精排。套餐和授权匹配时，统一检索取原排序的前 12 项，至少两项有可读正文才请求排序。仅发送检索词和每段扩展正文的前 1,024 个 Unicode 码点，保留原元信息和完整扩展正文供最终命中使用。模型请求经过受控 HTTPS 传输、主密钥解封、成员限流、输入额度预占和价格快照，发送前复核套餐、成员、授权、每个来源摘要与分配。6 秒超时，无自动重试。只接受完整、无重复、未越界的索引排列，按相关性降序，同分保持原序，最后截断。未开通、额度不足、超时、上游失败或结果异常时沿用原排序。精排结束后、展示标题前复核最终候选，避免等待期间发生转交或撤回。下游仍按原规则复核来源、缓冲私人附件并保护回答。
 
 [0091](../packages/database/prisma/migrations/0091_protected_knowledge_answers/migration.sql) 将正文和全部来源保存在强制 RLS 的 `protected_knowledge_answers`，通过复合外键绑定会话、助手消息和轮次。普通消息正文和来源留空，后续模型上下文排除受保护回答。回放按页批量复核所有命中，包括模型未引用的资料和旧格式 `sourceSummary`。一份失效即隐藏整条回答、工具摘要和全部来源。公司文件有生效新版时，只有未撤回、未过期、仍收录且符合原版阅读权限的旧版可保留，返回 `latestVersionNumber`。重答以原问题发起新轮次，保留原回答。
 

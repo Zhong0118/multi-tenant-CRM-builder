@@ -39,6 +39,7 @@ export class SalesDraftsService {
     actor: TenantContext,
     options: WritingOptions,
     key?: string,
+    signal?: AbortSignal,
   ) {
     const { supplement = '', knowledgeLibrary } = options;
     // Automatic searches use only topic keywords, never record fields.
@@ -78,8 +79,14 @@ export class SalesDraftsService {
     await authorize();
     const items = await this.retrieval.search(
       actor,
-      { query: query.slice(0, 180), library, limit: 3 },
+      {
+        query: query.slice(0, 180),
+        library,
+        limit: 3,
+        rerankKey: grant.rerankKey,
+      },
       authorize,
+      signal,
     );
     await authorize();
     if (!items.length) return;
@@ -118,6 +125,7 @@ export class SalesDraftsService {
       actor,
       options.data,
       provider.knowledgeModelKey,
+      signal,
     );
     const recordFacts = JSON.stringify(facts);
     const cited = (knowledge?.items ?? []).map(

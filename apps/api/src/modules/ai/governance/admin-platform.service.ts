@@ -181,13 +181,15 @@ export class PlatformAiAdminService {
       return plans.map((plan) => ({
         ...plan,
         // A mixed plan may spend its entire allowance on a different model.
-        costEstimate: plan.features.includes('knowledge_search')
-          ? null
-          : estimatePlanCost(
-              plan.monthlyTokens,
-              price,
-              mix.get(plan.id) ?? { input: '0', output: '0' },
-            ),
+        costEstimate:
+          plan.features.includes('knowledge_search') ||
+          plan.features.includes('knowledge_rerank')
+            ? null
+            : estimatePlanCost(
+                plan.monthlyTokens,
+                price,
+                mix.get(plan.id) ?? { input: '0', output: '0' },
+              ),
       }));
     });
   }

@@ -11,6 +11,7 @@ const stepNames: Record<string, string> = {
   draft: "沟通草稿",
   vision: "图片识别",
   embedding: "向量校验",
+  rerank: "退款条款相关性排序",
 };
 export function CheckResults({ check }: { check: Check }) {
   return (

@@ -125,14 +125,37 @@ suite('permission-scoped semantic file retrieval', () => {
     outputPrice: null,
     currency: null,
   };
-  function fakeModel() {
+  function fakeModel(rerankStatus?: () => number) {
     jest
       .spyOn(h.app.get(ModelConfigurationStore), 'resolve')
       .mockImplementation((_, purpose) =>
-        Promise.resolve(purpose === 'embedding' ? model : null),
+        Promise.resolve(
+          purpose === 'embedding'
+            ? model
+            : purpose === 'rerank' && rerankStatus
+              ? { ...model, purpose }
+              : null,
+        ),
       );
     return jest.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => {
       if (typeof init?.body !== 'string') throw new Error('Expected JSON');
+      if (
+        rerankStatus &&
+        typeof _url === 'string' &&
+        _url.endsWith('/rerank')
+      ) {
+        const status = rerankStatus();
+        return Promise.resolve(
+          status === 200
+            ? Response.json({
+                results: [
+                  { index: 1, relevance_score: 1 },
+                  { index: 0, relevance_score: 0 },
+                ],
+              })
+            : new Response(null, { status }),
+        );
+      }
       const { input } = JSON.parse(init.body) as { input: string[] };
       return Promise.resolve(
         Response.json({
@@ -154,7 +177,7 @@ suite('permission-scoped semantic file retrieval', () => {
     await db.$executeRaw`INSERT INTO ai_model_revisions(id,provider_id,preset,base_url,protocol,embeddings)
       VALUES(${model.revisionId}::uuid,${model.providerId}::uuid,'test',${model.baseURL},'chat',true)`;
     await db.$executeRaw`UPDATE ai_model_providers SET active_revision_id=${model.revisionId}::uuid WHERE id=${model.providerId}::uuid`;
-    await db.$executeRaw`INSERT INTO ai_config_models(revision_id,name,capabilities) VALUES (${model.revisionId}::uuid,${model.model},ARRAY['embedding'])`;
+    await db.$executeRaw`INSERT INTO ai_config_models(revision_id,name,capabilities) VALUES (${model.revisionId}::uuid,${model.model},ARRAY['embedding','rerank'])`;
     await db.$executeRaw`INSERT INTO ai_model_assignments(purpose,provider_id,revision_id,model_name,version,dimensions)
       VALUES('embedding',${model.providerId}::uuid,${model.revisionId}::uuid,${model.model},1,1024)`;
     await h.adminDatabase
@@ -214,7 +237,8 @@ suite('permission-scoped semantic file retrieval', () => {
     jest
       .spyOn(h.app.get<CallRateLimiter>(RATE_LIMITER), 'consume')
       .mockImplementation((input) => limiter.consume(input));
-    const network = fakeModel();
+    let rerankStatus = 200;
+    const network = fakeModel(() => rerankStatus);
     const db = h.adminDatabase;
     const ai = (
       actor: CriticalActor,
@@ -225,11 +249,18 @@ suite('permission-scoped semantic file retrieval', () => {
         [method]('/api/v1/workspaces/' + f.tenantA.code + '/ai/' + suffix)
         .set('Origin', 'http://localhost:3000')
         .set('Cookie', actor.cookie);
-    await db.$executeRaw`UPDATE ai_plans SET features=array_append(features,'assistant') WHERE id=${planId}::uuid`;
+    await db.$executeRaw`INSERT INTO ai_model_assignments(purpose,provider_id,revision_id,model_name,version)
+      VALUES('rerank',${model.providerId}::uuid,${model.revisionId}::uuid,${model.model},1)`;
+    await db.$executeRaw`UPDATE ai_plans SET features=features || ARRAY['assistant','knowledge_rerank'] WHERE id=${planId}::uuid`;
     const text = (await ai(f.admin, 'get', 'knowledge').expect(200))
       .body as KnowledgeConfigDto;
     await ai(f.admin, 'put', 'knowledge/assistant')
-      .send({ library: 'COMPANY', modelKey: text.modelKey, enabled: true })
+      .send({
+        library: 'COMPANY',
+        modelKey: text.modelKey,
+        rerankKey: text.rerankKey,
+        enabled: true,
+      })
       .expect(204);
     const { modelKey } = (await config(f.admin))!;
     await setting(modelKey).expect(204);
@@ -260,13 +291,28 @@ suite('permission-scoped semantic file retrieval', () => {
     await run('退钱');
     expect(network).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(result)).toContain('七天');
+    const other = await add('退钱找财务。', false, '售后');
+    const contents = () =>
+      (result as { items: { expandedText: string }[] }).items.map(
+        (item) => item.expandedText,
+      );
+    await run('退钱');
+    expect(contents()).toEqual(['退款标准为七天。', '退钱找财务。']);
+    for (rerankStatus of [429, 500]) {
+      await run('退钱');
+      expect(contents()).toEqual(['退钱找财务。', '退款标准为七天。']);
+    }
+    await call(f.admin, 'delete', other.path.replace('/semantic', '')).expect(
+      204,
+    );
+    network.mockClear();
     network.mockRejectedValueOnce(new Error('offline'));
     await run('退款标准');
-    expect(network).toHaveBeenCalledTimes(2);
+    expect(network).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(result)).toContain('七天');
     model.assignmentVersion++;
     await run('退款标准');
-    expect(network).toHaveBeenCalledTimes(2);
+    expect(network).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(result)).toContain('七天');
     await db.$executeRaw`INSERT INTO ai_model_assignments(purpose,provider_id,revision_id,model_name,version)
       VALUES('text',${model.providerId}::uuid,${model.revisionId}::uuid,${model.model},1)`;
@@ -289,7 +335,8 @@ suite('permission-scoped semantic file retrieval', () => {
     await run('退钱');
     expect(exposed).toBeUndefined();
     await db.$executeRaw`DELETE FROM ai_model_assignments WHERE purpose='text' AND provider_id=${model.providerId}::uuid`;
-    await db.$executeRaw`UPDATE ai_plans SET features=array_remove(features,'assistant') WHERE id=${planId}::uuid`;
+    await db.$executeRaw`DELETE FROM ai_model_assignments WHERE purpose='rerank' AND provider_id=${model.providerId}::uuid`;
+    await db.$executeRaw`UPDATE ai_plans SET features=array_remove(array_remove(features,'assistant'),'knowledge_rerank') WHERE id=${planId}::uuid`;
     await call(f.admin, 'delete', path.replace('/semantic', '')).expect(204);
   });
 
