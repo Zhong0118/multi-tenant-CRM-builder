@@ -1,13 +1,13 @@
 "use client";
 
-import { PlusOutlined } from "@ant-design/icons";
+import { EllipsisOutlined, PlusOutlined } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
   Button,
   Checkbox,
   Drawer,
-  Empty,
+  Dropdown,
   Form,
   Input,
   Modal,
@@ -15,9 +15,11 @@ import {
   Table,
 } from "antd";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { OVERLAY_SIZE } from "@/components/feedback/overlay-size";
+import { EmptyState } from "@/components/workbench/empty-state";
+import { InfoTip } from "@/components/workbench/info-tip";
 import { toApiError } from "@/lib/api/api-error";
 
 import {
@@ -40,6 +42,7 @@ export function MemberGroups({
   const [form] = Form.useForm<MemberGroupInput>();
   const [editing, setEditing] = useState<MemberGroup | "new">();
   const [removing, setRemoving] = useState<MemberGroup>();
+  const opener = useRef<HTMLElement>(null);
   const [error, setError] = useState<string>();
   const [feedback, setFeedback] = useState<string>();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -66,6 +69,39 @@ export function MemberGroups({
   const employees = members.filter(
     (m) => m.role === "EMPLOYEE" && m.status === "ACTIVE",
   );
+  const ungrouped = employees.filter((m) => !m.groupId).length;
+  const leaderOf = (group: MemberGroup) =>
+    members.find((member) => member.id === group.leaderMemberId);
+  const leaderName = (group: MemberGroup) => {
+    const leader = leaderOf(group);
+    return leader ? (
+      `${leader.displayName}${leader.status !== "ACTIVE" ? "（已停用）" : ""}`
+    ) : (
+      <span className={styles.muted}>未设置</span>
+    );
+  };
+  // A parent counts its subgroups too, so an empty one does not read as unused.
+  const headcount = (group: MemberGroup) => {
+    const subgroups = children.get(group.id) ?? [];
+    const own = group.memberIds.length;
+    const total = subgroups.reduce((sum, g) => sum + g.memberIds.length, own);
+    const reporting = group.reportingLines?.length ?? 0;
+    const detail = [
+      ...(subgroups.length
+        ? [`${subgroups.length} 个下级小组`, `直属 ${own} 人`]
+        : []),
+      ...(reporting ? [`${reporting} 人有主管`] : []),
+    ].join(" · ");
+    return (
+      <span className={styles.headcount}>
+        <span>
+          {subgroups.length ? "共 " : ""}
+          {total} 人
+        </span>
+        {detail ? <span className={styles.muted}>{detail}</span> : null}
+      </span>
+    );
+  };
   const activeGroup = editing && editing !== "new" ? editing : undefined;
   const selected = new Set(selectedIds);
   const groupMembers = members.filter(
@@ -150,13 +186,20 @@ export function MemberGroups({
   return (
     <section className={styles.groupPanel} aria-label="小组管理">
       <div className={styles.groupHeader}>
-        <p className={styles.secondary}>
-          每位员工最多加入一个小组。编辑小组可指定组长和直属主管。查看本组记录需按业务表单独授权。
+        <p className={styles.groupSummary}>
+          {groups.data
+            ? `${items.length} 个小组 · ${ungrouped} 名在职员工未分组`
+            : "小组"}
+          <InfoTip label="小组说明">
+            每位员工最多加入一个小组。编辑小组可指定组长和直属主管。查看本组记录需按业务表单独授权，上下级小组之间不会互相开放业务记录。
+          </InfoTip>
         </p>
         <Button
-          type="primary"
           icon={<PlusOutlined aria-hidden />}
-          onClick={() => openEditor("new")}
+          onClick={(event) => {
+            opener.current = event.currentTarget;
+            openEditor("new");
+          }}
           disabled={!groups.data || groups.isFetching}
         >
           新建小组
@@ -187,9 +230,8 @@ export function MemberGroups({
         pagination={false}
         locale={{
           emptyText: (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description={
+            <EmptyState
+              title={
                 groups.error
                   ? "小组暂时无法读取"
                   : "还没有小组，创建后可分配员工和组长"
@@ -201,87 +243,117 @@ export function MemberGroups({
           {
             title: "小组",
             dataIndex: "name",
-            render: (_, group) =>
-              group.parentId ? (
-                <span className={styles.childGroup}>
-                  {group.name}{" "}
-                  <span className={styles.muted}>
-                    上级 · {roots.find((g) => g.id === group.parentId)?.name}
-                  </span>
+            className: styles.groupNameColumn,
+            render: (_, group) => (
+              <div
+                className={group.parentId ? styles.childGroup : undefined}
+                data-last={
+                  group.parentId
+                    ? children.get(group.parentId)?.at(-1) === group
+                    : undefined
+                }
+              >
+                <span
+                  className={
+                    children.has(group.id) ? styles.parentGroup : undefined
+                  }
+                >
+                  {group.name}
                 </span>
-              ) : (
-                group.name
-              ),
+                {group.parentId ? (
+                  <span className={styles.visuallyHidden}>
+                    ，上级分组{" "}
+                    {roots.find((g) => g.id === group.parentId)?.name}
+                  </span>
+                ) : null}
+                <span className={styles.compactGroup}>
+                  <span>组长 {leaderName(group)}</span>
+                  {headcount(group)}
+                </span>
+              </div>
+            ),
           },
           {
             title: "组长",
             key: "leader",
-            render: (_, group) => {
-              const leader = members.find(
-                (member) => member.id === group.leaderMemberId,
-              );
-              return leader ? (
-                <span>
-                  {leader.displayName}
-                  {leader.status !== "ACTIVE" ? "（已停用）" : ""}
-                </span>
-              ) : (
-                <span className={styles.muted}>未设置</span>
-              );
-            },
+            width: 200,
+            responsive: ["md"],
+            render: (_, group) => leaderName(group),
           },
           {
             title: "成员",
             key: "count",
-            render: (_, group) => (
-              <>
-                {group.memberIds.length} 人
-                {!!group.reportingLines?.length && (
-                  <span className={styles.muted}>
-                    {" · "}
-                    {group.reportingLines.length} 人有主管
-                  </span>
-                )}
-              </>
-            ),
+            width: 320,
+            responsive: ["md"],
+            render: (_, group) => headcount(group),
           },
           {
-            title: "操作",
+            title: <span className={styles.visuallyHidden}>操作</span>,
             key: "actions",
+            width: 120,
+            align: "right",
             render: (_, group) => {
-              const leader = members.find(
-                (member) => member.id === group.leaderMemberId,
-              );
+              const leader = leaderOf(group);
+              const hasChildren = children.has(group.id);
               return (
-                <div className={styles.groupActions}>
-                  <Button size="small" onClick={() => openEditor(group)}>
-                    编辑
-                  </Button>
-                  {leader?.status === "ACTIVE" && leader.role === "EMPLOYEE" ? (
-                    <Link
-                      href={`/workspace/${tenantCode}/members/${leader.id}/access`}
-                      aria-label={`设置${group.name}组长的访问权限`}
-                    >
-                      组长权限
-                    </Link>
-                  ) : null}
+                <div className={styles.rowActions}>
                   <Button
-                    type="text"
                     size="small"
-                    danger
-                    disabled={children.has(group.id)}
-                    title={
-                      children.has(group.id)
-                        ? "请先移出或解散子小组"
-                        : undefined
-                    }
-                    onClick={() => {
-                      setError(undefined);
-                      setRemoving(group);
+                    onClick={(event) => {
+                      opener.current = event.currentTarget;
+                      openEditor(group);
                     }}
                   >
-                    解散
+                    编辑
                   </Button>
+                  <Dropdown
+                    trigger={["click"]}
+                    placement="bottomRight"
+                    menu={{
+                      items: [
+                        ...(leader?.status === "ACTIVE" &&
+                        leader.role === "EMPLOYEE"
+                          ? [
+                              {
+                                key: "access",
+                                label: (
+                                  <Link
+                                    href={`/workspace/${tenantCode}/members/${leader.id}/access`}
+                                    aria-label={`设置${group.name}组长的访问权限`}
+                                  >
+                                    组长权限
+                                  </Link>
+                                ),
+                              },
+                              { type: "divider" as const },
+                            ]
+                          : []),
+                        {
+                          key: "remove",
+                          // The reason stays readable without a pointer.
+                          label: hasChildren
+                            ? "解散（请先移出或解散子小组）"
+                            : "解散",
+                          danger: true,
+                          disabled: hasChildren,
+                          onClick: () => {
+                            setError(undefined);
+                            setRemoving(group);
+                          },
+                        },
+                      ],
+                    }}
+                  >
+                    <Button
+                      type="text"
+                      size="small"
+                      aria-label={`更多操作 ${group.name}`}
+                      icon={<EllipsisOutlined aria-hidden />}
+                      onClick={(event) => {
+                        opener.current = event.currentTarget;
+                      }}
+                    />
+                  </Dropdown>
                 </div>
               );
             },
@@ -294,14 +366,18 @@ export function MemberGroups({
         size={OVERLAY_SIZE.drawer}
         rootClassName={styles.accessDrawer}
         destroyOnHidden
+        // Saving disables the focused button, so the drawer cannot restore focus itself.
+        afterOpenChange={(open) => {
+          if (!open) opener.current?.focus();
+        }}
         onClose={() => {
           if (!save.isPending) setEditing(undefined);
         }}
-        closable={!save.isPending}
+        closable={!save.isPending && { placement: "end" }}
         keyboard={!save.isPending}
         mask={{ closable: !save.isPending }}
         footer={
-          <div className={styles.groupActions}>
+          <div className={styles.drawerActions}>
             <Button
               disabled={save.isPending}
               onClick={() => setEditing(undefined)}
@@ -319,15 +395,13 @@ export function MemberGroups({
           </div>
         }
       >
-        <p className={styles.drawerNote}>
-          小组调整保存即生效。成员调组后会退出原小组，原有上下级关系一并解除。
-        </p>
         {error ? (
           <Alert type="error" showIcon title={error} className={styles.alert} />
         ) : null}
         <Form<MemberGroupInput>
           form={form}
           layout="vertical"
+          className={styles.groupForm}
           disabled={save.isPending}
           onFinish={(values) =>
             save.mutate({
@@ -346,165 +420,184 @@ export function MemberGroups({
             })
           }
         >
-          <Form.Item
-            label="小组名称"
-            name="name"
-            rules={[
-              { required: true, whitespace: true, message: "请输入小组名称" },
-            ]}
-          >
-            <Input aria-label="小组名称" autoComplete="off" />
-          </Form.Item>
-          <Form.Item label="上级分组（可选，最多两层）" name="parentId">
-            <Select
-              aria-label="上级分组"
-              allowClear
-              placeholder="无上级分组"
-              disabled={
-                save.isPending ||
-                (!!activeGroup && children.has(activeGroup.id))
-              }
-              options={roots
-                .filter((g) => g.id !== activeGroup?.id)
-                .map((g) => ({ label: g.name, value: g.id }))}
-            />
-          </Form.Item>
-          <Form.Item
-            label="小组成员"
-            name="memberIds"
-            extra="每位员工只能加入一个小组。其他小组的组长需先更换组长后才能移入。"
-          >
-            <Select
-              aria-label="小组成员"
-              mode="multiple"
-              maxTagCount={5}
-              showSearch={{ optionFilterProp: "label" }}
-              placeholder="选择员工"
-              onChange={(ids: string[]) => {
-                setSelectedIds(ids);
-                const remaining = new Set(ids);
-                setLines((lines) =>
-                  lines.filter(
-                    (line) =>
-                      remaining.has(line.memberId) &&
-                      remaining.has(line.supervisorMemberId),
-                  ),
-                );
-                if (!ids.includes(form.getFieldValue("leaderMemberId")))
-                  form.setFieldValue("leaderMemberId", null);
-              }}
-              options={members
-                .filter(
-                  (member) =>
-                    member.role === "EMPLOYEE" &&
-                    (member.status === "ACTIVE" ||
-                      activeGroup?.memberIds.includes(member.id)),
-                )
-                .map((member) => {
-                  const group = items.find(
-                    (item) => item.id === member.groupId,
+          <section className={styles.formSection}>
+            <h3>基本信息</h3>
+            <div className={styles.formPair}>
+              <Form.Item
+                label="小组名称"
+                name="name"
+                rules={[
+                  {
+                    required: true,
+                    whitespace: true,
+                    message: "请输入小组名称",
+                  },
+                ]}
+              >
+                <Input aria-label="小组名称" autoComplete="off" />
+              </Form.Item>
+              <Form.Item label="上级分组（可选，最多两层）" name="parentId">
+                <Select
+                  aria-label="上级分组"
+                  allowClear
+                  placeholder="无上级分组"
+                  disabled={
+                    save.isPending ||
+                    (!!activeGroup && children.has(activeGroup.id))
+                  }
+                  options={roots
+                    .filter((g) => g.id !== activeGroup?.id)
+                    .map((g) => ({ label: g.name, value: g.id }))}
+                />
+              </Form.Item>
+            </div>
+          </section>
+          <section className={styles.formSection}>
+            <h3>
+              成员与组长
+              <InfoTip label="成员与组长说明">
+                每位员工只能加入一个小组。其他小组的组长需先更换组长后才能移入。组长需为本组在职员工，业务表和列权限另行设置。
+              </InfoTip>
+            </h3>
+            <p>保存即生效。调入的成员会退出原小组，原有上下级关系一并解除。</p>
+            <Form.Item label="小组成员" name="memberIds">
+              <Select
+                aria-label="小组成员"
+                mode="multiple"
+                maxTagCount={5}
+                showSearch={{ optionFilterProp: "label" }}
+                placeholder="选择员工"
+                onChange={(ids: string[]) => {
+                  setSelectedIds(ids);
+                  const remaining = new Set(ids);
+                  setLines((lines) =>
+                    lines.filter(
+                      (line) =>
+                        remaining.has(line.memberId) &&
+                        remaining.has(line.supervisorMemberId),
+                    ),
                   );
-                  const otherGroup = group && group.id !== activeGroup?.id;
-                  const otherLeader =
-                    otherGroup && group.leaderMemberId === member.id;
-                  return {
-                    value: member.id,
-                    label: `${member.displayName}${member.status !== "ACTIVE" ? "（已停用）" : ""}${otherGroup ? ` · ${group.name}${otherLeader ? "组长（需先更换）" : ""}` : ""}`,
-                    disabled: Boolean(otherLeader),
-                  };
-                })}
-            />
-          </Form.Item>
-          <Form.Item
-            label="组长"
-            name="leaderMemberId"
-            rules={[
-              {
-                validator: (_, value) =>
-                  !value ||
-                  members.some(
+                  if (!ids.includes(form.getFieldValue("leaderMemberId")))
+                    form.setFieldValue("leaderMemberId", null);
+                }}
+                options={members
+                  .filter(
                     (member) =>
-                      member.id === value &&
-                      member.status === "ACTIVE" &&
                       member.role === "EMPLOYEE" &&
-                      selectedIds.includes(member.id),
+                      (member.status === "ACTIVE" ||
+                        activeGroup?.memberIds.includes(member.id)),
                   )
-                    ? Promise.resolve()
-                    : Promise.reject(new Error("请选择在职员工担任组长")),
-              },
-            ]}
-            extra="组长需为本组在职员工，业务表和列权限另行设置。"
-          >
-            <Select
-              aria-label="组长"
-              placeholder="暂无组长，可稍后指定"
-              allowClear
-              options={groupMembers.map((member) => ({
-                value: member.id,
-                label: `${member.displayName}${member.status !== "ACTIVE" ? "（已停用）" : ""}`,
-                disabled: member.status !== "ACTIVE",
-              }))}
-            />
-          </Form.Item>
-          <MemberGroupReporting
-            members={groupMembers.filter(
-              (member) => member.status === "ACTIVE",
-            )}
-            lines={lines}
-            onChange={setLines}
-            disabled={save.isPending}
-          />
-          <Form.Item
-            label="外呼二级主管"
-            extra="可查看本组及子组的外呼统计与只读坐席。授权生效后起算，不回溯历史，不改变业务表权限。"
-          >
-            <Select
-              aria-label="外呼二级主管"
-              mode="multiple"
-              showSearch={{ optionFilterProp: "label" }}
-              placeholder="选择在职员工"
-              value={managers.map((m) => m.memberId)}
-              options={employees.map((m) => ({
-                label: m.displayName,
-                value: m.id,
-              }))}
-              onChange={(ids: string[]) =>
-                setManagers(
-                  ids.map(
-                    (memberId) =>
-                      managers.find((m) => m.memberId === memberId) ?? {
-                        memberId,
-                        canViewRecordings: false,
-                      },
-                  ),
-                )
-              }
-            />
-          </Form.Item>
-          {managers.map((m) => (
-            <div key={m.memberId} className={styles.managerReview}>
-              <span>
+                  .map((member) => {
+                    const group = items.find(
+                      (item) => item.id === member.groupId,
+                    );
+                    const otherGroup = group && group.id !== activeGroup?.id;
+                    const otherLeader =
+                      otherGroup && group.leaderMemberId === member.id;
+                    return {
+                      value: member.id,
+                      label: `${member.displayName}${member.status !== "ACTIVE" ? "（已停用）" : ""}${otherGroup ? ` · ${group.name}${otherLeader ? "组长（需先更换）" : ""}` : ""}`,
+                      disabled: Boolean(otherLeader),
+                    };
+                  })}
+              />
+            </Form.Item>
+            <Form.Item
+              label="组长"
+              name="leaderMemberId"
+              rules={[
                 {
-                  members.find((member) => member.id === m.memberId)
-                    ?.displayName
-                }
-              </span>
-              <Checkbox
-                checked={m.canViewRecordings}
-                onChange={(e) =>
+                  validator: (_, value) =>
+                    !value ||
+                    members.some(
+                      (member) =>
+                        member.id === value &&
+                        member.status === "ACTIVE" &&
+                        member.role === "EMPLOYEE" &&
+                        selectedIds.includes(member.id),
+                    )
+                      ? Promise.resolve()
+                      : Promise.reject(new Error("请选择在职员工担任组长")),
+                },
+              ]}
+            >
+              <Select
+                aria-label="组长"
+                placeholder="暂无组长，可稍后指定"
+                allowClear
+                options={groupMembers.map((member) => ({
+                  value: member.id,
+                  label: `${member.displayName}${member.status !== "ACTIVE" ? "（已停用）" : ""}`,
+                  disabled: member.status !== "ACTIVE",
+                }))}
+              />
+            </Form.Item>
+          </section>
+          <section className={styles.formSection}>
+            <h3>
+              汇报与外呼主管
+              <InfoTip label="外呼二级主管说明">
+                外呼二级主管可查看本组及子组的外呼统计与只读坐席。授权生效后起算，不回溯历史，不改变业务表权限。
+              </InfoTip>
+            </h3>
+            <p>只影响外呼统计、话单与录音的查看范围，业务表权限不变。</p>
+            <MemberGroupReporting
+              members={groupMembers.filter(
+                (member) => member.status === "ACTIVE",
+              )}
+              lines={lines}
+              onChange={setLines}
+              disabled={save.isPending}
+            />
+            <Form.Item label="外呼二级主管">
+              <Select
+                aria-label="外呼二级主管"
+                mode="multiple"
+                showSearch={{ optionFilterProp: "label" }}
+                placeholder="选择在职员工"
+                value={managers.map((m) => m.memberId)}
+                options={employees.map((m) => ({
+                  label: m.displayName,
+                  value: m.id,
+                }))}
+                onChange={(ids: string[]) =>
                   setManagers(
-                    managers.map((entry) =>
-                      entry === m
-                        ? { ...m, canViewRecordings: e.target.checked }
-                        : entry,
+                    ids.map(
+                      (memberId) =>
+                        managers.find((m) => m.memberId === memberId) ?? {
+                          memberId,
+                          canViewRecordings: false,
+                        },
                     ),
                   )
                 }
-              >
-                允许查看授权通话录音与纪要
-              </Checkbox>
-            </div>
-          ))}
+              />
+            </Form.Item>
+            {managers.map((m) => (
+              <div key={m.memberId} className={styles.managerReview}>
+                <span>
+                  {
+                    members.find((member) => member.id === m.memberId)
+                      ?.displayName
+                  }
+                </span>
+                <Checkbox
+                  checked={m.canViewRecordings}
+                  onChange={(e) =>
+                    setManagers(
+                      managers.map((entry) =>
+                        entry === m
+                          ? { ...m, canViewRecordings: e.target.checked }
+                          : entry,
+                      ),
+                    )
+                  }
+                >
+                  允许查看授权通话录音与纪要
+                </Checkbox>
+              </div>
+            ))}
+          </section>
         </Form>
       </Drawer>
       <Modal
@@ -516,6 +609,8 @@ export function MemberGroups({
         okButtonProps={{ danger: true, disabled: remove.isPending }}
         cancelButtonProps={{ disabled: remove.isPending }}
         confirmLoading={remove.isPending}
+        // The menu item that opened this is gone by the time it closes.
+        afterClose={() => opener.current?.focus()}
         onCancel={() => {
           if (!remove.isPending) setRemoving(undefined);
         }}

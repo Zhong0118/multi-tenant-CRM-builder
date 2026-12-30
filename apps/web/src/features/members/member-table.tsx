@@ -1,7 +1,11 @@
 "use client";
 
 import type { components } from "@crm/contracts";
-import { EllipsisOutlined, SearchOutlined } from "@ant-design/icons";
+import {
+  EllipsisOutlined,
+  RightOutlined,
+  SearchOutlined,
+} from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -23,6 +27,7 @@ import { RouteForbidden } from "@/components/feedback/route-states";
 import { useToast } from "@/components/feedback/use-toast";
 import { MemberIdentity } from "@/components/identity/member-identity";
 import { PageHeader } from "@/components/layout/page-header";
+import { InfoTip } from "@/components/workbench/info-tip";
 import { StatusTag } from "@/components/workbench/status-tag";
 import { toApiError } from "@/lib/api/api-error";
 import { browserApiClient } from "@/lib/api/browser-client";
@@ -156,6 +161,7 @@ export function formatPhone(phone: string | undefined): string | undefined {
 }
 
 const ROLE_TEXT = { TENANT_ADMIN: "公司管理员", EMPLOYEE: "员工" } as const;
+const PAGE_SIZES = [20, 50, 100];
 type RoleFilter = "ALL" | TenantMember["role"];
 type StatusFilter = "ALL" | TenantMember["status"];
 
@@ -367,10 +373,21 @@ export function MemberTable({
   }
 
   const activeAdminCount = membersQuery.data?.activeAdminCount ?? 0;
+  const accessLink = (member: TenantMember, compact = false) => (
+    <Link
+      className={compact ? styles.compactAccess : styles.accessLink}
+      href={`/workspace/${tenantCode}/members/${member.id}/access`}
+      aria-label={`查看和设置${member.displayName ?? "该成员"}的访问权限`}
+    >
+      {compact ? "访问权限" : "查看和设置"}
+      <RightOutlined aria-hidden />
+    </Link>
+  );
   const memberColumns: ColumnsType<TenantMember> = [
     {
       title: "成员",
       key: "member",
+      className: styles.memberColumn,
       render: (_, member) => (
         <MemberIdentity
           size="lg"
@@ -381,15 +398,23 @@ export function MemberTable({
             avatarUrl: member.avatarUrl ?? null,
             status: member.status,
           }}
+          suffix={
+            member.isGroupLeader ? (
+              <StatusTag tone="info">
+                组长{member.status !== "ACTIVE" ? "（已停用）" : ""}
+              </StatusTag>
+            ) : null
+          }
           description={
-            <>
-              <span className={styles.compactRole}>
-                {ROLE_TEXT[member.role]}
-                {" · "}
+            <span className={styles.contact}>
+              <span className={styles.contactRole}>
+                <span className={styles.compactRole}>
+                  {member.role === "TENANT_ADMIN" ? "管理员" : "员工"}
+                </span>
+                {member.jobTitle ? <span>{member.jobTitle}</span> : null}
               </span>
-              {member.jobTitle && <>{member.jobTitle} · </>}
-              {formatPhone(member.phone) ?? "未提供手机号"}
-            </>
+              <span>{formatPhone(member.phone) ?? "未提供手机号"}</span>
+            </span>
           }
         />
       ),
@@ -397,32 +422,35 @@ export function MemberTable({
     {
       title: "角色",
       dataIndex: "role",
-      width: 140,
+      width: 152,
       responsive: ["md"],
       render: (role: TenantMember["role"]) => ROLE_TEXT[role],
     },
     {
       title: "小组",
       key: "group",
-      width: 156,
-      render: (_, member) =>
-        member.groupName ? (
-          <span className={styles.groupIdentity}>
-            <span>{member.groupName}</span>
-            {member.isGroupLeader ? (
-              <StatusTag tone="info">
-                组长{member.status !== "ACTIVE" ? "（已停用）" : ""}
-              </StatusTag>
-            ) : null}
-          </span>
-        ) : (
-          <span className={styles.muted}>未分组</span>
-        ),
+      className: styles.groupColumn,
+      render: (_, member) => (
+        <>
+          {member.groupName ? (
+            <span className={styles.groupName} title={member.groupName}>
+              {member.groupName}
+            </span>
+          ) : (
+            <span className={styles.muted}>未分组</span>
+          )}
+          {/* A phone has no 访问权限 column, so the way in sits here. */}
+          {member.status === "ACTIVE" && member.role === "EMPLOYEE"
+            ? accessLink(member, true)
+            : null}
+        </>
+      ),
     },
     {
       title: "访问权限",
       key: "access",
-      width: 168,
+      className: styles.accessColumn,
+      width: 184,
       responsive: ["md"],
       render: (_, member) =>
         member.status !== "ACTIVE" ? (
@@ -430,13 +458,7 @@ export function MemberTable({
         ) : member.role === "TENANT_ADMIN" ? (
           <span className={styles.muted}>全部业务表</span>
         ) : (
-          <Link
-            className={styles.accessLink}
-            href={`/workspace/${tenantCode}/members/${member.id}/access`}
-            aria-label={`查看和设置${member.displayName ?? "该成员"}的访问权限`}
-          >
-            查看和设置
-          </Link>
+          accessLink(member)
         ),
     },
     {
@@ -558,13 +580,13 @@ export function MemberTable({
       <PageHeader
         title="成员"
         count={total}
+        status={
+          <InfoTip label="成员权限说明">
+            公司管理员可使用全部业务表和设置。员工按业务表的员工默认权限访问，可为个人设置例外。
+          </InfoTip>
+        }
         description={
-          <>
-            {membersQuery.data
-              ? `${activeAdminCount} 位在职管理员`
-              : "公司管理员"}
-            ，可使用全部业务表和设置。员工按业务表的员工默认权限访问，可为个人设置例外。
-          </>
+          membersQuery.data ? `${activeAdminCount} 位在职管理员` : undefined
         }
         extra={headerActions}
       />
@@ -786,14 +808,14 @@ export function MemberTable({
             ),
           }}
           pagination={
-            membersQuery.data && !listError
+            membersQuery.data && !listError && (total ?? 0) > PAGE_SIZES[0]
               ? {
                   current: memberPageNumber,
                   pageSize: limit,
                   total: total ?? 0,
                   hideOnSinglePage: false,
                   showSizeChanger: true,
-                  pageSizeOptions: [20, 50, 100],
+                  pageSizeOptions: PAGE_SIZES,
                   showTotal: (count) => `共 ${count} 位成员`,
                   locale: { items_per_page: "人 / 页" },
                   onChange: (nextPage, nextLimit) => {
