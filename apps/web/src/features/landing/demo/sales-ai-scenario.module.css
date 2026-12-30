@@ -22,7 +22,7 @@
   resize: vertical;
   border: 1px solid var(--color-ai-border);
   border-radius: var(--radius-control);
-  background: var(--paper);
+  background: var(--bg-surface);
   color: var(--text);
   padding: 8px 12px;
   font: inherit;

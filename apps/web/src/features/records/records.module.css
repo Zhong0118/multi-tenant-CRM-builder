@@ -13,14 +13,14 @@
 
 .fieldHelp {
   margin-top: 4px;
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
   font-size: 12px;
   line-height: 18px;
 }
 
 .fieldError {
   margin-top: 4px;
-  color: var(--stop-red);
+  color: var(--color-danger);
   font-size: 12px;
   line-height: 18px;
 }
@@ -33,7 +33,7 @@
   gap: 8px;
   min-height: 32px;
   padding: 4px 0;
-  color: var(--ledger-ink);
+  color: var(--text-primary);
   font-size: 14px;
   line-height: 22px;
 }
@@ -73,7 +73,7 @@
 
 .listHeader h1 {
   margin: 0 0 4px;
-  color: var(--ledger-ink);
+  color: var(--text-primary);
   font-size: 24px;
   line-height: 32px;
   font-weight: 650;
@@ -81,7 +81,7 @@
 
 .listHeader p {
   max-width: 68ch;
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
   font-size: 14px;
   line-height: 22px;
 }
@@ -274,7 +274,7 @@
   flex-direction: column;
   gap: 12px;
   padding: 14px 16px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--border-default);
 }
 
 .card:last-child {
@@ -297,14 +297,14 @@
 }
 
 .cardMeta dt {
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
   font-size: 12px;
   line-height: 18px;
 }
 
 .cardMeta dd {
   margin: 0;
-  color: var(--ledger-ink);
+  color: var(--text-primary);
   font-size: 14px;
   line-height: 22px;
 }
@@ -334,7 +334,7 @@
 .rowActionButton:global(.ant-btn) {
   align-items: center;
   border-radius: 6px;
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
   display: inline-flex;
   height: 28px;
   justify-content: center;
@@ -345,7 +345,7 @@
 
 .rowActionButton:global(.ant-btn):hover:not(:disabled) {
   background: var(--bg-hover);
-  color: var(--working-blue);
+  color: var(--color-primary);
 }
 
 .rowActionButton:global(.ant-btn-dangerous):hover:not(:disabled) {
@@ -373,7 +373,7 @@
 
 /* Record numbers are compared down the column, so they stay monospace. */
 .recordNo {
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: 12px;
 }
@@ -538,7 +538,7 @@
 .timelineItem p {
   overflow-wrap: anywhere;
   margin: 6px 0 0;
-  color: var(--ledger-ink);
+  color: var(--text-primary);
   font-size: 14px;
   line-height: 22px;
   white-space: pre-wrap;
@@ -548,7 +548,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
   font-size: 12px;
 }
 
@@ -581,7 +581,7 @@
 
 .columnChooser {
   overflow: hidden;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--border-default);
 }
 
 .columnChooserRow {
@@ -593,11 +593,11 @@
 }
 
 .columnChooserRow + .columnChooserRow {
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--border-default);
 }
 
 .columnChooserRow code {
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
   font-size: 11px;
 }
 
@@ -608,7 +608,7 @@
 .batchErrors {
   margin: 16px 0;
   padding-left: 18px;
-  color: var(--stop-red);
+  color: var(--color-danger);
   font-size: 13px;
   line-height: 22px;
 }
@@ -627,7 +627,7 @@
 .importPreview th,
 .importPreview td {
   padding: 6px 8px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--border-default);
   text-align: left;
 }
 
@@ -1000,7 +1000,7 @@
   line-height: 1.7;
 }
 .poolSettings :global(.ant-typography-secondary) {
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
 }
 .poolSettings .poolSettingRow {
   display: flex;
@@ -1019,7 +1019,7 @@
 .poolSettingRow small {
   display: block;
   margin-top: 4px;
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.6;
 }
@@ -1049,7 +1049,7 @@
   align-items: center;
 }
 .poolSectionHeading > :global(.anticon) {
-  color: var(--working-blue);
+  color: var(--color-primary);
   font-size: 17px;
 }
 .poolSectionHeading :global(.ant-tag) {
@@ -1066,7 +1066,7 @@
 }
 .poolHelp {
   margin: 0;
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.7;
 }
@@ -1083,7 +1083,7 @@
 }
 .poolFlow > :global(.anticon) {
   font-size: 10px;
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
 }
 .poolSettingsFooter {
   padding: 16px 24px !important;
@@ -1096,7 +1096,7 @@
 }
 .poolFooterContent > span {
   font-size: 13px;
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
 }
 .poolFooterContent :global(.ant-btn) {
   transition: transform 160ms ease;
@@ -1152,7 +1152,7 @@
   padding: 0 5px;
   border-radius: 5px;
   background: var(--ant-color-fill-tertiary, #f0f2f5);
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   text-align: center;

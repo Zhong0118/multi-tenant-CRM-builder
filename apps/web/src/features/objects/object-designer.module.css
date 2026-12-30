@@ -359,7 +359,7 @@
 
 .tablePreviewHead em {
   color: var(--color-primary);
-  font-size: 11px;
+  font-size: 12px;
   font-style: normal;
   font-weight: 400;
 }
@@ -505,7 +505,7 @@
 
 .statusStrip strong {
   color: var(--text-primary);
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
   line-height: 26px;
 }
@@ -589,7 +589,7 @@
 .changeList li {
   padding: 0 6px;
   border-radius: 4px;
-  background: var(--color-neutral-soft, #eef1f5);
+  background: var(--color-neutral-soft);
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 20px;

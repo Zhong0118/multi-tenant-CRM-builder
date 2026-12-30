@@ -273,13 +273,13 @@
 }
 .accessCode {
   margin-left: 8px;
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: 12px;
 }
 .accessInherited {
   margin: 8px 0 0;
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
   font-size: 13px;
 }
 .accessGrid {
@@ -288,7 +288,7 @@
   gap: 0 20px;
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--border-default);
 }
 .accessGrid :global(.ant-select) {
   width: 100%;
@@ -329,7 +329,7 @@
   gap: 16px;
   align-items: center;
   padding-block: 12px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--border-default);
   transition: background-color 160ms ease;
 }
 .fieldAccessRow:hover {

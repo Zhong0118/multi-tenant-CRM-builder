@@ -31,7 +31,7 @@
   font-size: 20px;
 }
 .panel h3 {
-  font-size: 18px;
+  font-size: 16px;
 }
 .panel h4,
 .actionEditor h4 {
@@ -46,7 +46,7 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 12px;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--border-default);
   padding-top: 16px;
 }
 
@@ -84,11 +84,11 @@
   width: 100%;
   min-width: 0;
   padding: 12px 0;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--border-default);
 }
 
 .saveBar {
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--border-default);
   padding-top: 16px;
 }
 .saveBar > :first-child {
@@ -103,7 +103,7 @@
   width: 100%;
   min-width: 0;
   padding: 12px;
-  border-left: 3px solid var(--rule);
+  border-left: 3px solid var(--border-default);
   background: var(--bg-page);
 }
 
@@ -126,9 +126,9 @@
   gap: 8px;
   min-width: 0;
   padding: 12px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-control);
-  background: var(--paper);
+  background: var(--bg-surface);
 }
 .actionMappings {
   display: flex;
@@ -272,7 +272,7 @@
 .mapBadges span {
   padding: 0 6px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 18px;
 }
 
@@ -282,7 +282,7 @@
 }
 
 .mapBadges [data-badge="end"] {
-  background: var(--color-neutral-soft, #eef1f5);
+  background: var(--color-neutral-soft);
   color: var(--text-secondary);
 }
 
@@ -340,7 +340,7 @@
 
 .mapEdge small {
   color: var(--color-primary);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .mapWarning {

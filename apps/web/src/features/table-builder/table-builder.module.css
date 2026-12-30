@@ -15,7 +15,7 @@
   color: var(--text-secondary);
 }
 .builder h2 {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   line-height: 24px;
 }
@@ -54,7 +54,7 @@
   gap: 12px;
 }
 .composer[data-stage="input"] textarea {
-  font-size: 15px;
+  font-size: 14px;
   line-height: 24px;
 }
 .composer[data-stage="input"] .actions {
@@ -117,7 +117,7 @@
 .builder :is(input:not([type="checkbox"]), select, textarea) {
   width: 100%;
   min-width: 0;
-  min-height: var(--control-height, 32px);
+  min-height: var(--control-height);
   padding: 4px 11px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-control);
@@ -412,7 +412,7 @@ details.section ul {
 }
 .options > div code {
   color: var(--text-tertiary);
-  font-size: 11px;
+  font-size: 12px;
 }
 .builder .options input {
   max-width: 150px;

@@ -34,9 +34,9 @@
   min-width: 0;
   height: 38px;
   padding: 0 10px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
-  background: var(--paper);
+  background: var(--bg-surface);
   color: var(--text);
   font: inherit;
 }
@@ -75,7 +75,7 @@
   justify-content: space-between;
   gap: 4px 12px;
   padding-block: 6px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--border-default);
 }
 
 .preview dt {

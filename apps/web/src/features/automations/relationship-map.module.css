@@ -157,7 +157,7 @@
 .number {
   flex: none;
   color: var(--color-primary);
-  font-size: 18px;
+  font-size: 16px;
   line-height: 1;
 }
 
@@ -183,9 +183,9 @@
 .offTag {
   padding: 0 6px;
   border-radius: 4px;
-  background: var(--color-neutral-soft, #eef1f5);
+  background: var(--color-neutral-soft);
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 18px;
 }
 

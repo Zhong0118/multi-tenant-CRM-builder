@@ -24,7 +24,7 @@
 
 .builderHeader h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
   line-height: 30px;
 }
@@ -99,7 +99,7 @@
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -442,7 +442,7 @@
 .widgetToolbar > span {
   color: var(--text-tertiary);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .widgetToolbar button:last-child {

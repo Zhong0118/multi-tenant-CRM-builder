@@ -74,7 +74,7 @@
   gap: 6px;
   padding: 12px 24px;
   margin-top: auto;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--border-default);
   background: #f9fbfa;
 }
 .demoFoot button {
@@ -160,7 +160,7 @@
   gap: 14px;
   padding: 0 16px;
   background: var(--band);
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--border-default);
 }
 .windowBrand {
   display: inline-flex;
@@ -183,7 +183,7 @@
 }
 .windowPath::before {
   margin-right: 14px;
-  color: var(--rule-strong);
+  color: var(--border-strong);
   content: "/";
 }
 .windowUser {
@@ -328,8 +328,8 @@
 }
 .secondary {
   color: var(--text);
-  border-color: var(--rule-strong);
-  background: var(--paper);
+  border-color: var(--border-strong);
+  background: var(--bg-surface);
 }
 .secondary:hover:not(:disabled) {
   border-color: var(--color-primary);
@@ -340,7 +340,7 @@
   padding: 0 12px;
   border-color: var(--color-primary);
   color: var(--color-primary);
-  background: var(--paper);
+  background: var(--bg-surface);
   font-size: 13px;
 }
 .small:hover:not(:disabled),
@@ -391,7 +391,7 @@
 
 .tableWrap {
   overflow-x: auto;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--border-default);
   border-radius: 8px;
 }
 .table {
@@ -424,7 +424,7 @@
   left: 0;
 }
 .table tbody th {
-  background: var(--paper);
+  background: var(--bg-surface);
   font-weight: 600;
 }
 .table tbody tr:last-child :is(th, td) {
@@ -527,7 +527,7 @@
 }
 .segmented button[aria-pressed="true"] {
   color: var(--text);
-  background: var(--paper);
+  background: var(--bg-surface);
   box-shadow: 0 1px 3px rgb(15 26 43 / 0.14);
   font-weight: 600;
 }
@@ -554,7 +554,7 @@
   display: grid;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--border-default);
   border-radius: 8px;
   list-style: none;
 }
@@ -612,7 +612,7 @@
   flex-wrap: wrap;
   gap: 4px;
   padding: 4px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--border-default);
   border-radius: 8px;
   animation: fadeIn 160ms ease-out;
 }
@@ -644,10 +644,10 @@
   align-items: center;
   gap: 6px;
   padding: 0 10px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   color: var(--text);
-  background: var(--paper);
+  background: var(--bg-surface);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
@@ -675,9 +675,9 @@
   z-index: 5;
   width: min(300px, 80cqi);
   padding: 6px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--border-default);
   border-radius: 10px;
-  background: var(--paper);
+  background: var(--bg-surface);
   box-shadow: 0 18px 40px -18px rgb(15 26 43 / 0.45);
   opacity: 0;
   transform: translateY(-4px) scale(0.98);
@@ -759,11 +759,11 @@
   margin: 0;
   padding: 0;
   border-radius: var(--radius-control);
-  background: var(--paper);
+  background: var(--bg-surface);
   list-style: none;
 }
 .buckets li + li {
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--border-default);
 }
 .buckets li:not(.emptyRow) {
   display: flex;
@@ -814,10 +814,10 @@
 .nextAsk button {
   min-height: 28px;
   padding: 0 10px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
   color: var(--text);
-  background: var(--paper);
+  background: var(--bg-surface);
   font: inherit;
   font-size: 12.5px;
   cursor: pointer;
@@ -836,7 +836,7 @@
   align-items: center;
   gap: 6px 16px;
   padding: 12px 14px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--border-default);
   border-radius: 8px;
   background: var(--color-primary-soft);
   color: var(--muted);
@@ -965,7 +965,7 @@
   align-items: flex-end;
   gap: 10px 16px;
   padding: 12px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--border-default);
   border-radius: 8px;
 }
 .assignForm label:first-child {
@@ -980,7 +980,7 @@
   min-width: 0;
   min-height: 34px;
   padding: 0 10px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   color: var(--text);
   font: inherit;
@@ -1060,9 +1060,9 @@
   gap: 10px;
   max-width: 94%;
   padding: 12px 14px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--border-default);
   border-radius: 12px 12px 12px 2px;
-  background: var(--paper);
+  background: var(--bg-surface);
 }
 .sources {
   display: flex;
@@ -1085,7 +1085,7 @@
 }
 .proposal {
   padding: 12px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   transition: border-color 200ms ease;
 }
@@ -1146,10 +1146,10 @@
 .prompts button {
   min-height: 34px;
   padding: 6px 14px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
   color: var(--text);
-  background: var(--paper);
+  background: var(--bg-surface);
   font: inherit;
   font-size: 13px;
   line-height: 1.4;

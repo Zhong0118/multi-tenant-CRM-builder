@@ -62,22 +62,9 @@
     var(--font-inter), Inter, "PingFang SC", "Noto Sans SC", "Microsoft YaHei",
     sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, "PingFang SC", monospace;
-  --font-label: var(--font-ui);
 
   --background: var(--bg-page);
   --foreground: var(--text-primary);
-
-  /* Aliases of the first palette. Do not use them in new styles; they go once
-     the last module stops reading them. */
-  --ledger-ink: var(--shell-ink);
-  --working-blue: var(--color-primary);
-  --canvas: var(--bg-page);
-  --paper: var(--bg-surface);
-  --rule: var(--border-default);
-  --verified-teal: var(--color-success);
-  --review-amber: var(--color-warning);
-  --stop-red: var(--color-danger);
-  --ink-secondary: var(--text-secondary);
 }
 
 /* Scale tokens shared by every surface: spacing, type, motion, elevation. */
@@ -176,6 +163,11 @@ textarea {
 table,
 [data-numeric] {
   font-variant-numeric: tabular-nums;
+}
+
+/* The browser's own bold is 700, one step past the scale. */
+:where(strong, b) {
+  font-weight: 600;
 }
 
 /* Column headers label the data, they do not compete with it. */
