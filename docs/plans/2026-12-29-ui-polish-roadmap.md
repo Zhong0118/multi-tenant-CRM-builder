@@ -445,10 +445,10 @@
 | --- | --- | --- |
 | 任务与日报 | 无目标、无任务的真实状态 | 有任务、无任务、有无目标、长内容、分页，以及草稿与离开确认 |
 | 团队动态 | 有无目标、10 人、6 目标、全部指标，配置目标、成员明细、看日报、安排任务 | 导航没有入口，直接访问显示无权限 |
-| 文件与知识库 | 空态、列表、搜索、预览、详情。可发布、撤回、上传新版本、删除、调整分类 | 同样的状态。只能查看和下载公司资料，提交公司资料只能存草稿 |
+| 文件与知识库 | 空态、列表、搜索、预览、详情。可发布、撤回、上传新版本、删除、调整分类 | 空态、列表、预览、详情和上传选项，没有单独拍搜索。只能查看和下载公司资料，提交公司资料只能存草稿 |
 | AI 与侧边助手 | 空、回答、引用、待确认、知识库发送确认，并有「管理问答授权」 | 同样的状态，没有授权管理入口 |
 
-平台后台和公司设置属于第 5 波，本波没有核对。AI 的会话、回答和知识库授权由脚本在浏览器里答复，没有连接模型。
+平台后台和公司设置属于第 5 波，本波没有核对。新建任务、保存日报、完成任务的请求在浏览器里拦下，只验证提交内容和失败时保留输入。发布、撤回、删除等只核对入口是否可见。AI 的会话、回答和知识库授权由脚本在浏览器里答复，没有连接模型。
 
 **主要文件**：`features/work/*.module.css`、`my-work.tsx`、`work-goals.tsx`、`report-draft.tsx`；`features/team-activity/*`；`features/files/files.module.css`、`file-center.tsx`、`file-columns.tsx`、`file-detail.tsx`、`document-preview.module.css`；`features/ai/ai-assistant.module.css`、`assistant-panel.module.css`、`knowledge.module.css`、`ai-empty-state.tsx`、`conversation-rail.tsx`。
 
