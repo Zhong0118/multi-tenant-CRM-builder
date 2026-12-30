@@ -7,6 +7,7 @@ import {
   RightOutlined,
 } from "@ant-design/icons";
 import {
+  hashKey,
   useIsMutating,
   useMutation,
   useQuery,
@@ -130,6 +131,8 @@ export function RecordDetailPage({
     ownershipDetail.data.version > initialRecord.version
       ? ownershipDetail.data
       : initialRecord;
+  const ownershipBusy =
+    ownershipPending || ownershipDetail.isFetching || ownershipDetail.isError;
   const poolPreview = record.inPublicPool && !canChooseOwner;
   const canOperate = canEditRecord(
     schema,
@@ -147,6 +150,22 @@ export function RecordDetailPage({
   const [editingRecord, setEditingRecord] = useState<RecordSummary | undefined>(
     initialEditing && canEdit ? record : undefined,
   );
+  // Keep the mounted form's inputs. Advance its snapshot one protection
+  // change at a time, never past someone else's field or owner changes.
+  if (
+    editingRecord &&
+    canEdit &&
+    record.version === editingRecord.version + 1 &&
+    record.poolStage === "FOLLOWING" &&
+    (editingRecord.poolStage === "PENDING_CONTACT" ||
+      (editingRecord.poolStage === "FOLLOWING" &&
+        record.poolLastFollowUpAt !== editingRecord.poolLastFollowUpAt)) &&
+    record.ownerMemberId === editingRecord.ownerMemberId &&
+    hashKey([record.values, record.fieldAccess]) ===
+      hashKey([editingRecord.values, editingRecord.fieldAccess])
+  ) {
+    setEditingRecord(record);
+  }
   const editSession = useRef(0);
   const session = editSession.current;
   const [error, setError] = useState<string>();
@@ -647,9 +666,7 @@ export function RecordDetailPage({
           {shownTab !== "activity" && communicationAction}
           {canEdit && !editing && !deleted ? (
             <Button
-              disabled={
-                ownershipPending || ownershipDetail.isFetching || ownershipDetail.isError
-              }
+              disabled={ownershipBusy}
               type={canOperate ? "default" : "primary"}
               onClick={() => {
                 setEditingRecord(record);
@@ -754,6 +771,7 @@ export function RecordDetailPage({
                   tenantCode={tenantCode}
                   schema={schema}
                   record={editingRecord ?? record}
+                  saveBlocked={ownershipBusy}
                   attachments={attachments.isError ? [] : attachments.data}
                   members={members}
                   canChooseOwner={canChooseOwner}

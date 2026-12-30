@@ -214,8 +214,19 @@ it.each([
   },
 );
 
-const actions = ["detail", "dock-confirm", "dock-sync", "dock-retry"];
-it.each(actions)("edits the new version after %s", async (action) => {
+const actions = [
+  { action: "detail", editFirst: false },
+  { action: "dock-confirm", editFirst: false },
+  { action: "dock-sync", editFirst: false },
+  { action: "dock-retry", editFirst: false },
+  { action: "detail", editFirst: true },
+  { action: "dock-confirm", editFirst: true },
+  { action: "dock-sync", editFirst: true },
+  { action: "dock-retry", editFirst: true },
+  { action: "dock-confirm", editFirst: true, concurrent: true },
+];
+it.each(actions)("checks the draft version for %j", async (scenario) => {
+  const { action, editFirst, concurrent } = scenario;
   const original: RecordSummary = {
     id: "r1",
     recordNo: "1",
@@ -231,8 +242,10 @@ it.each(actions)("edits the new version after %s", async (action) => {
   };
   const updated: RecordSummary = {
     ...original,
-    version: 8,
+    version: concurrent ? 9 : 8,
+    values: concurrent ? { name: "其他人的更新" } : original.values,
     poolStage: "FOLLOWING",
+    poolLastFollowUpAt: "2026-10-23T01:00:00Z",
   };
   const schema: RuntimeObjectSchema = {
     publication: { number: 1, publishedAt: "2026-10-23T00:00:00Z" },
@@ -302,6 +315,14 @@ it.each(actions)("edits the new version after %s", async (action) => {
   };
   if (action === "dock-retry")
     api.detail.mockRejectedValueOnce(new Error("offline"));
+  if (concurrent) {
+    api.update.mockRejectedValueOnce({
+      status: 409,
+      code: "RECORD_VERSION_CONFLICT",
+      message: "该记录已被其他人修改",
+      requestId: "conflict",
+    });
+  }
   function Host() {
     const [record, setRecord] = useState(original);
     return (
@@ -385,6 +406,17 @@ it.each(actions)("edits the new version after %s", async (action) => {
     expect(
       screen.getAllByRole("button", { name: "整理本次沟通" }),
     ).toHaveLength(1);
+    function startEdit() {
+      fireEvent.click(screen.getByRole("button", { name: /^编\s*辑$/ }));
+      fireEvent.change(screen.getByRole("textbox", { name: "客户名称" }), {
+        target: { value: "已确认需求的客户" },
+      });
+    }
+    if (editFirst) startEdit();
+    const blockedButton = () =>
+      screen.getByRole("button", {
+        name: editFirst ? "保存修改" : /^编\s*辑$/,
+      });
     if (action === "detail") {
       fireEvent.click(
         screen.getByRole("button", { name: "确认已联系 客户甲" }),
@@ -398,19 +430,18 @@ it.each(actions)("edits the new version after %s", async (action) => {
     await waitFor(() =>
       expect(action === "dock-sync" ? sync : ownership).toHaveBeenCalled(),
     );
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: /^编\s*辑$/ })).toBeDisabled(),
-    );
-    fireEvent.click(screen.getByRole("button", { name: /^编\s*辑$/ }));
-    expect(
-      screen.queryByRole("button", { name: "保存修改" }),
-    ).not.toBeInTheDocument();
+    await waitFor(() => expect(blockedButton()).toBeDisabled());
+    fireEvent.click(blockedButton());
+    expect(api.update).not.toHaveBeenCalled();
+    if (!editFirst) {
+      expect(screen.queryByRole("button", { name: "保存修改" })).toBeNull();
+    }
 
     await act(async () => {
       finishConfirmation({ recordId: "r1", version: 8 });
     });
     await waitFor(() => expect(api.detail).toHaveBeenCalled());
-    expect(screen.getByRole("button", { name: /^编\s*辑$/ })).toBeDisabled();
+    expect(blockedButton()).toBeDisabled();
     if (action === "dock-retry") {
       fireEvent.click(await screen.findByRole("button", { name: "重试刷新" }));
       await waitFor(() => expect(api.detail).toHaveBeenCalledTimes(2));
@@ -420,23 +451,24 @@ it.each(actions)("edits the new version after %s", async (action) => {
     await act(async () => {
       finishRefresh(updated);
     });
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: /^编\s*辑$/ })).toBeEnabled(),
-    );
+    await waitFor(() => expect(blockedButton()).toBeEnabled());
     expect(
       screen.queryByRole("button", { name: "确认已联系 客户甲" }),
     ).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /^编\s*辑$/ }));
-    fireEvent.change(screen.getByRole("textbox", { name: "客户名称" }), {
-      target: { value: "已确认需求的客户" },
-    });
+    if (!editFirst) startEdit();
+    const name = screen.getByRole("textbox", { name: "客户名称" });
+    expect(name).toHaveValue("已确认需求的客户");
     fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
     await waitFor(() =>
       expect(api.update).toHaveBeenCalledWith("northwind", "customers", "r1", {
-        version: 8,
+        version: concurrent ? 7 : 8,
         values: { name: "已确认需求的客户" },
       }),
     );
+    if (concurrent) {
+      await screen.findByRole("button", { name: "重新载入记录" });
+      expect(name).toHaveValue("已确认需求的客户");
+    }
   } finally {
     sync.mockRestore();
     ownership.mockRestore();
