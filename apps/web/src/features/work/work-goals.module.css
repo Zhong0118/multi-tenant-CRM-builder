@@ -142,7 +142,10 @@
   font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
 }
-.team :global(.ant-table.ant-table-small .ant-table-thead > tr > th) {
+.team
+  :global(
+    .ant-table.ant-table-small .ant-table-thead > tr > th.ant-table-cell
+  ) {
   height: 36px;
   padding-block: 0;
   background: var(--bg-surface);

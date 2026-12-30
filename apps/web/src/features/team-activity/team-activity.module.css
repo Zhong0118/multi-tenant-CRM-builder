@@ -8,7 +8,10 @@
   border-top: 1px solid var(--border-hairline);
 }
 
-.table :global(.ant-table.ant-table-small .ant-table-thead > tr > th) {
+.table
+  :global(
+    .ant-table.ant-table-small .ant-table-thead > tr > th.ant-table-cell
+  ) {
   height: 36px;
   padding-block: 0;
   background: var(--bg-surface);
@@ -18,7 +21,8 @@
   white-space: nowrap;
 }
 
-.table :global(.ant-table.ant-table-small .ant-table-tbody > tr.ant-table-row > td),
+.table
+  :global(.ant-table.ant-table-small .ant-table-tbody > tr.ant-table-row > td),
 .table :global(.ant-table.ant-table-small) .totals :global(td) {
   height: var(--row-dense);
   padding-block: 0;
@@ -282,6 +286,10 @@
 @media (max-width: 767px) {
   .table :global(.ant-table.ant-table-small .ant-table-cell-fix-end) {
     position: static;
+  }
+
+  .table :global(.ant-table-cell-fix-end)::after {
+    display: none;
   }
 
   .rowActions :global(.ant-btn),
