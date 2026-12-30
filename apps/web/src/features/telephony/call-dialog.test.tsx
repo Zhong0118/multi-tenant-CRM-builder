@@ -629,6 +629,56 @@ describe("manual phone workspace", () => {
     await waitFor(() => expect(manual).toHaveBeenCalledTimes(1));
   });
 
+  it("refreshes a conflicted call and waits for explicit confirmation to retry", async () => {
+    const pending = (version: number) =>
+      call({
+        status: "CONNECTED",
+        protection: {
+          stage: "PENDING_CONTACT",
+          version,
+          expiresAt: "2030-01-01T00:00:00Z",
+        },
+      });
+    const initial = pending(1);
+    vi.spyOn(telephonyApi, "runtime").mockResolvedValue(runtime);
+    const read = vi
+      .spyOn(telephonyApi, "call")
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValue(pending(2));
+    const confirm = vi
+      .spyOn(recordPoolApi, "changeOwnership")
+      .mockRejectedValueOnce({
+        code: "RECORD_VERSION_CONFLICT",
+        status: 409,
+        requestId: "conflict",
+        message: "记录已更新",
+      })
+      .mockResolvedValue({ recordId: target.recordId, version: 3 });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CallDialog
+          tenantCode="acme"
+          target={{ resumeId: initial.id }}
+          onClose={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+    const button = await screen.findByText("确认建立联系");
+    fireEvent.click(button);
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await screen.findByText("记录已更新");
+    expect(confirm).toHaveBeenCalledTimes(1);
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(confirm).toHaveBeenLastCalledWith(
+        "acme",
+        "leads",
+        target.recordId,
+        { action: "CONFIRM_CONTACT", version: 2 },
+      ),
+    );
+  });
+
   it("saves a journal separately, confirms contact then explicitly syncs the saved note", async () => {
     const pending = call({
       status: "CONNECTED",

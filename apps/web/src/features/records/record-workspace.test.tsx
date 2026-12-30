@@ -1,6 +1,8 @@
 import { act, fireEvent, render as rtlRender, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { CallDialog } from "@/features/telephony/call-dialog";
+import { telephonyApi, type TelephonyCall } from "@/features/telephony/telephony-api";
 import { recordApi } from "./record-api";
 import { recordPoolApi } from "./record-pool-api";
 import Link from "next/link";
@@ -9,7 +11,7 @@ import type { RecordSummary } from "@/features/objects/object-types";
 import { DEFAULT_RECORD_QUERY } from "./record-query-state";
 const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn(), back: vi.fn(), forward: vi.fn(), prefetch: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
-vi.mock("./record-pool-api", () => ({ recordPoolApi: { getConfig: vi.fn().mockResolvedValue({ enabled: false, ownershipTtlHours: null, version: 1 }), saveConfig: vi.fn() } }));
+vi.mock("./record-pool-api", () => ({ recordPoolApi: { getConfig: vi.fn().mockResolvedValue({ enabled: false, ownershipTtlHours: null, version: 1 }), saveConfig: vi.fn(), changeOwnership: vi.fn() } }));
 vi.mock("./record-list", async (importOriginal) => ({
   ...await importOriginal<typeof import("./record-list")>(),
   RecordList: ({ onPoolSettings }: { onPoolSettings?: () => void }) => <div>{onPoolSettings ? <button onClick={onPoolSettings}>公共池设置</button> : null}列表<Link href="/workspace/northwind/objects/customers/record-a?page=2">客户 A 链接</Link></div>,
@@ -175,6 +177,61 @@ describe("record workspace navigation", () => {
     expect(client.getQueryData(key)).toBe("new");
     client.clear();
   });
+  it.each(["PENDING_CONTACT", "FOLLOWING"] as const)(
+    "refreshes only the matching dock before its next %s action after a save",
+    async (stage) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const call = {
+        id: "call-a", objectCode: "customers", recordId: record.id,
+        status: "CONNECTED", canAnnotate: true, note: "客户已确认",
+        protection: { stage, version: 1, expiresAt: "2030-01-01T00:00:00Z" },
+      } as TelephonyCall;
+      const runtime = vi.spyOn(telephonyApi, "runtime").mockRejectedValue(new Error("offline"));
+      const read = vi.spyOn(telephonyApi, "call").mockResolvedValueOnce(call);
+      const sync = vi.spyOn(telephonyApi, "syncNote").mockResolvedValue({ accepted: true });
+      onTestFinished(() => {
+        read.mockRestore();
+        sync.mockRestore();
+        runtime.mockRestore();
+      });
+      let finish!: (value: TelephonyCall) => void;
+      const refreshed = new Promise<TelephonyCall>((resolve) => { finish = resolve; });
+      read.mockReturnValue(refreshed);
+      const unrelated = ["telephony-call", "northwind", "call-b"];
+      client.setQueryData(unrelated, { ...call, id: "call-b", recordId: "record-b" });
+      render(
+        <>
+          <RecordWorkspace {...props} openRecord={record} />
+          <CallDialog tenantCode="northwind" target={{ resumeId: call.id }} onClose={() => {}} />
+        </>,
+        client,
+      );
+      const confirm = stage === "PENDING_CONTACT";
+      const button = await screen.findByRole("button", {
+        name: confirm ? "确认建立联系" : /同步记为人工跟进/,
+      });
+      expect(button).toBeEnabled();
+      fireEvent.click(screen.getByRole("button", { name: "保存" }));
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+      expect(client.getQueryState(unrelated)?.isInvalidated).toBe(false);
+      await waitFor(() => expect(button).toBeDisabled());
+      await act(async () => {
+        finish({ ...call, protection: { ...call.protection!, version: 2 } });
+      });
+      await waitFor(() => expect(button).toBeEnabled());
+      fireEvent.click(button);
+      await waitFor(() => {
+        if (confirm) {
+          expect(recordPoolApi.changeOwnership).toHaveBeenCalledWith(
+            "northwind", "customers", record.id, { action: "CONFIRM_CONTACT", version: 2 },
+          );
+        } else {
+          expect(sync).toHaveBeenCalledWith("northwind", call.id, { note: call.note, version: 2 });
+        }
+      });
+    },
+  );
+
   it("record changes refresh all tenant record lists and related task caches", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
     let title = "old";

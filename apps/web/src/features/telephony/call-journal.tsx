@@ -41,7 +41,12 @@ export function CallJournal({
   call,
   allowManual,
   showRecord = true,
-}: Props & { allowManual: boolean; showRecord?: boolean }) {
+  protectionBlocked = false,
+}: Props & {
+  allowManual: boolean;
+  showRecord?: boolean;
+  protectionBlocked?: boolean;
+}) {
   const phone = useWorkspacePhone();
   const savedCall = useSavedCall(tenantCode);
   const [draft, setDraft] = useState<{ text: string; original: string }>();
@@ -122,6 +127,7 @@ export function CallJournal({
           tenantCode={tenantCode}
           call={call}
           editing={!!draft}
+          blocked={protectionBlocked}
           onChanged={() => note.reset()}
         />
       )}
@@ -136,8 +142,9 @@ function Protection({
   tenantCode,
   call,
   editing,
+  blocked,
   onChanged,
-}: Props & { editing: boolean; onChanged: () => void }) {
+}: Props & { editing: boolean; blocked: boolean; onChanged: () => void }) {
   const client = useQueryClient();
   const { stage, expiresAt, version } = call.protection!;
   const pending = stage === "PENDING_CONTACT";
@@ -164,6 +171,14 @@ function Protection({
         });
       }
       return stage;
+    },
+    onError: (error) => {
+      // Refresh stale protection or note data, never replay a write automatically.
+      if (toApiError(error).status === 409) {
+        return client.invalidateQueries({
+          queryKey: ["telephony-call", tenantCode, call.id],
+        });
+      }
     },
     onSuccess: () => {
       onChanged();
@@ -212,7 +227,7 @@ function Protection({
           <Button
             size="small"
             loading={action.isPending}
-            disabled={editing || (!pending && !call.note)}
+            disabled={blocked || editing || (!pending && !call.note)}
             onClick={() => action.mutate()}
           >
             {pending ? "确认建立联系" : "同步记为人工跟进以延长保护期"}
