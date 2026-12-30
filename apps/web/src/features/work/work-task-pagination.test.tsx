@@ -184,8 +184,7 @@ describe.each(["mine", "team"] as const)("%s task pagination", (view) => {
     expect(screen.queryByText("任务 101")).not.toBeInTheDocument();
     expect(screen.getByText("共 1 项")).toBeInTheDocument();
     // One page needs no pager; the count stays beside the title.
-    if (view === "mine")
-      expect(screen.queryByTitle("1")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("1")).not.toBeInTheDocument();
   });
 
   it("allows a previously removed last page to become reachable again", async () => {

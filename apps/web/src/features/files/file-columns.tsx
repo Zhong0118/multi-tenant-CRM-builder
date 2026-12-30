@@ -75,30 +75,36 @@ export function fileColumns(
             >
               {item.title}
             </Button>
-            {(item.filename !== item.title || item.matchSource) && (
-              <div className={styles.meta}>
-                {item.matchSource && (
-                  <span>{matchLabel[item.matchSource]}</span>
-                )}
-                {item.matchSource && item.filename !== item.title && " · "}
-                {item.filename !== item.title && item.filename}
-              </div>
-            )}
-            <div className={previewId ? styles.meta : styles.mobileMeta}>
+            {/* One line under the title: how it matched, the file's name, and
+                what the hidden columns would say. */}
+            <div className={styles.meta}>
               {[
-                library === "COMPANY" ? null : scopeLabel[item.scope],
-                item.objectName,
-                item.recordTitle,
+                item.matchSource && matchLabel[item.matchSource],
+                item.filename !== item.title && item.filename,
               ]
                 .filter(Boolean)
-                .map((label) => label + " · ")}
-              {library
-                ? item.knowledge?.category
-                : item.knowledge?.category
-                  ? "已收录 · " + item.knowledge.category
-                  : parseLabel[item.parseStatus]}{" "}
-              · V{item.versionNumber}
-              {item.status !== "PUBLISHED" && " · " + statusLabel[item.status]}
+                .map((label) => (
+                  <span key={String(label)} className={styles.metaPart}>
+                    {label}
+                  </span>
+                ))}
+              <span className={previewId ? styles.metaPart : styles.mobileMeta}>
+                {[
+                  library === "COMPANY" ? null : scopeLabel[item.scope],
+                  item.objectName,
+                  item.recordTitle,
+                ]
+                  .filter(Boolean)
+                  .map((label) => label + " · ")}
+                {library
+                  ? item.knowledge?.category
+                  : item.knowledge?.category
+                    ? "已收录 · " + item.knowledge.category
+                    : parseLabel[item.parseStatus]}{" "}
+                · V{item.versionNumber}
+                {item.status !== "PUBLISHED" &&
+                  " · " + statusLabel[item.status]}
+              </span>
             </div>
             {library && item.knowledge?.indexed === false && (
               <div className={styles.meta}>正文仅支持原文匹配</div>

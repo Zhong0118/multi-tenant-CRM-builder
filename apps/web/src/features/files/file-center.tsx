@@ -7,16 +7,7 @@ import {
   UploadOutlined,
 } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Alert,
-  Button,
-  Grid,
-  Input,
-  Segmented,
-  Select,
-  Table,
-  Tabs,
-} from "antd";
+import { Alert, Button, Grid, Input, Select, Table, Tabs } from "antd";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Page, PageToolbar } from "@/components/layout/page";
 import { PageHeader } from "@/components/layout/page-header";
@@ -100,7 +91,7 @@ function MemberFiles({
       hitVersionId?: string;
     }>(),
     [uploading, setUploading] = useState(false);
-  const { xl: wide, lg, sm, xs } = Grid.useBreakpoint();
+  const { xl: wide } = Grid.useBreakpoint();
   const [showPreview, setShowPreview] = useState(true);
   const [previewId, setPreviewId] = useState<string>();
   const [result, setResult] = useState<{
@@ -248,7 +239,7 @@ function MemberFiles({
       {library === "COMPANY" ? "选择公司资料" : "从文件中选择"}
     </Button>
   ) : null;
-  const fileScopes = Object.entries({ ALL: "全部", ...scopeLabel }).map(
+  const fileScopes = Object.entries({ ALL: "全部来源", ...scopeLabel }).map(
     ([value, label]) => ({ value, label }),
   );
   function changeScope(value: string) {
@@ -280,7 +271,7 @@ function MemberFiles({
                 setPage(1);
               }}
             />
-          ) : xs || (sm && !lg) ? (
+          ) : (
             <Select
               aria-label="文件分类"
               className={styles.category}
@@ -288,15 +279,6 @@ function MemberFiles({
               value={scope}
               onChange={changeScope}
             />
-          ) : (
-            <div className={styles.scopes}>
-              <Segmented
-                aria-label="文件分类"
-                options={fileScopes}
-                value={scope}
-                onChange={changeScope}
-              />
-            </div>
           )
         }
         end={
@@ -401,7 +383,7 @@ function MemberFiles({
         <div className={preview ? styles.split : undefined}>
           <div className={styles.list}>
             <Table<FileItem>
-              className={styles.table}
+              className={data?.items.length ? styles.table : styles.emptyTable}
               size="middle"
               showHeader={!!data?.items.length}
               rowClassName={(item) =>
@@ -536,7 +518,7 @@ function MemberFiles({
                   {!empty && add}
                 </>
               )
-            : !empty && add
+            : add
         }
       />
       {!wide && library && textEnabled && (
@@ -641,7 +623,6 @@ function FileEmptyState({
               ? "上传 TXT、Markdown 或带文字的 PDF 即可预览正文。其他格式可保存和下载原件。"
               : "可上传文件、保留多个版本并下载原件。"}
           </p>
-          {add}
           <dl className={styles.guidance}>
             <dt>我的资料</dt>
             <dd>仅自己可见{textEnabled && "，可收录到我的知识库"}</dd>

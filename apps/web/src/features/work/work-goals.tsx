@@ -9,7 +9,6 @@ import {
   Drawer,
   Input,
   Modal,
-  Progress,
   Radio,
   Select,
   Spin,
@@ -215,10 +214,17 @@ function GoalPanel({
   return (
     <PageSection
       title="每日目标"
-      description={
-        progress.data
-          ? `${progress.data.today} · ${progress.data.timezone} · 按实际登记的工作统计`
-          : "查看今天的完成情况"
+      hint={
+        <>
+          {progress.data ? (
+            <span className={styles.today}>
+              {progress.data.today} · {progress.data.timezone}
+            </span>
+          ) : null}
+          <InfoTip label="每日目标说明">
+            今天的完成情况，按实际登记的工作统计。没有分配的目标显示为 —。
+          </InfoTip>
+        </>
       }
       extra={
         <div className={styles.actions}>
@@ -246,55 +252,7 @@ function GoalPanel({
       {progress.isSuccess && items.length === 0 && (
         <EmptyState title="尚未配置启用中的每日目标" />
       )}
-      {items.length > 0 && (
-        <Table<GoalProgressItem>
-          size="small"
-          rowKey={(row) => `${row.ruleId}:${row.memberId}`}
-          dataSource={items}
-          pagination={{
-            pageSize: 20,
-            hideOnSinglePage: true,
-            showSizeChanger: false,
-          }}
-          scroll={{ x: 600 }}
-          columns={[
-            {
-              title: "员工",
-              key: "member",
-              width: 150,
-              render: (_, row) => (
-                <MemberIdentity
-                  size="sm"
-                  member={{ id: row.memberId, displayName: row.memberName }}
-                />
-              ),
-            },
-            {
-              title: "目标",
-              key: "metric",
-              width: 130,
-              render: (_, row) => (
-                <Tooltip title={metricLabel(row.metric).help}>
-                  {metricLabel(row.metric).label}
-                </Tooltip>
-              ),
-            },
-            {
-              title: "今日进度",
-              key: "progress",
-              width: 200,
-              render: (_, row) => <GoalMeter item={row} />,
-            },
-            {
-              title: "提醒",
-              key: "reminder",
-              width: 120,
-              render: (_, row) =>
-                row.scheduledToday ? `${row.remindAt} 未达成时` : "今日不提醒",
-            },
-          ]}
-        />
-      )}
+      {items.length > 0 && <TeamGoals items={items} />}
       <Drawer
         title="配置每日目标"
         open={open}
@@ -433,19 +391,78 @@ function GoalLine({ item }: { item: GoalProgressItem }) {
     </li>
   );
 }
-function GoalMeter({ item }: { item: GoalProgressItem }) {
+/** The team's goals: a row for each member, a column for each goal. */
+function TeamGoals({ items }: { items: GoalProgressItem[] }) {
+  const goals = [...new Map(items.map((item) => [item.ruleId, item])).values()];
+  const members = [
+    ...new Map(items.map((item) => [item.memberId, item])).values(),
+  ].map(({ memberId, memberName }) => ({ memberId, memberName }));
+  const progress = new Map(
+    items.map((item) => [`${item.memberId}:${item.ruleId}`, item]),
+  );
   return (
-    <div className={styles.meter}>
-      <strong>
-        {item.actual} / {item.target}
-      </strong>
-      <Progress
-        percent={Math.min(100, Math.round((item.actual / item.target) * 100))}
-        showInfo={false}
-        size="small"
-        status={item.actual >= item.target ? "success" : "normal"}
-      />
-    </div>
+    <Table<{ memberId: string; memberName: string }>
+      className={styles.team}
+      aria-label="成员每日目标"
+      size="small"
+      rowKey="memberId"
+      dataSource={members}
+      pagination={{
+        pageSize: 10,
+        hideOnSinglePage: true,
+        showSizeChanger: false,
+      }}
+      scroll={{ x: 120 + goals.length * 116 }}
+      columns={[
+        {
+          title: "员工",
+          key: "member",
+          fixed: "left",
+          width: 120,
+          render: (_, row) => (
+            <MemberIdentity
+              size="sm"
+              member={{ id: row.memberId, displayName: row.memberName }}
+            />
+          ),
+        },
+        ...goals.map((goal) => {
+          const { label, help } = metricLabel(goal.metric);
+          const reminder = goal.scheduledToday
+            ? `${goal.remindAt} 未达成时提醒`
+            : "今日不提醒";
+          return {
+            title: (
+              <span className={styles.teamGoal}>
+                {label}
+                <InfoTip label={`${label}目标说明`}>
+                  {help}。{reminder}
+                </InfoTip>
+                <small>{reminder}</small>
+              </span>
+            ),
+            key: goal.ruleId,
+            render: (_: unknown, row: { memberId: string }) => {
+              const item = progress.get(`${row.memberId}:${goal.ruleId}`);
+              return item ? (
+                <span className={styles.meter}>
+                  <progress
+                    aria-label={`${item.memberName}${label}进度`}
+                    value={Math.min(item.actual, item.target)}
+                    max={item.target}
+                  />
+                  <strong>
+                    {item.actual} / {item.target}
+                  </strong>
+                </span>
+              ) : (
+                <span className={styles.unassigned}>—</span>
+              );
+            },
+          };
+        }),
+      ]}
+    />
   );
 }
 function GoalForm({

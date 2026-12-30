@@ -64,6 +64,7 @@
 .goal:hover > span:first-child {
   color: var(--text-primary);
 }
+.meter progress,
 .goal progress {
   width: 100%;
   height: 6px;
@@ -73,13 +74,16 @@
   appearance: none;
   background: var(--bg-track);
 }
+.meter progress::-webkit-progress-bar,
 .goal progress::-webkit-progress-bar {
   background: var(--bg-track);
 }
+.meter progress::-webkit-progress-value,
 .goal progress::-webkit-progress-value {
   border-radius: 999px;
   background: var(--color-primary);
 }
+.meter progress::-moz-progress-bar,
 .goal progress::-moz-progress-bar {
   border-radius: 999px;
   background: var(--color-primary);
@@ -133,14 +137,79 @@
   font-size: 12px;
   line-height: 1.7;
 }
-.meter strong {
+.today {
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
-  font-size: 14px;
-  font-weight: 600;
 }
-.meter :global(.ant-progress) {
-  display: block;
-  margin: 0 0 4px;
+.team :global(.ant-table.ant-table-small .ant-table-thead > tr > th) {
+  height: 36px;
+  padding-block: 0;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+}
+.team
+  :global(.ant-table.ant-table-small .ant-table-tbody > tr.ant-table-row > td) {
+  height: var(--row-default);
+  padding-block: 0;
+}
+/* Ant Design repeats the headings in a hidden row to measure them. Keep the
+   width, not a second set of buttons to tab through. */
+.team :global(.ant-table-measure-row) button {
+  visibility: hidden;
+}
+.teamGoal {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  white-space: nowrap;
+}
+.teamGoal small {
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+.meter {
+  display: grid;
+  grid-template-columns: minmax(40px, 160px) auto;
+  gap: 2px var(--space-3);
+  align-items: center;
+  justify-content: start;
+}
+.meter strong {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-md);
+  font-weight: 500;
+}
+.unassigned {
+  color: var(--text-tertiary);
+}
+/* With many goals the reminder is cut short; it stays in the column's tip. */
+.team tr:has(th:nth-child(5)) .teamGoal small {
+  display: none;
+}
+@media (max-width: 767px) {
+  .actions :global(.ant-btn) {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .teamGoal small {
+    display: none;
+  }
+  /* Figure over bar, so two goals fit beside the name. */
+  .meter {
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
+  }
+  .meter strong {
+    grid-row: 1;
+    line-height: 18px;
+  }
 }
 .form {
   display: flex;

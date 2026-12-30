@@ -60,8 +60,8 @@
 .excerpt {
   display: block;
   white-space: pre-wrap;
-  font-size: 14px;
-  line-height: 1.6;
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .settings {

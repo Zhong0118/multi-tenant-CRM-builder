@@ -871,7 +871,8 @@ it.each(["create", "version"] as const)(
 it("filters by category and searches titles or filenames on the server", async () => {
   const requests = show(false);
   await screen.findByText(item.title, buttonText);
-  fireEvent.click(screen.getByText("我的资料"));
+  fireEvent.mouseDown(screen.getByLabelText("文件分类"));
+  fireEvent.click(await screen.findByText("我的资料"));
   await waitFor(() =>
     expect(requests.at(-1)?.url.searchParams.get("scope")).toBe("PERSONAL"),
   );
