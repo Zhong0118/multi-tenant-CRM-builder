@@ -138,12 +138,53 @@ describe("call duration metrics", () => {
           status={undefined}
           selectStatus={vi.fn()}
           filtered={false}
+          trendKey="trend"
         />,
       );
-      expect(screen.getByText("今日 01:01:05")).toBeInTheDocument();
-      expect(screen.getByText(`今日 ${expected}`)).toBeInTheDocument();
+      const shown = screen
+        .getAllByText("今日")
+        .map((label) => label.parentElement?.textContent);
+      expect(shown).toContain("今日 01:01:05");
+      expect(shown).toContain(`今日 ${expected}`);
     },
   );
+});
+
+describe("call trend", () => {
+  const show = () =>
+    render(
+      <CallInsights
+        data={{ ...overview, mode: "MOCK", totals: counters, members: [] }}
+        status={undefined}
+        selectStatus={vi.fn()}
+        filtered={false}
+        trendKey="trend"
+      />,
+    );
+  const toggle = () => screen.getByRole("button", { name: /近 7 天趋势/ });
+  afterEach(() => localStorage.clear());
+
+  it("is open on a computer and remembers that a member closed it", () => {
+    const first = show();
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByRole("img", { name: "11-07，呼叫总数 1，已接通 1" }),
+    ).toBeInTheDocument();
+    fireEvent.click(toggle());
+    expect(screen.queryAllByRole("img", { name: /呼叫总数/ })).toHaveLength(0);
+    first.unmount();
+    show();
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("starts closed on a phone", () => {
+    const media = vi
+      .spyOn(window, "matchMedia")
+      .mockReturnValue({ matches: true } as MediaQueryList);
+    show();
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    media.mockRestore();
+  });
 });
 
 describe("manual phone workspace", () => {
@@ -245,6 +286,31 @@ describe("manual phone workspace", () => {
     expect(screen.queryByText("张岚")).not.toBeInTheDocument();
   });
 
+  it("labels mock history even when the current line could not be loaded", async () => {
+    vi.spyOn(telephonyApi, "runtime").mockRejectedValue(new Error("offline"));
+    vi.spyOn(telephonyApi, "calls").mockResolvedValue({
+      items: [],
+      page: 1,
+      limit: 20,
+      total: 0,
+    });
+    vi.spyOn(telephonyApi, "summary").mockResolvedValue({
+      ...overview,
+      mode: "YUNSHENG",
+      totals: counters,
+      members: [],
+    });
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CallsPage tenantCode="acme" memberId="m" isAdmin={false} />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("近 7 天趋势");
+    fireEvent.click(screen.getByRole("button", { name: "更多" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "模拟话单" }));
+    expect(container).toHaveTextContent("模拟话单");
+  });
+
   it("uses the company date for ranking, switches periods and exports the drilled-down filters", async () => {
     vi.spyOn(telephonyApi, "runtime").mockResolvedValue(runtime);
     vi.spyOn(telephonyApi, "members").mockResolvedValue({ members: [] });
@@ -290,6 +356,19 @@ describe("manual phone workspace", () => {
         </QueryClientProvider>,
       );
       expect(await screen.findByText("近 7 天趋势")).toBeInTheDocument();
+      expect(screen.queryByText("模拟话单")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "更多" }));
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "模拟话单" }),
+      );
+      await waitFor(() =>
+        expect(calls).toHaveBeenLastCalledWith(
+          "acme",
+          expect.objectContaining({ mode: "MOCK" }),
+        ),
+      );
+      expect(screen.getAllByText("模拟话单")).toHaveLength(2);
+      fireEvent.click(screen.getByRole("menuitem", { name: "真实话单" }));
       fireEvent.click(screen.getByText("日/月统计"));
       expect(await screen.findByText("全量合计")).toBeInTheDocument();
       fireEvent.click(screen.getByText("按月"));
@@ -689,6 +768,10 @@ describe("manual phone workspace", () => {
       }),
     );
     fireEvent.change(editor, { target: { value: "下周报价" } });
+    // An unsaved note stops the panel from closing until the member decides.
+    fireEvent.click(screen.getByLabelText("关闭拨号面板"));
+    fireEvent.click(await screen.findByRole("button", { name: "继续编辑" }));
+    expect(editor).toHaveValue("下周报价");
     fireEvent.click(screen.getByLabelText("收起拨号面板"));
     fireEvent.click(screen.getByRole("button", { name: "手动拨号" }));
     expect(editor).toHaveValue("下周报价");
@@ -732,6 +815,39 @@ describe("manual phone workspace", () => {
 });
 
 describe("call dialog", () => {
+  it("returns the keyboard to the button that opened the panel", async () => {
+    vi.spyOn(telephonyApi, "runtime").mockResolvedValue({
+      ...runtime,
+      allowManual: true,
+    });
+    vi.spyOn(telephonyApi, "calls").mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      limit: 5,
+    });
+    function Trigger() {
+      const phone = useWorkspacePhone();
+      return <button onClick={() => phone?.open("manual")}>打开</button>;
+    }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PhoneWorkspace>
+          <Trigger />
+          <PhoneDock tenantCode="acme" />
+        </PhoneWorkspace>
+      </QueryClientProvider>,
+    );
+    const trigger = screen.getByText("打开");
+    trigger.focus();
+    fireEvent.click(trigger);
+    await waitFor(() =>
+      expect(screen.getByLabelText("客户手机号")).toHaveFocus(),
+    );
+    fireEvent.click(screen.getByLabelText("关闭拨号面板"));
+    expect(trigger).toHaveFocus();
+  });
+
   it("shows the chosen number and the member's phone, and dials exactly what it showed", async () => {
     const create = vi
       .spyOn(telephonyApi, "createCall")
@@ -857,6 +973,9 @@ describe("call dialog", () => {
       .mockResolvedValue(call({ status: "ENDED", createdAt: old }));
     show({ fields: [{ ...runtime.fields[1], openCallId: call().id }] });
     expect(await screen.findByText("你还有一通电话没有结束：")).toBeTruthy();
+    expect(screen.getByRole("timer", { name: "已等待" })).toHaveTextContent(
+      /^1:0\d$/,
+    );
     fireEvent.click(await screen.findByRole("button", { name: "结束这通" }));
     await waitFor(() => expect(close).toHaveBeenCalledWith("acme", call().id));
     expect(await screen.findByText("已结束")).toBeTruthy();

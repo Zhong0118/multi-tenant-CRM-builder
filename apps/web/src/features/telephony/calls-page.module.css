@@ -7,8 +7,47 @@
   width: 248px;
 }
 
-.empty {
-  padding: 48px 0;
+/* The 12px under a toolbar already includes the air inside the 36px header. */
+.page [role="toolbar"] {
+  min-height: 32px;
+}
+
+.page header {
+  margin-bottom: var(--space-3);
+}
+
+.table {
+  margin-top: calc(-1 * var(--space-1));
+}
+
+.table
+  :global(
+    .ant-table.ant-table-small .ant-table-thead > tr > th.ant-table-cell
+  ) {
+  height: 36px;
+  padding-block: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.table
+  :global(.ant-table.ant-table-small .ant-table-tbody > tr.ant-table-row > td) {
+  height: var(--row-dense);
+  padding-block: 0;
+}
+
+.table .actions :global(.ant-btn-link) {
+  padding-inline: 0;
+}
+
+/* The customer is the link in a row; its action turns green when reached. */
+.actions :global(.ant-btn-link):not(:hover, :focus-visible) {
+  color: var(--text-secondary);
+}
+
+.restricted,
+.restricted :is(.time, .phone, .muted) {
+  color: var(--text-tertiary);
 }
 
 .pager {
@@ -103,108 +142,221 @@
 
 .actions {
   display: inline-flex;
+  gap: var(--space-3);
   align-items: center;
 }
 
 .insights {
-  margin: 4px 0 16px;
+  container-type: inline-size;
+  margin-bottom: var(--space-3);
   border-block: 1px solid var(--border-default);
 }
 
+.insightsLoading {
+  height: 160px;
+  margin-bottom: var(--space-3);
+  padding: var(--space-4) var(--space-3);
+  border-block: 1px solid var(--border-default);
+}
+
+/* Columns follow their content, so a long duration does not wrap at 1280. */
 .metrics {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(6, auto);
 }
 
 .metrics > div,
 .metrics > button {
   min-width: 0;
-  display: grid;
-  gap: 3px;
-  align-content: start;
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
-  padding: 12px;
+  padding: 4px 12px;
   color: var(--text-secondary);
   font: inherit;
   font-size: 13px;
+  line-height: 20px;
   text-align: left;
+  font-variant-numeric: tabular-nums;
   background: transparent;
   border: 0;
 }
 
 .metrics > button,
-.comparison thead button,
-.insightNote button {
+.comparison thead button {
   cursor: pointer;
 }
 
 .metrics > button:hover,
 .metrics > button[aria-pressed="true"] {
-  background: var(--bg-surface-subtle);
+  background: var(--bg-hover);
 }
 
 .metrics strong {
   display: block;
-  margin-top: 3px;
   color: var(--text-primary);
-  font-size: clamp(15px, 1.25vw, 20px);
+  font-size: var(--font-size-metric-sm);
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  line-height: 24px;
 }
 
-.metrics [aria-pressed="true"] strong,
-.insightNote button[aria-pressed="true"] {
-  color: var(--color-primary);
+.metrics small {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
 }
 
-.insightNote,
-.recallNote {
+.metrics b {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.periods {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
-  align-items: center;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.periods > span {
+  white-space: nowrap;
+}
+
+.periods > span:first-child::after {
+  content: "·";
+  margin-inline: 4px;
+}
+
+.recallNote {
   margin: 0;
-  padding: 8px 12px;
+  padding: 0 0 var(--space-2);
   color: var(--text-secondary);
   font-size: 13px;
 }
 
-.insightNote {
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-1) -7px;
+}
+
+.presets :global(.ant-btn) {
+  color: var(--text-secondary);
+}
+
+.presets :global(.ant-btn[aria-pressed="true"]) {
+  color: var(--color-primary);
+  background: var(--bg-selected);
+}
+
+.granularity:global(.ant-segmented) {
+  margin-bottom: var(--space-2);
+}
+
+/* One line: the trend with its settings, then what these numbers cover. */
+.trendHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: center;
+  min-height: 28px;
+  padding-inline: 12px;
+  color: var(--text-secondary);
+  font-size: 12px;
   border-top: 1px solid var(--border-hairline);
 }
 
-.insightNote button,
-.comparison thead button {
-  padding: 0;
+.trendHead > button,
+.scope button {
+  padding: 0 4px;
   color: inherit;
   font: inherit;
+  line-height: 24px;
   background: transparent;
   border: 0;
-}
-
-.insightNote button:hover,
-.comparison thead button:hover {
-  text-decoration: underline;
-}
-
-.trend {
-  border-top: 1px solid var(--border-hairline);
-  font-size: 13px;
-}
-
-.trend summary {
-  padding: 9px 12px;
+  border-radius: 4px;
   cursor: pointer;
 }
 
-.teamHeading {
-  margin: 12px 0 6px;
-  font-size: 14px;
-  font-weight: 600;
+.trendHead > button {
+  margin-left: -4px;
   color: var(--text-primary);
+  font-size: 13px;
 }
 
+.trendHead > button:hover,
+.scope button:hover {
+  background: var(--bg-hover);
+}
+
+.scope button[aria-pressed="true"] {
+  color: var(--color-primary);
+  background: var(--bg-selected);
+}
+
+.scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  align-items: center;
+  margin-left: auto;
+}
+
+.legend {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.legend i {
+  width: 8px;
+  height: 8px;
+  background: var(--color-primary);
+  border-radius: 2px;
+}
+
+.legend i:not(:first-child) {
+  margin-left: var(--space-2);
+}
+
+.trendHead .moreMetrics {
+  display: none;
+}
+
+/* What this list holds on the left, whose calls they are on the right. */
+.teamHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+}
+
+.teamHeading {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.teamScope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+  align-items: center;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.teamScope strong {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.callee {
+  margin-left: var(--space-3);
+}
+
+/* Ranking, periods, seats and team calls: the same rows as the call table. */
 .comparison {
   max-width: 100%;
   overflow: auto;
@@ -213,158 +365,307 @@
 .comparison table {
   width: 100%;
   border-collapse: collapse;
+  font-size: 14px;
+  line-height: 22px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.comparison th,
-.comparison td {
-  padding: 7px 12px;
-  text-align: right;
+.comparison :is(th, td) {
+  height: var(--row-dense);
+  padding: 0 12px;
   font-weight: 400;
-  border-top: 1px solid var(--border-hairline);
+  text-align: left;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.comparison :is(th, td)[data-numeric] {
+  text-align: right;
 }
 
 .comparison thead th {
   position: sticky;
   top: 0;
-  background: var(--bg-surface-subtle);
+  z-index: 1;
+  height: 36px;
   color: var(--text-secondary);
-}
-
-.comparison :is(th, td):first-child {
-  text-align: left;
-}
-
-.comparison tfoot {
-  background: var(--bg-surface-subtle);
-  color: var(--text-primary);
-}
-.comparison tfoot :is(th, td) {
-  font-weight: 600;
-}
-.comparison thead button {
-  color: var(--text-secondary);
-}
-.comparison [aria-sort="ascending"] button,
-.comparison [aria-sort="descending"] button {
-  color: var(--color-primary);
-}
-.metrics b {
+  font-size: 13px;
   font-weight: 500;
+  background: var(--bg-surface);
+}
+
+.comparison tbody tr:hover > * {
+  background: var(--bg-surface-subtle);
+}
+
+.comparison tfoot :is(th, td) {
+  color: var(--text-primary);
+  font-weight: 600;
+  background: var(--bg-surface-subtle);
+}
+
+.comparison thead button {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 0;
+}
+
+.comparison thead button :global(.anticon) {
+  font-size: 10px;
+}
+
+.comparison thead button:hover,
+.comparison :is([aria-sort="ascending"], [aria-sort="descending"]) button {
   color: var(--text-primary);
 }
-.trend {
-  position: relative;
+
+/* The arrow of an unsorted column waits for the pointer or the keyboard. */
+@media (hover: hover) {
+  .comparison
+    [aria-sort="none"]
+    button:not(:hover, :focus-visible)
+    :global(.anticon) {
+    opacity: 0;
+  }
 }
-.legend {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+
+.comparison tbody :global(.ant-btn-link) {
+  padding: 0;
+}
+
+.comparison[data-ranking] tr > :first-child {
+  width: 52px;
   color: var(--text-secondary);
-  position: absolute;
-  right: 12px;
-  top: 6px;
 }
+
+.share {
+  display: inline-block;
+  width: 72px;
+  height: 4px;
+  margin-right: var(--space-3);
+  vertical-align: middle;
+}
+
+.share i {
+  display: block;
+  height: 100%;
+  background: var(--color-primary-border);
+  border-radius: 2px;
+}
+
 .series {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
+  padding-bottom: 2px;
+  font-size: 12px;
+  line-height: 14px;
   text-align: center;
   font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  padding: 6px 0 10px;
-  overflow-wrap: anywhere;
 }
+
 .series time {
   color: var(--text-secondary);
 }
+
 .bars {
-  display: flex;
-  align-items: end;
-  justify-content: center;
-  gap: 3px;
-  height: 52px;
-  margin: 3px 0;
-  border-bottom: 1px solid var(--border-hairline);
+  position: relative;
+  height: 30px;
+  border-bottom: 1px solid var(--border-default);
 }
+
 .bars i {
-  display: block;
-  width: min(16px, 26%);
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 24px;
   background: var(--color-primary);
   border-radius: 2px 2px 0 0;
+  transform: translateX(-50%);
 }
-.bars i:first-child:not(:last-child) {
-  opacity: 0.35;
+
+.bars i[data-part="total"],
+.legend i[data-part="total"] {
+  background: var(--color-primary-border);
 }
+
 @media (max-width: 600px) {
-  .legend {
-    position: static;
-    padding: 0 8px;
-    font-size: 12px;
-  }
-  .series {
-    font-size: 11px;
-  }
   .cardMeta .phone {
     white-space: normal;
     overflow-wrap: anywhere;
     max-width: 100%;
   }
-  .comparison th,
-  .comparison td {
-    padding: 7px 8px;
+  .comparison :is(th, td) {
+    padding-inline: 8px;
   }
-  .comparison tr > :first-child {
+
+  /* The name stays while the numbers scroll. */
+  .comparison:not([data-ranking]) tr > :first-child,
+  .comparison[data-ranking] tr > :nth-child(2) {
     position: sticky;
     left: 0;
-    background: var(--bg-surface-subtle);
-    max-width: 110px;
-    white-space: normal;
-    overflow-wrap: anywhere;
+    z-index: 2;
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    background: var(--bg-surface);
   }
-  .comparison tr > :first-child button {
-    padding: 0;
-    max-width: 100%;
-    white-space: normal;
-    height: auto;
-  }
-}
-@media (max-width: 1120px) {
-  .metrics {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .metrics strong {
-    font-size: 17px;
+
+  .share {
+    width: 32px;
+    margin-right: var(--space-2);
   }
 }
 
-@media (max-width: 520px) {
+/* Beside the docked assistant the six metrics take two rows. */
+@container (max-width: 900px) {
   .metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
+
+@media (max-width: 767px) {
+  .page [role="toolbar"] {
+    flex-flow: row wrap;
+    gap: var(--space-2);
+    align-items: center;
+  }
+
+  .page [role="toolbar"] > div {
+    display: contents;
+  }
+
+  .page
+    [role="toolbar"]
+    :global(:is(.ant-btn, .ant-select, .ant-picker, .ant-segmented)) {
+    min-height: 40px;
+  }
+
+  .page [role="toolbar"] :global(.ant-segmented-item-label) {
+    min-height: 36px;
+    line-height: 36px;
+  }
+
+  .page [role="toolbar"] .filter:global(.ant-select) {
+    flex: 1 1 96px;
+    min-width: 0;
+  }
+
+  /* Dates sit under the group and member; results under the views. */
+  .page [role="toolbar"] .dates:global(.ant-picker) {
+    flex: 1 1 240px;
+    order: 1;
+    width: auto;
+  }
+
+  .page [role="toolbar"]:not(:has(:global(.ant-select))) .more {
+    order: 2;
+  }
+
+  .views {
+    flex: 1 1 auto;
+  }
+
+  .page [role="toolbar"] .views ~ .filter,
+  .page [role="toolbar"] .durations,
+  .page [role="toolbar"] .zeroes,
+  .page [role="toolbar"] .export {
+    order: 1;
+  }
+
+  .page [role="toolbar"] .export {
+    flex: 0 0 40px;
+    padding: 0;
+    font-size: 0;
+  }
+
+  .page [role="toolbar"] .export :global(.anticon) {
+    font-size: 14px;
+  }
+
+  .metrics:not([data-all]) > :nth-child(n + 4) {
+    display: none;
+  }
+
   .metrics > div,
   .metrics > button {
-    padding: 8px;
+    padding: 4px 8px;
   }
-  .metrics strong {
-    font-size: 16px;
+
+  .periods {
+    display: block;
+  }
+
+  .periods > span {
+    display: block;
+  }
+
+  .periods > span:first-child::after {
+    content: none;
+  }
+
+  /* A 40px target that does not make the card taller. */
+  .cardMeta .actions {
+    margin-block: -8px;
+    margin-left: auto;
+  }
+
+  .cardMeta .actions :global(.ant-btn) {
+    min-width: 40px;
+    height: 40px;
+    padding-inline: 4px 0;
+    justify-content: flex-end;
+  }
+
+  .trendHead {
+    padding-inline: 8px;
+  }
+
+  .trendHead > button {
+    min-height: 40px;
+  }
+
+  .trendHead .moreMetrics {
+    display: block;
+    margin-left: auto;
+  }
+
+  .scope {
+    width: 100%;
+    margin-left: -4px;
+    padding-bottom: 4px;
+  }
+
+  .insightsLoading {
+    height: 170px;
   }
 }
 
 .seats {
-  margin-block: 12px;
+  margin-bottom: var(--space-1);
   color: var(--text-secondary);
+  font-size: 13px;
 }
 
 .seats summary {
+  width: fit-content;
+  padding-block: 4px;
   cursor: pointer;
-  padding-block: 8px;
 }
 
 .review {
-  min-width: 12rem;
-  max-width: 24rem;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  max-width: 28rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.review > span:first-child {
+  min-width: 8rem;
 }

@@ -284,6 +284,7 @@ function CallPanel({
     <aside
       aria-label="电话面板"
       className={styles.dock}
+      data-phone-dock
       data-mini={!!workspace?.minimized}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !event.defaultPrevented && workspace)
@@ -318,6 +319,14 @@ function CallPanel({
           onClick={onClose}
         />
       </header>
+      {queue && (
+        <progress
+          className={styles.progress}
+          aria-label="回访进度"
+          max={queue.tasks.length}
+          value={queue.index + 1}
+        />
+      )}
       <div hidden={workspace?.minimized} className={styles.dockContent}>
         {queue && detail.data && !detail.isError && !runtime.isError && (
           <QueueTask
@@ -345,6 +354,12 @@ function CallPanel({
             tenantCode={tenantCode}
             queue={queue}
             busy={dial.isPending || (!!callId && open)}
+            noNumber={
+              !!detail.data &&
+              !!runtime.data?.available &&
+              !fieldKey &&
+              !shownCallId
+            }
             canComplete={
               !!callId &&
               call.data?.id === callId &&
@@ -382,7 +397,7 @@ function CallPanel({
           {callId === undefined ? (
             <p className={styles.callNote}>你还有一通电话没有结束：</p>
           ) : null}
-          <CallOutcome call={call.data} />
+          <CallOutcome call={call.data} elapsed={open ? elapsed : undefined} />
           {call.isError && (
             <Alert
               type="warning"
@@ -403,7 +418,13 @@ function CallPanel({
           />
           {error ? <Alert type="error" showIcon title={error} /> : null}
           {(!queue || open) && (
-            <div className={styles.callActions}>
+            <div
+              className={
+                queue
+                  ? styles.callActions
+                  : `${styles.callActions} ${styles.dockFoot}`
+              }
+            >
               {!queue && workspace && runtime.data?.allowManual && (
                 <Button onClick={workspace.next}>下一通</Button>
               )}
@@ -469,7 +490,7 @@ function CallPanel({
             {UNAVAILABLE_REASON[state.reason ?? ""] ?? "现在不能外呼"}
           </p>
           {!queue && (
-            <div className={styles.callActions}>
+            <div className={`${styles.callActions} ${styles.dockFoot}`}>
               <Button onClick={onClose}>关闭</Button>
             </div>
           )}
@@ -480,7 +501,7 @@ function CallPanel({
         <div className={styles.callBody}>
           <p className={styles.callNote}>这条记录没有可拨打的手机号。</p>
           {!queue && (
-            <div className={styles.callActions}>
+            <div className={`${styles.callActions} ${styles.dockFoot}`}>
               <Button onClick={onClose}>关闭</Button>
             </div>
           )}
@@ -543,7 +564,7 @@ function CallPanel({
                   />
                 ) : (
                   <>
-                    <span className={styles.phone}>
+                    <span className={styles.callee}>
                       {formatPhone(String(target.values[fieldKey]))}
                     </span>
                     <span className={styles.muted}>{options[0].label}</span>
@@ -572,15 +593,17 @@ function CallPanel({
             : "线路先用回拨小号呼叫你的接听手机，接听后再拨给客户。"}
         </p>
         {error ? <Alert type="error" showIcon title={error} /> : null}
-        <Button
-          type="primary"
-          block
-          disabled={!target && !manualNumber}
-          loading={dial.isPending}
-          onClick={() => dial.mutate()}
-        >
-          呼叫
-        </Button>
+        <div className={queue ? undefined : styles.dockFoot}>
+          <Button
+            type="primary"
+            block
+            disabled={!target && !manualNumber}
+            loading={dial.isPending}
+            onClick={() => dial.mutate()}
+          >
+            呼叫
+          </Button>
+        </div>
       </div>
     );
   }
@@ -631,7 +654,15 @@ const OUTCOME: Record<
   },
 };
 
-function CallOutcome({ call }: { call: TelephonyCall }) {
+/** Who was called, how it stands and for how long, then what to do or expect. */
+function CallOutcome({
+  call,
+  elapsed,
+}: {
+  call: TelephonyCall;
+  /** Milliseconds since the request, while the result is still open. */
+  elapsed?: number;
+}) {
   const outcome = OUTCOME[call.status] ?? OUTCOME.ENDED;
   const detail =
     call.status === "FAILED"
@@ -639,24 +670,45 @@ function CallOutcome({ call }: { call: TelephonyCall }) {
       : call.status === "ACCEPTED"
         ? call.mode === "MOCK"
           ? "不会拨出真实电话"
-          : "请先接听回拨，再由线路拨给 " + formatPhone(call.calleePhone)
+          : "请先接听回拨，再由线路拨给客户"
         : call.status === "UNKNOWN"
           ? "结果到达后自动更新，不会重复拨号"
-          : call.calleePhone
-            ? `${call.recordTitle ?? ""} ${formatPhone(call.calleePhone)}`.trim()
-            : null;
+          : null;
   return (
-    <div className={styles.outcome} data-tone={outcome.tone} role="status">
-      <span className={styles.outcomeIcon} aria-hidden>
-        {outcome.icon}
-      </span>
-      <div>
-        <strong>
-          {call.mode === "MOCK" ? "模拟通话 · " : ""}
-          {outcome.title(call)}
-        </strong>
-        {detail ? <p className={styles.muted}>{detail}</p> : null}
+    <div className={styles.outcome} data-tone={outcome.tone}>
+      {call.calleePhone && (
+        <p className={styles.outcomeWho}>
+          <span className={styles.callee}>{formatPhone(call.calleePhone)}</span>
+          {call.recordTitle && (
+            <span className={styles.muted}>{call.recordTitle}</span>
+          )}
+        </p>
+      )}
+      <div className={styles.outcomeState}>
+        <div role="status">
+          <span className={styles.outcomeIcon} aria-hidden>
+            {outcome.icon}
+          </span>
+          <strong>
+            {call.mode === "MOCK" ? "模拟通话 · " : ""}
+            {outcome.title(call)}
+          </strong>
+        </div>
+        {elapsed !== undefined && (
+          <span className={styles.elapsed} role="timer" aria-label="已等待">
+            {clock(elapsed)}
+          </span>
+        )}
       </div>
+      {detail && <p className={styles.muted}>{detail}</p>}
+      {elapsed !== undefined && elapsed < CLOSE_AFTER_MS && (
+        <p className={styles.muted}>满一分钟仍无结果，可手动结束这通</p>
+      )}
     </div>
   );
+}
+
+function clock(ms: number) {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }

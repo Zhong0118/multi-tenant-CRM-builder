@@ -7,6 +7,11 @@
   padding: 0;
 }
 
+/* Room to scroll the last rows clear of the phone panel. */
+:global(main):has([data-phone-dock]) .page:not([data-width="bleed"]) {
+  padding-bottom: 112px;
+}
+
 .inner {
   width: 100%;
   margin: 0 auto;
@@ -200,4 +205,11 @@
 .secondary:hover {
   border-color: var(--color-primary);
   color: var(--color-primary);
+}
+
+@media (max-width: 1199px) {
+  :global(main):has([data-phone-dock][data-mini="false"])
+    .page:not([data-width="bleed"]) {
+    padding-bottom: calc(min(64dvh, 560px) + 32px);
+  }
 }

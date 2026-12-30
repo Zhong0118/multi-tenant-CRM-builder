@@ -261,29 +261,63 @@
   justify-content: flex-end;
 }
 
+/* The number being called: the largest thing in the panel, never folded. */
+.callee {
+  color: var(--text-primary);
+  font-size: var(--font-size-metric-sm);
+  font-weight: 600;
+  line-height: 24px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .outcome {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  padding: 12px;
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
   border-radius: var(--radius-reading);
   background: var(--bg-surface-subtle);
 }
 
+.outcome p {
+  margin: 0;
+}
+
+.outcomeWho {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  align-items: baseline;
+}
+
+.outcomeState,
+.outcomeState > div {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.outcomeState {
+  justify-content: space-between;
+}
+
 .outcome strong {
   color: var(--text-primary);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
+  line-height: 22px;
   font-variant-numeric: tabular-nums;
 }
 
-.outcome p {
-  margin: 2px 0 0;
+.outcomeIcon {
+  font-size: 16px;
+  line-height: 22px;
 }
 
-.outcomeIcon {
-  font-size: 18px;
-  line-height: 22px;
+.elapsed {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .outcome[data-tone="info"] .outcomeIcon {
@@ -406,6 +440,7 @@
 }
 
 .dockHead {
+  flex: none;
   padding: 8px 12px;
   background: var(--bg-surface-subtle);
 }
@@ -438,6 +473,48 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   border-top: 1px solid var(--border-hairline);
+}
+
+/* The member's own phone is a fact to check, not the number being called. */
+.dock .phone {
+  font-size: 14px;
+}
+
+/* The next step stays in view however long the notes above it grow. */
+.dockContent:has(.dockFoot) {
+  padding-bottom: 0;
+}
+
+.dockFoot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-inline: -16px;
+  padding: 10px 16px 14px;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-hairline);
+}
+
+.progress {
+  display: block;
+  flex: none;
+  width: 100%;
+  height: 3px;
+  appearance: none;
+  background: var(--bg-track);
+  border: 0;
+}
+
+.progress::-webkit-progress-bar {
+  background: var(--bg-track);
+}
+
+.progress::-webkit-progress-value {
+  background: var(--color-primary);
+}
+
+.progress::-moz-progress-bar {
+  background: var(--color-primary);
 }
 
 .dockContent > div,
@@ -478,11 +555,31 @@
   color: var(--text-secondary);
 }
 
+/* An open panel takes its own strip of the page, so the actions at the end of
+   a row stay reachable. Over the docked assistant it covers no page content. */
+@media (min-width: 1200px) {
+  :global(html:not([data-assistant-dock="open"]) main):has(
+    .dock[data-mini="false"]
+  ) {
+    padding-right: 376px;
+  }
+}
+
 @media (max-width: 767px) {
   .dock {
     right: 12px;
     bottom: max(12px, env(safe-area-inset-bottom));
-    max-height: calc(100dvh - 32px);
+    max-height: min(64dvh, 560px);
+  }
+
+  /* Below 16px, iOS zooms the page when the field takes focus. */
+  .numberInput:global(.ant-input-affix-wrapper) :global(.ant-input) {
+    font-size: 16px;
+  }
+
+  .dockFoot :global(.ant-btn),
+  .numberInput:global(.ant-input-affix-wrapper) {
+    min-height: 40px;
   }
 }
 

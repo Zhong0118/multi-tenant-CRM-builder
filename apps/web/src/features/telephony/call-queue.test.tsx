@@ -186,6 +186,27 @@ it("loads one eligible task at a time, confirms each call and only completes the
   expect(screen.queryByLabelText("电话面板")).not.toBeInTheDocument();
 });
 
+it("makes moving on the main action when a record has no number, and keeps the task", async () => {
+  const { detail, update, dial } = setup();
+  const record = await detail.getMockImplementation()!("acme", "leads", "r1");
+  detail.mockResolvedValueOnce({ ...record, values: {} });
+  const start = await screen.findByRole("button", { name: /连续回访 · 本页/ });
+  start.focus();
+  fireEvent.click(start);
+  const progress = await screen.findByRole("progressbar", {
+    name: "回访进度",
+  });
+  expect(progress).toHaveAttribute("value", "1");
+  fireEvent.click(await screen.findByRole("button", { name: "跳过，看下一条" }));
+  await waitFor(() =>
+    expect(detail).toHaveBeenLastCalledWith("acme", "leads", "r2"),
+  );
+  expect(screen.getByRole("progressbar")).toHaveAttribute("value", "2");
+  fireEvent.click(await screen.findByText("保留待办并结束"));
+  expect(update).not.toHaveBeenCalled();
+  expect(dial).not.toHaveBeenCalled();
+});
+
 it("does not settle a task from a pre-existing call or after losing record access", async () => {
   const { detail, update, dial, runtime } = setup();
   runtime.mockResolvedValue({

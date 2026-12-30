@@ -137,7 +137,13 @@ export function QueueActions({
   queue,
   busy,
   canComplete,
-}: StepProps & { busy: boolean; canComplete: boolean }) {
+  noNumber,
+}: StepProps & {
+  busy: boolean;
+  canComplete: boolean;
+  /** Nothing to dial here, so moving on is the main action. */
+  noNumber: boolean;
+}) {
   const phone = useWorkspacePhone();
   const toast = useToast();
   const client = useQueryClient();
@@ -165,7 +171,7 @@ export function QueueActions({
   });
 
   return (
-    <div className={styles.queueActions}>
+    <div className={`${styles.queueActions} ${styles.dockFoot}`}>
       {complete.isError && (
         <Alert type="error" title={toApiError(complete.error).message} />
       )}
@@ -173,8 +179,12 @@ export function QueueActions({
         <p className={styles.callNote}>请先保存纪要，再完成待办</p>
       )}
       <div className={styles.callActions}>
-        <Button disabled={busy || complete.isPending} onClick={advance}>
-          {last ? "保留待办并结束" : "跳过并保留"}
+        <Button
+          type={noNumber ? "primary" : "default"}
+          disabled={busy || complete.isPending}
+          onClick={advance}
+        >
+          {last ? "保留待办并结束" : noNumber ? "跳过，看下一条" : "跳过并保留"}
         </Button>
         {canComplete && (
           <Button
