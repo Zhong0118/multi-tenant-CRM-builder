@@ -1,6 +1,12 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  ApiExtraModels,
+  ApiProperty,
+  ApiPropertyOptional,
+  getSchemaPath,
+  OmitType,
+} from '@nestjs/swagger';
 import { AiProposalResponseDto } from './ai-proposal.dto';
-import { KnowledgeResultDto } from './knowledge.dto';
+import { KnowledgeCitationDto, KnowledgeResultDto } from './knowledge.dto';
 import { Type } from 'class-transformer';
 import {
   IsInt,
@@ -61,6 +67,14 @@ export class AiConversationResponseDto {
   latestUserPreview!: string | null;
 }
 
+class AssistantKnowledgeSourceDto extends OmitType(KnowledgeCitationDto, [
+  'text',
+] as const) {
+  @ApiProperty({ enum: ['KNOWLEDGE'] }) kind!: 'KNOWLEDGE';
+  @ApiProperty({ format: 'uuid' }) entryId!: string;
+}
+
+@ApiExtraModels(AssistantKnowledgeSourceDto)
 export class AiMessageResponseDto {
   @ApiPropertyOptional({ type: KnowledgeResultDto })
   knowledge?: KnowledgeResultDto;
@@ -77,7 +91,22 @@ export class AiMessageResponseDto {
   toolSummary!: unknown[];
   @ApiProperty({
     type: 'array',
-    items: { type: 'object', additionalProperties: true },
+    items: {
+      oneOf: [
+        {
+          type: 'object',
+          properties: {
+            kind: {
+              type: 'string',
+              enum: ['RECORDS', 'AGGREGATE', 'TIMELINE'],
+            },
+          },
+          required: ['kind'],
+          additionalProperties: true,
+        },
+        { $ref: getSchemaPath(AssistantKnowledgeSourceDto) },
+      ],
+    },
   })
   sourceSummary!: unknown[];
   @ApiPropertyOptional({ nullable: true, type: String }) errorCode!:

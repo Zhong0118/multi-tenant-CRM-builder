@@ -6,7 +6,12 @@ import type { Prisma } from '@crm/database';
 import { ApiException } from '../../common/errors/api.exception';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { DatabaseContextRunner } from '../../infrastructure/database/context-runner';
-import { knowledgeHistory, knowledgeLabels } from './knowledge-evidence';
+import {
+  assistantSources,
+  hiddenKnowledgeAnswers,
+  knowledgeHistory,
+  knowledgeLabels,
+} from './knowledge-evidence';
 import {
   AiOperationRepository,
   groupProposalBatches,
@@ -465,6 +470,7 @@ export class ConversationRepository {
         ),
       );
       const batches = groupProposalBatches(operations);
+      const hidden = await hiddenKnowledgeAnswers(tx, context, chronological);
       const knowledge = await knowledgeHistory(
         tx,
         context,
@@ -484,6 +490,15 @@ export class ConversationRepository {
       return {
         items: chronological.map((row) => {
           const message = toPublicMessage(row, authorizationRevision);
+          if (hidden.has(row.id)) {
+            delete message.action;
+            return {
+              ...message,
+              content: knowledgeLabels.unavailable,
+              toolSummary: [],
+              sourceSummary: [],
+            };
+          }
           const result = knowledge.get(row.id);
           if (result) {
             message.knowledge = result;
@@ -851,7 +866,11 @@ export class ConversationRepository {
       // Ordinary tool-enabled turns never inherit either side of this exchange.
       return [...rows]
         .reverse()
-        .filter((row) => !isKnowledgeTurn(row.providerUsage))
+        .filter(
+          (row) =>
+            !isKnowledgeTurn(row.providerUsage) &&
+            !assistantSources(row.sourceSummary).length,
+        )
         .map((row) => toPublicMessage(row, revision));
     });
   }

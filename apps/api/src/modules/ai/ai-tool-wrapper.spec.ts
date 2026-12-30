@@ -63,13 +63,13 @@ describe('wrapAiReadTool', () => {
     );
     await query.execute({ objectCode: 'opportunities' }, 'query');
     expect(cb.toolSummaries.at(-1)?.displayName).toBe('查询跟单商机记录');
-    expect(cb.sources[0]?.objectName).toBe('跟单商机');
+    expect(cb.sources[0]).toMatchObject({ objectName: '跟单商机' });
     const otherTurn = defaultAiToolCallbacks();
     await wrapAiReadTool(
       searchTool(() => Promise.resolve({ items: [], total: 0 })),
       otherTurn,
     ).execute({ objectCode: 'opportunities' }, 'isolated');
-    expect(otherTurn.sources[0]?.objectName).toBe('opportunities');
+    expect(otherTurn.sources[0]).toMatchObject({ objectName: 'opportunities' });
   });
 
   it('distinguishes access restrictions from unavailable services without forwarding exception details', async () => {

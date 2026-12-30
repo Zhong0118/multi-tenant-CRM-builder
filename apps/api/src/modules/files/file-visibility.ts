@@ -15,7 +15,7 @@ import {
 } from '../attachments/attachment-policy';
 import { fileTextEnabled } from '../attachments/file-text';
 import { canReadPublicPool } from '../records/record-list-query';
-import type { FileItemDto, FileQueryDto } from './files.dto';
+import { type FileItemDto, FileQueryDto } from './files.dto';
 import { searchIntent, searchKnowledge } from './knowledge-search';
 
 type Tx = Prisma.TransactionClient;
@@ -120,6 +120,10 @@ export const versionFields = (context: TenantContext) => Prisma.sql`
   ${fileTextEnabled() ? Prisma.sql`v.parse_status AS "parseStatus", v.parse_error AS "parseError",${queued(context, Prisma.sql`v.id`)} AS "parseQueued",v.parser_revision AS "parserRevision"` : disabled},
   ${knowledge(context)}`;
 
+// Internal only. An omitted library combines both libraries in a single ranking.
+// Private record attachments require PR5's buffered delivery.
+export class AssistantFileQuery extends FileQueryDto {}
+
 export async function fileVisibility(
   tx: Tx,
   context: TenantContext,
@@ -130,6 +134,7 @@ export async function fileVisibility(
   const admin = context.role === 'TENANT_ADMIN';
   const copy = query.copyToRecord === 'true';
   const canManage = Prisma.sql`(${admin} OR f.scope='PERSONAL')`;
+  const assistant = query instanceof AssistantFileQuery;
   const companyLibrary = query.library === 'COMPANY';
   const grants =
     companyLibrary || query.scope === 'PERSONAL' || query.scope === 'COMPANY'
@@ -138,7 +143,7 @@ export async function fileVisibility(
   const keyword = query.q?.trim();
   const lookup = entryMode === 'semantic' || entryMode === 'passage';
   const ranked =
-    !lookup && query.library && keyword && fileTextEnabled()
+    !lookup && (query.library || assistant) && keyword && fileTextEnabled()
       ? searchIntent(keyword)
       : undefined;
   // Keep the full body out of the page DTO, even on an empty query. NULLIF
@@ -173,9 +178,11 @@ export async function fileVisibility(
           AND ${
             copy
               ? Prisma.sql`CASE WHEN f.scope='COMPANY' THEN ${activePublication} ELSE v.status='PUBLISHED' AND v.id=f.current_version_id END`
-              : companyLibrary
-                ? activePublication
-                : visibleVersion(context)
+              : assistant
+                ? Prisma.sql`CASE WHEN f.scope='COMPANY' THEN ${activePublication} ELSE v.id=f.current_version_id END`
+                : companyLibrary
+                  ? activePublication
+                  : visibleVersion(context)
           }
         ORDER BY (NOT ${admin} AND v.status = 'PUBLISHED') DESC, v.version_number DESC LIMIT 1
       ) v
@@ -209,10 +216,11 @@ export async function fileVisibility(
         ${query.library ? Prisma.sql`AND k.id IS NOT NULL` : Prisma.empty}
         AND (a.field_id IS NULL OR ((NOT r.in_public_pool OR ${admin}) AND ${fieldAccess} IS NOT NULL))
         AND (g.owners IS NULL OR r.owner_member_id = ANY(g.owners) OR (g.pool AND r.in_public_pool))
-        ${copy ? Prisma.sql`AND FALSE` : Prisma.empty}
+        ${copy || assistant ? Prisma.sql`AND FALSE` : Prisma.empty}
         ${id ? Prisma.sql`AND a.id = ${id}::uuid` : Prisma.empty}
     ), scoped AS (
       SELECT * FROM visible WHERE TRUE
+        ${assistant ? Prisma.sql`AND knowledge->>'category' IS NOT NULL AND knowledge->>'indexed'='true'` : Prisma.empty}
         ${query.library ? Prisma.sql`AND knowledge->>'library'=${query.library} AND knowledge->>'category' IS NOT NULL` : Prisma.empty}
         ${query.imagesOnly ? Prisma.sql`AND filename ~* '[.](png|jpe?g|webp)$'` : Prisma.empty}
         ${query.scope === 'ALL' ? Prisma.empty : Prisma.sql`AND scope = ${query.scope}`}

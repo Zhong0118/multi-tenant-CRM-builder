@@ -1,5 +1,15 @@
+import { FakeAiProvider } from '../src/modules/ai/providers/fake-ai.provider';
+import type {
+  AiProviderEvent,
+  AiProviderTool,
+} from '../src/modules/ai/ai-provider';
+import type { KnowledgeConfigDto } from '../src/modules/ai/dto/knowledge.dto';
 import { DatabaseService } from '../src/infrastructure/database/database.service';
-import { InMemoryRateLimiter } from '../src/infrastructure/rate-limit/rate-limiter';
+import {
+  InMemoryRateLimiter,
+  RATE_LIMITER,
+  type CallRateLimiter,
+} from '../src/infrastructure/rate-limit/rate-limiter';
 import { AiLedgerService } from '../src/modules/ai/governance/ai-ledger.service';
 import { KnowledgeEmbeddingService } from '../src/modules/ai/governance/knowledge-embedding.service';
 import { BackgroundJobsService } from '../src/modules/background-jobs/background-jobs.service';
@@ -118,7 +128,9 @@ suite('permission-scoped semantic file retrieval', () => {
   function fakeModel() {
     jest
       .spyOn(h.app.get(ModelConfigurationStore), 'resolve')
-      .mockResolvedValue(model);
+      .mockImplementation((_, purpose) =>
+        Promise.resolve(purpose === 'embedding' ? model : null),
+      );
     return jest.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => {
       if (typeof init?.body !== 'string') throw new Error('Expected JSON');
       const { input } = JSON.parse(init.body) as { input: string[] };
@@ -195,6 +207,90 @@ suite('permission-scoped semantic file retrieval', () => {
       await db.$executeRaw`DELETE FROM workspace_files WHERE tenant_id=${f.tenantA.id}::uuid`;
     }
     await closeCriticalHarness(h);
+  });
+
+  it('uses ready hybrid results in assistant turns, falls back locally and revokes grants on text reassignment', async () => {
+    const limiter = new InMemoryRateLimiter();
+    jest
+      .spyOn(h.app.get<CallRateLimiter>(RATE_LIMITER), 'consume')
+      .mockImplementation((input) => limiter.consume(input));
+    const network = fakeModel();
+    const db = h.adminDatabase;
+    const ai = (
+      actor: CriticalActor,
+      method: 'put' | 'get' | 'post',
+      suffix: string,
+    ) =>
+      request(h.app.getHttpServer())
+        [method]('/api/v1/workspaces/' + f.tenantA.code + '/ai/' + suffix)
+        .set('Origin', 'http://localhost:3000')
+        .set('Cookie', actor.cookie);
+    await db.$executeRaw`UPDATE ai_plans SET features=array_append(features,'assistant') WHERE id=${planId}::uuid`;
+    const text = (await ai(f.admin, 'get', 'knowledge').expect(200))
+      .body as KnowledgeConfigDto;
+    await ai(f.admin, 'put', 'knowledge/assistant')
+      .send({ library: 'COMPANY', modelKey: text.modelKey, enabled: true })
+      .expect(204);
+    const { modelKey } = (await config(f.admin))!;
+    await setting(modelKey).expect(204);
+    const { path } = await add('退款标准为七天。', false, '售后');
+    let exposed: AiProviderTool | undefined;
+    let result: unknown;
+    jest
+      .spyOn(FakeAiProvider.prototype, 'streamTurn')
+      .mockImplementation(
+        async function* (input): AsyncGenerator<AiProviderEvent> {
+          exposed = input.tools.find((t) => t.name === 'search_knowledge');
+          result = await exposed?.execute(
+            { query: input.messages.at(-1)!.content, category: '售后' },
+            'k',
+          );
+          yield { type: 'TEXT_DELTA', text: '已核对' };
+          yield { type: 'COMPLETED' };
+        },
+      );
+    const run = (content: string) =>
+      ai(f.employee, 'post', 'turns').send({ content }).expect(200);
+    await run('退款标准');
+    expect(JSON.stringify(result)).toContain('七天');
+    expect(network).not.toHaveBeenCalled();
+    await build(path, (await status(path)).config!.modelKey).expect(200);
+    await runBatch();
+    network.mockClear();
+    await run('退钱');
+    expect(network).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(result)).toContain('七天');
+    network.mockRejectedValueOnce(new Error('offline'));
+    await run('退款标准');
+    expect(network).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(result)).toContain('七天');
+    model.assignmentVersion++;
+    await run('退款标准');
+    expect(network).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(result)).toContain('七天');
+    await db.$executeRaw`INSERT INTO ai_model_assignments(purpose,provider_id,revision_id,model_name,version)
+      VALUES('text',${model.providerId}::uuid,${model.revisionId}::uuid,${model.model},1)`;
+    expect(
+      await db.assistantKnowledgeAccess.count({
+        where: { tenantId: f.tenantA.id },
+      }),
+    ).toBe(0);
+    expect(
+      await db.auditLog.count({
+        where: {
+          tenantId: f.tenantA.id,
+          action: 'file.assistant_access_invalidated',
+        },
+      }),
+    ).toBe(1);
+    expect(
+      await exposed!.execute({ query: '退款标准' }, 'stale'),
+    ).toMatchObject({ unavailable: true });
+    await run('退钱');
+    expect(exposed).toBeUndefined();
+    await db.$executeRaw`DELETE FROM ai_model_assignments WHERE purpose='text' AND provider_id=${model.providerId}::uuid`;
+    await db.$executeRaw`UPDATE ai_plans SET features=array_remove(features,'assistant') WHERE id=${planId}::uuid`;
+    await call(f.admin, 'delete', path.replace('/semantic', '')).expect(204);
   });
 
   it('runs four batches without a client, deduplicates starts and refunds a busy claim', async () => {

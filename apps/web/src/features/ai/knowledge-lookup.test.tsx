@@ -7,6 +7,9 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { KnowledgeLookup } from "./knowledge-lookup";
+import { ToolActivity } from "./tool-activity";
+import { AiStreamParser } from "./ai-stream-parser";
 import { SalesWriting } from "./sales-writing";
 import { aiApi } from "./ai-api";
 import { AssistantMessage } from "./assistant-message";
@@ -210,4 +213,107 @@ it("opens a read-only citation at its authorized version and clears the answer o
     }),
   );
   expect(screen.queryByLabelText("V2 正文")).toBeNull();
+});
+
+it("keeps assistant consent separate from manual confirmation and personal participation", async () => {
+  const config = {
+    modelKey: "key",
+    model: "文字",
+    provider: "测试",
+    canManage: true,
+    enabled: false,
+    assistantEnabled: false,
+    personalEnabled: false,
+  };
+  const writes: unknown[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      if (init?.method === "PUT") {
+        expect(input).toMatch(/knowledge\/assistant$/);
+        const body = JSON.parse(String(init.body));
+        writes.push(body);
+        if (body.library === "COMPANY") config.assistantEnabled = body.enabled;
+        else config.personalEnabled = body.enabled;
+        return new Response(null, { status: 204 });
+      }
+      return Response.json(config);
+    }),
+  );
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <KnowledgeLookup
+        tenantCode="demo"
+        memberId="admin"
+        draft=""
+        disabled={false}
+        onComplete={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "查知识库" }));
+  expect(
+    screen.getByRole("switch", { name: "逐次确认问答" }),
+  ).not.toBeChecked();
+  fireEvent.click(screen.getByRole("switch", { name: "企业知识库 AI 问答" }));
+  const personal = await screen.findByRole("switch", {
+    name: "我的知识库参与问答",
+  });
+  expect(personal).not.toBeChecked();
+  fireEvent.click(personal);
+  await waitFor(() => expect(personal).toBeChecked());
+  expect(writes).toEqual(
+    ["COMPANY", "PERSONAL"].map((library) => ({
+      library,
+      modelKey: "key",
+      enabled: true,
+    })),
+  );
+});
+
+it("streams knowledge activity and displays versioned sources without a copied passage", () => {
+  const tool = {
+    callId: "lookup",
+    toolName: "search_knowledge",
+    displayName: "查阅知识库",
+  };
+  const view = render(
+    <ToolActivity tools={[{ ...tool, status: "RUNNING" }]} />,
+  );
+  expect(screen.getByRole("button", { name: "正在查阅知识库…" })).toBeVisible();
+  view.rerender(
+    <ToolActivity
+      tools={[{ ...tool, status: "COMPLETED", detail: "命中 1 份资料" }]}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "命中 1 份资料" })).toBeVisible();
+  const data = {
+    sources: [{ ...citation, kind: "KNOWLEDGE", entryId: "entry" }],
+  };
+  const [event] = new AiStreamParser().push(
+    `event: sources.updated\ndata: ${JSON.stringify(data)}\n\n`,
+  );
+  if (event.event !== "sources.updated") throw new Error("missing sources");
+  view.rerender(
+    <QueryClientProvider client={new QueryClient()}>
+      <AssistantMessage
+        tenantCode="demo"
+        message={{
+          id: "a",
+          turnId: "t",
+          conversationId: "c",
+          role: "ASSISTANT",
+          status: "COMPLETED",
+          content: "已查阅",
+          createdAt: "2026-12-30",
+          sourceSummary: event.data.sources,
+          toolSummary: [],
+        }}
+      />
+    </QueryClientProvider>,
+  );
+  expect(
+    screen.getByRole("button", { name: /公司知识库.*售后政策.*V2.*第 2 页/ }),
+  ).toBeVisible();
+  expect(screen.queryByText(citation.text)).toBeNull();
 });

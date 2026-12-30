@@ -1,3 +1,6 @@
+import { KnowledgeRetrievalService } from '../files/knowledge-retrieval.service';
+import { KnowledgeAccessService } from './knowledge-access';
+import { knowledgeForTurn } from './tools/search-knowledge.tool';
 import { Injectable } from '@nestjs/common';
 
 import type { TenantContext } from '../../common/tenancy/tenant-context';
@@ -39,7 +42,24 @@ export class AiToolRegistry {
     private readonly publishedObjects: PublishedObjectService,
     private readonly records: RecordsService,
     private readonly followUps: FollowUpsService,
+    private readonly access?: KnowledgeAccessService,
+    private readonly retrieval?: KnowledgeRetrievalService,
   ) {}
+
+  async knowledge(
+    context: TenantContext,
+    modelKey: string,
+    callbacks: AiToolCallbacks,
+  ) {
+    if (this.access && this.retrieval)
+      return knowledgeForTurn(
+        context,
+        modelKey,
+        this.access,
+        this.retrieval,
+        callbacks,
+      );
+  }
 
   names(): AiReadToolName[] {
     return [...AI_READ_TOOL_NAMES];

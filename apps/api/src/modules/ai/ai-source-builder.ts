@@ -5,7 +5,7 @@ export class AiSourceBuilder {
     toolName: string;
     input: unknown;
     result: unknown;
-  }): AiSourceSummary | null {
+  }): Exclude<AiSourceSummary, { kind: 'KNOWLEDGE' }> | null {
     const objectCode = objectCodeFrom(input.input, input.result);
     const objectName = publishedObjectName(input.result) ?? objectCode;
     switch (input.toolName) {

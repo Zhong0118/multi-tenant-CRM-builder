@@ -11,7 +11,7 @@ import type {
 } from '@crm/contracts';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import type { BeginTurnResult } from './ai.types';
-import type { AiToolCallbacks } from './ai-tool-wrapper';
+import { wrapAiReadTool, type AiToolCallbacks } from './ai-tool-wrapper';
 import type { AiToolRegistry } from './tool-registry';
 import type {
   AssistantQuestionsService,
@@ -33,6 +33,7 @@ export async function createAssistantTurnTools(
     questions?: AssistantQuestionsService;
     actions?: AssistantActionsService;
     canPropose: boolean;
+    knowledgeModelKey?: string;
     ledger: AiLedgerService;
     features: AiFeature[];
     page?: ResolvedAssistantPage;
@@ -80,6 +81,7 @@ export async function createAssistantTurnTools(
       : undefined,
     enrichSource: (name, args, source) => {
       if (
+        source.kind === 'KNOWLEDGE' ||
         !page?.recordId ||
         !args ||
         typeof args !== 'object' ||
@@ -144,6 +146,16 @@ export async function createAssistantTurnTools(
   };
   const collector = new ProposalCollector();
   const tools = registry.forActor(context, readCallbacks, page);
+  const knowledge =
+    options.knowledgeModelKey && options.features.includes('assistant')
+      ? await registry.knowledge(
+          context,
+          options.knowledgeModelKey,
+          readCallbacks,
+        )
+      : undefined;
+  if (knowledge) tools.push(wrapAiReadTool(knowledge.tool, readCallbacks));
+  const reads = new Set(tools.map((tool) => tool.name));
   let historicalTargets: Promise<Set<string>> | undefined;
   if (canPropose && options.features.includes('write_proposal'))
     tools.push({
@@ -253,6 +265,12 @@ export async function createAssistantTurnTools(
     async execute(input: unknown, id: string) {
       try {
         await options.ledger.assertFeature(context, 'assistant');
+        // Never copy retrieved text into separately persisted questions, drafts or proposals.
+        if (
+          !reads.has(tool.name) &&
+          callbacks.sources.some((s) => s.kind === 'KNOWLEDGE')
+        )
+          return { accepted: false, code: 'READ_ONLY' };
         if (tool.name === 'propose_change')
           await options.ledger.assertFeature(context, 'write_proposal');
         // The specialist services check their own feature after resource authorization.
@@ -267,7 +285,7 @@ export async function createAssistantTurnTools(
       }
     },
   }));
-  return { tools: guardedTools, collector, search, card, brief };
+  return { tools: guardedTools, collector, search, card, brief, knowledge };
 }
 
 /** Saved history can regenerate a draft; the generated text only travels on the live stream. */

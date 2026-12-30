@@ -8,7 +8,10 @@ import { AuditService } from '../audit/audit.service';
 import { recordRolledBackDenial } from './ai-governance-error';
 import { AI_PROVIDER, type AiProvider } from './ai-provider';
 import { lockActiveMember } from './conversation.repository';
-import type { KnowledgeConfigDto } from './dto/knowledge.dto';
+import type {
+  AssistantKnowledgeAccessDto,
+  KnowledgeConfigDto,
+} from './dto/knowledge.dto';
 import { AiLedgerService } from './governance/ai-ledger.service';
 
 const changed = () =>
@@ -35,7 +38,12 @@ export class KnowledgeAccessService {
 
   async config(ctx: TenantContext): Promise<KnowledgeConfigDto> {
     const canManage = ctx.role === 'TENANT_ADMIN';
-    const off = { enabled: false, canManage };
+    const off = {
+      enabled: false,
+      assistantEnabled: false,
+      personalEnabled: false,
+      canManage,
+    };
     if (
       !fileTextEnabled() ||
       !(await this.ledger.features(ctx)).includes('assistant')
@@ -50,9 +58,12 @@ export class KnowledgeAccessService {
       return off;
     const modelKey = provider.knowledgeModelKey;
     const enabled = Boolean(await this.grant(ctx, modelKey));
-    if (!enabled && !canManage) return off;
+    const assistant = await this.assistantGrant(ctx, modelKey);
+    if (!enabled && !canManage && !assistant) return off;
     return {
       enabled,
+      assistantEnabled: !!assistant,
+      personalEnabled: !!assistant?.personal,
       canManage,
       modelKey,
       provider: provider.providerKey,
@@ -78,6 +89,91 @@ export class KnowledgeAccessService {
     const grantId = await this.grant(ctx, modelKey);
     if (!grantId) throw changed();
     return { provider, grantId };
+  }
+
+  async assistantGrant(ctx: TenantContext, modelKey: string) {
+    if (!fileTextEnabled()) return;
+    return this.db.withTenant(ctx, async (tx) => {
+      const [row] = await tx.$queryRaw<
+        { grantId: string; personal: boolean }[]
+      >`
+        SELECT a.grant_id AS "grantId",p.member_id IS NOT NULL AS personal
+        FROM assistant_knowledge_access a LEFT JOIN assistant_personal_knowledge p
+          ON p.tenant_id=a.tenant_id AND p.grant_id=a.grant_id AND p.member_id=${ctx.memberId}::uuid
+        WHERE a.tenant_id=${ctx.tenantId}::uuid AND a.model_key=${modelKey}`;
+      return row;
+    });
+  }
+
+  async checkAssistant(
+    ctx: TenantContext,
+    modelKey: string,
+    grantId: string,
+    personal: boolean,
+  ) {
+    await this.ledger.assertFeature(ctx, 'assistant');
+    await this.current(ctx, modelKey);
+    const grant = await this.assistantGrant(ctx, modelKey);
+    if (!grant || grant.grantId !== grantId || (personal && !grant.personal))
+      throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
+  }
+
+  async setAssistant(
+    ctx: TenantContext,
+    dto: AssistantKnowledgeAccessDto,
+    meta: AttachmentMeta,
+  ) {
+    const company = dto.library === 'COMPANY';
+    if (company && ctx.role !== 'TENANT_ADMIN')
+      throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
+    const { tenantId, memberId } = ctx;
+    const { modelKey, enabled } = dto;
+    return this.db
+      .withTenant(ctx, async (tx) => {
+        await lockActiveMember(tx, ctx);
+        if (enabled) {
+          await this.ledger.assertFeature(ctx, 'assistant', tx);
+          await this.current(ctx, modelKey);
+        }
+        let affected: number;
+        if (company) {
+          if (enabled)
+            await tx.$executeRaw`DELETE FROM assistant_knowledge_access WHERE tenant_id=${tenantId}::uuid AND model_key<>${modelKey}`;
+          affected = enabled
+            ? await tx.$executeRaw`INSERT INTO assistant_knowledge_access(tenant_id,model_key) VALUES (${tenantId}::uuid,${modelKey}) ON CONFLICT DO NOTHING`
+            : await tx.$executeRaw`DELETE FROM assistant_knowledge_access WHERE tenant_id=${tenantId}::uuid AND model_key=${modelKey}`;
+        } else {
+          const grant = await tx.assistantKnowledgeAccess.findFirst({
+            where: { tenantId, modelKey },
+          });
+          if (!grant) throw changed();
+          const where = { tenantId, memberId, grantId: grant.grantId };
+          affected = enabled
+            ? (
+                await tx.assistantPersonalKnowledge.createMany({
+                  data: [where],
+                  skipDuplicates: true,
+                })
+              ).count
+            : (await tx.assistantPersonalKnowledge.deleteMany({ where })).count;
+        }
+        if (affected)
+          await this.audit.append(tx, {
+            ...meta,
+            tenantId,
+            actorType: 'USER',
+            actorId: ctx.userId,
+            resourceType: company ? 'tenant' : 'personal_workspace_file',
+            resourceId: company ? tenantId : memberId,
+            action: company
+              ? 'file.assistant_access'
+              : 'file.assistant_personal',
+            after: { enabled, modelKey },
+          });
+      })
+      .catch((error: unknown) =>
+        recordRolledBackDenial(this.ledger, ctx, 'assistant', error),
+      );
   }
 
   async set(

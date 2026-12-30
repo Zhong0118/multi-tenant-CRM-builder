@@ -2,7 +2,7 @@ import type { AiSourceSummary, AiToolSummary } from "./ai-types";
 
 export function sourceHref(
   tenantCode: string,
-  source: AiSourceSummary,
+  source: Exclude<AiSourceSummary, { kind: "KNOWLEDGE" }>,
 ): string {
   const objectPath = `/workspace/${tenantCode}/objects/${encodeURIComponent(source.objectCode)}`;
   if (source.kind!=="AGGREGATE" && source.briefKey && source.recordId) {

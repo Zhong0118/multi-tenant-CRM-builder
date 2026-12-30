@@ -1,3 +1,4 @@
+import type { components } from "../generated/openapi.js";
 import type {
   AssistantQuestion,
   AssistantAction,
@@ -34,6 +35,7 @@ export interface AiToolSummary {
 }
 
 export type AiSourceSummary =
+  | components["schemas"]["AssistantKnowledgeSourceDto"]
   | {
       kind: "RECORDS";
       briefKey?: "record";
