@@ -6,7 +6,8 @@ import {
   SearchOutlined,
   TableOutlined,
 } from "@ant-design/icons";
-import { Empty, Input } from "antd";
+import { Input } from "antd";
+import { EmptyState } from "@/components/workbench/empty-state";
 import { useState } from "react";
 
 import styles from "./relationship-map.module.css";
@@ -146,9 +147,8 @@ export function RelationshipMap({
           </ol>
         </>
       ) : (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description={
+        <EmptyState
+          title={
             search ? "没有匹配的关联规则" : "配置一条规则，查看业务表之间的联系"
           }
         />

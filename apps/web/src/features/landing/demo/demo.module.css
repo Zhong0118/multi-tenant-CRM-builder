@@ -86,7 +86,7 @@
   border: 0;
   color: var(--color-primary);
   background: transparent;
-  font-weight: 550;
+  font-weight: 500;
   cursor: pointer;
 }
 .demoFoot button:hover:not(:disabled) {

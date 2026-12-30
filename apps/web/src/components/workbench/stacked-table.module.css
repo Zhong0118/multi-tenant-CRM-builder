@@ -96,4 +96,23 @@
   .stacked.stacked :global(.ant-table-placeholder td) {
     display: block;
   }
+
+  /* Two lines: title, state and menu, then the short facts side by side. */
+  .compact.compact :global(tbody tr:not(.ant-table-placeholder)) {
+    display: flex;
+    flex-wrap: wrap;
+    padding-block: var(--space-2);
+  }
+
+  .compact.compact :global(tbody tr:not(.ant-table-placeholder) td[data-place="start"]) {
+    flex: 1 1 calc(100% - 150px);
+  }
+
+  .compact.compact :global(tbody tr:not(.ant-table-placeholder) td[data-place="menu"]) {
+    order: -1;
+  }
+
+  .compact.compact :global(tbody tr:not(.ant-table-placeholder) td[data-label])::before {
+    flex: none;
+  }
 }

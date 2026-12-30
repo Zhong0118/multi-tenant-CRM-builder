@@ -18,7 +18,7 @@
 
 @media (min-width: 1024px) {
   .grid {
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
   }
 }
 
@@ -119,17 +119,45 @@
   display: flex;
   gap: 12px;
   align-items: center;
-  padding: 8px 0;
+  min-height: var(--row-default);
   border-bottom: 1px solid var(--border-hairline);
 }
 
-.memberMain {
-  display: flex;
-  flex: 1;
+.memberHead {
+  display: grid;
+  grid-template-columns: minmax(64px, 1fr) 116px minmax(208px, 2fr) 28px;
   gap: 12px;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
+  height: 36px;
+  border-bottom: 1px solid var(--border-default);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* What a seat may do beyond answering, in one place instead of a tag each. */
+.abilities {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.abilities:empty::after {
+  color: var(--text-tertiary);
+  content: "—";
+}
+
+.abilities > span + span::before {
+  content: " · ";
+}
+
+.memberMain {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(64px, 1fr) 116px minmax(208px, 2fr);
+  gap: 12px;
+  align-items: center;
   min-width: 0;
+  min-height: 40px;
   padding: 4px 0;
   border: 0;
   background: none;
@@ -165,6 +193,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.seatSummary .muted {
+  white-space: nowrap;
+}
+
 .modalForm :global(.ant-form-item) {
   margin-bottom: 16px;
 }
@@ -191,9 +223,25 @@
     justify-content: flex-end;
   }
 
+  .memberHead {
+    display: none;
+  }
+
   .memberMain {
-    flex-direction: column;
-    gap: 2px;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 12px;
+  }
+
+  .abilities {
+    text-align: right;
+  }
+
+  .abilities:empty::after {
+    content: none;
+  }
+
+  .seatSummary {
+    grid-column: 1 / -1;
   }
 }
 

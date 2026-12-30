@@ -153,7 +153,7 @@
   align-items: center;
   gap: 9px;
   font-size: 19px;
-  font-weight: 650;
+  font-weight: 600;
   white-space: nowrap;
 }
 .brandMark {
@@ -516,7 +516,7 @@
 .aiTitle a {
   color: var(--color-primary-hover);
   font-size: 15px;
-  font-weight: 550;
+  font-weight: 500;
 }
 .shortcuts a:hover,
 .aiTitle a:hover {
@@ -784,7 +784,7 @@
   gap: 5vw;
 }
 .start p a {
-  font-weight: 550;
+  font-weight: 500;
   white-space: nowrap;
   color: var(--color-primary-hover);
 }

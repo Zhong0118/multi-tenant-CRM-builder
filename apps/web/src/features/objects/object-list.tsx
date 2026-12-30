@@ -18,6 +18,9 @@ import { useState } from "react";
 import { Page, PageToolbar } from "@/components/layout/page";
 import { PageHeader } from "@/components/layout/page-header";
 import { ObjectIcon } from "@/components/navigation/object-icon";
+import { EmptyState } from "@/components/workbench/empty-state";
+import { InfoTip } from "@/components/workbench/info-tip";
+import { compactTable, stackedCell } from "@/components/workbench/stacked-table";
 import { StatusTag } from "@/components/workbench/status-tag";
 import { toApiError } from "@/lib/api/api-error";
 
@@ -99,6 +102,7 @@ export function ObjectList({
     {
       title: "业务表",
       key: "object",
+      onCell: () => stackedCell({ place: "start" }),
       render: (_, row) => (
         <Link className={styles.tableName} href={designerHref(row)}>
           <span className={styles.ledgerIcon}>
@@ -114,6 +118,7 @@ export function ObjectList({
     {
       title: "状态",
       key: "status",
+      onCell: () => stackedCell({ place: "end" }),
       width: 120,
       render: (_, row) => (
         <StatusTag tone={objectStatusTone(row)}>{objectStatusText(row)}</StatusTag>
@@ -122,6 +127,7 @@ export function ObjectList({
     {
       title: "字段",
       key: "fields",
+      onCell: () => stackedCell({ label: "字段" }),
       width: 80,
       align: "right",
       render: (_, row) => row.fields.length,
@@ -129,6 +135,7 @@ export function ObjectList({
     {
       title: "记录",
       key: "records",
+      onCell: () => stackedCell({ label: "记录" }),
       width: 96,
       align: "right",
       render: (_, row) => row.activeRecordCount,
@@ -136,6 +143,7 @@ export function ObjectList({
     {
       title: "已发布",
       key: "publication",
+      onCell: () => stackedCell({ label: "已发布" }),
       width: 96,
       render: (_, row) =>
         row.object.publicationNumber === null ? (
@@ -147,6 +155,7 @@ export function ObjectList({
     {
       title: <span className={styles.visuallyHidden}>操作</span>,
       key: "actions",
+      onCell: () => stackedCell({ place: "menu" }),
       width: 56,
       align: "center",
       render: (_, row) => {
@@ -226,7 +235,11 @@ export function ObjectList({
       <PageHeader
         title="业务表"
         count={rows.length}
-        description="字段、列表和权限的改动先存为草稿，发布后员工才看到；停用与恢复立即生效。"
+        status={
+          <InfoTip label="业务表说明">
+            字段、列表和权限的改动先存为草稿，发布后员工才看到；停用与恢复立即生效。
+          </InfoTip>
+        }
         extra={newButton}
       />
       {error ? <Alert type="error" showIcon title={error} className={styles.listAlert} /> : null}
@@ -274,16 +287,15 @@ export function ObjectList({
             }
           />
           <Table
-            className={styles.ledger}
+            className={`${styles.ledger} ${compactTable}`}
             rowKey={(row) => row.object.id}
             rowClassName={(row) => (row.object.status === "ARCHIVED" ? styles.archivedRow : "")}
             columns={columns}
             dataSource={visible}
             pagination={false}
-            scroll={{ x: 640 }}
             loading={drafts.isFetching}
             aria-label="业务表列表"
-            locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的业务表" /> }}
+            locale={{ emptyText: <EmptyState title="没有符合条件的业务表" /> }}
           />
         </>
       )}

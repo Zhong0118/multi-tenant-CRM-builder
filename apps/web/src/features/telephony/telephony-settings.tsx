@@ -411,6 +411,12 @@ export function TelephonySettingsPage({
               <p>当前小组暂无成员</p>
             ) : (
               <ul className={styles.members}>
+                <li className={styles.memberHead} aria-hidden>
+                  <span>成员</span>
+                  <span>能力</span>
+                  <span>坐席</span>
+                  <span>外呼</span>
+                </li>
                 {bindings.map((binding) => (
                   <li key={binding.memberId} className={styles.member}>
                     <button
@@ -420,14 +426,14 @@ export function TelephonySettingsPage({
                     >
                       <span className={styles.memberName}>
                         {binding.displayName}
-                        {binding.allowManual && (
-                          <StatusTag tone="info">手动拨号</StatusTag>
-                        )}
-                        {binding.allowPhoneChange && (
-                          <StatusTag>自助换号</StatusTag>
-                        )}
                         {binding.status !== "ACTIVE" ? (
                           <StatusTag>已停用</StatusTag>
+                        ) : null}
+                      </span>
+                      <span className={styles.abilities}>
+                        {binding.allowManual ? <span>手动拨号</span> : null}
+                        {binding.allowPhoneChange ? (
+                          <span>自助换号</span>
                         ) : null}
                       </span>
                       <span className={styles.seatSummary}>

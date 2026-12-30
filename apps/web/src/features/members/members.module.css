@@ -274,7 +274,6 @@
 .accessCode {
   margin-left: 8px;
   color: var(--text-secondary);
-  font-family: var(--font-mono);
   font-size: 12px;
 }
 .accessInherited {
@@ -471,17 +470,13 @@
   border-bottom: 1px solid var(--border-hairline);
 }
 
-.accessRow[data-exception] {
-  box-shadow: inset 3px 0 0 var(--color-warning);
-}
-
 .accessRowHead {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(300px, auto);
-  gap: 12px 16px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: var(--space-2) var(--space-4);
   align-items: center;
-  min-height: 56px;
-  padding: 8px 8px 8px 4px;
+  min-height: var(--row-default);
+  padding: 4px 8px 4px 0;
 }
 
 .accessToggle {
@@ -543,8 +538,8 @@
 
 .policySummary {
   display: grid;
-  grid-template-columns: 72px repeat(2, minmax(96px, auto));
-  gap: 12px;
+  grid-template-columns: 64px 104px 104px 88px 140px;
+  gap: var(--space-3);
   margin: 0;
 }
 
@@ -555,6 +550,7 @@
 }
 
 .policySummary dt {
+  white-space: nowrap;
   color: var(--text-tertiary);
   font-size: 12px;
 }
@@ -621,7 +617,6 @@
 }
 
 .compareTable thead th {
-  background: var(--bg-surface-subtle);
   color: var(--text-secondary);
   font-weight: 500;
 }
@@ -836,7 +831,7 @@
   transform: scale(0.98);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1199px) {
   .accessRowHead {
     grid-template-columns: minmax(0, 1fr) auto;
   }

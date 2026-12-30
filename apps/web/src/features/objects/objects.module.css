@@ -23,9 +23,8 @@
   line-height: 22px;
 }
 
-/* Stable identifiers are monospace so a code or field key never reads as prose. */
+/* A key beside a name is a detail of it, so it stays in the text face. */
 .stableKey {
-  font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text-secondary);
 }
@@ -104,8 +103,7 @@
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border-left: 3px solid var(--border-default);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--bg-surface-subtle);
 }
 
@@ -325,6 +323,11 @@
   font-weight: 500;
 }
 
+.ledger :global(.ant-table-tbody > tr.ant-table-row > td) {
+  height: var(--row-identity);
+  padding-block: var(--space-1);
+}
+
 .tableName {
   display: inline-flex;
   gap: 10px;
@@ -435,9 +438,9 @@
   background: transparent;
   cursor: grab;
   transition:
-    color 140ms ease,
-    border-color 140ms ease,
-    background-color 140ms ease;
+    color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    background-color var(--motion-fast) ease;
   touch-action: none;
 }
 
@@ -470,7 +473,7 @@
   align-items: center;
   margin-bottom: 18px;
   padding: 10px 12px;
-  border-left: 3px solid var(--color-success);
+  border-radius: var(--radius-control);
   background: var(--bg-page);
   color: var(--text-secondary);
   font-size: 13px;
@@ -687,7 +690,7 @@
   line-height: 18px;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .fieldDrawer :global(.ant-drawer-content-wrapper) {
     width: 100vw !important;
   }
@@ -735,17 +738,8 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding-left: 12px;
-  border-left: 2px solid var(--border-default);
+  padding: 0;
   list-style: none;
-}
-
-.issueGroupBlocking .issueList {
-  border-left-color: var(--color-danger);
-}
-
-.issueGroupWarning .issueList {
-  border-left-color: var(--color-warning);
 }
 
 .issue {
@@ -794,7 +788,7 @@
 /* The preview answers "what will this role actually see", so it is laid out
    like the record form itself: label above value, on paper, in field order. */
 .preview {
-  border-top: 2px solid var(--text-primary);
+  border-top: 1px solid var(--border-default);
 }
 
 .previewHeader {
@@ -990,7 +984,7 @@
   max-width: 100%;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .fileCreateFieldRow {
     grid-template-columns: 1fr 1fr;
   }
@@ -1004,7 +998,7 @@
   display: grid;
   gap: 12px;
   margin-block: 12px;
-  animation: lifecycleEnter 180ms ease both;
+  animation: lifecycleEnter var(--motion-base) ease both;
 }
 
 .lifecycleSummary {
@@ -1019,13 +1013,9 @@
 
 .lifecycleControl button {
   transition:
-    transform 160ms ease,
-    background-color 160ms ease,
-    opacity 160ms ease;
-}
-
-.lifecycleControl button:not(:disabled):hover {
-  transform: scale(1.02);
+    transform var(--motion-fast) ease,
+    background-color var(--motion-fast) ease,
+    opacity var(--motion-fast) ease;
 }
 
 .lifecycleControl button:not(:disabled):active {
@@ -1189,7 +1179,8 @@
   flex: 1;
   gap: 10px;
   align-items: center;
-  padding: 10px 12px 10px 2px;
+  min-height: var(--row-identity);
+  padding: 6px 12px 6px 2px;
   border: 0;
   background: transparent;
   font: inherit;
@@ -1224,7 +1215,7 @@
   min-width: 0;
   flex: 1;
   flex-direction: column;
-  line-height: 1.45;
+  line-height: 20px;
 }
 
 .fieldListName {
@@ -1270,14 +1261,14 @@
 
 .fieldFlag {
   display: inline-flex;
-  height: 22px;
+  height: 20px;
   align-items: center;
-  padding: 0 7px;
+  padding: 0 6px;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
-  background: var(--bg-hover);
-  border-radius: 6px;
+  background: var(--color-neutral-soft);
+  border-radius: var(--radius-status);
 }
 
 .fieldListItemSelected .fieldFlag {
@@ -1285,8 +1276,7 @@
 }
 
 .fieldFlagRequired {
-  color: var(--color-primary);
-  background: var(--color-primary-soft);
+  color: var(--text-primary);
 }
 
 .fieldFlagDraft {
@@ -1458,7 +1448,6 @@
 }
 
 .designerWorkspace .statusExplanation {
-  border-left: 0;
   padding-left: 0;
   background: transparent;
 }
@@ -1536,6 +1525,14 @@
 
 /* Phones: the field list stacks above the editor instead of beside it. */
 @media (max-width: 767px) {
+  .fieldPanelFooter {
+    position: static;
+    flex-direction: column;
+    align-items: stretch;
+    margin-bottom: 0;
+    padding-bottom: 0;
+  }
+
   .fieldsLayout {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;

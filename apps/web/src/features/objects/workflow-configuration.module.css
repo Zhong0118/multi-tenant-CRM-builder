@@ -28,7 +28,7 @@
 }
 
 .panel h2 {
-  font-size: 20px;
+  font-size: 16px;
 }
 .panel h3 {
   font-size: 16px;
@@ -103,7 +103,7 @@
   width: 100%;
   min-width: 0;
   padding: 12px;
-  border-left: 3px solid var(--border-default);
+  border-radius: var(--radius-control);
   background: var(--bg-page);
 }
 
@@ -291,9 +291,8 @@
   flex-direction: column;
   gap: 6px;
   margin: 0;
-  padding: 0 0 0 12px;
+  padding: 0;
   list-style: none;
-  border-left: 2px solid var(--border-default);
 }
 
 .mapEdge {

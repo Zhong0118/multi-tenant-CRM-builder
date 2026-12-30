@@ -26,7 +26,7 @@
   margin: 0;
   font-size: 20px;
   font-weight: 600;
-  line-height: 30px;
+  line-height: 28px;
 }
 
 .builderHeader p {
@@ -343,7 +343,8 @@
   position: absolute;
   top: 50%;
   right: 12px;
-  color: var(--color-primary);
+  color: var(--text-tertiary);
+  font-weight: 400;
   transform: translateY(-50%);
 }
 
@@ -592,8 +593,7 @@
   margin-top: 10px;
   padding: 4px 8px;
   border: 0;
-  border-left: 3px solid var(--color-warning);
-  border-radius: 0 4px 4px 0;
+  border-radius: var(--radius-status);
   background: var(--color-warning-soft);
   color: var(--color-warning);
   font-size: 12px;
@@ -608,8 +608,7 @@
   gap: 6px;
   padding: 10px 14px 0;
   color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
 }
 
 .inspector input,
@@ -680,8 +679,7 @@
 }
 
 .filters > div:first-child button {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
+  color: var(--text-primary);
 }
 
 .filters button:hover {
@@ -707,7 +705,7 @@
 
 /* ── Narrower screens: panes stack and fold ────────────────────────────── */
 
-@media (max-width: 1120px) {
+@media (max-width: 1199px) {
   .builderHeader {
     position: static;
     flex-direction: column;
@@ -754,7 +752,7 @@
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .builderPage {
     padding: 0 12px 16px;
   }
@@ -764,8 +762,25 @@
     padding: 12px;
   }
 
-  .headerActions {
+  /* The two facts on one line, then the three steps in a row. */
+  .actionStrip {
     width: 100%;
+  }
+
+  .headerActions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    justify-items: stretch;
+    width: 100%;
+  }
+
+  .headerActions > span:nth-child(2) {
+    grid-column: 2 / -1;
+    justify-self: start;
+  }
+
+  .headerActions :global(.ant-btn) {
+    padding-inline: var(--space-2);
   }
 
   .libraryItems {
@@ -796,6 +811,14 @@
   .headerActions :global(.ant-btn),
   .settings summary {
     min-height: 40px;
+  }
+
+  .settings {
+    padding-block: 0;
+  }
+
+  .settings summary {
+    line-height: 40px;
   }
 }
 

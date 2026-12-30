@@ -24,7 +24,7 @@
 .shell {
   display: grid;
   grid-template-columns: 208px minmax(0, 1fr);
-  gap: var(--space-8, 32px);
+  gap: var(--space-8);
   align-items: start;
 }
 
@@ -255,7 +255,7 @@
   min-width: 0;
 }
 
-@media (max-width: 1023px) {
+@media (max-width: 1199px) {
   .split {
     grid-template-columns: minmax(0, 1fr);
     gap: 24px;
@@ -424,7 +424,6 @@
 
 .matrix thead th,
 .effectTable thead th {
-  background: var(--bg-surface-subtle);
   color: var(--text-secondary);
   font-weight: 500;
 }
