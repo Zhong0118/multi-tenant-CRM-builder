@@ -1,37 +1,27 @@
-import { randomUUID } from 'node:crypto';
+import { enqueueEmbedding, lockConsent } from './embedding-queue';
 import { Injectable } from '@nestjs/common';
 import { ApiException } from '../../common/errors/api.exception';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
-import { DatabaseContextRunner } from '../../infrastructure/database/context-runner';
 import { KnowledgeEmbeddingService } from '../ai/governance/knowledge-embedding.service';
 import type { AttachmentMeta } from '../attachments/attachments.repository';
 import { AuditService } from '../audit/audit.service';
-import { FilesService } from './files.service';
+import { FilesService, managedEntry } from './files.service';
 import { searchIdentifier } from './knowledge-search';
 import {
   FileQueryDto,
   type FilesPageDto,
   type FileSemanticQueryDto,
   type FileSemanticStatusDto,
+  type FileIndexControlDto,
 } from './files.dto';
 import { indexKey, SemanticAccessService } from './semantic-access';
-import {
-  assertLease,
-  changed,
-  claimBatch,
-  indexStatus,
-  releaseLease,
-  saveBatch,
-  vectorStorage,
-  type VectorLease,
-} from './vector-index';
+import { changed, indexStatus, vectorStorage } from './vector-index';
 import { canSearchVectors, searchVectors } from './vector-search';
 
 @Injectable()
 export class FileSemanticService {
   constructor(
     private readonly files: FilesService,
-    private readonly db: DatabaseContextRunner,
     private readonly access: SemanticAccessService,
     private readonly embeddings: KnowledgeEmbeddingService,
     private readonly audit: AuditService,
@@ -40,7 +30,9 @@ export class FileSemanticService {
   async list(ctx: TenantContext, query: FileQueryDto): Promise<FilesPageDto> {
     const page = await this.files.list(ctx, query);
     if (!query.library || !page.textEnabled) return page;
-    const access = await this.access.resolve(ctx).catch(() => undefined);
+    const access = await this.access
+      .resolve(ctx, query.library)
+      .catch(() => undefined);
     return access && (access.grantId || ctx.role === 'TENANT_ADMIN')
       ? { ...page, semantic: access.config }
       : page;
@@ -71,7 +63,25 @@ export class FileSemanticService {
           { tenantId: ctx.tenantId, entryId, sourceId: versionId },
           access?.config.modelKey,
         );
-        return { ...status, config };
+        const job = await tx.backgroundJob.findFirst({
+          where: {
+            tenantId: ctx.tenantId,
+            kind: 'KNOWLEDGE_EMBED',
+            entryId,
+            sourceId: versionId,
+            modelKey: access?.config.modelKey,
+            grantId: access?.grantId,
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: { id: true, status: true, lastErrorCode: true },
+        });
+        return {
+          ...status,
+          config,
+          jobId: job?.id,
+          jobStatus: job?.status,
+          errorCode: job?.lastErrorCode ?? undefined,
+        };
       },
     );
   }
@@ -88,25 +98,22 @@ export class FileSemanticService {
       versionId,
       async (tx, entryId, library) => {
         if (!(await vectorStorage(tx))) return;
-        const count =
-          await tx.$executeRaw`DELETE FROM file_vector_indexes WHERE tenant_id=${ctx.tenantId}::uuid AND entry_id=${entryId}::uuid`;
-        if (count) {
-          await tx.$executeRaw`UPDATE file_knowledge_entries SET vector_epoch=crm_uuid_v7()
+        await tx.$executeRaw`DELETE FROM file_vector_indexes WHERE tenant_id=${ctx.tenantId}::uuid AND entry_id=${entryId}::uuid`;
+        await tx.$executeRaw`UPDATE file_knowledge_entries SET auto_index_excluded=true,vector_epoch=crm_uuid_v7()
             WHERE tenant_id=${ctx.tenantId}::uuid AND id=${entryId}::uuid`;
-          await this.audit.append(tx, {
-            ...meta,
-            tenantId: ctx.tenantId,
-            actorType: 'USER',
-            actorId: ctx.userId,
-            action: 'file.semantic_removed',
-            resourceId: id,
-            resourceType:
-              library === 'PERSONAL'
-                ? 'personal_workspace_file'
-                : 'workspace_file',
-            after: { versionId },
-          });
-        }
+        await this.audit.append(tx, {
+          ...meta,
+          tenantId: ctx.tenantId,
+          actorType: 'USER',
+          actorId: ctx.userId,
+          action: 'file.semantic_removed',
+          resourceId: id,
+          resourceType:
+            library === 'PERSONAL'
+              ? 'personal_workspace_file'
+              : 'workspace_file',
+          after: { versionId },
+        });
       },
     );
   }
@@ -116,81 +123,84 @@ export class FileSemanticService {
     id: string,
     versionId: string,
     confirmation: string,
-    meta: AttachmentMeta,
   ) {
     const access = await this.access.resolve(ctx);
     if (!access?.grantId || !access.config.canIndex) throw changed();
-    const batch = await this.files.withManagedEntry(
+    const grantId = access.grantId;
+    await this.files.run(ctx, async (tx) => {
+      await lockConsent(tx, ctx);
+      const entry = await managedEntry(tx, ctx, id, versionId);
+      if (confirmation !== (await indexKey(tx, access, entry.id)))
+        throw changed();
+      await this.access.check(tx, ctx, access, 'knowledge_index');
+      const { completed, total } = await indexStatus(
+        tx,
+        { tenantId: ctx.tenantId, entryId: entry.id, sourceId: versionId },
+        access.config.modelKey,
+      );
+      if (completed < total)
+        await enqueueEmbedding(
+          tx,
+          ctx,
+          id,
+          versionId,
+          entry,
+          access.config.modelKey,
+          grantId,
+        );
+    });
+    return this.status(ctx, id, versionId);
+  }
+
+  async control(
+    ctx: TenantContext,
+    id: string,
+    versionId: string,
+    { jobId, action }: FileIndexControlDto,
+  ) {
+    await this.files.withManagedEntry(
       ctx,
       id,
       versionId,
       async (tx, entryId) => {
-        if (confirmation !== (await indexKey(tx, access, entryId)))
-          throw changed();
-        await this.access.check(tx, ctx, access, 'knowledge_index');
-        const lease: VectorLease = {
+        const where = {
           tenantId: ctx.tenantId,
+          id: jobId,
           entryId,
           sourceId: versionId,
-          key: access.config.modelKey,
-          lease: randomUUID(),
+          kind: 'KNOWLEDGE_EMBED',
         };
-        const rows = await claimBatch(tx, lease);
-        return { lease, rows };
+        if (action === 'cancel') {
+          const job = await tx.backgroundJob.findFirst({
+            where: {
+              ...where,
+              status: { in: ['QUEUED', 'RUNNING', 'PAUSED'] },
+            },
+          });
+          if (!job) throw changed();
+          await tx.$executeRaw`UPDATE file_knowledge_entries SET vector_epoch=crm_uuid_v7() WHERE id=${entryId}::uuid`;
+          return;
+        }
+        const resume = action === 'resume';
+        const { count } = await tx.backgroundJob.updateMany({
+          where: {
+            ...where,
+            status: { in: resume ? ['PAUSED'] : ['QUEUED', 'RUNNING'] },
+            cancelRequestedAt: null,
+          },
+          data: {
+            status: resume ? 'QUEUED' : 'PAUSED',
+            leaseToken: null,
+            leaseUntil: null,
+            updatedAt: new Date(),
+            retryable: false,
+            lastErrorCode: null,
+            ...(resume ? { attempts: 0, dueAt: new Date() } : {}),
+          },
+        });
+        if (!count) throw changed();
       },
     );
-    const { lease, rows } = batch;
-    if (!rows.length) return this.status(ctx, id, versionId);
-    const verify = (embeddings?: number[][]) =>
-      this.files.withManagedEntry(
-        ctx,
-        id,
-        versionId,
-        async (tx, entryId, library) => {
-          if (entryId !== lease.entryId) throw changed();
-          await this.access.check(tx, ctx, access, 'knowledge_index');
-          await assertLease(tx, lease);
-          if (!embeddings) return;
-          const ready = await saveBatch(
-            tx,
-            lease,
-            rows.map((r) => r.start),
-            embeddings,
-          );
-          if (ready)
-            await this.audit.append(tx, {
-              ...meta,
-              tenantId: ctx.tenantId,
-              actorType: 'USER',
-              actorId: ctx.userId,
-              action: 'file.semantic_indexed',
-              resourceId: id,
-              resourceType:
-                library === 'PERSONAL'
-                  ? 'personal_workspace_file'
-                  : 'workspace_file',
-              after: { versionId, modelKey: lease.key },
-            });
-        },
-      );
-    try {
-      const vectors = await this.embeddings.embed(
-        ctx,
-        access.model,
-        'knowledge_index',
-        rows.map((r) => r.text),
-        () => verify(),
-      );
-      if ((await this.access.resolve(ctx))?.config.modelKey !== lease.key)
-        throw changed();
-      await verify(vectors);
-    } catch (error) {
-      // The bounded lease also recovers from a process or connection loss.
-      await this.db
-        .withTenant(ctx, (tx) => releaseLease(tx, lease))
-        .catch(() => undefined);
-      throw error;
-    }
     return this.status(ctx, id, versionId);
   }
 

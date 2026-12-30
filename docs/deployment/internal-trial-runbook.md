@@ -50,7 +50,7 @@ docker compose --env-file .env.internal-trial -f deploy/compose.production.yaml 
   < scripts/deployment/enable-file-vectors.sql
 ```
 
-3. 先在独立实例完成一次含向量的[空库恢复](#database-only-backup-and-shared-restore-prerequisites)，再核对嵌入模型分配、租户授权、外发范围和费用上限。保持 `FILE_TEXT_ENABLED=true`，将 `FILE_VECTOR_ENABLED=true` 传给所有 API 实例并重建。暂停语义检索时改回 `false` 并重建 API。数据库仍需保留扩展镜像，关键词检索可继续工作。
+3. 先在独立实例完成一次含向量的[空库恢复](#database-only-backup-and-shared-restore-prerequisites)，再核对嵌入模型分配、租户授权、外发范围和费用上限。保持 `FILE_TEXT_ENABLED=true`，将 `FILE_VECTOR_ENABLED=true` 传给 API、worker 和可选 ai-worker。暂停时先停止 ai-worker，再改回 `false` 并重建 API 和 worker。数据库仍需保留扩展镜像，关键词检索可继续工作。
 
 ### 平台模型主密钥的首次设置与备份
 
@@ -147,10 +147,11 @@ The optional [host build script](../../scripts/deployment/build.sh) requires exp
 
 ### 通用作业部署边界
 
-先应用 0087 和 0088，再同时切换 API 与 worker。已有向量库使用同一迁移所有者，应用 0088 即可。首次启用向量时使用同版安装脚本。不要将导入入口替换成 `background-worker.js`。
+先用原迁移所有者应用 0087 至 0089，再同时切换 API 与 worker。普通库无需安装 pgvector。首次启用向量时使用同版安装脚本。不要将导入入口替换成 `background-worker.js`。
 
 - 现有 `worker` 在 private 内网兼跑 `FILE_PARSE`，只读挂载 `attachments_data:/var/lib/crm/attachments:ro`。不接入 edge，不传模型密钥或 Redis 连接。Office 子进程使用空环境。用 `crm_compose exec -T worker test -r /var/lib/crm/attachments` 和合成文件验证上传、立即下载、解析状态与定位。禁用解析时不检查解析心跳。
-- 仅在接入向量化或 OCR 后再添加可选 Compose profile `ai-worker`。使用同版镜像和直接 Node 入口 `node apps/api/dist/background-worker.js`，设置 `BACKGROUND_WORKER_KINDS=KNOWLEDGE_EMBED,FILE_OCR` 或只启用其中已注册的一项。限制出站目标，按需提供模型治理配置。两个角色均只连接无超级用户和 BYPASSRLS 权限的 `crm_app`。
+- 后台建索引需要同版可选服务。先在主机防火墙为独立的 `model-egress` 网络配置仅允许 DNS 和批准的供应商 HTTPS 出口。Compose 网络本身不限制域名，应用层模型传输拒绝私网地址和重定向。确认 `FILE_VECTOR_ENABLED=true`，配置与 API 相同的 Redis 和模型密钥环，再运行 `crm_compose --profile ai-worker up -d ai-worker`。默认 profile 不启动该进程，未启动时手动和自动任务都保持排队。检查 `crm_compose --profile ai-worker ps ai-worker`、独立心跳 `/tmp/ai-heartbeat` 和合成资料进度。仅允许 `BACKGROUND_WORKER_KINDS=KNOWLEDGE_EMBED`，不挂载附件卷。两种进程均只接受无超级用户和 BYPASSRLS 权限的 `crm_app`。
+- 升级不会替老租户授权自动发送。公司管理员和个人分别确认范围、模型和费用后开启。关闭自动开关取消对应未完成的自动任务。停写、恢复及回退前运行 `crm_compose --profile ai-worker stop ai-worker`，核对授权和积压后才恢复消费。
 - 通用作业使用独立 `BACKGROUND_WORKER_HEARTBEAT` 文件，只有成功轮询（含空队列）或成功续租才刷新。解析每秒续租，Compose 同时检查导入心跳和 `/run/crm-imports/parse`，单项超过 30 秒即探测失败。启用后须把该进程纳入停写、备份和回退流程。SIGTERM 和 SIGINT 停止领取并通知处理器中止，未完成作业等待租约过期。`CRM_RECOVERY_MODE=true` 时入口直接退出。
 
 ## Bootstrap, tenant, and invited member workflow

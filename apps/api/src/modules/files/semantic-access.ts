@@ -1,4 +1,9 @@
-import { createHash } from 'node:crypto';
+import {
+  hash,
+  embeddingKey,
+  consentScope,
+  lockConsent,
+} from './embedding-queue';
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@crm/database';
 import { ApiException } from '../../common/errors/api.exception';
@@ -12,7 +17,12 @@ import {
 import type { AttachmentMeta } from '../attachments/attachments.repository';
 import { fileTextEnabled } from '../attachments/file-text';
 import { AuditService } from '../audit/audit.service';
-import type { FileSemanticAccessDto, FileSemanticConfigDto } from './files.dto';
+import type {
+  FileSemanticAccessDto,
+  FileSemanticConfigDto,
+  FileAutomationDto,
+  Library,
+} from './files.dto';
 import { FilesService } from './files.service';
 import { changed, vectorStorage } from './vector-index';
 
@@ -24,9 +34,6 @@ export type SemanticAccess = {
 };
 const enabled = () =>
   fileTextEnabled() && process.env.FILE_VECTOR_ENABLED === 'true';
-const hash = (...parts: (string | number | undefined)[]) =>
-  createHash('sha256').update(JSON.stringify(parts)).digest('hex');
-
 // Index consent binds to this exact bookmark and tenant authorization. A
 // removed/re-added bookmark or deleted index cannot resume an earlier batch.
 export async function indexKey(
@@ -63,7 +70,10 @@ export class SemanticAccessService {
     return row?.id;
   }
 
-  async resolve(ctx: TenantContext): Promise<SemanticAccess | undefined> {
+  async resolve(
+    ctx: TenantContext,
+    library?: Library,
+  ): Promise<SemanticAccess | undefined> {
     if (!enabled()) return;
     const features = await this.ledger.features(ctx);
     if (
@@ -74,13 +84,7 @@ export class SemanticAccessService {
     const model = await this.embeddings.current(ctx);
     if (!model) return;
     // Version the chunk format and input template alongside the assignment.
-    const modelKey = hash(
-      'file-chunks-v1:body-v1',
-      model.provider,
-      model.revisionId,
-      model.assignmentVersion,
-      model.model,
-    );
+    const modelKey = embeddingKey(model);
     const grantId = await this.db.withTenant(ctx, (tx) =>
       this.grant(tx, ctx, modelKey),
     );
@@ -89,6 +93,14 @@ export class SemanticAccessService {
       grantId,
       config: {
         modelKey,
+        automatic:
+          library && grantId
+            ? !!(await this.db.withTenant(ctx, (tx) =>
+                tx.knowledgeAutomationConsent.findFirst({
+                  where: { ...consentScope(ctx, library), grantId, modelKey },
+                }),
+              ))
+            : undefined,
         enabled: Boolean(grantId),
         provider: model.provider,
         model: model.model,
@@ -112,6 +124,53 @@ export class SemanticAccessService {
     await this.ledger.assertFeature(ctx, feature, tx);
   }
 
+  async automate(
+    ctx: TenantContext,
+    dto: FileAutomationDto,
+    meta: AttachmentMeta,
+  ) {
+    if (dto.library === 'COMPANY' && ctx.role !== 'TENANT_ADMIN')
+      throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
+    const access = await this.resolve(ctx);
+    if (!access?.grantId || access.config.modelKey !== dto.modelKey)
+      throw changed();
+    const grantId = access.grantId;
+    await this.files.run(ctx, async (tx) => {
+      await lockConsent(tx, ctx, true);
+      if (dto.enabled) await this.check(tx, ctx, access, 'knowledge_index');
+      const scope = consentScope(ctx, dto.library);
+      const current = await tx.knowledgeAutomationConsent.findFirst({
+        where: scope,
+      });
+      if (
+        dto.enabled &&
+        current?.grantId === grantId &&
+        current.modelKey === dto.modelKey
+      )
+        return;
+      await tx.knowledgeAutomationConsent.deleteMany({ where: scope });
+      if (dto.enabled)
+        await tx.knowledgeAutomationConsent.create({
+          data: { ...scope, grantId, modelKey: dto.modelKey },
+        });
+      await this.audit.append(tx, {
+        ...meta,
+        tenantId: ctx.tenantId,
+        actorType: 'USER',
+        actorId: ctx.userId,
+        resourceType:
+          dto.library === 'COMPANY' ? 'tenant' : 'personal_workspace_file',
+        resourceId: scope.ownerUserId ?? ctx.tenantId,
+        action: 'file.semantic_automation',
+        after: {
+          library: dto.library,
+          enabled: dto.enabled,
+          modelKey: dto.modelKey,
+        },
+      });
+    });
+  }
+
   async set(
     ctx: TenantContext,
     dto: FileSemanticAccessDto,
@@ -125,6 +184,7 @@ export class SemanticAccessService {
     )
       throw changed();
     await this.files.run(ctx, async (tx) => {
+      await lockConsent(tx, ctx, true);
       if (!(await vectorStorage(tx))) throw changed();
       if (dto.enabled)
         await this.ledger.assertFeature(ctx, 'knowledge_search', tx);
@@ -133,7 +193,10 @@ export class SemanticAccessService {
             VALUES (${ctx.tenantId}::uuid,${dto.modelKey}) ON CONFLICT (tenant_id) DO UPDATE
             SET model_key=excluded.model_key,grant_id=excluded.grant_id WHERE a.model_key<>excluded.model_key`
         : await tx.$executeRaw`DELETE FROM file_semantic_access WHERE tenant_id=${ctx.tenantId}::uuid AND model_key=${dto.modelKey}`;
-      if (affected)
+      if (affected) {
+        await tx.$executeRaw`UPDATE background_jobs SET status='CANCELLED',lease_until=NULL,lease_token=NULL,
+          finished_at=clock_timestamp(),expires_at=clock_timestamp()+interval '7 days',updated_at=clock_timestamp(),retryable=false
+          WHERE tenant_id=${ctx.tenantId}::uuid AND kind='KNOWLEDGE_EMBED' AND status IN ('QUEUED','RUNNING','PAUSED')`;
         await this.audit.append(tx, {
           ...meta,
           tenantId: ctx.tenantId,
@@ -144,6 +207,7 @@ export class SemanticAccessService {
           action: 'file.semantic_access',
           after: { enabled: dto.enabled, modelKey: dto.modelKey },
         });
+      }
     });
   }
 }

@@ -37,6 +37,47 @@ test("workspace file and version RLS enforces tenant boundaries with restricted 
         status: "ACTIVE",
       },
     });
+    const context = { tenantId: a.id, userId: user.id };
+    const consent = {
+      tenantId: a.id,
+      ownerUserId: user.id,
+      modelKey: "a".repeat(64),
+      grantId: randomUUID(),
+    };
+    await withSettings(runtime, context, async (tx) => {
+      const [table] =
+        await tx.$queryRaw`SELECT relrowsecurity AND relforcerowsecurity AS secured FROM pg_class WHERE oid='knowledge_automation_consent'::regclass`;
+      assert.equal(table.secured, true);
+      assert.equal(await tx.knowledgeAutomationConsent.count(), 0);
+      const first = await tx.knowledgeAutomationConsent.create({
+        data: consent,
+      });
+      await tx.knowledgeAutomationConsent.deleteMany();
+      const next = await tx.knowledgeAutomationConsent.create({
+        data: consent,
+      });
+      assert.notEqual(first.consentEpoch, next.consentEpoch);
+    });
+    await assert.rejects(
+      withSettings(runtime, context, (tx) =>
+        tx.knowledgeAutomationConsent.create({
+          data: { ...consent, ownerUserId: null },
+        }),
+      ),
+      /row-level security/,
+    );
+    for (const other of [
+      { ...context, tenantId: b.id },
+      { ...context, userId: randomUUID() },
+    ]) {
+      await withSettings(runtime, other, async (tx) => {
+        assert.equal(await tx.knowledgeAutomationConsent.count(), 0);
+        assert.equal(
+          (await tx.knowledgeAutomationConsent.deleteMany()).count,
+          0,
+        );
+      });
+    }
     const insertFile = (tx, id) =>
       tx.$executeRaw`INSERT INTO workspace_files (id,tenant_id,scope,title,created_by_member_id) VALUES (${id}::uuid,${a.id}::uuid,'COMPANY','Policy',${member.id}::uuid)`;
     const insertVersion = (tx, id, num) =>

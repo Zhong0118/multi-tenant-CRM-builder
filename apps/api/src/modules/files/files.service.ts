@@ -23,6 +23,7 @@ import {
   versions,
   textVersion,
 } from './file-version-access';
+import { enqueueAutomatic } from './embedding-queue';
 import { indexDocument, storeChunks } from './lexical-index';
 import {
   attachmentStorageRoot,
@@ -59,6 +60,36 @@ function editableKnowledge(version: FileVersionDto, repair: boolean) {
   return knowledge;
 }
 
+export async function managedEntry(
+  tx: Tx,
+  context: TenantContext,
+  id: string,
+  versionId: string,
+) {
+  const { item, version } = await textVersion(
+    tx,
+    context,
+    id,
+    versionId,
+    'knowledge',
+  );
+  const knowledge = editableKnowledge(version, true);
+  if (!knowledge.indexed) throw invalid('请先补建关键词索引');
+  const [entry] = await tx.$queryRaw<
+    { id: string; epoch: string | null; excluded: boolean }[]
+  >`SELECT id,vector_epoch AS epoch,auto_index_excluded AS excluded FROM file_knowledge_entries
+        WHERE tenant_id=${context.tenantId}::uuid
+          AND owner_user_id IS NOT DISTINCT FROM ${knowledge.library === 'COMPANY' ? null : context.userId}::uuid
+          AND (attachment_id IS NOT NULL)=${item.scope === 'RECORD'}
+          AND coalesce(version_id,attachment_id)=${versionId}::uuid FOR UPDATE`;
+  if (!entry) throw missing();
+  return {
+    ...entry,
+    library: knowledge.library,
+    parser: version.parserRevision,
+  };
+}
+
 @Injectable()
 export class FilesService {
   constructor(
@@ -83,24 +114,8 @@ export class FilesService {
     work: (tx: Tx, entryId: string, library: Library) => Promise<T>,
   ) {
     return this.run(context, async (tx) => {
-      const { item, version } = await textVersion(
-        tx,
-        context,
-        id,
-        versionId,
-        'knowledge',
-      );
-      const knowledge = editableKnowledge(version, true);
-      if (!knowledge.indexed) throw invalid('请先补建关键词索引');
-      const [entry] = await tx.$queryRaw<
-        { id: string }[]
-      >`SELECT id FROM file_knowledge_entries
-        WHERE tenant_id=${context.tenantId}::uuid
-          AND owner_user_id IS NOT DISTINCT FROM ${knowledge.library === 'COMPANY' ? null : context.userId}::uuid
-          AND (attachment_id IS NOT NULL)=${item.scope === 'RECORD'}
-          AND coalesce(version_id,attachment_id)=${versionId}::uuid FOR UPDATE`;
-      if (!entry) throw missing();
-      return work(tx, entry.id, knowledge.library);
+      const entry = await managedEntry(tx, context, id, versionId);
+      return work(tx, entry.id, entry.library);
     });
   }
   private async managed(tx: Tx, context: TenantContext, id: string) {
@@ -221,7 +236,18 @@ export class FilesService {
         await storeChunks(tx, context, item, versionId, chunks.chunks);
       }
       // A repair cannot undo a concurrent removal or category edit.
-      if (change === 'index') return;
+      if (change === 'index') {
+        if (chunks)
+          await enqueueAutomatic(
+            tx,
+            context,
+            id,
+            versionId,
+            knowledge,
+            version.parserRevision,
+          );
+        return;
+      }
 
       // The file or parent record is locked. Repeating the same choice has
       // no effect on the original, its version, or the audit trail.
@@ -243,6 +269,15 @@ export class FilesService {
             ${attachment ? null : versionId}::uuid,${attachment ? id : null}::uuid,${value})
           ON CONFLICT (tenant_id,owner_user_id,version_id,attachment_id)
           DO UPDATE SET category=EXCLUDED.category`;
+        if (!knowledge.category || chunks)
+          await enqueueAutomatic(
+            tx,
+            context,
+            id,
+            versionId,
+            knowledge,
+            version.parserRevision,
+          );
       }
       const action =
         value === null

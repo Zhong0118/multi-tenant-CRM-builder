@@ -1,3 +1,10 @@
+import { DatabaseService } from '../src/infrastructure/database/database.service';
+import { InMemoryRateLimiter } from '../src/infrastructure/rate-limit/rate-limiter';
+import { AiLedgerService } from '../src/modules/ai/governance/ai-ledger.service';
+import { KnowledgeEmbeddingService } from '../src/modules/ai/governance/knowledge-embedding.service';
+import { BackgroundJobsService } from '../src/modules/background-jobs/background-jobs.service';
+import { BackgroundJobWorker } from '../src/modules/background-jobs/background-job-worker';
+import { embeddingHandler } from '../src/modules/files/embedding-handler';
 import { parseFiles } from './helpers/parse-files';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
@@ -18,6 +25,7 @@ import {
 
 // This optional suite requires the deployment's pgvector SQL. The model and
 // HTTP response are synthetic. Request metering, permissions and SQL are real.
+jest.setTimeout(30000);
 const suite =
   process.env.TEST_FILE_VECTORS === 'true' ? describe : describe.skip;
 suite('permission-scoped semantic file retrieval', () => {
@@ -47,6 +55,23 @@ suite('permission-scoped semantic file retrieval', () => {
     (await call(actor, 'get', path).expect(200)).body as FileSemanticStatusDto;
   const build = (path: string, modelKey: string, actor = f.admin) =>
     call(actor, 'post', path).send({ modelKey });
+  const automate = (
+    modelKey: string,
+    enabled = true,
+    library = 'COMPANY',
+    actor = f.admin,
+  ) =>
+    call(actor, 'put', '/semantic-automation').send({
+      modelKey,
+      enabled,
+      library,
+    });
+  let worker: BackgroundJobWorker;
+  async function runBatch() {
+    await h.adminDatabase
+      .$executeRaw`UPDATE background_jobs SET due_at=now() WHERE kind='KNOWLEDGE_EMBED' AND tenant_id=${f.tenantA.id}::uuid AND status='QUEUED'`;
+    expect(await worker.runOnce(new AbortController().signal)).toBe(true);
+  }
   const search = async (
     modelKey: string,
     q: string,
@@ -112,6 +137,14 @@ suite('permission-scoped semantic file retrieval', () => {
   beforeAll(async () => {
     h = await createCriticalHarness();
     f = await provisionCriticalFixture(h);
+    const db = h.adminDatabase;
+    await db.$executeRaw`INSERT INTO ai_model_providers(id,name,preset) VALUES(${model.providerId}::uuid,'Synthetic','test')`;
+    await db.$executeRaw`INSERT INTO ai_model_revisions(id,provider_id,preset,base_url,protocol,embeddings)
+      VALUES(${model.revisionId}::uuid,${model.providerId}::uuid,'test',${model.baseURL},'chat',true)`;
+    await db.$executeRaw`UPDATE ai_model_providers SET active_revision_id=${model.revisionId}::uuid WHERE id=${model.providerId}::uuid`;
+    await db.$executeRaw`INSERT INTO ai_config_models(revision_id,name,capabilities) VALUES (${model.revisionId}::uuid,${model.model},ARRAY['embedding'])`;
+    await db.$executeRaw`INSERT INTO ai_model_assignments(purpose,provider_id,revision_id,model_name,version,dimensions)
+      VALUES('embedding',${model.providerId}::uuid,${model.revisionId}::uuid,${model.model},1,1024)`;
     await h.adminDatabase
       .$executeRaw`INSERT INTO ai_plans(id,name,features,monthly_tokens)
       VALUES(${planId}::uuid,${'vector ' + planId},ARRAY['knowledge_search','knowledge_index'],1000000)`;
@@ -123,6 +156,18 @@ suite('permission-scoped semantic file retrieval', () => {
     process.env.FILE_TEXT_ENABLED = 'true';
     process.env.FILE_VECTOR_ENABLED = 'true';
     model.assignmentVersion = 1;
+    const jobs = new BackgroundJobsService(h.app.get(DatabaseService));
+    const ledger = h.app.get(AiLedgerService);
+    const embeddings = new KnowledgeEmbeddingService(
+      h.app.get(ModelConfigurationStore),
+      ledger,
+      new InMemoryRateLimiter(),
+    );
+    worker = new BackgroundJobWorker(
+      jobs,
+      { KNOWLEDGE_EMBED: embeddingHandler(jobs, ledger, embeddings) },
+      async () => {},
+    );
     await h.adminDatabase
       .$executeRaw`UPDATE ai_plans SET monthly_tokens=1000000 WHERE id=${planId}::uuid`;
     await h.adminDatabase
@@ -139,6 +184,8 @@ suite('permission-scoped semantic file retrieval', () => {
     else process.env.FILE_VECTOR_ENABLED = previous;
     if (!h) return;
     const db = h.adminDatabase;
+    await db.$executeRaw`DELETE FROM ai_model_assignments WHERE provider_id=${model.providerId}::uuid`;
+    await db.$executeRaw`DELETE FROM ai_model_providers WHERE id=${model.providerId}::uuid`;
     await db.$executeRaw`UPDATE tenant_ai_configs SET plan_id=NULL WHERE plan_id=${planId}::uuid`;
     await db.$executeRaw`DELETE FROM ai_plans WHERE id=${planId}::uuid`;
     if (f) {
@@ -150,6 +197,41 @@ suite('permission-scoped semantic file retrieval', () => {
     await closeCriticalHarness(h);
   });
 
+  it('runs four batches without a client, deduplicates starts and refunds a busy claim', async () => {
+    const network = fakeModel();
+    const { modelKey } = (await config(f.admin))!;
+    await setting(modelKey).expect(204);
+    const { path, file } = await add(
+      Array.from({ length: 38 }, (_, i) => '## 条款' + i + '\n发货要求').join(
+        '\n',
+      ),
+    );
+    const first = await status(path);
+    expect(first.jobId).toBeUndefined();
+    await Promise.all(
+      [1, 2].map(() => build(path, first.config!.modelKey).expect(200)),
+    );
+    const jobId = (await status(path)).jobId!;
+    const db = h.adminDatabase;
+    await db.$executeRaw`INSERT INTO file_vector_indexes(tenant_id,entry_id,source_id,model_key,lease_id,lease_until)
+      SELECT tenant_id,id,version_id,${modelKey},gen_random_uuid(),now()+interval '30 seconds' FROM file_knowledge_entries WHERE version_id=${file.versionId}::uuid`;
+    await runBatch();
+    expect(network).not.toHaveBeenCalled();
+    await db.$executeRaw`UPDATE file_vector_indexes SET lease_until=now() WHERE source_id=${file.versionId}::uuid`;
+    for (let i = 0; i < 4; i++) {
+      expect(
+        await db.backgroundJob.findUnique({ where: { id: jobId } }),
+      ).toMatchObject({ status: 'QUEUED', attempts: 0 });
+      await runBatch();
+    }
+    expect(await status(path)).toMatchObject({
+      total: 38,
+      completed: 38,
+      jobStatus: 'SUCCEEDED',
+    });
+    expect(network).toHaveBeenCalledTimes(4);
+    await call(f.admin, 'delete', path.replace('/semantic', '')).expect(204);
+  });
   it('invalidates vector leases and confirmations when a parser replaces legacy text', async () => {
     const network = fakeModel();
     await setting((await config(f.admin))!.modelKey).expect(204);
@@ -161,6 +243,7 @@ suite('permission-scoped semantic file retrieval', () => {
     });
     const key = (await status(path)).config!.modelKey;
     await build(path, key).expect(200);
+    await runBatch();
     expect(await status(path)).toMatchObject({ completed: 1 });
     await call(f.admin, 'post', `/${file.id}/versions/${id}/parse`).expect(200);
     await parseFiles(h);
@@ -202,25 +285,32 @@ suite('permission-scoped semantic file retrieval', () => {
     await build(source.path, modelKey).expect(409);
     expect(network).not.toHaveBeenCalled();
     const partial = await build(source.path, key).expect(200);
-    expect(partial.body).toMatchObject({ completed: 10, busy: false });
+    expect(partial.body).toMatchObject({ completed: 0, jobStatus: 'QUEUED' });
+    await runBatch();
+    expect(await status(source.path)).toMatchObject({
+      completed: 10,
+      busy: false,
+    });
     expect(await search(modelKey, '退款')).toMatchObject({
       semanticMode: 'keyword',
       total: 1,
     });
     expect(network).toHaveBeenCalledTimes(1);
     network.mockRejectedValueOnce(new Error('private transport failure'));
-    await build(source.path, key).expect(503);
+    await runBatch();
     expect(await status(source.path)).toMatchObject({
       completed: 10,
       busy: false,
     });
     await build(source.path, key).expect(200);
     await build(source.path, key).expect(200);
+    await runBatch();
     expect(network).toHaveBeenCalledTimes(3);
     const other = await add('运费规定');
     await build(other.path, (await status(other.path)).config!.modelKey).expect(
       200,
     );
+    await runBatch();
     const result = await search(modelKey, '怎么退钱');
     expect(result.semanticMode).toBe('semantic');
     expect(result.items.map((i) => i.id)).toEqual([
@@ -278,6 +368,8 @@ suite('permission-scoped semantic file retrieval', () => {
     const previous = (await status(path)).config!.modelKey;
     await build(path, previous).expect(200);
     await build(path, previous).expect(200);
+    await runBatch();
+    await runBatch();
     const match = {
       semanticMode: 'hybrid',
       items: [{ id: file.id, matchSource: 'semantic' }],
@@ -307,12 +399,16 @@ suite('permission-scoped semantic file retrieval', () => {
     expect(network).not.toHaveBeenCalled();
 
     const key = fresh.config!.modelKey;
-    expect((await build(path, key).expect(200)).body).toMatchObject({
+    await build(path, key).expect(200);
+    await runBatch();
+    expect(await status(path)).toMatchObject({
       completed: 10,
     });
     expect(await hybrid(current.modelKey)).toMatchObject(fallback);
     expect(network).toHaveBeenCalledTimes(1);
-    expect((await build(path, key).expect(200)).body).toMatchObject({
+    await build(path, key).expect(200);
+    await runBatch();
+    expect(await status(path)).toMatchObject({
       completed: 11,
     });
     expect(await hybrid(old)).toMatchObject(fallback);
@@ -344,6 +440,8 @@ suite('permission-scoped semantic file retrieval', () => {
     const outside = await add('退钱须主管签字');
     for (const { path } of [indexed, outside])
       await build(path, (await status(path)).config!.modelKey).expect(200);
+    await runBatch();
+    await runBatch();
     network.mockClear();
     expect(await hybrid('ht-2026-0038 退款')).toMatchObject({
       semanticMode: 'keyword',
@@ -407,13 +505,15 @@ suite('permission-scoped semantic file retrieval', () => {
       await call(f.employee, 'delete', path).expect(204);
       return send(...args);
     });
-    await build(path, key, f.employee).expect(409);
+    await build(path, key, f.employee).expect(200);
+    await runBatch();
     const fresh = await status(path, f.employee);
     expect(fresh.hasVectors).toBe(false);
     // An open tab must not recreate a deleted index with an old confirmation.
     await build(path, key, f.employee).expect(409);
     expect(network).toHaveBeenCalledTimes(1);
     await build(path, fresh.config!.modelKey, f.employee).expect(200);
+    await runBatch();
     await call(f.admin, 'get', path).expect(404);
     expect(await search(modelKey, '退钱', 'PERSONAL', f.admin)).toMatchObject({
       total: 0,
@@ -440,6 +540,193 @@ suite('permission-scoped semantic file retrieval', () => {
     expect(network).toHaveBeenCalledTimes(calls);
   });
 
+  it('opts in per library, pauses for quota and excludes deleted indexes from repairs', async () => {
+    const network = fakeModel();
+    const db = h.adminDatabase;
+    const { modelKey } = (await config(f.admin))!;
+    await setting(modelKey).expect(204);
+    expect((await config(f.admin))!.automatic).toBe(false);
+    await automate(modelKey, true, 'COMPANY', f.employee).expect(403);
+    await automate(modelKey).expect(204);
+    expect((await config(f.admin))!.automatic).toBe(true);
+    const draft = (
+      await call(f.admin, 'post', '')
+        .field('scope', 'COMPANY')
+        .field('status', 'DRAFT')
+        .attach('file', Buffer.from('future'), 'draft.md')
+        .expect(201)
+    ).body as FileItemDto;
+    await parseFiles(h);
+    const draftPath = '/' + draft.id + '/versions/' + draft.versionId;
+    await call(f.admin, 'put', draftPath + '/knowledge')
+      .send({ category: 'Future' })
+      .expect(400);
+    await call(f.admin, 'post', draftPath + '/publish')
+      .send({ effectiveFrom: new Date(Date.now() + 86400000).toISOString() })
+      .expect(200);
+    await call(f.admin, 'put', draftPath + '/knowledge')
+      .send({ category: 'Future' })
+      .expect(400);
+    expect(
+      await db.backgroundJob.count({
+        where: { kind: 'KNOWLEDGE_EMBED', sourceId: draft.versionId },
+      }),
+    ).toBe(0);
+    const privateFile = await add('个人资料', true);
+    expect((await status(privateFile.path, f.employee)).jobId).toBeUndefined();
+    const { path, file } = await add('自动建立');
+    const queued = await status(path);
+    expect(queued.jobStatus).toBe('QUEUED');
+    await build(path, queued.config!.modelKey).expect(200);
+    expect(
+      await db.backgroundJob.count({
+        where: { kind: 'KNOWLEDGE_EMBED', sourceId: file.versionId },
+      }),
+    ).toBe(1);
+    await db.$executeRaw`UPDATE ai_plans SET monthly_tokens=0 WHERE id=${planId}::uuid`;
+    await runBatch();
+    expect(await status(path)).toMatchObject({
+      jobStatus: 'PAUSED',
+      busy: false,
+      errorCode: 'AI_TENANT_QUOTA_EXHAUSTED',
+    });
+    expect(network).not.toHaveBeenCalled();
+    await db.$executeRaw`UPDATE ai_plans SET monthly_tokens=1000000 WHERE id=${planId}::uuid`;
+    const control = (action: string) =>
+      call(f.admin, 'put', path)
+        .send({ action, jobId: queued.jobId })
+        .expect(200);
+    await control('resume');
+    await control('pause');
+    await control('resume');
+    network.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    await runBatch();
+    expect(await status(path)).toMatchObject({
+      jobStatus: 'QUEUED',
+      errorCode: 'RATE_LIMITED',
+    });
+    await runBatch();
+    expect(await status(path)).toMatchObject({
+      completed: 1,
+      jobStatus: 'SUCCEEDED',
+    });
+    await call(f.admin, 'delete', path).expect(204);
+    await db.$executeRaw`DELETE FROM file_search_chunks WHERE source_id=${file.versionId}::uuid`;
+    await call(f.admin, 'put', path.replace('/semantic', '/index')).expect(204);
+    expect(
+      await db.backgroundJob.count({
+        where: { kind: 'KNOWLEDGE_EMBED', sourceId: file.versionId },
+      }),
+    ).toBe(1);
+    await automate(modelKey, true, 'PERSONAL', f.employee).expect(204);
+    const mine = await add('只有本人可见', true);
+    const personal = await status(mine.path, f.employee);
+    expect(personal.jobStatus).toBe('QUEUED');
+    await call(f.otherEmployee, 'get', mine.path).expect(404);
+    const other = await call(
+      f.otherEmployee,
+      'get',
+      '?library=PERSONAL',
+    ).expect(200);
+    expect((other.body as FilesPageDto).semantic?.automatic).toBe(false);
+    await automate(modelKey, false).expect(204);
+    expect((await status(mine.path, f.employee)).jobStatus).toBe('QUEUED');
+    await call(f.employee, 'put', mine.path)
+      .send({ action: 'cancel', jobId: personal.jobId })
+      .expect(200);
+    expect((await status(mine.path, f.employee)).jobStatus).toBe('CANCELLED');
+    for (const item of [privateFile, mine])
+      await call(
+        f.employee,
+        'delete',
+        item.path.replace('/semantic', ''),
+      ).expect(204);
+  });
+  it('never dispatches an uncollected file, cancels deleted sources and bounds real failures', async () => {
+    const network = fakeModel();
+    const { modelKey } = (await config(f.admin))!;
+    await setting(modelKey).expect(204);
+    await automate(modelKey).expect(204);
+    const plain = (
+      await call(f.admin, 'post', '')
+        .field('scope', 'COMPANY')
+        .field('status', 'PUBLISHED')
+        .attach('file', Buffer.from('未收录'), 'plain.md')
+        .expect(201)
+    ).body as FileItemDto;
+    await parseFiles(h);
+    expect(await worker.runOnce(new AbortController().signal)).toBe(false);
+    const removed = await add('删除原件');
+    const jobId = (await status(removed.path)).jobId!;
+    await call(f.admin, 'delete', '/' + removed.file.id).expect(204);
+    expect(
+      await h.adminDatabase.backgroundJob.findUnique({ where: { id: jobId } }),
+    ).toMatchObject({ status: 'CANCELLED' });
+    const path = '/' + plain.id + '/versions/' + plain.versionId + '/knowledge';
+    await call(f.admin, 'put', path).send({ category: 'Timeout' }).expect(204);
+    const url = path + '/semantic';
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      network.mockResolvedValueOnce(new Response(null, { status: 429 }));
+      await runBatch();
+      expect(await status(url)).toMatchObject({
+        jobStatus: attempt === 3 ? 'FAILED' : 'QUEUED',
+        errorCode: 'RATE_LIMITED',
+        completed: 0,
+        busy: false,
+      });
+    }
+    expect(network).toHaveBeenCalledTimes(3);
+  });
+  it('checks automation after budget admission and fences model reassignment during dispatch', async () => {
+    const network = fakeModel();
+    const { modelKey } = (await config(f.admin))!;
+    await setting(modelKey).expect(204);
+    await automate(modelKey).expect(204);
+    const legacy = await add('重建分块');
+    await h.adminDatabase.workspaceFileVersion.update({
+      where: { id: legacy.file.versionId },
+      data: { extractedText: '旧正文', parserRevision: null },
+    });
+    await call(
+      f.admin,
+      'post',
+      '/' + legacy.file.id + '/versions/' + legacy.file.versionId + '/parse',
+    ).expect(200);
+    await parseFiles(h);
+    expect(await status(legacy.path)).toMatchObject({ jobStatus: 'QUEUED' });
+    await call(f.admin, 'delete', legacy.path.replace('/semantic', '')).expect(
+      204,
+    );
+    const { path } = await add('撤权前');
+    const ledger = h.app.get(AiLedgerService);
+    const reserve = ledger.reserve.bind(ledger);
+    jest.spyOn(ledger, 'reserve').mockImplementationOnce(async (...args) => {
+      await reserve(...args);
+      await automate(modelKey, false).expect(204);
+    });
+    await runBatch();
+    expect(network).not.toHaveBeenCalled();
+    expect(await status(path)).toMatchObject({
+      jobStatus: 'CANCELLED',
+      completed: 0,
+      busy: false,
+    });
+    await automate(modelKey).expect(204);
+    const next = await add('切换模型');
+    const send = network.getMockImplementation()!;
+    network.mockImplementationOnce(async (...args) => {
+      await h.adminDatabase
+        .$executeRaw`UPDATE ai_model_assignments SET version=version+1 WHERE provider_id=${model.providerId}::uuid`;
+      return send(...args);
+    });
+    await runBatch();
+    expect(network).toHaveBeenCalledTimes(1);
+    expect(await status(next.path)).toMatchObject({
+      jobStatus: 'CANCELLED',
+      completed: 0,
+      busy: false,
+    });
+  });
   it('drops a record attachment transferred while the query is being embedded', async () => {
     const network = fakeModel();
     const { modelKey } = (await config(f.admin))!;
@@ -458,11 +745,34 @@ suite('permission-scoped semantic file retrieval', () => {
     const path = `/${id}/versions/${id}/knowledge`;
     await call(employee, 'put', path).send({ category: 'Policy' }).expect(204);
     const url = path + '/semantic';
+    const firstKey = (await status(url, employee)).config!.modelKey;
+    await build(url, firstKey, employee).expect(200);
+    const ledger = h.app.get(AiLedgerService);
+    const reserve = ledger.reserve.bind(ledger);
+    jest.spyOn(ledger, 'reserve').mockImplementationOnce(async (...args) => {
+      await reserve(...args);
+      await h.adminDatabase.record.update({
+        where: { id: ownedRecord.id },
+        data: { ownerMemberId: otherEmployee.memberId },
+      });
+    });
+    await runBatch();
+    expect(network).not.toHaveBeenCalled();
+    await h.adminDatabase.record.update({
+      where: { id: ownedRecord.id },
+      data: { ownerMemberId: employee.memberId },
+    });
+    expect(await status(url, employee)).toMatchObject({
+      jobStatus: 'CANCELLED',
+      completed: 0,
+    });
+    await build(url, firstKey, employee).expect(409);
     await build(
       url,
       (await status(url, employee)).config!.modelKey,
       employee,
     ).expect(200);
+    await runBatch();
     const send = network.getMockImplementation()!;
     network.mockImplementationOnce(async (...args) => {
       await h.adminDatabase.record.update({

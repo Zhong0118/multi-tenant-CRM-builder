@@ -227,12 +227,25 @@ export class FileSemanticModelDto {
 export class FileSemanticAccessDto extends FileSemanticModelDto {
   @ApiProperty() @IsBoolean() enabled!: boolean;
 }
+export class FileAutomationDto extends FileSemanticAccessDto {
+  @ApiProperty({ enum: libraries }) @IsIn(libraries) library!: Library;
+}
+export class FileIndexControlDto {
+  @ApiProperty({ format: 'uuid' }) @IsUUID() jobId!: string;
+  @ApiProperty({ enum: ['pause', 'resume', 'cancel'] })
+  @IsIn(['pause', 'resume', 'cancel'])
+  action!: 'pause' | 'resume' | 'cancel';
+}
 export class FileSemanticConfigDto extends FileSemanticAccessDto {
+  @ApiPropertyOptional() automatic?: boolean;
   @ApiProperty() model!: string;
   @ApiProperty() provider!: string;
   @ApiProperty() canIndex!: boolean;
 }
 export class FileSemanticStatusDto {
+  @ApiPropertyOptional() jobId?: string;
+  @ApiPropertyOptional() jobStatus?: string;
+  @ApiPropertyOptional() errorCode?: string;
   @ApiPropertyOptional({ type: FileSemanticConfigDto })
   config?: FileSemanticConfigDto;
   @ApiProperty() total!: number;

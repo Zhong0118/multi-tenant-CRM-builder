@@ -944,3 +944,30 @@ it("queues one legacy Office backfill and keeps the original available", async (
   expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
   expect(screen.getAllByText(/下载/, buttonText).length).toBeGreaterThan(0);
 });
+
+it("lets a member opt in only their personal library for the displayed model", async () => {
+  const requests = show(false, (url) => {
+    if (url.pathname.endsWith("/semantic-automation"))
+      return new Response(null, { status: 204 });
+    if (url.searchParams.get("library") === "PERSONAL")
+      return Response.json({
+        semantic: { ...model, canIndex: true, automatic: false },
+        items: [],
+        total: 0,
+      });
+  });
+  fireEvent.click(screen.getByText("我的知识库", tabText));
+  fireEvent.click(await screen.findByText("语义检索设置", buttonText));
+  const toggle = screen.getByRole("switch", {
+    name: "新收录资料自动后台建索引",
+  });
+  expect(toggle).not.toBeChecked();
+  expect(screen.queryByText("暂停使用")).toBeNull();
+  fireEvent.click(toggle);
+  await waitFor(() =>
+    expect(requests.some((r) => r.method === "PUT")).toBe(true),
+  );
+  expect(
+    JSON.parse(String(requests.find((r) => r.method === "PUT")?.body)),
+  ).toEqual({ modelKey: model.modelKey, enabled: true, library: "PERSONAL" });
+});

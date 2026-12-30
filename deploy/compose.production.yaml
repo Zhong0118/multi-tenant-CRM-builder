@@ -66,7 +66,6 @@ services:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
   # Offline import and document parsing share a private worker.
-  # Reserve the optional ai-worker profile for embedding/OCR (see runbook).
   worker:
     <<: *app
     # Direct Node entry so SIGTERM reaches the in-flight consumer.
@@ -77,6 +76,7 @@ services:
       CRM_RECOVERY_MODE: ${CRM_RECOVERY_MODE:-false}
       IMPORT_WORKER_HEARTBEAT: /run/crm-imports/heartbeat
       BACKGROUND_WORKER_HEARTBEAT: /run/crm-imports/parse
+      FILE_VECTOR_ENABLED: ${FILE_VECTOR_ENABLED:-false}
       FILE_TEXT_ENABLED: ${FILE_TEXT_ENABLED:-true}
       ATTACHMENTS_STORAGE_DIR: /var/lib/crm/attachments
     networks: [private]
@@ -98,6 +98,36 @@ services:
           if (process.env.FILE_TEXT_ENABLED !== 'false') files.push(process.env.BACKGROUND_WORKER_HEARTBEAT);
           for (const file of files)
           if (!fs.existsSync(file) || Date.now() - fs.statSync(file).mtimeMs > 30000) process.exit(1);
+      interval: 10s
+      timeout: 3s
+      retries: 2
+      start_period: 15s
+  ai-worker:
+    <<: *app
+    profiles: [ai-worker]
+    command: ["node", "--require", "./apps/api/ai-worker-env.cjs", "apps/api/dist/ai-worker.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: ${REDIS_URL}
+      AI_MODEL_KEYRING: ${AI_MODEL_KEYRING:-}
+      CRM_RECOVERY_MODE: ${CRM_RECOVERY_MODE:-false}
+      FILE_TEXT_ENABLED: ${FILE_TEXT_ENABLED:-true}
+      FILE_VECTOR_ENABLED: ${FILE_VECTOR_ENABLED:-false}
+      BACKGROUND_WORKER_KINDS: KNOWLEDGE_EMBED
+      BACKGROUND_WORKER_HEARTBEAT: /tmp/ai-heartbeat
+    networks: [private, model-egress]
+    read_only: true
+    tmpfs: ["/tmp:size=1m,nosuid,nodev,noexec"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    stop_grace_period: 45s
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "if (Date.now()-require('node:fs').statSync(process.env.BACKGROUND_WORKER_HEARTBEAT).mtimeMs>30000) process.exit(1)"]
       interval: 10s
       timeout: 3s
       retries: 2
@@ -192,6 +222,7 @@ services:
     restart: unless-stopped
 
 networks:
+  model-egress: {}
   edge:
     ipam:
       config:

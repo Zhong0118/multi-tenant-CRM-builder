@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { fileAccessLost } from "./files-api";
 
 // Paid requests run only inside a confirmed click, never via a query cache.
-// Leaving the version, model or workspace also stops the next batch.
+// Unmounting aborts the HTTP request only. Accepted jobs run independently.
 export function useSemanticAction(onAccessLost: () => void) {
   const active = useRef<AbortController | null>(null);
   const [pending, setPending] = useState(false);

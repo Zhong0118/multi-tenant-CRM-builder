@@ -1,4 +1,4 @@
-import { Alert, Button, Input, Modal, Segmented } from "antd";
+import { Alert, Button, Input, Modal, Segmented, Switch } from "antd";
 import { useState } from "react";
 import {
   fileRequest,
@@ -37,6 +37,20 @@ export function SemanticControls({
   const settings = dialog === "settings";
   const company = library === "COMPANY";
   const q = text.trim();
+  function automate(checked: boolean) {
+    void action.run(async (signal) => {
+      await fileRequest(base + "/semantic-automation", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ modelKey, library, enabled: checked }),
+        signal,
+      });
+      if (!signal.aborted) {
+        refresh();
+        setDialog(undefined);
+      }
+    });
+  }
   function submit() {
     if (settings ? !(admin && company) : !(enabled && q)) return;
     void action.run(async (signal) => {
@@ -69,7 +83,8 @@ export function SemanticControls({
 
   return (
     <>
-      {company && admin && (
+      {((company && admin) ||
+        (!company && enabled && (config.canIndex || config.automatic))) && (
         <Button
           onClick={() => {
             action.clear();
@@ -101,6 +116,7 @@ export function SemanticControls({
             setText("");
             setDialog(undefined);
           }}
+          footer={settings && !company ? null : undefined}
           okText={settings ? (enabled ? "暂停使用" : "允许使用") : "确认检索"}
           okButtonProps={{ disabled: !settings && !q }}
           confirmLoading={action.pending}
@@ -112,16 +128,41 @@ export function SemanticControls({
             </strong>
             {settings ? (
               <>
-                <span>此设置影响公司知识库和每位成员的个人知识库。</span>
-                {enabled ? (
-                  <span>
-                    暂停后，成员无法使用该模型检索或建立语义索引。关键词检索仍可用。
-                  </span>
-                ) : (
-                  <span>
-                    启用后，成员每次检索、资料管理者每份正文建索引前均需确认发送。调用模型会消耗
-                    AI 额度。启用时不会自动发送资料。
-                  </span>
+                {enabled && (config.canIndex || config.automatic) && (
+                  <>
+                    <label>
+                      <Switch
+                        aria-label="新收录资料自动后台建索引"
+                        checked={!!config.automatic}
+                        loading={action.pending}
+                        onChange={automate}
+                      />{" "}
+                      新收录资料自动后台建索引
+                    </label>
+                    <span>
+                      开启后，{company ? "公司知识库" : "我的知识库"}
+                      新收录或重建关键词索引的资料会分批发送正文给上方模型，消耗
+                      AI
+                      额度。关闭会取消未完成的自动任务，已发送的批次可能计费。
+                    </span>
+                  </>
+                )}
+                {company && (
+                  <>
+                    <span>
+                      下方的模型使用授权影响公司库和每位成员的个人库。
+                    </span>
+                    {enabled ? (
+                      <span>
+                        暂停后，成员无法使用该模型检索或建立语义索引。关键词检索仍可用。
+                      </span>
+                    ) : (
+                      <span>
+                        启用后，每次检索和手动建索引前均需确认发送。调用模型会消耗
+                        AI 额度。启用时不会自动发送资料。
+                      </span>
+                    )}
+                  </>
                 )}
               </>
             ) : (

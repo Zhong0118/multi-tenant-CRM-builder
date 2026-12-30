@@ -11,6 +11,11 @@ import {
 import type { BackgroundJobsService, Commit } from './background-jobs.service';
 
 type Outcome =
+  | {
+      action: 'batch';
+      commit: (tx: Prisma.TransactionClient) => Promise<boolean>;
+    }
+  | { action: 'defer' }
   | { action: 'complete'; commit?: Commit; failure?: string }
   | { action: 'pause' | 'fail' | 'requeue'; code: string };
 export type Handler = (
@@ -124,9 +129,13 @@ export class BackgroundJobWorker {
         });
         if (!signal.aborted) {
           accepted =
-            result.action === 'complete'
-              ? await this.jobs.complete(c, result.commit, result.failure)
-              : await this.jobs[result.action](c, result.code);
+            result.action === 'batch'
+              ? await this.jobs.batch(c, result.commit)
+              : result.action === 'defer'
+                ? await this.jobs.defer(c)
+                : result.action === 'complete'
+                  ? await this.jobs.complete(c, result.commit, result.failure)
+                  : await this.jobs[result.action](c, result.code);
         }
       }
     } catch (error) {
