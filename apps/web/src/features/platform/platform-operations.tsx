@@ -6,13 +6,19 @@ import {
   WarningOutlined,
 } from "@ant-design/icons";
 import type { components } from "@crm/contracts";
-import { Button, Empty } from "antd";
+import { Button } from "antd";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 
 import { PageSection } from "@/components/layout/page";
 import { PageHeader } from "@/components/layout/page-header";
+import { EmptyState } from "@/components/workbench/empty-state";
+import { InfoTip } from "@/components/workbench/info-tip";
+import {
+  stackedCell,
+  stackedTable,
+} from "@/components/workbench/stacked-table";
 import { StatusTag } from "@/components/workbench/status-tag";
 import { DataPanel } from "@/components/workbench/surface";
 
@@ -30,12 +36,16 @@ export function PlatformOperationsView({ data }: { data: OperationPage }) {
       <PageHeader
         title="平台操作记录"
         count={data.total}
-        description="业务模板为各公司生成业务表草稿的记录。只记录已生成的草稿；草稿是否发布，由公司管理员决定。"
+        status={
+          <InfoTip label="平台操作记录说明">
+            业务模板为各公司生成业务表草稿的记录。只记录已生成的草稿；草稿是否发布，由公司管理员决定。
+          </InfoTip>
+        }
       />
       <DataPanel className={styles.tablePanel} ariaLabel="平台操作记录">
         {data.items.length ? (
           <div className={styles.tableScroll}>
-            <table className={styles.table}>
+            <table className={`${styles.table} ${stackedTable}`}>
               <thead>
                 <tr>
                   <th>完成时间</th>
@@ -48,40 +58,43 @@ export function PlatformOperationsView({ data }: { data: OperationPage }) {
               <tbody>
                 {data.items.map((item) => (
                   <tr key={item.id}>
-                    <td className={styles.time}>
+                    <td
+                      className={styles.time}
+                      {...stackedCell({ label: "完成" })}
+                    >
                       {formatDate(item.appliedAt)}
                     </td>
-                    <td>
+                    <td className={styles.operation}>
                       <strong>
                         应用「{item.templateName}」v{item.templateVersionNo}
                       </strong>
                     </td>
-                    <td>
+                    <td {...stackedCell({ label: "公司" })}>
                       <Link href={`/platform/tenants/${item.tenantId}`}>
                         {item.tenantName}
                       </Link>
                       <small>{item.tenantCode}</small>
                     </td>
-                    <td>
+                    <td {...stackedCell({ label: "结果" })}>
                       <StatusTag tone="success">已生成</StatusTag>
                       <small>{item.objectCount} 张业务表草稿</small>
                     </td>
-                    <td>{item.appliedByName}</td>
+                    <td {...stackedCell({ label: "操作者" })}>
+                      {item.appliedByName}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         ) : (
-          <Empty
-            image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="还没有模板应用记录"
-          >
-            <p className={styles.emptyHint}>
-              在草稿公司的详情页可以应用已发布的模板，也可以由公司管理员手工创建业务表。
-            </p>
-            <Link href="/platform/tenants?status=DRAFT">查看草稿公司</Link>
-          </Empty>
+          <EmptyState
+            title="还没有模板应用记录"
+            hint="在草稿公司的详情页可以应用已发布的模板，也可以由公司管理员手工创建业务表。"
+            action={
+              <Link href="/platform/tenants?status=DRAFT">查看草稿公司</Link>
+            }
+          />
         )}
         <PagePager
           basePath="/platform/jobs"

@@ -1,0 +1,99 @@
+/* On a phone each table row becomes a short block: the first cell is its
+   title, the rest follow with their column names. The table itself stays the
+   same markup, so nothing is shown twice or left out. */
+@media (max-width: 767px) {
+  .stacked.stacked :global(:is(table, tbody)) {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  /* A sortable column keeps its header as the way to sort. */
+  .stacked.stacked :global(thead) {
+    display: block;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+
+  .stacked.stacked :global(thead tr) {
+    display: flex;
+  }
+
+  .stacked.stacked :global(thead th:not(.ant-table-column-has-sorters)) {
+    display: none;
+  }
+
+  .stacked.stacked :global(thead th.ant-table-column-has-sorters) {
+    flex: 1;
+    border: 0;
+  }
+
+  .stacked.stacked :global(tbody tr:not(.ant-table-placeholder)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px var(--space-3);
+    align-items: center;
+    min-height: var(--row-identity);
+    padding: 10px var(--space-3);
+    border-bottom: 1px solid var(--border-hairline);
+  }
+
+  .stacked.stacked :global(tbody tr:not(.ant-table-placeholder):last-child) {
+    border-bottom: 0;
+  }
+
+  .stacked.stacked :global(tbody tr:not(.ant-table-placeholder) td) {
+    display: block;
+    grid-column: 1 / -1;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: start;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .stacked.stacked
+    :global(tbody tr:not(.ant-table-placeholder) td[data-label]) {
+    display: flex;
+    gap: var(--space-2);
+    color: var(--text-secondary);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .stacked.stacked :global(tbody td[data-label])::before {
+    flex: 0 0 64px;
+    color: var(--text-tertiary);
+    content: attr(data-label);
+    text-align: start;
+  }
+
+  .stacked.stacked
+    :global(tbody tr:not(.ant-table-placeholder) td[data-place="start"]) {
+    grid-column: 1;
+    order: -2;
+  }
+
+  .stacked.stacked
+    :global(tbody tr:not(.ant-table-placeholder) td[data-place="end"]) {
+    grid-column: 2;
+    order: -1;
+    justify-self: end;
+  }
+
+  .stacked.stacked :global(tbody td .ant-btn) {
+    min-width: 40px;
+    height: 40px;
+  }
+
+  .stacked.stacked :global(.ant-table-placeholder) {
+    display: block;
+  }
+
+  .stacked.stacked :global(.ant-table-placeholder td) {
+    display: block;
+  }
+}

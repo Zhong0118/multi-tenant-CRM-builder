@@ -15,6 +15,7 @@ import {
 import { PageSection } from "@/components/layout/page";
 import { PageHeader } from "@/components/layout/page-header";
 import { ReadingPanel } from "@/components/workbench/surface";
+import { EmptyState } from "@/components/workbench/empty-state";
 import { StatePanel } from "@/components/workbench/state-panel";
 import { useSettings } from "../ai-governance/common";
 import { AssignmentDialog } from "./assignment-dialog";
@@ -253,9 +254,9 @@ export function PlatformModelSettings() {
           >
             <ReadingPanel className={styles.panel}>
               {data.providers.length === 0 && (
-                <StatePanel
+                <EmptyState
                   title="尚未添加供应商"
-                  description="添加供应商并完成测试后，可为所有公司分配模型。"
+                  hint="添加供应商并完成测试后，可为所有公司分配模型。"
                 />
               )}
               {data.providers.map((p) => {

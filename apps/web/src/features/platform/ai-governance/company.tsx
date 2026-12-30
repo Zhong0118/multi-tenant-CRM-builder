@@ -1,22 +1,14 @@
 "use client";
 import { formatTokens, formatPercent } from "@/features/ai-governance/format";
-import {
-  Button,
-  Empty,
-  Input,
-  Modal,
-  Progress,
-  Select,
-  Space,
-  Tag,
-  theme,
-} from "antd";
+import { Button, Input, Modal, Progress, Select, Space, theme } from "antd";
 import dynamic from "next/dynamic";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { browserApiClient as api } from "@/lib/api/browser-client";
 import { calendarDate } from "@/lib/format/due";
 import { PageSection } from "@/components/layout/page";
+import { EmptyState } from "@/components/workbench/empty-state";
+import { StatusTag } from "@/components/workbench/status-tag";
 import { ReadingPanel } from "@/components/workbench/surface";
 import {
   list,
@@ -138,11 +130,7 @@ export function CompanyAi({
           <Button onClick={() => begin("assign")}>
             {c.planId ? "更换套餐" : "分配套餐"}
           </Button>
-          <Button
-            type="primary"
-            disabled={!c.planId}
-            onClick={() => begin("quota")}
-          >
+          <Button disabled={!c.planId} onClick={() => begin("quota")}>
             本月加量
           </Button>
         </Space>
@@ -151,7 +139,7 @@ export function CompanyAi({
       <ReadingPanel className={styles.panel}>
         <div className={styles.lead}>
           <h3>{c.planName || "未开通"}</h3>
-          <Tag>当前套餐</Tag>
+          <StatusTag>当前套餐</StatusTag>
         </div>
         {c.usedTokens !== "0" ? (
           <>
@@ -177,15 +165,10 @@ export function CompanyAi({
             </div>
           </>
         ) : (
-          <>
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description="本月还没有使用 AI"
-            />
-            <div className={styles.ledger}>
-              本月可用额度 {formatTokens(c.totalTokens)}
-            </div>
-          </>
+          <EmptyState
+            title="本月还没有使用 AI"
+            hint={<>本月可用额度 {formatTokens(c.totalTokens)}</>}
+          />
         )}
         {c.usedTokens !== "0" && (
           <div className={styles.ledger}>

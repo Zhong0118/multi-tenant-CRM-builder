@@ -1,11 +1,11 @@
 .page,
 .panel {
   display: grid;
-  gap: var(--space-4, 16px);
+  gap: var(--space-3);
   min-width: 0;
 }
 .panel {
-  padding: clamp(14px, 2vw, 24px);
+  padding: var(--space-4);
 }
 .lead,
 .ledger,
@@ -16,13 +16,12 @@
   gap: 12px;
   flex-wrap: wrap;
 }
-.lead h3,
-.meter strong {
-  margin: 0;
-  font-size: 1.4rem;
+.lead h3 {
+  font-size: 14px;
+  font-weight: 600;
 }
 .meter strong {
-  font-size: 2rem;
+  font-size: var(--font-size-metric);
   font-variant-numeric: tabular-nums;
 }
 .charts {
@@ -40,7 +39,8 @@
 .detail {
   display: block;
   color: var(--text-secondary);
-  font-size: 0.82rem;
+  font-size: 13px;
+  line-height: 20px;
 }
 .wide {
   width: 100%;
@@ -53,7 +53,13 @@
   white-space: nowrap;
 }
 .planTable :global(.ant-table-tbody > tr > td) {
-  vertical-align: top;
+  height: var(--row-default);
+}
+.planTable :global(.ant-table-content) {
+  overflow-x: auto;
+}
+.planName {
+  font-weight: 500;
 }
 .muted {
   color: var(--text-tertiary);

@@ -5,11 +5,11 @@
 .form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4, 16px);
+  gap: var(--space-3);
   min-width: 0;
 }
 .panel {
-  padding: clamp(14px, 2vw, 24px);
+  padding: var(--space-4);
 }
 .form {
   gap: 8px;
@@ -27,11 +27,11 @@
   align-items: center;
 }
 .lead h3 {
-  margin: 0;
-  font-size: 1.4rem;
+  font-size: 14px;
+  font-weight: 600;
 }
 .meter strong {
-  font-size: 2rem;
+  font-size: var(--font-size-metric);
   font-variant-numeric: tabular-nums;
 }
 .ledger {
@@ -46,7 +46,8 @@
 }
 .detail {
   color: var(--text-secondary);
-  font-size: 0.82rem;
+  font-size: 13px;
+  line-height: 20px;
 }
 .problems {
   margin: 0;
@@ -66,21 +67,55 @@
   gap: 4px 12px;
   font-variant-numeric: tabular-nums;
 }
-.wide {
+.wide.wide {
   width: 100%;
 }
 .loss {
   color: var(--color-danger);
 }
 .url {
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: var(--font-mono);
   font-size: 12px;
   word-break: break-all;
 }
 .copy {
   margin-top: 8px;
 }
+/* Short cells stay on one line; a narrow desktop scrolls inside the panel. */
+.table :global(.ant-table-content) {
+  overflow-x: auto;
+}
 .table :global(.ant-table-thead > tr > th),
 .table :global(.ant-table-tbody > tr > td) {
   white-space: nowrap;
+}
+.planName {
+  font-weight: 500;
+}
+.sumLabel {
+  display: none;
+}
+@media (max-width: 767px) {
+  .table tfoot {
+    display: block;
+  }
+  .table .sum {
+    display: grid;
+    gap: 2px;
+    padding: 10px var(--space-3);
+  }
+  .table .sum > td {
+    display: flex;
+    gap: var(--space-2);
+    padding: 0;
+    border: 0;
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .sumLabel {
+    display: inline;
+    flex: 0 0 64px;
+    color: var(--text-tertiary);
+    text-align: start;
+  }
 }

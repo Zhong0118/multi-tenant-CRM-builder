@@ -15,6 +15,7 @@ import {
   type PlatformTenant,
   type TenantApi,
 } from "./create-tenant-form";
+import { groupPhone } from "./mask-phone";
 import styles from "./tenants.module.css";
 
 const STATUS_DONE: Partial<Record<PlatformTenant["status"], string>> = {
@@ -93,7 +94,8 @@ export function TenantStatusActions({
       {canRenew ? (
         <div className={styles.invitationRecovery}>
           <p>
-            受邀手机号：{tenant.firstAdminInvitation?.targetPhone}
+            受邀手机号：
+            {groupPhone(tenant.firstAdminInvitation?.targetPhone ?? "")}
             。邀请失效时可重新开放 7 天，手机号和管理员角色保持不变。
           </p>
           <Popconfirm

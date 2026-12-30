@@ -28,24 +28,23 @@
   overflow: hidden;
 }
 .kpi {
-  padding: 16px;
+  padding: var(--space-3) var(--space-4);
   outline-offset: -2px;
 }
 a.kpi:hover,
 a.kpi:focus-visible {
-  background: var(--color-primary-soft);
+  background: var(--bg-surface-subtle);
 }
-a.kpi .kpiLabel {
+a.kpi .kpiLabel :global(.anticon) {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+a.kpi:is(:hover, :focus-visible) .kpiLabel,
+a.kpi:is(:hover, :focus-visible) .kpiLabel :global(.anticon) {
   color: var(--color-primary);
 }
 .kpi + .kpi {
   border-left: 1px solid var(--border-hairline);
-}
-.kpiSuccess .kpiValue {
-  color: var(--color-primary);
-}
-.kpiWarning .kpiValue {
-  color: var(--color-warning);
 }
 .kpiLabel {
   display: flex;
@@ -57,11 +56,11 @@ a.kpi .kpiLabel {
 }
 
 .kpiValue {
-  margin-top: 8px;
+  margin-top: var(--space-1);
   color: var(--text-primary);
-  font-size: 28px;
+  font-size: var(--font-size-metric);
   font-weight: 600;
-  line-height: 36px;
+  line-height: 32px;
   font-variant-numeric: tabular-nums;
 }
 .kpiValue span {
@@ -71,7 +70,7 @@ a.kpi .kpiLabel {
 }
 
 .kpiHint {
-  margin-top: 6px;
+  margin-top: 2px;
   color: var(--text-tertiary);
   font-size: 12px;
   line-height: 18px;
@@ -86,7 +85,7 @@ a.kpi .kpiLabel {
   align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
-  padding: 16px 16px 12px;
+  padding: 12px 16px 10px;
   border-bottom: 1px solid var(--border-default);
 }
 
@@ -117,18 +116,20 @@ a.kpi .kpiLabel {
 .table td {
   padding: 12px 16px;
   text-align: left;
-  border-bottom: 1px solid var(--border-default);
+  border-bottom: 1px solid var(--border-hairline);
 }
 
 .table th {
-  height: 40px;
+  height: 36px;
+  padding-block: 0;
   color: var(--text-secondary);
   font-size: 13px;
   font-weight: 500;
 }
 
 .table td {
-  height: 44px;
+  height: var(--row-identity);
+  padding-block: var(--space-1);
   color: var(--text-primary);
 }
 
@@ -141,7 +142,7 @@ a.kpi .kpiLabel {
 }
 
 .table tbody tr:hover {
-  background: var(--bg-page);
+  background: var(--bg-surface-subtle);
 }
 
 .nameLink {
@@ -151,8 +152,8 @@ a.kpi .kpiLabel {
 
 .code {
   display: block;
-  margin-top: 2px;
   color: var(--text-tertiary);
+  line-height: 18px;
   font-family: var(--font-mono);
   font-size: 12px;
 }
@@ -167,7 +168,7 @@ a.kpi .kpiLabel {
   font-size: 13px;
 }
 .actions h2 {
-  font-size: 15px;
+  font-size: 14px;
   color: var(--text-primary);
 }
 .actions > div {
@@ -212,7 +213,7 @@ a.kpi .kpiLabel {
   max-width: 240px;
   font-size: 13px;
 }
-@media (max-width: 1180px) {
+@media (max-width: 1199px) {
   .grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -220,7 +221,7 @@ a.kpi .kpiLabel {
     grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr));
   }
 }
-@media (max-width: 700px) {
+@media (max-width: 767px) {
   .rail {
     grid-template-columns: 1fr;
   }
@@ -245,7 +246,7 @@ a.kpi .kpiLabel {
     border-left: 0;
   }
   .kpiValue {
-    font-size: 22px;
+    font-size: 20px;
     line-height: 26px;
     margin-top: 2px;
   }

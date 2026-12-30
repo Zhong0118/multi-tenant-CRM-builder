@@ -52,7 +52,6 @@ export default async function TenantsPage({ searchParams }: TenantsPageProps) {
       <PageHeader
         title="公司管理"
         count={search ? data.total : undefined}
-        description="统一管理公司工作空间的开通状态与首位管理员"
         extra={extra}
       />
       <PageToolbar

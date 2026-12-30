@@ -2,6 +2,7 @@ import { Button } from "antd";
 import Link from "next/link";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { InfoTip } from "@/components/workbench/info-tip";
 import { TemplateList } from "@/features/templates/template-list";
 import styles from "@/features/templates/templates.module.css";
 import { toApiError } from "@/lib/api/api-error";
@@ -30,7 +31,11 @@ export default async function TemplatesPage({
       <PageHeader
         title="业务模板"
         count={data.total}
-        description="开通公司时可选用的一套业务表。只有已发布的版本能应用到公司，应用后生成的是草稿，由公司管理员发布。"
+        status={
+          <InfoTip label="业务模板说明">
+            开通公司时可选用的一套业务表。只有已发布的版本能应用到公司，应用后生成的是草稿，由公司管理员发布。
+          </InfoTip>
+        }
         extra={
           <Link href="/platform/templates/new">
             <Button type="primary">新建模板</Button>

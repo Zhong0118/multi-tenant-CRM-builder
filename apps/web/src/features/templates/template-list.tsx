@@ -6,6 +6,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { StatePanel } from "@/components/workbench/state-panel";
+import {
+  stackedCell,
+  stackedTable,
+} from "@/components/workbench/stacked-table";
 import { StatusTag } from "@/components/workbench/status-tag";
 import { DataPanel } from "@/components/workbench/surface";
 
@@ -16,6 +20,7 @@ const columns: ColumnsType<BusinessTemplate> = [
   {
     title: "模板",
     dataIndex: "name",
+    onCell: () => stackedCell({ place: "start" }),
     render: (name: string, template) => (
       <span className={styles.templateName}>
         <Link
@@ -32,6 +37,7 @@ const columns: ColumnsType<BusinessTemplate> = [
   {
     title: "状态",
     dataIndex: "status",
+    onCell: () => stackedCell({ place: "end" }),
     render: (_, template) => (
       <span className={styles.templateState}>
         <TemplateStatus status={template.status} />
@@ -41,19 +47,24 @@ const columns: ColumnsType<BusinessTemplate> = [
   },
   {
     title: "内容",
+    onCell: () => stackedCell({ label: "内容" }),
     render: (_, template) =>
       `${template.objectCount} 张业务表 · ${template.fieldCount} 个字段`,
   },
   {
     title: "已应用公司",
     dataIndex: "applicationCount",
-    width: 112,
+    width: 120,
+    align: "right",
+    onCell: () => stackedCell({ label: "已应用" }),
     render: (count: number) => (count ? `${count} 家` : "未应用"),
   },
   {
     title: "更新时间",
     dataIndex: "updatedAt",
-    width: 120,
+    width: 140,
+    align: "right",
+    onCell: () => stackedCell({ label: "更新" }),
     render: (value?: string) => formatDate(value),
   },
 ];
@@ -103,10 +114,10 @@ export function TemplateList({
   return (
     <DataPanel ariaLabel="业务模板列表" className={styles.templateTable}>
       <Table
+        className={stackedTable}
         columns={columns}
         dataSource={data.items}
         rowKey="id"
-        scroll={{ x: 820 }}
         pagination={{
           current: data.page,
           pageSize: data.limit,

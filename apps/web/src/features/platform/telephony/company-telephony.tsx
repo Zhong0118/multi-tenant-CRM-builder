@@ -10,12 +10,12 @@ import {
   Select,
   Skeleton,
   Space,
-  Tag,
 } from "antd";
 import { useState } from "react";
 
 import { useToast } from "@/components/feedback/use-toast";
 import { PageSection } from "@/components/layout/page";
+import { StatusTag } from "@/components/workbench/status-tag";
 import { ReadingPanel } from "@/components/workbench/surface";
 import { LoadError } from "@/features/ai-governance/view-feedback";
 import { toApiError } from "@/lib/api/api-error";
@@ -122,11 +122,7 @@ export function CompanyTelephony({ tenantId }: { tenantId: string }) {
           <Button onClick={() => begin("assign")}>
             {c.planId ? "更换套餐" : "开通"}
           </Button>
-          <Button
-            type="primary"
-            disabled={!c.planId}
-            onClick={() => begin("minutes")}
-          >
+          <Button disabled={!c.planId} onClick={() => begin("minutes")}>
             加分钟
           </Button>
         </Space>
@@ -135,7 +131,7 @@ export function CompanyTelephony({ tenantId }: { tenantId: string }) {
       <ReadingPanel className={styles.panel}>
         <div className={styles.lead}>
           <h3>{c.planName ?? "未开通"}</h3>
-          <Tag>{c.month.slice(0, 7)}</Tag>
+          <StatusTag>{c.month.slice(0, 7)}</StatusTag>
         </div>
         {c.planId ? (
           <>
