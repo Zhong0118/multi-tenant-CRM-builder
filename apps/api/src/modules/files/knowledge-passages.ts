@@ -1,7 +1,7 @@
 import { Prisma } from '@crm/database';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { fileTextEnabled } from '../attachments/file-text';
-import { fileVisibility } from './file-visibility';
+import { AssistantFileQuery, fileVisibility } from './file-visibility';
 import {
   FileQueryDto,
   type FileSearchHitDto,
@@ -27,6 +27,7 @@ export type KnowledgePassage = PassageRef & {
   text: string;
   context?: {
     scope: Scope;
+    owner?: string;
     before: string | null;
     after: string | null;
     header: string | null;
@@ -43,6 +44,7 @@ function passageContext(tenantId: string) {
   const body = Prisma.sql`coalesce(v.extracted_text,a.extracted_text)`;
   const headerRow = Prisma.sql`coalesce(p.location->>'headerRow', '1')`;
   return Prisma.sql`, jsonb_build_object('scope',d.scope,
+    'owner',(SELECT owner_member_id FROM records WHERE tenant_id=${tenantId}::uuid AND id=d."recordId"),
     'before', (SELECT substring(${body} FROM c.start_at+1 FOR least(c.end_at,p.start_at)-c.start_at)
       FROM (SELECT * FROM file_search_chunks c WHERE ${scope} AND c.start_at<p.start_at
         ORDER BY c.start_at DESC LIMIT 1) c WHERE ${sameSection}
@@ -74,7 +76,7 @@ export async function loadKnowledgePassages(
         : [],
     );
     if (!requested.length) continue;
-    const query = new FileQueryDto();
+    const query = expand ? new AssistantFileQuery() : new FileQueryDto();
     query.library = library;
     const { visible } = await fileVisibility(
       tx,

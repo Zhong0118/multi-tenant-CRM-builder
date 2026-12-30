@@ -295,6 +295,7 @@ export class FakeAiProvider implements AiProvider {
   }
 
   async *streamTurn(input: {
+    onSend?: () => Promise<void>;
     messages: AiProviderMessage[];
     system: string;
     tools: AiProviderTool[];

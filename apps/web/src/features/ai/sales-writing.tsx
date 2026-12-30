@@ -14,6 +14,7 @@ import {
 } from "./sales-draft-api";
 import { AiBadge } from "@/components/ai/ai-badge";
 import { GenerationWait } from "./generation-wait";
+import { KnowledgeSources } from "./knowledge-citations";
 import { WritingReference } from "./writing-reference";
 import styles from "./sales-writing.module.css";
 const defaults: WritingOptions = {
@@ -230,6 +231,11 @@ export function SalesWriting({
           key={recordId}
           tenantCode={tenantCode}
           disabled={busy}
+          writingScope={{
+            value: options.knowledgeLibrary,
+            change: (knowledgeLibrary) =>
+              setOptions({ ...options, knowledgeLibrary }),
+          }}
           {...lookup}
         />
       )}
@@ -284,6 +290,14 @@ export function SalesWriting({
             ) : (
               <p key={index}>{block.text}</p>
             ),
+          )}
+          {!!draft.sources?.length && (
+            <KnowledgeSources
+              tenantCode={tenantCode}
+              conversationId={lookup?.conversationId ?? recordId}
+              citations={draft.sources}
+              onLost={() => setDraft(undefined)}
+            />
           )}
           {missingTopics && (
             <Space wrap>

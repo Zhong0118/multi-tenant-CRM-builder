@@ -670,6 +670,10 @@
             "enum": ["KNOWLEDGE"],
             "type": "string"
           },
+          "latestVersionNumber": {
+            "minimum": 1,
+            "type": "number"
+          },
           "library": {
             "enum": ["COMPANY", "PERSONAL"],
             "type": "string"
@@ -22615,6 +22619,10 @@
                   "kind": {
                     "type": "string"
                   },
+                  "knowledgeLibrary": {
+                    "enum": ["COMPANY", "PERSONAL"],
+                    "type": "string"
+                  },
                   "length": {
                     "type": "string"
                   },
@@ -22660,6 +22668,25 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "properties": {
+                    "sources": {
+                      "items": {
+                        "$ref": "#/components/schemas/AssistantKnowledgeSourceDto"
+                      },
+                      "type": "array"
+                    },
+                    "type": {
+                      "enum": ["meta", "block", "done"],
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
             "description": "Newline-delimited JSON. Metadata, verified text blocks, then completion."
           }
         },

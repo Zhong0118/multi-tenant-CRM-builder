@@ -4,6 +4,7 @@ import type {
   WritingDraft,
   WritingOptions,
 } from "@crm/contracts";
+import { knowledgeSourceSchema } from "./knowledge-source-schema";
 import { z } from "zod";
 import { browserApiOrigin } from "@/lib/api/api-origin";
 import { toApiError } from "@/lib/api/api-error";
@@ -19,6 +20,7 @@ export const writingOptionsSchema = z.object({
   ]),
   tone: z.enum(["formal", "friendly"]),
   length: z.enum(["short", "medium"]),
+  knowledgeLibrary: z.enum(["COMPANY", "PERSONAL"]).optional(),
   supplement: z.string().optional(),
 });
 const meta = z.object({
@@ -29,6 +31,7 @@ const meta = z.object({
   generatedAt: z.string(),
   canLog: z.boolean(),
   timeZone: z.string().optional(),
+  sources: z.array(knowledgeSourceSchema).optional(),
   basis: z.string().optional(),
 });
 const block = z.object({ text: z.string(), factRefs: z.array(z.string()) });

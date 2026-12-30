@@ -1,4 +1,5 @@
 import { ApiException } from '../../common/errors/api.exception';
+import { createHash } from 'node:crypto';
 import type { Prisma } from '@crm/database';
 import { Injectable } from '@nestjs/common';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
@@ -37,7 +38,16 @@ export function expandPassage({ context, hit, text }: KnowledgePassage) {
     .join('\n');
 }
 
-type SourceRef = {
+function fingerprint(p: KnowledgePassage) {
+  return createHash('sha256')
+    .update(
+      JSON.stringify([p.entryId, p.context?.owner, p.start, expandPassage(p)]),
+    )
+    .digest('hex');
+}
+
+export type SourceRef = {
+  digest?: string;
   entryId: string;
   library: Library;
   fileId: string;
@@ -54,8 +64,14 @@ export async function readableSources(
     tx,
     ctx,
     refs.map((r) => ({ ...r, start: r.hit.start })),
+    true,
   );
-  return loaded.map((p, i) => !!p && p.entryId === refs[i].entryId);
+  return loaded.map(
+    (p, i) =>
+      !!p &&
+      p.entryId === refs[i].entryId &&
+      (!refs[i].digest || fingerprint(p) === refs[i].digest),
+  );
 }
 
 @Injectable()
@@ -130,6 +146,7 @@ export class KnowledgeRetrievalService {
           title,
           filename,
           hit: item.searchHit ?? p.hit,
+          digest: fingerprint(p),
           expandedText: expandPassage(p),
           matchSource: item.matchSource ?? 'keyword',
         },

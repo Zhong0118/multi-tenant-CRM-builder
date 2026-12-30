@@ -43,8 +43,8 @@ test("workspace file and version RLS enforces tenant boundaries with restricted 
     await withSettings(runtime, context, async (tx) => {
       const tables =
         await tx.$queryRaw`SELECT relrowsecurity AND relforcerowsecurity AS secured
-        FROM pg_class WHERE oid IN ('assistant_knowledge_access'::regclass,'assistant_personal_knowledge'::regclass)`;
-      assert.deepEqual(tables, [{ secured: true }, { secured: true }]);
+        FROM pg_class WHERE oid IN ('assistant_knowledge_access'::regclass,'assistant_personal_knowledge'::regclass,'protected_knowledge_answers'::regclass)`;
+      assert.deepEqual(tables, [{ secured: true }, { secured: true }, { secured: true }]);
       assert.equal(await tx.assistantKnowledgeAccess.count(), 0);
       assert.equal(await tx.assistantPersonalKnowledge.count(), 0);
     });

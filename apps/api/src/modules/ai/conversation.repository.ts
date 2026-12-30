@@ -8,7 +8,8 @@ import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { DatabaseContextRunner } from '../../infrastructure/database/context-runner';
 import {
   assistantSources,
-  hiddenKnowledgeAnswers,
+  replayKnowledgeAnswers,
+  verifyKnowledgeCommit,
   knowledgeHistory,
   knowledgeLabels,
 } from './knowledge-evidence';
@@ -470,7 +471,7 @@ export class ConversationRepository {
         ),
       );
       const batches = groupProposalBatches(operations);
-      const hidden = await hiddenKnowledgeAnswers(tx, context, chronological);
+      const hidden = await replayKnowledgeAnswers(tx, context, chronological);
       const knowledge = await knowledgeHistory(
         tx,
         context,
@@ -679,7 +680,12 @@ export class ConversationRepository {
       if (!assistant) {
         throw new ApiException('AI_TURN_NOT_FOUND', 404);
       }
-      if (isKnowledgeTurn(assistant.providerUsage))
+      if (
+        isKnowledgeTurn(assistant.providerUsage) ||
+        (isPlainObject(assistant.providerUsage) &&
+          assistant.providerUsage.protectedAnswer) ||
+        assistantSources(assistant.sourceSummary).length
+      )
         throw new ApiException('AI_TURN_NOT_RETRYABLE', 409);
       const partialFailure =
         assistant.status === 'COMPLETED' &&
@@ -795,6 +801,23 @@ export class ConversationRepository {
     if (providerAttemptsOf(assistant.providerUsage) !== attempt) {
       throw new ApiException('AI_TURN_NOT_RETRYABLE', 409);
     }
+    const protectedTurn = assistantSources(outcome.sourceSummary).length > 0;
+    const saveAnswer = protectedTurn && outcome.status === 'COMPLETED';
+    let protectedSources: unknown[] = [];
+    if (saveAnswer) {
+      const access = outcome.knowledgeAccess;
+      const refs = assistantSources(
+        outcome.sourceSummary,
+      ) as import('./dto/ai-conversation.dto').AssistantKnowledgeSourceDto[];
+      if (!access || refs.length !== access.digests.length)
+        throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
+      const checked = refs.map((r, i) => ({ ...r, digest: access.digests[i] }));
+      await verifyKnowledgeCommit(tx, context, checked, access.grantId);
+      let index = 0;
+      protectedSources = (outcome.sourceSummary as { kind: string }[]).map(
+        (s) => (s.kind === 'KNOWLEDGE' ? checked[index++] : s),
+      );
+    }
     // Compare the captured row metadata atomically: retry may reset this row
     // after our read, and an earlier producer must never adopt its new revision.
     const updated = await tx.aiMessage.updateMany({
@@ -807,18 +830,22 @@ export class ConversationRepository {
       },
       data: {
         status: outcome.status,
-        content: outcome.content,
+        content: protectedTurn ? '' : outcome.content,
         ...(outcome.toolSummary === undefined
           ? {}
           : { toolSummary: outcome.toolSummary as Prisma.InputJsonValue }),
         ...(outcome.sourceSummary === undefined
           ? {}
           : {
-              sourceSummary: outcome.sourceSummary as Prisma.InputJsonValue,
+              sourceSummary: protectedTurn
+                ? []
+                : (outcome.sourceSummary as Prisma.InputJsonValue),
             }),
         providerUsage: withProviderAttempts(
           usageWithAuthorization(
-            outcome.usage ?? {},
+            saveAnswer
+              ? { ...outcome.usage, protectedAnswer: true }
+              : (outcome.usage ?? {}),
             authorizationRevisionOf(assistant.providerUsage),
           ),
           providerAttemptsOf(assistant.providerUsage),
@@ -831,6 +858,17 @@ export class ConversationRepository {
     });
     if (updated.count !== 1)
       throw new ApiException('AI_TURN_NOT_RETRYABLE', 409);
+    if (saveAnswer)
+      await tx.protectedKnowledgeAnswer.create({
+        data: {
+          tenantId: context.tenantId,
+          conversationId: assistant.conversationId,
+          messageId: assistant.id,
+          turnId,
+          content: outcome.content,
+          sources: protectedSources as Prisma.InputJsonValue,
+        },
+      });
   }
 
   contextMessages(
@@ -868,6 +906,10 @@ export class ConversationRepository {
         .reverse()
         .filter(
           (row) =>
+            !(
+              isPlainObject(row.providerUsage) &&
+              row.providerUsage.protectedAnswer
+            ) &&
             !isKnowledgeTurn(row.providerUsage) &&
             !assistantSources(row.sourceSummary).length,
         )

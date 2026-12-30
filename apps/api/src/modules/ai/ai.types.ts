@@ -30,6 +30,7 @@ export interface BeginTurnInput {
 }
 
 export interface AssistantFinalizeOutcome {
+  knowledgeAccess?: { grantId: string; digests: string[] };
   /** Server-issued attempt; omitted legacy callers can finalize attempt one only. */
   providerAttempt?: number;
   status: 'COMPLETED' | 'FAILED' | 'CANCELLED';

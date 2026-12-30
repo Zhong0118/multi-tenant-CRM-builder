@@ -4201,6 +4201,7 @@ export interface components {
       hit: components["schemas"]["FileSearchHitDto"];
       /** @enum {string} */
       kind: "KNOWLEDGE";
+      latestVersionNumber?: number;
       /** @enum {string} */
       library: "COMPANY" | "PERSONAL";
       title: string;
@@ -12527,6 +12528,8 @@ export interface operations {
       content: {
         "application/json": {
           kind: string;
+          /** @enum {string} */
+          knowledgeLibrary?: "COMPANY" | "PERSONAL";
           length: string;
           purpose: string;
           rewrite?: {
@@ -12547,7 +12550,13 @@ export interface operations {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          "application/x-ndjson": {
+            sources?: components["schemas"]["AssistantKnowledgeSourceDto"][];
+            /** @enum {string} */
+            type?: "meta" | "block" | "done";
+          };
+        };
       };
     };
   };

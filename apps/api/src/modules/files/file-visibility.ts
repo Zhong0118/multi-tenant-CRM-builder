@@ -61,7 +61,7 @@ export async function objectGrants(tx: Tx, context: TenantContext) {
 // A newer activated release retires its predecessor. Withdrawing or expiring it
 // does not silently republish history. A cancelled future release never takes over.
 // Check at statement start, including after waiting on a publishing or record lock.
-const activePublication = Prisma.sql`(v.status = 'PUBLISHED' AND (v.effective_until IS NULL OR v.effective_until > statement_timestamp())
+export const activePublication = Prisma.sql`(v.status = 'PUBLISHED' AND (v.effective_until IS NULL OR v.effective_until > statement_timestamp())
         AND v.id = (
           SELECT h.id FROM workspace_file_versions h
           WHERE h.tenant_id = f.tenant_id AND h.file_id = f.id AND h.deleted_at IS NULL
@@ -121,7 +121,7 @@ export const versionFields = (context: TenantContext) => Prisma.sql`
   ${knowledge(context)}`;
 
 // Internal only. An omitted library combines both libraries in a single ranking.
-// Private record attachments require PR5's buffered delivery.
+// Assistant retrieval never uses public pool visibility.
 export class AssistantFileQuery extends FileQueryDto {}
 
 export async function fileVisibility(
@@ -216,7 +216,7 @@ export async function fileVisibility(
         ${query.library ? Prisma.sql`AND k.id IS NOT NULL` : Prisma.empty}
         AND (a.field_id IS NULL OR ((NOT r.in_public_pool OR ${admin}) AND ${fieldAccess} IS NOT NULL))
         AND (g.owners IS NULL OR r.owner_member_id = ANY(g.owners) OR (g.pool AND r.in_public_pool))
-        ${copy || assistant ? Prisma.sql`AND FALSE` : Prisma.empty}
+        ${copy ? Prisma.sql`AND FALSE` : assistant ? Prisma.sql`AND NOT r.in_public_pool AND r.owner_member_id IS NOT NULL` : Prisma.empty}
         ${id ? Prisma.sql`AND a.id = ${id}::uuid` : Prisma.empty}
     ), scoped AS (
       SELECT * FROM visible WHERE TRUE

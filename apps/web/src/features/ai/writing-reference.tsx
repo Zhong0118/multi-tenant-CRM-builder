@@ -18,11 +18,15 @@ export function WritingReference({
   memberId,
   conversationId,
   select,
+  writingScope,
   disabled,
 }: {
   tenantCode: string;
   memberId: string;
   conversationId?: string;
+  writingScope: NonNullable<
+    React.ComponentProps<typeof KnowledgeLookup>["writingScope"]
+  >;
   select: (id: string) => void;
   disabled: boolean;
 }) {
@@ -45,6 +49,7 @@ export function WritingReference({
         memberId={memberId}
         conversationId={conversationId}
         draft=""
+        writingScope={writingScope}
         disabled={disabled || quota}
         onComplete={(next) => {
           setTurn(next);

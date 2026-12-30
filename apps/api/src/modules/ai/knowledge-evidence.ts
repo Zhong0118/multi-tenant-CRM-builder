@@ -1,7 +1,17 @@
-import { readableSources } from '../files/knowledge-retrieval.service';
+import { ApiException } from '../../common/errors/api.exception';
+import {
+  activePublication,
+  visibleVersion,
+  versionEntry,
+} from '../files/file-visibility';
+import { fileTextEnabled } from '../attachments/file-text';
+import {
+  readableSources,
+  type SourceRef,
+} from '../files/knowledge-retrieval.service';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import type { Prisma } from '@crm/database';
+import { Prisma } from '@crm/database';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { lockRuntimeObjectConfiguration } from '../objects/object-configuration-lock';
 import { lockMembers } from '../records/record-ownership-locks';
@@ -187,6 +197,7 @@ export async function knowledgeHistory(
 }
 
 const sourceRef = z.object({
+  digest: z.string().length(64).optional(),
   library: z.enum(['COMPANY', 'PERSONAL']),
   entryId: z.uuid(),
   fileId: z.uuid(),
@@ -206,30 +217,128 @@ export function assistantSources(summary: unknown): unknown[] {
     : [];
 }
 
-// Validate all tool hits, including hits the model did not explicitly cite.
-// Missing or malformed coordinates hide the whole turn, including its metadata.
-export async function hiddenKnowledgeAnswers(
+// Record transfer, attachment removal, file publication and collection changes
+// serialize on the parent. Re-read visibility AFTER acquiring those locks.
+export async function verifyKnowledgeCommit(
   tx: Prisma.TransactionClient,
   ctx: TenantContext,
-  rows: { id: string; sourceSummary: unknown }[],
+  refs: SourceRef[],
+  grantId: string,
+) {
+  await lockRuntimeObjectConfiguration(tx, ctx.tenantId);
+  await lockMembers(tx, ctx);
+  const ids = refs.map((r) => r.fileId);
+  await tx.$queryRaw`SELECT id FROM workspace_files WHERE tenant_id=${ctx.tenantId}::uuid
+    AND id=ANY(${ids}::uuid[]) ORDER BY id FOR SHARE`;
+  await tx.$queryRaw`SELECT r.id FROM records r JOIN record_attachments a
+    ON r.tenant_id=a.tenant_id AND r.id=a.record_id
+    WHERE r.tenant_id=${ctx.tenantId}::uuid AND a.id=ANY(${ids}::uuid[])
+    ORDER BY r.id FOR SHARE OF r`;
+  const allowed = await readableSources(tx, ctx, refs);
+  const [grant] = await tx.$queryRaw<{ personal: boolean }[]>`
+    SELECT p.member_id IS NOT NULL AS personal FROM assistant_knowledge_access a
+    LEFT JOIN assistant_personal_knowledge p ON p.tenant_id=a.tenant_id AND p.grant_id=a.grant_id
+      AND p.member_id=${ctx.memberId}::uuid
+    WHERE a.tenant_id=${ctx.tenantId}::uuid AND a.grant_id=${grantId}::uuid`;
+  if (
+    !grant ||
+    allowed.includes(false) ||
+    (!grant.personal && refs.some((r) => r.library === 'PERSONAL'))
+  )
+    throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
+}
+
+// A superseded company publication is never a candidate for new searches.
+// Replaying it requires both a live successor and independent old-version access.
+async function supersededVersions(
+  tx: Prisma.TransactionClient,
+  ctx: TenantContext,
+  refs: SourceRef[],
+) {
+  const company = refs.flatMap(
+    ({ library, entryId, fileId, versionId, hit }, slot) =>
+      library === 'COMPANY' ? [{ slot, entryId, fileId, versionId, hit }] : [],
+  );
+  if (!company.length || !fileTextEnabled()) return new Map<number, number>();
+  const rows = await tx.$queryRaw<
+    { slot: number; latest: number }[]
+  >(Prisma.sql`
+    SELECT q.slot, current_release.version_number AS latest
+    FROM jsonb_to_recordset(${JSON.stringify(company)}::jsonb) q(slot int,"entryId" uuid,"fileId" uuid,"versionId" uuid,hit jsonb)
+    JOIN workspace_files f ON f.tenant_id=${ctx.tenantId}::uuid AND f.id=q."fileId" AND f.scope='COMPANY' AND f.deleted_at IS NULL
+    JOIN workspace_file_versions v ON v.tenant_id=f.tenant_id AND v.file_id=f.id AND v.id=q."versionId"
+    ${versionEntry(ctx)}
+    CROSS JOIN LATERAL (SELECT v.version_number FROM workspace_file_versions v
+      WHERE v.tenant_id=f.tenant_id AND v.file_id=f.id AND v.deleted_at IS NULL AND ${activePublication}) current_release
+    WHERE k.id=q."entryId" AND v.deleted_at IS NULL AND v.status='PUBLISHED' AND v.parse_status='READY'
+      AND v.extracted_text IS NOT NULL AND v.published_at IS NOT NULL AND v.withdrawn_at IS NULL
+      AND greatest(v.published_at,v.effective_from)<=statement_timestamp()
+      AND (v.effective_until IS NULL OR v.effective_until>statement_timestamp())
+      AND current_release.version_number>v.version_number AND ${visibleVersion(ctx)}
+      AND EXISTS(SELECT FROM file_search_chunks c WHERE c.tenant_id=f.tenant_id AND c.version_id=v.id
+        AND c.start_at<=(q.hit->>'start')::int AND c.end_at>(q.hit->>'start')::int)
+  `);
+  return new Map(rows.map((r) => [r.slot, r.latest]));
+}
+
+export async function replayKnowledgeAnswers(
+  tx: Prisma.TransactionClient,
+  ctx: TenantContext,
+  rows: {
+    id: string;
+    sourceSummary: unknown;
+    providerUsage: unknown;
+    content: string;
+  }[],
 ) {
   const hidden = new Set<string>();
-  const refs = rows.flatMap((row) =>
-    assistantSources(row.sourceSummary).flatMap((source) => {
+  const ids = rows
+    .filter(
+      (r) =>
+        r.providerUsage &&
+        typeof r.providerUsage === 'object' &&
+        'protectedAnswer' in r.providerUsage,
+    )
+    .map((r) => r.id);
+  const answers = ids.length
+    ? await tx.protectedKnowledgeAnswer.findMany({
+        where: { tenantId: ctx.tenantId, messageId: { in: ids } },
+      })
+    : [];
+  const bodies = new Map(answers.map((a) => [a.messageId, a]));
+  const refs = rows.flatMap((row) => {
+    const body = bodies.get(row.id);
+    if (ids.includes(row.id)) {
+      if (!body || !assistantSources(body.sources).length) hidden.add(row.id);
+      else {
+        row.content = body.content;
+        row.sourceSummary = body.sources;
+      }
+    }
+    return assistantSources(row.sourceSummary).flatMap((source) => {
       const parsed = sourceRef.safeParse(source);
-      if (!parsed.success) {
+      if (!parsed.success || (body && !parsed.data.digest)) {
         hidden.add(row.id);
         return [];
       }
-      return [{ ...parsed.data, id: row.id }];
-    }),
-  );
+      const publicSource = source as {
+        digest?: string;
+        latestVersionNumber?: number;
+      };
+      delete publicSource.digest;
+      return [{ ...parsed.data, id: row.id, publicSource }];
+    });
+  });
   if (refs.length) {
     await lockRuntimeObjectConfiguration(tx, ctx.tenantId);
     await lockMembers(tx, ctx);
     const allowed = await readableSources(tx, ctx, refs);
-    allowed.forEach((ok, i) => {
-      if (!ok) hidden.add(refs[i].id);
+    const unavailable = refs.filter((_, i) => !allowed[i]);
+    const latest = await supersededVersions(tx, ctx, unavailable);
+    unavailable.forEach((ref, i) => {
+      const version = latest.get(i);
+      if (version) ref.publicSource.latestVersionNumber = version;
+      else hidden.add(ref.id);
     });
   }
   return hidden;

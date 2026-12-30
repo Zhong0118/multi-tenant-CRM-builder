@@ -1,6 +1,13 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { aiApi, aiQueryKeys } from "./ai-api";
+import type { AiMessage } from "./ai-types";
+
+function hasKnowledge(item: AiMessage) {
+  return (
+    !!item.knowledge || item.sourceSummary.some((s) => s.kind === "KNOWLEDGE")
+  );
+}
 
 export function useAssistantMessages(
   tenantCode: string,
@@ -15,9 +22,7 @@ export function useAssistantMessages(
     getNextPageParam: (last) => last.nextBefore,
     enabled: !!conversationId,
     refetchOnWindowFocus: (query) =>
-      query.state.data?.pages.some((page) =>
-        page.items.some((item) => item.knowledge),
-      )
+      query.state.data?.pages.some((page) => page.items.some(hasKnowledge))
         ? "always"
         : false,
   });
@@ -27,7 +32,13 @@ export function useAssistantMessages(
     // A failed refetch retains the last response in React Query. Hide old
     // passages until the current member's access has been verified again.
     return messages.isRefetching || messages.isError || messages.isPaused
-      ? rows.filter((item) => !item.knowledge)
+      ? rows
+          .map((item) =>
+            hasKnowledge(item) && !item.knowledge
+              ? { ...item, content: "", sourceSummary: [], toolSummary: [] }
+              : item,
+          )
+          .filter((item) => !item.knowledge)
       : rows;
   }, [
     messages.data,
