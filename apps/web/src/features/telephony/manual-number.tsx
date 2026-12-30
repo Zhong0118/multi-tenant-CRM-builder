@@ -73,7 +73,7 @@ export function ManualNumber({
       <label htmlFor="call-phone">客户手机号</label>
       <Input
         id="call-phone"
-        size="large"
+        className={styles.numberInput}
         inputMode="tel"
         autoComplete="off"
         autoFocus
@@ -107,7 +107,7 @@ export function ManualNumber({
       )}
       {phone && (
         <div aria-live="polite">
-          <strong className={styles.phone}>{formatPhone(phone)}</strong>
+          <strong className={styles.callee}>{formatPhone(phone)}</strong>
           <p className={styles.callNote}>
             {matches.isError
               ? "暂时无法查询记录，仍可拨打"

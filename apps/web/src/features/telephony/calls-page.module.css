@@ -50,10 +50,6 @@
   color: var(--text-tertiary);
 }
 
-.empty {
-  padding: 48px 0;
-}
-
 .pager {
   display: flex;
   justify-content: flex-end;
@@ -184,8 +180,7 @@
 }
 
 .metrics > button,
-.comparison thead button,
-.insightNote button {
+.comparison thead button {
   cursor: pointer;
 }
 
@@ -229,38 +224,31 @@
   margin-inline: 4px;
 }
 
-.insightNote button[aria-pressed="true"] {
-  color: var(--color-primary);
-}
-
-.insightNote,
 .recallNote {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  align-items: center;
   margin: 0;
-  padding: 8px 12px;
+  padding: 0 0 var(--space-2);
   color: var(--text-secondary);
   font-size: 13px;
 }
 
-.insightNote {
-  border-top: 1px solid var(--border-hairline);
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-1) -7px;
 }
 
-.insightNote button,
-.comparison thead button {
-  padding: 0;
-  color: inherit;
-  font: inherit;
-  background: transparent;
-  border: 0;
+.presets :global(.ant-btn) {
+  color: var(--text-secondary);
 }
 
-.insightNote button:hover,
-.comparison thead button:hover {
-  text-decoration: underline;
+.presets :global(.ant-btn[aria-pressed="true"]) {
+  color: var(--color-primary);
+  background: var(--bg-selected);
+}
+
+.granularity:global(.ant-segmented) {
+  margin-bottom: var(--space-2);
 }
 
 /* One line: the trend with its settings, then what these numbers cover. */
@@ -333,13 +321,42 @@
   display: none;
 }
 
-.teamHeading {
-  margin: 12px 0 6px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
+/* What this list holds on the left, whose calls they are on the right. */
+.teamHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
 }
 
+.teamHeading {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.teamScope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+  align-items: center;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.teamScope strong {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.callee {
+  margin-left: var(--space-3);
+}
+
+/* Ranking, periods, seats and team calls: the same rows as the call table. */
 .comparison {
   max-width: 100%;
   overflow: auto;
@@ -348,43 +365,99 @@
 .comparison table {
   width: 100%;
   border-collapse: collapse;
+  font-size: 14px;
+  line-height: 22px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.comparison th,
-.comparison td {
-  padding: 7px 12px;
-  text-align: right;
+.comparison :is(th, td) {
+  height: var(--row-dense);
+  padding: 0 12px;
   font-weight: 400;
-  border-top: 1px solid var(--border-hairline);
+  text-align: left;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.comparison :is(th, td)[data-numeric] {
+  text-align: right;
 }
 
 .comparison thead th {
   position: sticky;
   top: 0;
-  background: var(--bg-surface-subtle);
+  z-index: 1;
+  height: 36px;
   color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  background: var(--bg-surface);
 }
 
-.comparison :is(th, td):first-child {
-  text-align: left;
-}
-
-.comparison tfoot {
+.comparison tbody tr:hover > * {
   background: var(--bg-surface-subtle);
+}
+
+.comparison tfoot :is(th, td) {
+  color: var(--text-primary);
+  font-weight: 600;
+  background: var(--bg-surface-subtle);
+}
+
+.comparison thead button {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 0;
+}
+
+.comparison thead button :global(.anticon) {
+  font-size: 10px;
+}
+
+.comparison thead button:hover,
+.comparison :is([aria-sort="ascending"], [aria-sort="descending"]) button {
   color: var(--text-primary);
 }
-.comparison tfoot :is(th, td) {
-  font-weight: 600;
+
+/* The arrow of an unsorted column waits for the pointer or the keyboard. */
+@media (hover: hover) {
+  .comparison
+    [aria-sort="none"]
+    button:not(:hover, :focus-visible)
+    :global(.anticon) {
+    opacity: 0;
+  }
 }
-.comparison thead button {
+
+.comparison tbody :global(.ant-btn-link) {
+  padding: 0;
+}
+
+.comparison[data-ranking] tr > :first-child {
+  width: 52px;
   color: var(--text-secondary);
 }
-.comparison [aria-sort="ascending"] button,
-.comparison [aria-sort="descending"] button {
-  color: var(--color-primary);
+
+.share {
+  display: inline-block;
+  width: 72px;
+  height: 4px;
+  margin-right: var(--space-3);
+  vertical-align: middle;
 }
+
+.share i {
+  display: block;
+  height: 100%;
+  background: var(--color-primary-border);
+  border-radius: 2px;
+}
+
 .series {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -426,25 +499,28 @@
     overflow-wrap: anywhere;
     max-width: 100%;
   }
-  .comparison th,
-  .comparison td {
-    padding: 7px 8px;
+  .comparison :is(th, td) {
+    padding-inline: 8px;
   }
-  .comparison tr > :first-child {
+
+  /* The name stays while the numbers scroll. */
+  .comparison:not([data-ranking]) tr > :first-child,
+  .comparison[data-ranking] tr > :nth-child(2) {
     position: sticky;
     left: 0;
-    background: var(--bg-surface-subtle);
-    max-width: 110px;
-    white-space: normal;
-    overflow-wrap: anywhere;
+    z-index: 2;
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    background: var(--bg-surface);
   }
-  .comparison tr > :first-child button {
-    padding: 0;
-    max-width: 100%;
-    white-space: normal;
-    height: auto;
+
+  .share {
+    width: 32px;
+    margin-right: var(--space-2);
   }
 }
+
 /* Beside the docked assistant the six metrics take two rows. */
 @container (max-width: 900px) {
   .metrics {
@@ -456,6 +532,7 @@
   .page [role="toolbar"] {
     flex-flow: row wrap;
     gap: var(--space-2);
+    align-items: center;
   }
 
   .page [role="toolbar"] > div {
@@ -485,12 +562,17 @@
     width: auto;
   }
 
+  .page [role="toolbar"]:not(:has(:global(.ant-select))) .more {
+    order: 2;
+  }
+
   .views {
     flex: 1 1 auto;
   }
 
   .page [role="toolbar"] .views ~ .filter,
   .page [role="toolbar"] .durations,
+  .page [role="toolbar"] .zeroes,
   .page [role="toolbar"] .export {
     order: 1;
   }
@@ -564,18 +646,26 @@
 }
 
 .seats {
-  margin-block: 12px;
+  margin-bottom: var(--space-1);
   color: var(--text-secondary);
+  font-size: 13px;
 }
 
 .seats summary {
+  width: fit-content;
+  padding-block: 4px;
   cursor: pointer;
-  padding-block: 8px;
 }
 
 .review {
-  min-width: 12rem;
-  max-width: 24rem;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  max-width: 28rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.review > span:first-child {
+  min-width: 8rem;
 }

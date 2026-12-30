@@ -6,7 +6,6 @@ import {
   Dropdown,
   Skeleton,
   DatePicker,
-  Empty,
   Pagination,
   Segmented,
   Select,
@@ -20,6 +19,7 @@ import { useState } from "react";
 
 import { Page, PageToolbar } from "@/components/layout/page";
 import { PageHeader } from "@/components/layout/page-header";
+import { EmptyState } from "@/components/workbench/empty-state";
 import { StatusTag } from "@/components/workbench/status-tag";
 import { LoadError } from "@/features/ai-governance/view-feedback";
 import { formatDateTime } from "@/features/records/record-display-value";
@@ -333,7 +333,11 @@ export function CallsPage({
               ],
             }}
           >
-            <Button aria-label="更多" icon={<EllipsisOutlined />} />
+            <Button
+              className={styles.more}
+              aria-label="更多"
+              icon={<EllipsisOutlined />}
+            />
           </Dropdown>
         }
         start={
@@ -504,6 +508,7 @@ export function CallsPage({
             )}
             {ranking && (
               <Checkbox
+                className={styles.zeroes}
                 checked={sort.includeZero === "true"}
                 onChange={(e) =>
                   setSort({
@@ -551,7 +556,7 @@ export function CallsPage({
       )}
       {ranking && (
         <>
-          <div className={styles.insightNote}>
+          <div className={styles.presets}>
             {today &&
               presets
                 .filter(([name]) => name !== "近 7 天")
@@ -629,10 +634,8 @@ export function CallsPage({
       {team || !details ? null : calls.isError ? (
         <LoadError error={calls.error} retry={() => void calls.refetch()} />
       ) : data && !data.items.length ? (
-        <Empty
-          className={styles.empty}
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description={
+        <EmptyState
+          title={
             reviewing
               ? "当前范围没有建议回访的号码"
               : filtered
@@ -738,6 +741,8 @@ export function CallsPage({
               {
                 title: "操作",
                 key: "actions",
+                // Stays in reach when an open dock leaves the table less room.
+                fixed: "right",
                 width: reviewing ? 160 : 106,
                 render: (_, call) => action(call),
               },

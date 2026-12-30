@@ -3,13 +3,15 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { LoadError } from "@/features/ai-governance/view-feedback";
 import { RecordingLink } from "./call-recording";
-import { Button, Empty, Pagination } from "antd";
+import { Button, Pagination, Skeleton } from "antd";
+import { EmptyState } from "@/components/workbench/empty-state";
 import { StatusTag } from "@/components/workbench/status-tag";
 import { formatDateTime } from "@/features/records/record-display-value";
 import {
   CALL_STATUS,
   telephonyApi,
   formatDuration,
+  formatPhone,
   type TeamCallReport,
 } from "./telephony-api";
 import styles from "./calls-page.module.css";
@@ -59,7 +61,7 @@ export function TeamCalls({
           (seats.isError ? (
             <LoadError error={seats.error} retry={() => void seats.refetch()} />
           ) : !seats.data ? (
-            <p>正在读取坐席</p>
+            <Skeleton active title={false} paragraph={{ rows: 3 }} />
           ) : (
             <div className={styles.comparison}>
               <table aria-label="团队坐席状态">
@@ -96,36 +98,36 @@ export function TeamCalls({
             </div>
           ))}
       </details>
-      {selected && (
-        <div className={styles.recallNote}>
-          <Button size="small" type="link" onClick={() => selectMember()}>
-            全部团队成员
-          </Button>
-          <strong>{selected.displayName}</strong>自{" "}
-          {formatDateTime(selected.since, data.timezone)} 起
-        </div>
-      )}
-      {!memberId && (
-        <div className={styles.insightNote}>
-          团队成员{" "}
-          {data.members.map((m) => (
-            <Button
-              key={m.memberId}
-              type="link"
-              size="small"
-              onClick={() => selectMember(m.memberId)}
-            >
-              {m.displayName}
+      <div className={styles.teamHead}>
+        <h2 className={styles.teamHeading}>外呼明细 · {data.total} 通</h2>
+        {selected && (
+          <div className={styles.teamScope}>
+            <Button size="small" type="link" onClick={() => selectMember()}>
+              全部团队成员
             </Button>
-          ))}
-        </div>
-      )}
-      <h2 className={styles.teamHeading}>外呼明细 · {data.total} 通</h2>
+            <strong>{selected.displayName}</strong>自{" "}
+            {formatDateTime(selected.since, data.timezone)} 起
+          </div>
+        )}
+        {!memberId && (
+          <div className={styles.teamScope}>
+            团队成员{" "}
+            {data.members.map((m) => (
+              <Button
+                key={m.memberId}
+                type="text"
+                size="small"
+                onClick={() => selectMember(m.memberId)}
+              >
+                {m.displayName}
+              </Button>
+            ))}
+          </div>
+        )}
+      </div>
+
       {!data.items.length ? (
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description="所选范围内没有外呼记录"
-        />
+        <EmptyState title="所选范围内没有外呼记录" />
       ) : (
         <div className={styles.comparison}>
           <table aria-label="团队外呼明细">
@@ -135,8 +137,8 @@ export function TeamCalls({
                 <th>成员</th>
                 <th>小组</th>
                 <th>结果</th>
-                <th>时长</th>
-                <th>计费分钟</th>
+                <th data-numeric>时长</th>
+                <th data-numeric>计费分钟</th>
                 {review && (
                   <>
                     <th>客户与被叫</th>
@@ -152,7 +154,7 @@ export function TeamCalls({
                   <tr key={`${item.memberId}-${item.createdAt}-${index}`}>
                     <td>
                       <time dateTime={item.createdAt}>
-                        {formatDateTime(item.createdAt, data.timezone)}
+                        {formatDateTime(item.createdAt, data.timezone).slice(5)}
                       </time>
                     </td>
                     <td>{names.get(item.memberId)}</td>
@@ -160,8 +162,10 @@ export function TeamCalls({
                     <td>
                       <StatusTag tone={result.tone}>{result.label}</StatusTag>
                     </td>
-                    <td>{formatDuration(item.durationSeconds) || "—"}</td>
-                    <td>{item.billedMinutes}</td>
+                    <td data-numeric>
+                      {formatDuration(item.durationSeconds) || "—"}
+                    </td>
+                    <td data-numeric>{item.billedMinutes}</td>
                     {review && (
                       <>
                         <td>
@@ -172,8 +176,11 @@ export function TeamCalls({
                               >
                                 {item.recordTitle || "查看记录"}
                               </Link>
-                              <br />
-                              {item.calleePhone}
+                              {item.calleePhone && (
+                                <span className={styles.callee}>
+                                  {formatPhone(item.calleePhone)}
+                                </span>
+                              )}
                             </>
                           ) : (
                             "—"
@@ -181,7 +188,7 @@ export function TeamCalls({
                         </td>
                         <td>
                           <div className={styles.review}>
-                            {item.note || "—"}{" "}
+                            <span>{item.note || "—"}</span>
                             <RecordingLink
                               call={{
                                 mode: data.mode,

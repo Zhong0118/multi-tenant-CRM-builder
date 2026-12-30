@@ -53,6 +53,8 @@ export function PhoneWorkspace({ children }: { children: ReactNode }) {
   const [dirty, setDirty] = useState(false);
   // An asynchronous completion may advance after a new draft was started.
   const latestDirty = useRef(false);
+  // Closing the panel hands the keyboard back to what opened it.
+  const opener = useRef<Element | null>(null);
   function change(next: PhoneIntent | null) {
     function commit() {
       latestDirty.current = false;
@@ -61,6 +63,8 @@ export function PhoneWorkspace({ children }: { children: ReactNode }) {
       minimize(false);
       setSession((current) => current + 1);
       setIntent(next);
+      if (!next && opener.current instanceof HTMLElement)
+        opener.current.focus({ preventScroll: true });
     }
     if (!latestDirty.current) return commit();
     confirmation.confirm({
@@ -86,6 +90,7 @@ export function PhoneWorkspace({ children }: { children: ReactNode }) {
           setDirty(value);
         },
         open(target) {
+          if (!intent) opener.current = document.activeElement;
           if (target === "manual" && intent === "manual") minimize(false);
           else change(target);
         },

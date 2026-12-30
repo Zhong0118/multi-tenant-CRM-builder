@@ -743,6 +743,10 @@ describe("manual phone workspace", () => {
       }),
     );
     fireEvent.change(editor, { target: { value: "下周报价" } });
+    // An unsaved note stops the panel from closing until the member decides.
+    fireEvent.click(screen.getByLabelText("关闭拨号面板"));
+    fireEvent.click(await screen.findByRole("button", { name: "继续编辑" }));
+    expect(editor).toHaveValue("下周报价");
     fireEvent.click(screen.getByLabelText("收起拨号面板"));
     fireEvent.click(screen.getByRole("button", { name: "手动拨号" }));
     expect(editor).toHaveValue("下周报价");
@@ -786,6 +790,39 @@ describe("manual phone workspace", () => {
 });
 
 describe("call dialog", () => {
+  it("returns the keyboard to the button that opened the panel", async () => {
+    vi.spyOn(telephonyApi, "runtime").mockResolvedValue({
+      ...runtime,
+      allowManual: true,
+    });
+    vi.spyOn(telephonyApi, "calls").mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      limit: 5,
+    });
+    function Trigger() {
+      const phone = useWorkspacePhone();
+      return <button onClick={() => phone?.open("manual")}>打开</button>;
+    }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PhoneWorkspace>
+          <Trigger />
+          <PhoneDock tenantCode="acme" />
+        </PhoneWorkspace>
+      </QueryClientProvider>,
+    );
+    const trigger = screen.getByText("打开");
+    trigger.focus();
+    fireEvent.click(trigger);
+    await waitFor(() =>
+      expect(screen.getByLabelText("客户手机号")).toHaveFocus(),
+    );
+    fireEvent.click(screen.getByLabelText("关闭拨号面板"));
+    expect(trigger).toHaveFocus();
+  });
+
   it("shows the chosen number and the member's phone, and dials exactly what it showed", async () => {
     const create = vi
       .spyOn(telephonyApi, "createCall")
@@ -911,6 +948,9 @@ describe("call dialog", () => {
       .mockResolvedValue(call({ status: "ENDED", createdAt: old }));
     show({ fields: [{ ...runtime.fields[1], openCallId: call().id }] });
     expect(await screen.findByText("你还有一通电话没有结束：")).toBeTruthy();
+    expect(screen.getByRole("timer", { name: "已等待" })).toHaveTextContent(
+      /^1:0\d$/,
+    );
     fireEvent.click(await screen.findByRole("button", { name: "结束这通" }));
     await waitFor(() => expect(close).toHaveBeenCalledWith("acme", call().id));
     expect(await screen.findByText("已结束")).toBeTruthy();

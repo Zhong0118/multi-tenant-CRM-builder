@@ -1,13 +1,16 @@
 "use client";
 
 import {
+  CaretDownOutlined,
+  CaretUpOutlined,
   DownOutlined,
   InfoCircleOutlined,
   RightOutlined,
 } from "@ant-design/icons";
-import { Button, Empty, Pagination, Segmented, Tooltip } from "antd";
+import { Button, Pagination, Segmented, Skeleton, Tooltip } from "antd";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { EmptyState } from "@/components/workbench/empty-state";
 import { LoadError } from "@/features/ai-governance/view-feedback";
 import {
   CALL_STATUS,
@@ -247,7 +250,11 @@ export function CallInsights({
 }
 
 function cells(row: CallTotals) {
-  return columns.map(([field]) => <td key={field}>{value(row, field)}</td>);
+  return columns.map(([field]) => (
+    <td key={field} data-numeric>
+      {value(row, field)}
+    </td>
+  ));
 }
 export function Ranking({
   data,
@@ -260,27 +267,35 @@ export function Ranking({
   sort: (field: Sort) => void;
   selectMember: (id: string) => void;
 }) {
-  if (!data.members.length) return <Empty description="当前范围没有坐席数据" />;
+  if (!data.members.length) return <EmptyState title="当前范围没有坐席数据" />;
   function heading(field: Sort, label: string) {
     const active = scope.sortBy === field;
     return (
       <th
         key={field}
+        data-numeric={field === "displayName" ? undefined : true}
         aria-sort={
           active ? (scope.order === "asc" ? "ascending" : "descending") : "none"
         }
       >
         <button type="button" onClick={() => sort(field)}>
-          {label} {active ? (scope.order === "asc" ? "↑" : "↓") : "↕"}
+          {label}
+          {active && scope.order === "asc" ? (
+            <CaretUpOutlined aria-hidden />
+          ) : (
+            <CaretDownOutlined aria-hidden />
+          )}
         </button>
       </th>
     );
   }
+  const most = Math.max(1, ...data.members.map((row) => row.total));
   return (
-    <div className={styles.comparison}>
+    <div className={styles.comparison} data-ranking>
       <table aria-label="外呼排行">
         <thead>
           <tr>
+            <th data-numeric>序号</th>
             {heading("displayName", "成员")}
             {columns.map(([field, label]) => heading(field, label))}
           </tr>
@@ -288,8 +303,8 @@ export function Ranking({
         <tbody>
           {data.members.map((row, i) => (
             <tr key={row.memberId}>
+              <td data-numeric>{i + 1}</td>
               <th scope="row">
-                {i + 1}{" "}
                 <Button
                   size="small"
                   type="link"
@@ -298,7 +313,16 @@ export function Ranking({
                   {row.displayName}
                 </Button>
               </th>
-              {cells(row)}
+              {columns.map(([field]) => (
+                <td key={field} data-numeric>
+                  {field === "total" && (
+                    <span className={styles.share} aria-hidden>
+                      <i style={{ width: (100 * row.total) / most + "%" }} />
+                    </span>
+                  )}
+                  {value(row, field)}
+                </td>
+              ))}
             </tr>
           ))}
         </tbody>
@@ -339,6 +363,7 @@ export function Periods({
     <>
       <Segmented
         aria-label="统计周期"
+        className={styles.granularity}
         value={granularity}
         options={[
           { label: "按日", value: "day" },
@@ -352,7 +377,7 @@ export function Periods({
       {periods.isError ? (
         <LoadError error={periods.error} retry={() => void periods.refetch()} />
       ) : !data ? (
-        <p>正在加载统计…</p>
+        <Skeleton active title={false} paragraph={{ rows: 6 }} />
       ) : (
         <>
           <div className={styles.comparison}>
@@ -362,7 +387,9 @@ export function Periods({
                   <th>周期</th>
                   {showMember && <th>成员</th>}
                   {columns.map(([key, label]) => (
-                    <th key={key}>{label}</th>
+                    <th key={key} data-numeric>
+                      {label}
+                    </th>
                   ))}
                 </tr>
               </thead>
@@ -383,7 +410,7 @@ export function Periods({
               </tfoot>
             </table>
           </div>
-          {!data.items.length && <Empty description="当前范围没有通话" />}
+          {!data.items.length && <EmptyState title="当前范围没有通话" />}
           {data.items.length > size && (
             <Pagination
               size="small"
