@@ -1,4 +1,8 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { KnowledgeRetrievalService } from '../files/knowledge-retrieval.service';
+import { KnowledgeAccessService } from './knowledge-access';
+import { verifyKnowledgeCommit } from './knowledge-evidence';
+import type { WritingOptions } from '@crm/contracts';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { ApiException } from '../../common/errors/api.exception';
@@ -17,6 +21,7 @@ import {
   validateReport,
   validateWriting,
   writingOptions,
+  writingTopics,
   writingSchema,
 } from './sales-draft-output';
 
@@ -26,13 +31,68 @@ export class SalesDraftsService {
     @Inject(RECORDS_REPOSITORY) private readonly records: RecordsRepository,
     private readonly ledger: AiLedgerService,
     @Inject(AI_PROVIDER) private readonly provider: AiProvider,
+    @Optional() private readonly access?: KnowledgeAccessService,
+    @Optional() private readonly retrieval?: KnowledgeRetrievalService,
   ) {}
+
+  private async writingKnowledge(
+    actor: TenantContext,
+    options: WritingOptions,
+    key?: string,
+  ) {
+    const { supplement = '', knowledgeLibrary } = options;
+    // Automatic searches use only topic keywords, never record fields.
+    const topics = supplement.match(writingTopics);
+    const query =
+      topics?.join(' ') ||
+      (options.purpose === 'quote'
+        ? '报价'
+        : knowledgeLibrary
+          ? supplement.slice(0, 180)
+          : '');
+    if (!query && knowledgeLibrary)
+      throw new ApiException('VALIDATION_FAILED', 400, {
+        message: '请在补充中填写希望查阅的主题。',
+      });
+    if (!query) return;
+    const access = this.access;
+    const grant =
+      key && access ? await access.assistantGrant(actor, key) : undefined;
+    if (
+      !grant ||
+      !key ||
+      !access ||
+      !this.retrieval ||
+      !(await this.ledger.features(actor)).includes('assistant')
+    ) {
+      if (knowledgeLibrary)
+        throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
+      return;
+    }
+    const library =
+      knowledgeLibrary ?? (grant.personal ? undefined : 'COMPANY');
+    if (library === 'PERSONAL' && !grant.personal)
+      throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
+    const authorize = () =>
+      access.checkAssistant(actor, key, grant.grantId, library !== 'COMPANY');
+    await authorize();
+    const items = await this.retrieval.search(
+      actor,
+      { query: query.slice(0, 180), library, limit: 3 },
+      authorize,
+    );
+    await authorize();
+    if (!items.length) return;
+    return { items, grantId: grant.grantId, authorize };
+  }
+
   async write(
     actor: TenantContext,
     objectCode: string,
     recordId: string,
     input: unknown,
     signal?: AbortSignal,
+    beforeDelivery?: (check: () => Promise<void>) => void,
   ) {
     await this.ledger.assertFeature(actor, 'writing');
     const options = writingOptions
@@ -52,6 +112,66 @@ export class SalesDraftsService {
       await this.records.withTenantTransaction(actor, (db) =>
         writingFacts(db, actor, objectCode, recordId, options.data.supplement),
       );
+    const provider = await (this.provider.resolveText?.(actor) ??
+      this.provider);
+    const knowledge = await this.writingKnowledge(
+      actor,
+      options.data,
+      provider.knowledgeModelKey,
+    );
+    const recordFacts = JSON.stringify(facts);
+    const cited = (knowledge?.items ?? []).map(
+      ({
+        expandedText,
+        entryId,
+        library,
+        fileId,
+        versionId,
+        versionNumber,
+        title,
+        filename,
+        hit,
+      }) => {
+        const id = 'F' + (facts.length + 1);
+        facts.push({ id, text: expandedText, source: '知识库' });
+        return {
+          id,
+          source: {
+            kind: 'KNOWLEDGE' as const,
+            entryId,
+            library,
+            fileId,
+            versionId,
+            versionNumber,
+            title,
+            filename,
+            hit,
+          },
+        };
+      },
+    );
+    const verify = knowledge
+      ? async () => {
+          await knowledge.authorize();
+          await this.records.withTenantTransaction(actor, async (db) => {
+            await verifyKnowledgeCommit(
+              db.tx,
+              actor,
+              knowledge.items,
+              knowledge.grantId,
+            );
+            const current = await writingFacts(
+              db,
+              actor,
+              objectCode,
+              recordId,
+              options.data.supplement,
+            );
+            if (JSON.stringify(current.facts) !== recordFacts)
+              throw new ApiException('RECORD_VERSION_CONFLICT', 409);
+          });
+        }
+      : undefined;
     const basis = createHash('sha256')
       .update(
         JSON.stringify([
@@ -60,6 +180,13 @@ export class SalesDraftsService {
           objectCode,
           recordId,
           facts,
+          ...(knowledge
+            ? [
+                knowledge.grantId,
+                knowledge.items.map((item) => item.digest),
+                cited,
+              ]
+            : []),
         ]),
       )
       .digest('hex');
@@ -72,6 +199,7 @@ export class SalesDraftsService {
       throw new ApiException('RECORD_VERSION_CONFLICT', 409, {
         message: '记录资料已变化，请按当前选项重新生成。',
       });
+    await verify?.();
     const raw = await this.generate(
       actor,
       'writing',
@@ -94,13 +222,22 @@ export class SalesDraftsService {
           : {}),
       },
       signal,
+      provider,
+      verify,
     );
+    const draft = validateWriting(raw, options.data, facts);
+    const sources = cited
+      .filter((c) => draft.blocks.some((b) => b.factRefs.includes(c.id)))
+      .map((c) => c.source);
+    await verify?.();
+    if (verify) beforeDelivery?.(verify);
     return {
       title,
       canLog,
       timeZone,
       basis,
-      ...validateWriting(raw, options.data, facts),
+      ...draft,
+      ...(sources.length ? { sources } : {}),
       generatedAt: new Date().toISOString(),
     };
   }
@@ -151,12 +288,15 @@ export class SalesDraftsService {
     system: string,
     data: unknown,
     signal?: AbortSignal,
+    resolved?: AiProvider,
+    onSend?: () => Promise<void>,
   ) {
     await this.ledger.assertFeature(actor, feature);
     signal?.throwIfAborted();
     try {
-      const provider = await (this.provider.resolveText?.(actor) ??
-        this.provider);
+      const provider =
+        resolved ??
+        (await (this.provider.resolveText?.(actor) ?? this.provider));
       if (!provider.generateSalesDaily)
         throw new ApiException('AI_PROVIDER_UNAVAILABLE', 503);
       return await provider.generateSalesDaily({
@@ -165,6 +305,7 @@ export class SalesDraftsService {
         schema,
         system,
         prompt: JSON.stringify(data),
+        onSend,
         signal,
       });
     } catch (error) {

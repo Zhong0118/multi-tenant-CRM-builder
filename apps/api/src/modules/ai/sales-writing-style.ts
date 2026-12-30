@@ -139,7 +139,9 @@ export function visitOutline(
     (f) => f.source !== '待办跟进' && !/^跟进[：:]/u.test(f.text),
   );
   const requests = supplementRequests(facts);
-  const recordFacts = usableFacts.filter((f) => f.source !== '本次补充');
+  const recordFacts = usableFacts.filter(
+    (f) => f.source !== '本次补充' && f.source !== '知识库',
+  );
   const known = new Map<string, SalesFact>();
   const questions: WritingDraft['blocks'] = [];
   const materials: WritingDraft['blocks'] = [];

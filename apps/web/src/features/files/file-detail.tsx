@@ -210,7 +210,7 @@ export function FileDrawer({
       hit={version.id === hitVersionId ? searchHit : null}
     />
   );
-  if (library) {
+  if (library || readOnly) {
     const failed = clearResults;
     const loading =
       query.isPending || query.isFetching || text.isPending || text.isFetching;

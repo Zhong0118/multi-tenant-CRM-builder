@@ -61,6 +61,7 @@ export async function createAssistantTurnTools(
     question?: AssistantQuestion | null;
     action?: AssistantAction;
     denial?: ApiException;
+    verifyWriting?: () => Promise<void>;
   } = {};
   let cardRequested = false;
   async function present(create: () => Promise<void>) {
@@ -155,7 +156,6 @@ export async function createAssistantTurnTools(
         )
       : undefined;
   if (knowledge) tools.push(wrapAiReadTool(knowledge.tool, readCallbacks));
-  const reads = new Set(tools.map((tool) => tool.name));
   let historicalTargets: Promise<Set<string>> | undefined;
   if (canPropose && options.features.includes('write_proposal'))
     tools.push({
@@ -202,6 +202,9 @@ export async function createAssistantTurnTools(
             options.chosenRecord.recordId === recordId) ||
           search.coverage([ref])?.total === 1
         );
+      },
+      (check) => {
+        card.verifyWriting = check;
       },
     );
     if (tool)
@@ -267,8 +270,13 @@ export async function createAssistantTurnTools(
         await options.ledger.assertFeature(context, 'assistant');
         // Never copy retrieved text into separately persisted questions, drafts or proposals.
         if (
-          !reads.has(tool.name) &&
+          tool.name !== 'search_knowledge' &&
           callbacks.sources.some((s) => s.kind === 'KNOWLEDGE')
+        )
+          return { accepted: false, code: 'READ_ONLY' };
+        if (
+          tool.name === 'search_knowledge' &&
+          (cardRequested || collector.candidates.length)
         )
           return { accepted: false, code: 'READ_ONLY' };
         if (tool.name === 'propose_change')

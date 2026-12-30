@@ -67,9 +67,11 @@ export class AiConversationResponseDto {
   latestUserPreview!: string | null;
 }
 
-class AssistantKnowledgeSourceDto extends OmitType(KnowledgeCitationDto, [
-  'text',
-] as const) {
+export class AssistantKnowledgeSourceDto extends OmitType(
+  KnowledgeCitationDto,
+  ['text'] as const,
+) {
+  @ApiPropertyOptional({ minimum: 1 }) latestVersionNumber?: number;
   @ApiProperty({ enum: ['KNOWLEDGE'] }) kind!: 'KNOWLEDGE';
   @ApiProperty({ format: 'uuid' }) entryId!: string;
 }

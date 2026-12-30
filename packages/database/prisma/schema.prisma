@@ -1125,12 +1125,26 @@ model AiMessage {
 
   questions AiQuestion[]
   evidence AiRecordEvidence[]
+  protectedAnswers ProtectedKnowledgeAnswer[]
 
   @@unique([tenantId, conversationId, id, turnId, role], map: "ai_messages_question_owner")
   @@unique([tenantId, conversationId, turnId, role])
   @@index([tenantId, conversationId, createdAt, id])
   @@index([tenantId, status, createdAt])
   @@map("ai_messages")
+}
+
+model ProtectedKnowledgeAnswer {
+  tenantId       String        @map("tenant_id") @db.Uuid
+  conversationId String        @map("conversation_id") @db.Uuid
+  messageId      String        @id @map("message_id") @db.Uuid
+  turnId         String        @map("turn_id") @db.Uuid
+  role           AiMessageRole @default(ASSISTANT)
+  content        String        @db.Text
+  sources        Json          @db.JsonB
+  message        AiMessage     @relation(fields: [tenantId, conversationId, messageId, turnId, role], references: [tenantId, conversationId, id, turnId, role], onDelete: Cascade, onUpdate: NoAction)
+
+  @@map("protected_knowledge_answers")
 }
 
 model MemberFieldPermission {

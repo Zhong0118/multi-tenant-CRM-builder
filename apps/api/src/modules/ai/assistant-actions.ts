@@ -1,5 +1,5 @@
 import { SalesDraftsService } from './sales-drafts.service';
-import { writingOptions } from './sales-draft-output';
+import { writingOptions, writingTopics } from './sales-draft-output';
 import { Injectable, Optional } from '@nestjs/common';
 import type {
   AssistantAction,
@@ -26,6 +26,7 @@ export class AssistantActionsService {
     userText: string,
     signal: AbortSignal,
     authorized: (code: string, id: string) => boolean,
+    beforeDelivery?: (check: () => Promise<void>) => void,
   ) {
     const sales = this.sales;
     if (!sales) return;
@@ -37,7 +38,7 @@ export class AssistantActionsService {
     return {
       name: 'draft_writing',
       description:
-        'Use this tool for outbound message/email/call outline/visit preparation. Use the current verified record or search for the named record. With multiple matches ask_user choose_record before drafting. Include only verbatim user-supplied business details as supplement. Never compose the draft yourself.',
+        'Use this tool for outbound message/email/call outline/visit preparation. Use the current verified record or search for the named record. With multiple matches ask_user choose_record before drafting. Include verbatim user-supplied business details and policy or pricing keywords as supplement. Set knowledgeLibrary only if the user names a library. Never compose the draft yourself.',
       inputSchema: schema,
       execute: async (raw: unknown): Promise<AssistantAction> => {
         const { objectCode, recordId, options } = schema.parse(raw);
@@ -46,12 +47,17 @@ export class AssistantActionsService {
           (options.supplement && !userText.includes(options.supplement))
         )
           throw new ApiException('VALIDATION_FAILED', 400);
+        // A routing model can omit the policy topic even when it appears
+        // verbatim in the request. Keep the same options for live rewrites.
+        if (!options.supplement)
+          options.supplement = userText.match(writingTopics)?.[0];
         const draft = await sales.write(
           actor,
           objectCode,
           recordId,
           options,
           signal,
+          beforeDelivery,
         );
         return { kind: 'writing', objectCode, recordId, options, draft };
       },

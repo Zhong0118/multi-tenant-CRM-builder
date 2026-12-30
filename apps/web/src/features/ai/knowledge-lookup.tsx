@@ -2,7 +2,16 @@
 
 import { ReadOutlined } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Checkbox, Input, Modal, Segmented, Switch } from "antd";
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Input,
+  Modal,
+  Segmented,
+  Select,
+  Switch,
+} from "antd";
 import { useState } from "react";
 import type { components } from "@crm/contracts";
 import { OVERLAY_SIZE } from "@/components/feedback/overlay-size";
@@ -26,6 +35,7 @@ type Props = {
   tenantCode: string;
   memberId: string;
   conversationId?: string;
+  writingScope?: { value?: Library; change: (value?: Library) => void };
   draft: string;
   disabled: boolean;
   onComplete: (turn: Schema["KnowledgeTurnDto"]) => void;
@@ -55,6 +65,26 @@ export function KnowledgeLookup(props: Props) {
     return null;
   return (
     <>
+      {props.writingScope && config.assistantEnabled && (
+        <Select
+          aria-label="写作查库范围"
+          disabled={props.disabled}
+          size="small"
+          value={props.writingScope.value ?? "auto"}
+          options={[
+            { label: "自动查阅授权资料", value: "auto" },
+            { label: "仅公司知识库", value: "COMPANY" },
+            ...(config.personalEnabled
+              ? [{ label: "仅我的知识库", value: "PERSONAL" }]
+              : []),
+          ]}
+          onChange={(v) =>
+            props.writingScope?.change(
+              v === "COMPANY" || v === "PERSONAL" ? v : undefined,
+            )
+          }
+        />
+      )}
       <Button
         type="text"
         size="small"
@@ -275,7 +305,7 @@ function KnowledgeDialog({
               />
             </div>
             <span className={styles.meta}>
-              开启后，主助手可自动将公司知识库中可读的原文、邻段和表头发送给上述文字模型，无需逐次确认。语义检索可用时，还会向已授权的向量模型发送检索词。请核对外发许可、服务地域和费用。
+              开启后，主助手和「帮我写」可自动将公司知识库中可读的原文、邻段和表头发送给上述文字模型，无需逐次确认。语义检索可用时，还会向已授权的向量模型发送检索词。请核对外发许可、服务地域和费用。
             </span>
             {config.assistantEnabled && (
               <>
@@ -289,7 +319,7 @@ function KnowledgeDialog({
                   />
                 </div>
                 <span className={styles.meta}>
-                  仅在我的对话中自动查阅本人收录的个人文件和业务表资料，暂不包含记录附件。公司关闭问答或切换模型后需重新开启。
+                  允许主助手和「帮我写」查阅本人收录的个人文件、业务表资料和私人记录附件。涉及记录附件时，回答生成后会再次核验权限。公司关闭问答或切换模型后需重新开启。
                 </span>
               </>
             )}

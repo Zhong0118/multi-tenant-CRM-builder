@@ -12,7 +12,7 @@ import { AiErrorState } from "./ai-error-state";
 import { AnswerText } from "./ai-rich-text";
 import { sourceHref } from "./ai-copy";
 import { SourceCard } from "./source-card";
-import { KnowledgeCitations } from "./knowledge-citations";
+import { KnowledgeCitations, KnowledgeSources } from "./knowledge-citations";
 import { ToolActivity } from "./tool-activity";
 import { userErrorMessage } from "./ai-turn-reducer";
 import { AssistantCommandContext } from "./assistant-commands";
@@ -62,6 +62,7 @@ export function AssistantMessage({
   const retryable =
     !active &&
     !message.knowledge &&
+    !message.sourceSummary.some((s) => s.kind === "KNOWLEDGE") &&
     !message.proposal &&
     !message.batch &&
     !message.action &&
@@ -74,9 +75,18 @@ export function AssistantMessage({
   const failedTools = message.toolSummary.filter(
     (tool) => tool.status === "FAILED",
   );
-  const citationLinks = Object.fromEntries(
+  const references = message.sourceSummary.filter(
+    (s) => s.kind === "KNOWLEDGE",
+  );
+  const outdated = references.filter((s) => s.latestVersionNumber);
+  const citationLinks: Record<string, React.ReactNode> = Object.fromEntries(
     message.sourceSummary.flatMap((source) => {
-      if (source.kind === "KNOWLEDGE" || source.kind === "AGGREGATE" || !source.briefKey || !source.recordId)
+      if (
+        source.kind === "KNOWLEDGE" ||
+        source.kind === "AGGREGATE" ||
+        !source.briefKey ||
+        !source.recordId
+      )
         return [];
       const label = {
         record: "【记录】",
@@ -86,6 +96,16 @@ export function AssistantMessage({
       return [[label, sourceHref(tenantCode, source)]];
     }),
   );
+  references.forEach((source, i) => {
+    citationLinks[`[${i + 1}]`] = (
+      <KnowledgeSources
+        inlineNumber={i + 1}
+        citations={[source]}
+        tenantCode={tenantCode}
+        conversationId={message.conversationId}
+      />
+    );
+  });
   const waiting =
     (message.status === "STREAMING" || message.status === "GENERATING") &&
     !message.content &&
@@ -132,11 +152,30 @@ export function AssistantMessage({
             follow it. */}
         {message.content ? (
           <div className={styles.answerContent}>
-            {message.knowledge ? message.content : (
+            {message.knowledge ? (
+              message.content
+            ) : (
               <AnswerText content={message.content} links={citationLinks} />
             )}
           </div>
         ) : null}
+        {!!outdated.length && (
+          <div className={styles.answerActions}>
+            {outdated.map((s, i) => (
+              <span key={i}>
+                {s.title} · 基于 V{s.versionNumber}，已有新版 V
+                {s.latestVersionNumber}
+              </span>
+            ))}
+            <Button
+              size="small"
+              disabled={!commands?.resend || commands.busy}
+              onClick={() => commands?.resend?.(message.turnId)}
+            >
+              按新版重答
+            </Button>
+          </div>
+        )}
         {message.knowledge && (
           <KnowledgeCitations
             tenantCode={tenantCode}
@@ -176,7 +215,10 @@ export function AssistantMessage({
             onReject={() => onRejectProposal?.(message.proposal!.proposalId)}
           />
         ) : null}
-        {message.content && !message.knowledge && !active && message.status !== "FAILED" ? (
+        {message.content &&
+        !message.knowledge &&
+        !active &&
+        message.status !== "FAILED" ? (
           <div className={styles.answerActions}>
             <Button
               size="small"
@@ -225,14 +267,24 @@ export function AssistantMessage({
           <div className={styles.sourceBlock}>
             <div className={styles.sourceLabel}>来源</div>
             <div className={styles.sources}>
-              {message.sourceSummary.map((source, index) => (
-                <SourceCard
-                  key={source.kind === "KNOWLEDGE" ? `${source.entryId}-${source.hit.start}` : `${source.kind}-${source.objectCode}-${index}`}
-                  conversationId={message.conversationId}
+              {!!references.length && (
+                <KnowledgeSources
+                  numbered
+                  citations={references}
                   tenantCode={tenantCode}
-                  source={source}
+                  conversationId={message.conversationId}
                 />
-              ))}
+              )}
+              {message.sourceSummary.map((source, index) =>
+                source.kind === "KNOWLEDGE" ? null : (
+                  <SourceCard
+                    key={`${source.kind}-${source.objectCode}-${index}`}
+                    conversationId={message.conversationId}
+                    tenantCode={tenantCode}
+                    source={source}
+                  />
+                ),
+              )}
             </div>
           </div>
         ) : null}

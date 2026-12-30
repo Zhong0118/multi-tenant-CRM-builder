@@ -188,16 +188,17 @@ export function parseAnswerBlocks(content: string): Block[] {
   return blocks;
 }
 
-const INLINE = /(【(?:记录|活动|跟进)】|`[^`\n]+`|\*\*[^*\n]+?\*\*)/g;
+type Links = Record<string, string | ReactNode>;
+const INLINE = /(\[\d+\]|【(?:记录|活动|跟进)】|`[^`\n]+`|\*\*[^*\n]+?\*\*)/g;
 
-export function renderInline(
-  text: string,
-  links?: Record<string, string>,
-): ReactNode[] {
+export function renderInline(text: string, links?: Links): ReactNode[] {
   return text.split(INLINE).map((part, index) => {
-    if (links && Object.hasOwn(links, part))
+    const link = links?.[part];
+    if (links && Object.hasOwn(links, part) && typeof link !== "string")
+      return <Fragment key={index}>{link}</Fragment>;
+    if (typeof link === "string" && links && Object.hasOwn(links, part))
       return (
-        <Link key={index} href={links[part]}>
+        <Link key={index} href={link}>
           {part}
         </Link>
       );
@@ -205,16 +206,15 @@ export function renderInline(
       return <code key={index}>{part.slice(1, -1)}</code>;
     }
     if (part.length > 4 && part.startsWith("**") && part.endsWith("**")) {
-      return <strong key={index}>{part.slice(2, -2)}</strong>;
+      return (
+        <strong key={index}>{renderInline(part.slice(2, -2), links)}</strong>
+      );
     }
     return <Fragment key={index}>{part}</Fragment>;
   });
 }
 
-function withBreaks(
-  lines: string[],
-  links?: Record<string, string>,
-): ReactNode[] {
+function withBreaks(lines: string[], links?: Links): ReactNode[] {
   return lines.map((line, index) => (
     <Fragment key={index}>
       {index > 0 ? <br /> : null}
@@ -228,7 +228,7 @@ export function AnswerText({
   links,
 }: {
   content: string;
-  links?: Record<string, string>;
+  links?: Links;
 }) {
   return (
     <>
@@ -236,9 +236,9 @@ export function AnswerText({
         switch (block.kind) {
           case "heading":
             return block.level <= 2 ? (
-              <h3 key={index}>{renderInline(block.text)}</h3>
+              <h3 key={index}>{renderInline(block.text, links)}</h3>
             ) : (
-              <h4 key={index}>{renderInline(block.text)}</h4>
+              <h4 key={index}>{renderInline(block.text, links)}</h4>
             );
           case "list":
             return block.ordered ? (
@@ -277,7 +277,7 @@ export function AnswerText({
                     <tr>
                       {block.header.map((cell, cellIndex) => (
                         <th key={cellIndex} scope="col">
-                          {renderInline(cell)}
+                          {renderInline(cell, links)}
                         </th>
                       ))}
                     </tr>
@@ -287,7 +287,7 @@ export function AnswerText({
                       <tr key={rowIndex}>
                         {block.header.map((_, cellIndex) => (
                           <td key={cellIndex}>
-                            {renderInline(row[cellIndex] ?? "")}
+                            {renderInline(row[cellIndex] ?? "", links)}
                           </td>
                         ))}
                       </tr>

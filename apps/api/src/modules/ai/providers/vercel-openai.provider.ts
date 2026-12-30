@@ -314,6 +314,13 @@ export class VercelOpenAiProvider implements AiProvider {
         model: this.languageModel(meter?.fetch),
         system: input.system,
         messages: input.messages,
+        prepareStep:
+          !meter && input.onSend
+            ? async () => {
+                await input.onSend?.();
+                return {};
+              }
+            : undefined,
         tools: Object.fromEntries(
           input.tools.map((entry) => [
             entry.name,

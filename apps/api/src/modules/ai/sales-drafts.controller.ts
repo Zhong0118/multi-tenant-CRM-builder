@@ -22,6 +22,8 @@ import { CurrentTenant } from '../../common/tenancy/tenant-context.decorator';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { WorkspaceGuard } from '../../common/tenancy/workspace.guard';
 import { SessionAuthGuard } from '../auth/session-auth.guard';
+import { AssistantKnowledgeSourceDto } from './dto/ai-conversation.dto';
+import { ApiExtraModels, getSchemaPath } from '@nestjs/swagger';
 import { SalesDraftsService } from './sales-drafts.service';
 import { z } from 'zod';
 import { ApiException } from '../../common/errors/api.exception';
@@ -50,6 +52,7 @@ export class SalesDraftsController {
         purpose: { type: 'string' },
         tone: { type: 'string' },
         length: { type: 'string' },
+        knowledgeLibrary: { type: 'string', enum: ['COMPANY', 'PERSONAL'] },
         supplement: { type: 'string', maxLength: 1000 },
         rewrite: {
           type: 'object',
@@ -64,7 +67,22 @@ export class SalesDraftsController {
       },
     },
   })
+  @ApiExtraModels(AssistantKnowledgeSourceDto)
   @ApiOkResponse({
+    content: {
+      'application/x-ndjson': {
+        schema: {
+          type: 'object',
+          properties: {
+            type: { type: 'string', enum: ['meta', 'block', 'done'] },
+            sources: {
+              type: 'array',
+              items: { $ref: getSchemaPath(AssistantKnowledgeSourceDto) },
+            },
+          },
+        },
+      },
+    },
     description:
       'Newline-delimited JSON. Metadata, verified text blocks, then completion.',
   })

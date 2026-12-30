@@ -4,10 +4,12 @@ export type WritingOptions = {
   tone: "formal" | "friendly";
   length: "short" | "medium";
   supplement?: string;
+  knowledgeLibrary?: "COMPANY" | "PERSONAL";
 };
 export interface WritingDraft {
   kind: WritingOptions["kind"];
   subject?: string;
+  sources?: import("../generated/openapi.js").components["schemas"]["AssistantKnowledgeSourceDto"][];
   missingTopics?: string[];
   blocks: { text: string; factRefs: string[] }[];
 }

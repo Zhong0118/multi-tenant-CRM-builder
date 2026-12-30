@@ -33,10 +33,19 @@ type Citation = NonNullable<AiMessage["knowledge"]>["citations"][number];
 
 export function KnowledgeSources({
   citations,
+  inlineNumber,
+  numbered,
+  onLost,
   tenantCode,
   conversationId,
 }: {
-  citations: (Omit<Citation, "text"> & { text?: string })[];
+  citations: (Omit<Citation, "text"> & {
+    text?: string;
+    latestVersionNumber?: number;
+  })[];
+  inlineNumber?: number;
+  numbered?: boolean;
+  onLost?: () => void;
   tenantCode: string;
   conversationId: string;
 }) {
@@ -50,33 +59,49 @@ export function KnowledgeSources({
   if (!citations.length) return null;
   async function refresh() {
     setReading(undefined);
+    onLost?.();
     await client.resetQueries({
       queryKey: aiQueryKeys.messages(tenantCode, conversationId),
     });
   }
 
   return (
-    <div className={styles.citations}>
-      {citations.map((item, i) => (
-        <blockquote key={i} className={styles.quote}>
-          <button
-            type="button"
-            className={styles.source}
-            onClick={() => setReading(i)}
-          >
-            {item.library === "COMPANY" ? "公司知识库" : "我的知识库"} ·{" "}
-            {item.title} · V{item.versionNumber} ·{" "}
-            {hitLocation(item.filename, item.hit)}
-          </button>
-          {item.text && <span className={styles.excerpt}>{item.text}</span>}
-        </blockquote>
-      ))}
+    <>
+      {inlineNumber ? (
+        <button
+          type="button"
+          className={styles.footnote}
+          aria-label={`来源 ${inlineNumber}，${citations[0].title}`}
+          onClick={() => setReading(0)}
+        >
+          {inlineNumber}
+        </button>
+      ) : (
+        <div className={styles.citations}>
+          {citations.map((item, i) => (
+            <blockquote key={i} className={styles.quote}>
+              <button
+                type="button"
+                className={styles.source}
+                onClick={() => setReading(i)}
+              >
+                {numbered && `[${i + 1}] `}
+                {item.library === "COMPANY"
+                  ? "公司知识库"
+                  : "我的知识库"} · {item.title} · V{item.versionNumber} ·{" "}
+                {hitLocation(item.filename, item.hit)}
+              </button>
+              {item.text && <span className={styles.excerpt}>{item.text}</span>}
+            </blockquote>
+          ))}
+        </div>
+      )}
       {citation && (
         <FileDrawer
           key={citation.versionId}
           tenantCode={tenantCode}
           id={citation.fileId}
-          library={citation.library}
+          library={citation.latestVersionNumber ? undefined : citation.library}
           hitVersionId={citation.versionId}
           searchHit={citation.hit}
           base={filesUrl(tenantCode)}
@@ -89,6 +114,6 @@ export function KnowledgeSources({
           close={() => setReading(undefined)}
         />
       )}
-    </div>
+    </>
   );
 }

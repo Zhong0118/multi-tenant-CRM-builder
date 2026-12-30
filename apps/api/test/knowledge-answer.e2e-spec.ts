@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import * as XLSX from 'xlsx';
 import { KnowledgeRetrievalService } from '../src/modules/files/knowledge-retrieval.service';
 import {
@@ -30,6 +31,8 @@ import {
   type CriticalHarness,
 } from './helpers/critical-fixture';
 
+// Several real HTTP turns and publication changes share a synthetic fixture.
+jest.setTimeout(30000);
 describe('knowledge answers with live passage authorization', () => {
   let h: CriticalHarness, f: CriticalFixture, modelKey: string;
   const storage = process.env.ATTACHMENTS_STORAGE_DIR;
@@ -116,6 +119,10 @@ describe('knowledge answers with live passage authorization', () => {
     modelKey = config.modelKey!;
   });
   beforeEach(async () => {
+    const limiter = new InMemoryRateLimiter();
+    jest
+      .spyOn(h.app.get<CallRateLimiter>(RATE_LIMITER), 'consume')
+      .mockImplementation((input) => limiter.consume(input));
     await authorize(true).expect(204);
   });
   afterEach(() => jest.restoreAllMocks());
@@ -135,12 +142,7 @@ describe('knowledge answers with live passage authorization', () => {
     await closeCriticalHarness(h);
   });
 
-  it('requires explicit model consent, scopes personal hits, excludes records and hides the entire answer on withdrawal', async () => {
-    // This test exercises several full turns without borrowing the legacy suite's minute window.
-    const limiter = new InMemoryRateLimiter();
-    jest
-      .spyOn(h.app.get<CallRateLimiter>(RATE_LIMITER), 'consume')
-      .mockImplementation((input) => limiter.consume(input));
+  it('requires explicit model consent, scopes personal hits, buffers records and hides the entire answer on withdrawal', async () => {
     const toggle = (enabled: boolean, library = 'COMPANY', actor = f.admin) =>
       call('put', base + '/assistant', actor).send({
         modelKey,
@@ -156,6 +158,7 @@ describe('knowledge answers with live passage authorization', () => {
     });
     let exposed: AiProviderTool | undefined;
     let result: unknown;
+    let revoke: (() => Promise<unknown>) | undefined;
     const run = () =>
       call('post', '/ai/turns').send({ content: 'SKU-827' }).expect(200);
     jest
@@ -164,10 +167,13 @@ describe('knowledge answers with live passage authorization', () => {
         async function* (input): AsyncGenerator<AiProviderEvent> {
           exposed = input.tools.find((t) => t.name === 'search_knowledge');
           result = await exposed?.execute({ query: 'SKU-827' }, 'lookup');
+          await input.onSend?.();
           yield {
             type: 'TEXT_DELTA',
-            text: exposed ? '月结价为799' : '未查库',
+            text: exposed ? '月结价为799[' : '未查库',
           };
+          await revoke?.();
+          if (exposed) yield { type: 'TEXT_DELTA', text: '1][99][0]' };
           yield { type: 'COMPLETED' };
         },
       );
@@ -199,16 +205,18 @@ describe('knowledge answers with live passage authorization', () => {
     const stream = (await run()).text;
     expect(stream).toContain('tool.started');
     expect(stream).toContain('tool.completed');
-    expect(stream).toContain('命中 2 份资料');
+    expect(stream).toContain('命中 3 份资料');
     expect(stream).toContain('sources.updated');
     expect(result).toMatchObject({ untrustedBusinessData: true });
     const { items } = result as {
       items: { library: string; expandedText: string }[];
     };
-    expect(items).toHaveLength(2);
-    expect(items.find((p) => p.library === 'PERSONAL')?.expandedText).toBe(
-      'SKU-827 本人收藏',
+    expect(items).toHaveLength(3);
+    expect(items.map((p) => p.expandedText)).toEqual(
+      expect.arrayContaining(['SKU-827 本人收藏', 'SKU-827 记录机密']),
     );
+    expect(stream.match(/event: assistant.delta/g)).toHaveLength(1);
+    expect(stream).not.toContain('[99]');
     const company = items.find((p) => p.library === 'COMPANY');
     expect(company).toMatchObject({
       hit: { location: { row: 4, headerRow: 1 } },
@@ -216,11 +224,53 @@ describe('knowledge answers with live passage authorization', () => {
     expect(company?.expandedText).toMatch(
       /型号.*月结价\n前款.*200\nSKU-827.*799\n后款.*300/u,
     );
-    expect(JSON.stringify(result)).not.toMatch(/记录机密|错误编号|旧款/);
+    expect(JSON.stringify(result)).not.toMatch(/错误编号|旧款/);
     const conversationId = /"conversationId":"([^"]+)"/.exec(stream)![1];
     const [message] = [...(await answers(conversationId)).values()];
-    expect(message.content).toBe('月结价为799');
-    expect(message.sourceSummary).toHaveLength(2);
+    expect(message.content).toBe('月结价为799[1]');
+    expect(message.sourceSummary).toHaveLength(3);
+    expect(
+      await h.adminDatabase.aiMessage.findUnique({ where: { id: message.id } }),
+    ).toMatchObject({ content: '', sourceSummary: [] });
+    expect(
+      await h.adminDatabase.protectedKnowledgeAnswer.findUnique({
+        where: { messageId: message.id },
+      }),
+    ).toMatchObject({ content: message.content });
+    for (const data of [
+      { ownerMemberId: f.otherEmployee.memberId },
+      { ownerMemberId: null, inPublicPool: true },
+      { deletedAt: new Date() },
+    ]) {
+      const where = { id: f.ownedRecord.id };
+      revoke = () => h.adminDatabase.record.update({ where, data });
+      try {
+        const failed = (await run()).text;
+        expect(failed).toContain('turn.failed');
+        expect(failed).not.toMatch(
+          /assistant.delta|月结价为799|secret.md|记录机密/,
+        );
+        const failedId = /"conversationId":"([^"]+)"/.exec(failed)![1];
+        expect(
+          await h.adminDatabase.protectedKnowledgeAnswer.count({
+            where: { conversationId: failedId },
+          }),
+        ).toBe(0);
+        expect(JSON.stringify(await history(message))).not.toMatch(
+          /月结价为799|secret.md|prices.csv/,
+        );
+      } finally {
+        revoke = undefined;
+        await h.adminDatabase.record.update({
+          where,
+          data: {
+            ownerMemberId: f.employee.memberId,
+            inPublicPool: false,
+            deletedAt: null,
+          },
+        });
+      }
+    }
     const ctx = {
       ...f.employee,
       tenantId: f.tenantA.id,
@@ -234,13 +284,32 @@ describe('knowledge answers with live passage authorization', () => {
           .contextMessages(ctx, conversationId),
       ),
     ).not.toContain('月结价');
+    const runner = h.app.get(DatabaseContextRunner);
+    const countAs = (member: CriticalActor) =>
+      runner.withTenant({ ...ctx, ...member }, (tx) =>
+        tx.protectedKnowledgeAnswer.count({ where: { messageId: message.id } }),
+      );
+    expect(await countAs(f.employee)).toBe(1);
+    expect(await countAs(f.otherEmployee)).toBe(0);
+    // Simulate the PR4 layout without changing the new answer.
+    const legacyId = randomUUID();
+    await h.adminDatabase
+      .$executeRaw`INSERT INTO ai_messages(id,tenant_id,conversation_id,turn_id,role,status,content,source_summary,provider_usage,updated_at)
+      SELECT ${legacyId}::uuid,tenant_id,conversation_id,gen_random_uuid(),role,status,'旧回答',${JSON.stringify(message.sourceSummary)}::jsonb,provider_usage-'protectedAnswer',now()
+      FROM ai_messages WHERE id=${message.id}::uuid`;
+    const legacy = async () =>
+      [...(await answers(conversationId)).values()].find(
+        (m) => m.id === legacyId,
+      );
+    expect((await legacy())?.content).toBe('旧回答');
     await call('post', url + '/withdraw', f.admin)
       .send({})
       .expect(200);
+    expect((await legacy())?.content).toContain('隐藏');
     const hidden = await history(message);
     expect(hidden?.content).toContain('隐藏');
     expect(hidden?.sourceSummary).toEqual([]);
-    expect(JSON.stringify(hidden)).not.toContain('799');
+    expect(JSON.stringify(hidden)).not.toContain('月结价为799');
     await toggle(false).expect(204);
     expect(await exposed!.execute({ query: 'SKU-827' }, 'stale')).toMatchObject(
       { unavailable: true },
@@ -253,6 +322,321 @@ describe('knowledge answers with live passage authorization', () => {
       personalEnabled: false,
     });
     await toggle(false).expect(204);
+  });
+
+  it('discards private text if an attachment column is hidden between model chunks', async () => {
+    const toggle = (enabled: boolean, library = 'COMPANY', actor = f.admin) =>
+      call('put', base + '/assistant', actor)
+        .send({ modelKey, library, enabled })
+        .expect(204);
+    await toggle(true);
+    await toggle(true, 'PERSONAL', f.employee);
+    const { object } = (
+      await call('post', '/object-definitions', f.admin)
+        .send({
+          code: 'brochures',
+          name: '样本',
+          titleFieldKey: 'name',
+          initialFields: [
+            { fieldKey: 'name', label: '名称', type: 'TEXT', required: true },
+          ],
+        })
+        .expect(201)
+    ).body as { object: { id: string; version: number } };
+    const def = '/object-definitions/' + object.id;
+    const draft = (
+      await call('post', def + '/fields', f.admin)
+        .send({
+          expectedVersion: object.version,
+          fieldKey: 'docs',
+          label: '附件资料',
+          type: 'ATTACHMENT',
+          required: false,
+          config: { display: 'file', maxFiles: 3 },
+        })
+        .expect(201)
+    ).body as { fields: { id: string; fieldKey: string }[] };
+    const publish = async (docs: string) => {
+      const current = (await call('get', def, f.admin).expect(200)).body as {
+        object: { version: number };
+      };
+      const changed = (
+        await call('put', def + '/permissions', f.admin)
+          .send({
+            expectedVersion: current.object.version,
+            canCreate: true,
+            canRead: true,
+            canUpdate: true,
+            canDelete: false,
+            readScope: 'OWN',
+            updateScope: 'OWN',
+            fields: { name: 'EDIT', docs },
+          })
+          .expect(200)
+      ).body as { object: { version: number } };
+      await call('post', def + '/publications', f.admin)
+        .send({ expectedVersion: changed.object.version })
+        .expect(201);
+    };
+    await publish('EDIT');
+    const records = '/objects/brochures/records';
+    const record = (
+      await call('post', records)
+        .send({ values: { name: '样本' } })
+        .expect(201)
+    ).body as { id: string };
+    const { id } = (
+      await call('post', records + '/' + record.id + '/attachments')
+        .query({ fieldId: draft.fields.find((d) => d.fieldKey === 'docs')!.id })
+        .attach('file', Buffer.from('BR-556 附件内容'), 'private.md')
+        .expect(201)
+    ).body as { id: string };
+    await parseFiles(h);
+    await call('put', `/files/${id}/versions/${id}/knowledge`)
+      .send({ category: '投稿' })
+      .expect(204);
+    let hide = false;
+    jest
+      .spyOn(FakeAiProvider.prototype, 'streamTurn')
+      .mockImplementation(
+        async function* (input): AsyncGenerator<AiProviderEvent> {
+          await input.tools
+            .find((t) => t.name === 'search_knowledge')!
+            .execute({ query: 'BR-556' }, 'lookup');
+          await input.onSend?.();
+          yield { type: 'TEXT_DELTA', text: '受保护的结论' };
+          if (hide) await publish('HIDDEN');
+          yield { type: 'TEXT_DELTA', text: '[1]' };
+          yield { type: 'COMPLETED' };
+        },
+      );
+    const run = async () =>
+      (await call('post', '/ai/turns').send({ content: 'BR-556' }).expect(200))
+        .text;
+    const ok = await run();
+    expect(ok).toContain('受保护的结论[1]');
+    const conversationId = /"conversationId":"([^"]+)"/.exec(ok)![1];
+    hide = true;
+    const denied = await run();
+    expect(denied).toContain('turn.failed');
+    expect(denied).not.toMatch(/assistant.delta|private.md|受保护的结论/);
+    expect(
+      await h.adminDatabase.protectedKnowledgeAnswer.count({
+        where: {
+          conversationId: /"conversationId":"([^"]+)"/.exec(denied)![1],
+        },
+      }),
+    ).toBe(0);
+    const [hidden] = [...(await answers(conversationId)).values()];
+    expect(hidden.content).toContain('隐藏');
+    expect(hidden.sourceSummary).toEqual([]);
+    await toggle(false);
+  });
+
+  it('streams company results, keeps readable old versions and reruns the question on the active release', async () => {
+    const toggle = (enabled: boolean) =>
+      call('put', base + '/assistant', f.admin)
+        .send({ modelKey, library: 'COMPANY', enabled })
+        .expect(204);
+    await toggle(true);
+    const url = await collect('FX-135 旧政策');
+    const path = url.split('/versions/')[0];
+    jest
+      .spyOn(FakeAiProvider.prototype, 'streamTurn')
+      .mockImplementation(
+        async function* (input): AsyncGenerator<AiProviderEvent> {
+          const tool = input.tools.find((t) => t.name === 'search_knowledge')!;
+          const { items } = (await tool.execute(
+            { query: 'FX-135' },
+            'lookup',
+          )) as { items: { expandedText: string }[] };
+          await input.onSend?.();
+          yield { type: 'TEXT_DELTA', text: items[0].expandedText };
+          yield { type: 'TEXT_DELTA', text: '[1][2]' };
+          yield { type: 'COMPLETED' };
+        },
+      );
+    const ask = async (actor: CriticalActor, conversationId?: string) => {
+      const stream = (
+        await call('post', '/ai/turns', actor)
+          .send({ content: 'FX-135', conversationId })
+          .expect(200)
+      ).text;
+      expect(stream.match(/event: assistant.delta/g)).toHaveLength(2);
+      expect(stream).not.toContain('[2]');
+      return /"conversationId":"([^"]+)"/.exec(stream)![1];
+    };
+    const admin = await ask(f.admin),
+      employee = await ask(f.employee);
+    const read = async () =>
+      (
+        (
+          await call(
+            'get',
+            '/ai/conversations/' + admin + '/messages',
+            f.admin,
+          ).expect(200)
+        ).body as ConversationMessagePage
+      ).items.filter((m) => m.role === 'ASSISTANT');
+    const [original] = await read();
+    const version = (
+      await call('post', path + '/versions', f.admin)
+        .attach('file', Buffer.from('FX-135 新政策'), 'new.md')
+        .expect(201)
+    ).body as FileItemDto;
+    await parseFiles(h);
+    const next = path + '/versions/' + version.versionId;
+    await call('post', next + '/publish', f.admin)
+      .send({})
+      .expect(200);
+    await call('put', next + '/knowledge', f.admin)
+      .send({ category: '政策' })
+      .expect(204);
+    expect((await read())[0]).toMatchObject({
+      content: 'FX-135 旧政策[1]',
+      sourceSummary: [{ versionNumber: 1, latestVersionNumber: 2 }],
+    });
+    const [unavailable] = [...(await answers(employee)).values()];
+    expect(unavailable.sourceSummary).toEqual([]);
+    expect(unavailable.content).toContain('隐藏');
+    await ask(f.admin, admin);
+    expect(await read()).toMatchObject([
+      { id: original.id, content: original.content },
+      { content: 'FX-135 新政策[1]' },
+    ]);
+    await call('post', next + '/withdraw', f.admin)
+      .send({})
+      .expect(200);
+    expect((await read()).every((m) => m.content.includes('隐藏'))).toBe(true);
+    await toggle(false);
+  });
+
+  it('checks knowledge facts for live writing, rejects stale bases and drops output on revocation', async () => {
+    const plan = randomUUID();
+    const db = h.adminDatabase;
+    const [previous] = await db.$queryRaw<
+      { plan: string | null }[]
+    >`SELECT plan_id AS plan FROM tenant_ai_configs WHERE tenant_id=${f.tenantA.id}::uuid`;
+    await db.$executeRaw`INSERT INTO ai_plans(id,name,features,monthly_tokens) VALUES(${plan}::uuid,${'test-' + plan},ARRAY['assistant','writing'],1000000)`;
+    await db.$executeRaw`UPDATE tenant_ai_configs SET plan_id=${plan}::uuid WHERE tenant_id=${f.tenantA.id}::uuid`;
+    const toggle = (enabled: boolean) =>
+      call('put', base + '/assistant', f.admin)
+        .send({ modelKey, library: 'COMPANY', enabled })
+        .expect(204);
+    try {
+      const url = await collect('退费政策为七天内可申请。');
+      const opts = {
+        kind: 'message',
+        purpose: 'other',
+        tone: 'friendly',
+        length: 'short',
+        supplement: '说明退费政策',
+        knowledgeLibrary: 'COMPANY',
+      };
+      const write = (extra = {}) =>
+        call(
+          'post',
+          '/ai/writing/' + f.object.code + '/' + f.ownedRecord.id,
+        ).send({ ...opts, ...extra });
+      await write().expect(403);
+      await toggle(true);
+      await write({ knowledgeLibrary: 'PERSONAL' }).expect(403);
+      let revoke = false;
+      const model = jest
+        .spyOn(FakeAiProvider.prototype, 'generateSalesDaily')
+        .mockImplementation(async (input) => {
+          await input.onSend?.();
+          const { facts } = JSON.parse(input.prompt) as {
+            facts: { id: string; source: string; text: string }[];
+          };
+          const fact = facts.find((r) => r.source === '知识库')!;
+          if (revoke)
+            await call('delete', url + '/knowledge', f.admin).expect(204);
+          return {
+            kind: 'message',
+            subject: null,
+            blocks: [{ text: fact.text, factRefs: [fact.id] }],
+          };
+        });
+      const first = (await write().expect(200)).text;
+      expect(first).toContain('七天内可申请');
+      expect(first).toContain('"sources":[{"kind":"KNOWLEDGE"');
+      expect(model.mock.calls[0][0].prompt).toContain('员工自己的线索');
+      const { basis } = JSON.parse(first.split('\n')[0]) as { basis: string };
+      jest
+        .spyOn(FakeAiProvider.prototype, 'streamTurn')
+        .mockImplementation(
+          async function* (input): AsyncGenerator<AiProviderEvent> {
+            await input.tools
+              .find((t) => t.name === 'draft_writing')!
+              .execute(
+                {
+                  objectCode: f.object.code,
+                  recordId: f.ownedRecord.id,
+                  options: opts,
+                },
+                'write',
+              );
+            yield { type: 'COMPLETED' };
+          },
+        );
+      const chat = (
+        await call('post', '/ai/turns')
+          .send({
+            content: '写一条微信，说明退费政策',
+            context: { objectCode: f.object.code, recordId: f.ownedRecord.id },
+          })
+          .expect(200)
+      ).text;
+      expect(chat).toContain('七天内可申请');
+      const id = /"conversationId":"([^"]+)"/.exec(chat)![1];
+      expect(JSON.stringify([...(await answers(id)).values()])).not.toMatch(
+        /七天内可申请|policy.md/,
+      );
+      revoke = true;
+      const denied = await write().expect(403);
+      expect(denied.text).not.toContain('七天内可申请');
+      await write({
+        rewrite: { basis, mode: 'shorter', previousLength: 20, refs: [] },
+      }).expect(409);
+      await call('put', base + '/assistant')
+        .send({ modelKey, library: 'PERSONAL', enabled: true })
+        .expect(204);
+      const { id: attachment } = (
+        await call(
+          'post',
+          `/objects/${f.object.code}/records/${f.ownedRecord.id}/attachments`,
+        )
+          .attach('file', Buffer.from('退费政策为十日内申请。'), 'refund.md')
+          .expect(201)
+      ).body as { id: string };
+      await parseFiles(h);
+      await call('put', `/files/${attachment}/versions/${attachment}/knowledge`)
+        .send({ category: '费用' })
+        .expect(204);
+      revoke = false;
+      expect(
+        (await write({ knowledgeLibrary: 'PERSONAL' }).expect(200)).text,
+      ).toContain('refund.md');
+      model.mockImplementationOnce(async (input) => {
+        await input.onSend?.();
+        await call('put', base + '/assistant')
+          .send({ modelKey, library: 'PERSONAL', enabled: false })
+          .expect(204);
+        return {
+          kind: 'message',
+          subject: null,
+          blocks: [{ text: '请核实退费政策。', factRefs: [] }],
+        };
+      });
+      expect(
+        (await write({ knowledgeLibrary: 'PERSONAL' }).expect(403)).text,
+      ).not.toMatch(/请核实|refund.md/);
+    } finally {
+      await toggle(false);
+      await db.$executeRaw`UPDATE tenant_ai_configs SET plan_id=${previous.plan}::uuid WHERE plan_id=${plan}::uuid`;
+      await db.$executeRaw`DELETE FROM ai_plans WHERE id=${plan}::uuid`;
+    }
   });
 
   it('expands only the matching worksheet and published source, even for an administrator with a newer draft', async () => {

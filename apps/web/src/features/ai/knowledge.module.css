@@ -96,3 +96,23 @@
 .source:hover {
   text-decoration: underline;
 }
+
+.footnote {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.5em;
+  margin-inline: 2px;
+  padding: 0 0.3em;
+  vertical-align: super;
+  font: inherit;
+  font-size: 0.75em;
+  line-height: 1.5;
+  border: 0;
+  border-radius: 6px;
+  color: var(--color-primary);
+  background: var(--bg-selected);
+  cursor: pointer;
+}
+.footnote:hover {
+  text-decoration: underline;
+}
