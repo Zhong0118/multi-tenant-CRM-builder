@@ -141,7 +141,14 @@ function Protection({
   const client = useQueryClient();
   const { stage, expiresAt, version } = call.protection!;
   const pending = stage === "PENDING_CONTACT";
+  const ownershipKey = [
+    "record-ownership",
+    tenantCode,
+    call.objectCode,
+    call.recordId,
+  ];
   const action = useMutation({
+    mutationKey: ownershipKey,
     mutationFn: async () => {
       if (pending) {
         await recordPoolApi.changeOwnership(
@@ -176,9 +183,12 @@ function Protection({
       void client.invalidateQueries({
         queryKey: ["workspace", tenantCode, "call-queue"],
       });
-      return client.invalidateQueries({
-        queryKey: ["telephony-call", tenantCode, call.id],
-      });
+      return Promise.all([
+        client.invalidateQueries({ queryKey: ownershipKey }),
+        client.invalidateQueries({
+          queryKey: ["telephony-call", tenantCode, call.id],
+        }),
+      ]);
     },
   });
   return (
