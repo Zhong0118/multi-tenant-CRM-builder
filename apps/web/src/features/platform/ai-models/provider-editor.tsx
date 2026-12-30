@@ -536,6 +536,12 @@ export function ProviderEditor({
                 <CheckResults check={c} />
               </div>
             ))}
+            {assigned.some((a) => a.purpose === "rerank") && (
+              <Alert
+                type="warning"
+                title="更新已分配的精排模型配置后，各公司须重新开启企业知识库 AI 问答"
+              />
+            )}
             {dimensionChange && (
               <Checkbox
                 checked={reindex}

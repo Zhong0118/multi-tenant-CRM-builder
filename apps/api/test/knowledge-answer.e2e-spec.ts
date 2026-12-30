@@ -994,4 +994,252 @@ describe('knowledge answers with live passage authorization', () => {
     await answer(await preview('专属佣金', 'PERSONAL')).expect(409);
     expect(sent).toHaveBeenCalledTimes(1);
   });
+
+  it('binds assistant consent to the tested reranker, meters and falls back without exposing private answers', async () => {
+    const db = h.adminDatabase;
+    const plan = randomUUID();
+    const [previous] = await db.$queryRaw<
+      { plan: string }[]
+    >`SELECT plan_id AS plan FROM tenant_ai_configs WHERE tenant_id=${f.tenantA.id}::uuid`;
+    await db.user.update({
+      where: { id: f.tenantBAdmin.userId },
+      data: { isPlatformAdmin: true },
+    });
+    await db.$executeRaw`INSERT INTO ai_plans(id,name,features,monthly_tokens) VALUES(${plan}::uuid,${'test-' + plan},ARRAY['assistant','writing','knowledge_rerank'],1000000)`;
+    await db.$executeRaw`UPDATE tenant_ai_configs SET plan_id=${plan}::uuid WHERE tenant_id=${f.tenantA.id}::uuid`;
+    const api = (
+      path: string,
+      body: object,
+      method: 'post' | 'delete' = 'post',
+    ) =>
+      request(h.app.getHttpServer())
+        [method]('/api/v1/platform/ai-models' + path)
+        .set('Origin', 'http://localhost:3000')
+        .set('Cookie', f.tenantBAdmin.cookie)
+        .send(body)
+        .expect(200);
+    const config = async () =>
+      (await call('get', base, f.admin).expect(200)).body as KnowledgeConfigDto;
+    const enable = (rerankKey?: string, personal = false) =>
+      call('put', base + '/assistant', personal ? f.employee : f.admin).send({
+        library: personal ? 'PERSONAL' : 'COMPANY',
+        modelKey,
+        enabled: true,
+        rerankKey,
+      });
+    let providerId: string | undefined;
+    const priorKey = process.env.AI_MODEL_KEYRING;
+    process.env.AI_MODEL_KEYRING = JSON.stringify({
+      activeKeyId: 'fixture',
+      keys: { fixture: Buffer.alloc(32, 1).toString('base64') },
+    });
+    try {
+      await enable().expect(204);
+      const created = await api('/providers', {
+        name: 'ranking',
+        preset: 'custom',
+        baseURL: 'https://example.com/v1',
+        protocol: 'chat',
+        embeddings: false,
+        models: ['first', 'second'].map((name) => ({
+          name,
+          capabilities: ['rerank'],
+          contextTokens: null,
+          maxOutputTokens: null,
+          inputPrice: '0.5',
+          outputPrice: null,
+          currency: 'CNY',
+        })),
+      });
+      providerId = (created.body as { id: string }).id;
+      const path = '/providers/' + providerId;
+      const { revisionId } = (
+        await api(path + '/key', { version: 1, apiKey: 'fake-secret' })
+      ).body as { revisionId: string };
+      let documents: string[] = [];
+      const upstream = jest
+        .spyOn(globalThis, 'fetch')
+        .mockImplementation((_, init) => {
+          documents = (
+            JSON.parse(init?.body as string) as { documents: string[] }
+          ).documents;
+          return Promise.resolve(
+            Response.json({
+              results: documents.map((_, index) => ({
+                index,
+                relevance_score: index / documents.length,
+              })),
+              usage: { total_tokens: 37 },
+            }),
+          );
+        });
+      const assign = async (model: string, assignmentVersion: number) => {
+        const version = assignmentVersion + 2;
+        const check = await api(path + '/test', {
+          version,
+          revisionId,
+          model,
+          purpose: 'rerank',
+        });
+        expect(check.body).toMatchObject({
+          status: 'success',
+          inputTokens: 37,
+        });
+        await api('/assignments/rerank', {
+          version,
+          providerId,
+          revisionId,
+          model,
+          assignmentVersion,
+          testId: (check.body as { id: string }).id,
+        });
+      };
+      await assign('first', 0);
+      const first = await config();
+      expect(first).toMatchObject({
+        assistantEnabled: false,
+        rerankModel: 'first',
+      });
+      await enable().expect(409);
+      await enable(first.rerankKey).expect(204);
+      await enable(first.rerankKey, true).expect(204);
+      await collect('售后申请需要收据。', false, 'receipt.md');
+      await collect('售后期限为一年。', false, 'period.md');
+      const { id } = (
+        await call(
+          'post',
+          `/objects/${f.object.code}/records/${f.ownedRecord.id}/attachments`,
+        )
+          .attach(
+            'file',
+            Buffer.from('售后凭证已登记。'),
+            'private-warranty.md',
+          )
+          .expect(201)
+      ).body as { id: string };
+      await parseFiles(h);
+      await call('put', `/files/${id}/versions/${id}/knowledge`)
+        .send({ category: '政策' })
+        .expect(204);
+      let hits: string[] = [];
+      jest
+        .spyOn(FakeAiProvider.prototype, 'streamTurn')
+        .mockImplementation(
+          async function* (input): AsyncGenerator<AiProviderEvent> {
+            const result = (await input.tools
+              .find((t) => t.name === 'search_knowledge')!
+              .execute({ query: '售后' }, 'lookup')) as {
+              items: { expandedText: string }[];
+            };
+            hits = result.items.map((p) => p.expandedText);
+            await input.onSend?.();
+            yield { type: 'TEXT_DELTA', text: '核对售后' };
+            yield { type: 'TEXT_DELTA', text: '依据[1]' };
+            yield { type: 'COMPLETED' };
+          },
+        );
+      const ask = async () =>
+        (await call('post', '/ai/turns').send({ content: '售后' }).expect(200))
+          .text;
+      const stream = await ask();
+      expect(documents).toContain('售后凭证已登记。');
+      expect(hits).toEqual([...documents].reverse());
+      expect(stream.match(/event: assistant.delta/g)).toHaveLength(1);
+      const conversationId = /"conversationId":"([^"]+)"/.exec(stream)![1];
+      const [message] = [...(await answers(conversationId)).values()];
+      expect(
+        await db.aiMessage.findUnique({ where: { id: message.id } }),
+      ).toMatchObject({ content: '', sourceSummary: [] });
+      expect(
+        await db.protectedKnowledgeAnswer.findUnique({
+          where: { messageId: message.id },
+        }),
+      ).toMatchObject({ content: '核对售后依据[1]' });
+      const original = [...documents];
+      for (const status of [429, 500, 'timeout']) {
+        upstream.mockImplementationOnce(async (_, init) => {
+          if (status === 'timeout')
+            return new Promise<Response>((_, reject) =>
+              init!.signal!.addEventListener('abort', () =>
+                reject(new Error('timeout')),
+              ),
+            );
+          return new Response(null, { status: Number(status) });
+        });
+        hits = [];
+        await ask();
+        expect(hits).toEqual(original);
+      }
+      jest
+        .spyOn(FakeAiProvider.prototype, 'generateSalesDaily')
+        .mockImplementation(async (input) => {
+          await input.onSend?.();
+          const { facts } = JSON.parse(input.prompt) as {
+            facts: { source: string; id: string; text: string }[];
+          };
+          const fact = facts.find((r) => r.source === '知识库')!;
+          return {
+            kind: 'message',
+            subject: null,
+            blocks: [{ text: fact.text, factRefs: [fact.id] }],
+          };
+        });
+      const written = await call(
+        'post',
+        '/ai/writing/' + f.object.code + '/' + f.ownedRecord.id,
+      )
+        .send({
+          kind: 'message',
+          purpose: 'other',
+          tone: 'friendly',
+          length: 'short',
+          supplement: '说明售后',
+          knowledgeLibrary: 'COMPANY',
+        })
+        .expect(200);
+      expect(documents).toHaveLength(2);
+      expect(written.text).toContain(documents[1]);
+      const calls = await db.$queryRaw<
+        { status: string; tokens: number }[]
+      >`SELECT status,input_tokens::int AS tokens FROM ai_model_calls WHERE tenant_id=${f.tenantA.id}::uuid AND purpose='rerank' AND input_price=0.5 AND output_tokens=0 ORDER BY started_at`;
+      expect(calls.map((c) => c.status)).toEqual([
+        'success',
+        'failed',
+        'failed',
+        'timeout',
+        'success',
+      ]);
+      expect(calls[0].tokens).toBe(37);
+      await assign('second', 1);
+      const second = await config();
+      expect(second).toMatchObject({
+        assistantEnabled: false,
+        rerankModel: 'second',
+      });
+      await enable(first.rerankKey).expect(409);
+      await enable(second.rerankKey).expect(204);
+      await api(
+        '/assignments/rerank',
+        { providerId, revisionId, version: 2 },
+        'delete',
+      );
+      expect((await config()).assistantEnabled).toBe(true);
+      upstream.mockClear();
+      await ask();
+      expect(upstream).not.toHaveBeenCalled();
+    } finally {
+      if (priorKey === undefined) delete process.env.AI_MODEL_KEYRING;
+      else process.env.AI_MODEL_KEYRING = priorKey;
+      if (providerId) {
+        await db.$executeRaw`DELETE FROM ai_model_assignments WHERE provider_id=${providerId}::uuid`;
+        await db.$executeRaw`DELETE FROM ai_model_providers WHERE id=${providerId}::uuid`;
+      }
+      await db.$executeRaw`UPDATE tenant_ai_configs SET plan_id=${previous.plan}::uuid WHERE plan_id=${plan}::uuid`;
+      await db.$executeRaw`DELETE FROM ai_plans WHERE id=${plan}::uuid`;
+      await db.user.update({
+        where: { id: f.tenantBAdmin.userId },
+        data: { isPlatformAdmin: false },
+      });
+    }
+  });
 });

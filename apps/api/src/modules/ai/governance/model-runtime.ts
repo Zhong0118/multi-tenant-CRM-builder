@@ -1,3 +1,5 @@
+import type { ModelPurpose } from './model-admin.contract';
+import { rerank, rerankTimeout } from './rerank';
 import { z } from 'zod';
 import { generateText, embedMany, tool } from 'ai';
 import { modelClient } from '../providers/model-client';
@@ -13,7 +15,7 @@ import { failureStatus, type ModelMeter, type Usage } from './model-meter';
 
 export { ModelConnectionError, normalizeModelBaseURL };
 export { MODEL_TEST_SUITE_VERSION } from './model-admin.contract';
-export type ModelPurpose = 'text' | 'vision' | 'embedding';
+export type { ModelPurpose };
 export interface RuntimeModelSnapshot {
   purpose: ModelPurpose;
   providerId: string;
@@ -183,7 +185,10 @@ export async function testModel(
     run: (abort: AbortSignal) => Promise<boolean>,
   ) {
     const t = performance.now(),
-      abort = deadline(45_000, signal);
+      abort = deadline(
+        config.purpose === 'rerank' ? rerankTimeout : 45_000,
+        signal,
+      );
     try {
       abort.throwIfAborted();
       if (!(await run(abort)))
@@ -299,6 +304,17 @@ export async function testModel(
       });
       count(r.usage);
       return r.finishReason === 'stop' && r.text.trim() === 'A724';
+    });
+  } else if (config.purpose === 'rerank') {
+    await step('rerank', async (abortSignal) => {
+      const r = await rerank(
+        config,
+        '退款需要几天？',
+        ['仓库清点库存。', '退款在三个工作日内到账。'],
+        abortSignal,
+      );
+      count(r);
+      return r.order[0] === 1;
     });
   } else {
     await step('embedding', async (abortSignal) => {

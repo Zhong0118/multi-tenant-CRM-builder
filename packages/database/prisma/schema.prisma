@@ -1930,6 +1930,7 @@ model KnowledgeAutomationConsent {
 }
 
 model AssistantKnowledgeAccess {
+  rerankKey String? @map("rerank_key")
   tenantId String @id @map("tenant_id") @db.Uuid
   modelKey String @map("model_key")
   grantId  String @default(dbgenerated("gen_random_uuid()")) @map("grant_id") @db.Uuid

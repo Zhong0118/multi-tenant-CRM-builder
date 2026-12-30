@@ -48,8 +48,9 @@ export async function knowledgeForTurn(
       await authorize();
       const items = await retrieval.search(
         ctx,
-        { ...input, library },
+        { ...input, library, rerankKey: grant.rerankKey },
         authorize,
+        callbacks.abortSignal,
       );
       await authorize();
       callbacks.abortSignal.throwIfAborted();

@@ -335,7 +335,11 @@ export class ModelAdminService {
     testId?: string,
   ) {
     const m = capable(r, model, purpose);
-    if (purpose !== 'embedding' && (!m.contextTokens || !m.maxOutputTokens))
+    if (
+      purpose !== 'embedding' &&
+      purpose !== 'rerank' &&
+      (!m.contextTokens || !m.maxOutputTokens)
+    )
       invalid('请补齐上下文长度和最大输出。');
     if (purpose === 'text') {
       const over = await tx.$queryRaw<
@@ -459,6 +463,23 @@ export class ModelAdminService {
   }
   assign(actor: Actor, purpose: ModelPurpose, input: Input<'assign'>) {
     return this.apply(actor, input.providerId, input, { ...input, purpose });
+  }
+  unassignRerank(actor: Actor, input: Input<'unassign'>) {
+    return this.write(actor, async (tx) => {
+      const current = (await assignments(tx)).find(
+        (a) => a.purpose === 'rerank',
+      );
+      if (
+        !current ||
+        current.version !== input.version ||
+        current.providerId !== input.providerId ||
+        current.revisionId !== input.revisionId
+      )
+        conflict();
+      await tx.$executeRaw`DELETE FROM ai_model_assignments WHERE purpose='rerank'`;
+      await this.log(tx, actor, current.providerId, 'unassigned', current);
+      return { ok: true };
+    });
   }
   status(actor: Actor, id: string, version: number, enabled: boolean | null) {
     return this.write(actor, async (tx) => {

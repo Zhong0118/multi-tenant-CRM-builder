@@ -33,9 +33,13 @@
 
 本地回归可使用[专用测试库](#回归测试)和模拟模型。在隔离测试库完成常规迁移和可选 SQL 后，设置两个测试数据库 URL，运行 `TEST_FILE_VECTORS=true pnpm --filter @crm/api test:e2e --runInBand --runTestsByPath test/file-semantic.e2e-spec.ts`。该用例不需要真实密钥。
 
+#### 可选的知识库精排
+
+迁移 0092 后，在平台模型页为模型声明「精排模型」，填写输入单价并测试、分配。硅基流动等兼容接口用自定义 HTTPS 基址，服务追加 `/rerank`。百炼预设的 `/compatible-mode/v1` 自动映射到同域的 [DashScope 原生排序接口](https://help.aliyun.com/zh/model-studio/text-rerank-api)，也可填写完整原生地址。为公司套餐添加「对话助手」和「知识库精排」。在租户授权页核对模型并开启「企业知识库 AI 问答」。精排可用于关键词候选，无需 pgvector。
+
 #### 离线复现检索对照
 
-使用同样的专用本地测试库和 `TEST_DATABASE_URL`、`TEST_DATABASE_ADMIN_URL`。脚本使用并清理 E2E 固定租户，请单独运行。提前准备 [Qwen3-Embedding-0.6B 的固定版本](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B/tree/97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3) 的 `config.json`、`tokenizer.json`、`tokenizer_config.json` 和 `model.safetensors`，将目录设为 `MODEL_DIR`。以下命令在项目根目录执行，Python 仅用于本地评测。
+使用同样的专用本地测试库和 `TEST_DATABASE_URL`、`TEST_DATABASE_ADMIN_URL`。脚本使用并清理 E2E 固定租户，请单独运行。在已装可选向量 SQL 的专用库上直接执行 `pnpm --filter @crm/api eval:knowledge`，默认以字符计数向量和二字重叠分数验证流程，不代表模型效果。要使用真实离线向量，提前准备 [Qwen3-Embedding-0.6B 的固定版本](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B/tree/97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3) 的 `config.json`、`tokenizer.json`、`tokenizer_config.json` 和 `model.safetensors`，将目录设为 `MODEL_DIR`。以下命令在项目根目录执行，Python 仅用于本地评测。
 
 ```bash
 work=$(mktemp -d)
@@ -45,13 +49,13 @@ HF_HUB_OFFLINE=1 "$work/venv/bin/python" apps/api/test/evals/knowledge/embed.py 
 pnpm --filter @crm/api eval:knowledge "$work/vectors.json"
 ```
 
-[样例](../../apps/api/test/evals/knowledge/samples.json)中的每篇正文恰好一段。脚本核对入库片段与向量输入完全一致，以员工身份查询，并输出逐题排名、首位和前三命中数、无目标题空结果数及耗时。[口径和局限](../ai-roadmap.md#4d-本地检索对照)随参数调整同步更新。临时目录内的虚拟环境和向量可在运行后删除。
+[样例](../../apps/api/test/evals/knowledge/samples.json)含 24 篇单段正文、31 条正例和 4 条负例。第一个可选参数是以正文或检索词为键、1,024 维数组为值的 JSON 文件。第二个参数可提供预计算精排分数，格式为 `{"检索词":{"文档标题":0.95}}`，应覆盖每个候选，分数越高越优先。使用绝对路径。脚本等待后台解析，核对分块与向量输入，以员工身份比较关键词、语义、混合与混合加精排。每种取前 12 项，完整编号在两个混合模式均只查关键词。输出逐题排名、正例首位和前三命中数、平均倒数排名（未命中计零）、负例空命中率以及 p50/p95 毫秒数，耗时不含模型推理、计费和 HTTP。[口径和局限](../ai-roadmap.md#4d-本地检索对照)随参数调整同步更新。临时目录内的虚拟环境和向量可在运行后删除。
 
 ### 查知识库并核对回答
 
 1. 部署完成[迁移 0075](../../packages/database/prisma/migrations/0075_knowledge_answer_access/migration.sql)，已启用文件正文和对话助手，并有可用文字模型。租户管理员在「助手 → 查知识库」中检查供应商、模型、地域、保留与费用条件，按公司政策授权。此授权独立于向量检索，普通关键词选段无需 pgvector。
 2. 在对话、记录助手或记录详情的「帮我写」中点「查知识库」。选择公司库或我的知识库，输入 180 字以内的问题。默认用关键词在库内查询。若另有向量授权，可勾选混合检索，此时可能先向向量模型发送问题并计费。
-3. 在最多 8 份候选资料中检查版本与正文，勾选 1 至 3 段。点「确认发送并回答」才向文字模型发送问题和勾选片段，按对话助手计费。预览 10 分钟后失效，编辑问题、切库或授权改变后请重新选择。普通对话不会自动查库。
+3. 在最多 8 份候选资料中检查版本与正文，勾选 1 至 3 段。点「确认发送并回答」才向文字模型发送问题和勾选片段，按对话助手计费。预览 10 分钟后失效，编辑问题、切库或授权改变后请重新选择。普通对话仅在另行开启企业知识库 AI 问答后可自动查库。
 4. 点回答下的资料名称核对原版本和位置。金额、币种、时限和例外都要核对原文。有冲突时核对两方，证据不足时补选资料。助手只从本次选择中摘录句子，无法判断库中是否还有未选择的例外。引用保留在本人会话中，不会自动写入草稿或业务记录。
 
 停用问答可在「查知识库」中暂停文字模型授权。原件撤回、换版、移出库或阅读权变化后，重开会话时会重新核验，失效的回答不再展示原句。平台和公司管理员不能凭管理身份打开员工的私人会话。

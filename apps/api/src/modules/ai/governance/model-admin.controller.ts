@@ -149,6 +149,19 @@ export class ModelAdminController {
       validated(i.activate, input),
     );
   }
+  @Delete('assignments/rerank')
+  @body(i.unassign)
+  @response(o.ok)
+  unassignRerank(
+    @CurrentSession() s: SessionPrincipal,
+    @Req() r: ModelRequest,
+    @Body() input: unknown,
+  ) {
+    return this.service.unassignRerank(
+      actor(s, r),
+      validated(i.unassign, input),
+    );
+  }
   @Post('assignments/:purpose')
   @HttpCode(200)
   @body(i.assign)

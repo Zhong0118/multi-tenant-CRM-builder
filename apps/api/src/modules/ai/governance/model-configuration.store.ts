@@ -154,6 +154,24 @@ export class ModelConfigurationStore {
       currency: m?.currency ?? null,
     };
   }
+  rerankIdentity(actor: TenantContext, transaction?: Tx) {
+    const load = async (tx: Tx) => {
+      const rows = await tx.$queryRaw<
+        Pick<
+          RuntimeModelSnapshot,
+          | 'provider'
+          | 'providerId'
+          | 'revisionId'
+          | 'assignmentVersion'
+          | 'model'
+        >[]
+      >`SELECT * FROM knowledge_rerank_identity(${actor.tenantId}::uuid,${actor.memberId}::uuid)`;
+      return rows.at(0) ?? null;
+    };
+    return transaction
+      ? load(transaction)
+      : this.runner.withTenant(actor, load);
+  }
   resolve(
     actor: TenantContext,
     purpose: ModelPurpose,

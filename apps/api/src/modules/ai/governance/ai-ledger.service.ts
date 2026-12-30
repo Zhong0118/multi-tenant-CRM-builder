@@ -10,7 +10,7 @@ export type AiFeature = FeatureKey;
 export type AiMeteredFeature = MeteredKey;
 export interface CallSnapshot {
   configSource: 'environment' | 'platform' | 'test';
-  purpose: 'text' | 'vision' | 'embedding';
+  purpose: 'text' | 'vision' | 'embedding' | 'rerank';
   providerId?: string;
   revisionId?: string;
   assignmentVersion?: number;

@@ -11,6 +11,7 @@ import {
   FontSizeOutlined,
   InfoCircleOutlined,
   PlusOutlined,
+  SortAscendingOutlined,
 } from "@ant-design/icons";
 import { PageSection } from "@/components/layout/page";
 import { PageHeader } from "@/components/layout/page-header";
@@ -43,6 +44,7 @@ const icons = {
   text: FontSizeOutlined,
   vision: CameraOutlined,
   embedding: DatabaseOutlined,
+  rerank: SortAscendingOutlined,
 };
 type Editor =
   | { kind: "provider"; id?: string; importing?: boolean; step?: number }
@@ -204,6 +206,26 @@ export function PlatformModelSettings() {
                       </span>
                     )}
                     <Space wrap className={styles.actions}>
+                      {purpose === "rerank" && a && (
+                        <Button
+                          loading={busy}
+                          onClick={() =>
+                            void action(async () => {
+                              await modelRequest(
+                                "/assignments/rerank",
+                                "DELETE",
+                                {
+                                  version: a.version,
+                                  providerId: a.providerId,
+                                  revisionId: a.revisionId,
+                                },
+                              );
+                            })
+                          }
+                        >
+                          停用精排
+                        </Button>
+                      )}
                       {fromEnv && (
                         <Button loading={busy} onClick={importEnvironment}>
                           转为平台配置

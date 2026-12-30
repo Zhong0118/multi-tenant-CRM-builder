@@ -552,3 +552,57 @@ it('disables reasoning for every DeepSeek Responses import request', async () =>
     items: { enum: ['F17'] },
   });
 });
+
+it.each([
+  [
+    'custom',
+    'https://api.siliconflow.cn/v1',
+    'https://api.siliconflow.cn/v1/rerank',
+  ],
+  [
+    'bailian',
+    'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    'https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank',
+  ],
+])(
+  'tests %s rerank with a known relevance order and input usage',
+  async (provider, baseURL, endpoint) => {
+    const results = [
+      { index: 0, relevance_score: 0.1 },
+      { index: 1, relevance_score: 0.9 },
+    ];
+    const native = provider === 'bailian';
+    const upstream = mockUpstream(() =>
+      Response.json({
+        ...(native ? { output: { results } } : { results }),
+        usage: { total_tokens: 18 },
+      }),
+    );
+    const result = await testModel({
+      ...snapshot,
+      baseURL,
+      provider,
+      purpose: 'rerank',
+    });
+    expect(result).toMatchObject({
+      inputTokens: 18,
+      outputTokens: 0,
+      steps: [{ name: 'rerank', ok: true }],
+    });
+    expect(upstream.mock.calls[0][0]).toBe(endpoint);
+    const input = {
+      query: '退款需要几天？',
+      documents: ['仓库清点库存。', '退款在三个工作日内到账。'],
+    };
+    const parameters = { top_n: 2, return_documents: false };
+    expect(readBody(upstream.mock.calls[0][1])).toEqual({
+      model: 'trial',
+      ...(native ? { input, parameters } : { ...input, ...parameters }),
+    });
+    results[0].relevance_score = 1;
+    expect(
+      (await testModel({ ...snapshot, baseURL, provider, purpose: 'rerank' }))
+        .errorCode,
+    ).toBe('INVALID_FIXTURE_RESULT');
+  },
+);

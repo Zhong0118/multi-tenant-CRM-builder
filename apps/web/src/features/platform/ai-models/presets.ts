@@ -38,6 +38,7 @@ export const presets: Connection[] = [
     models: [
       multimodal("qwen3-vl-plus", 262144, 32768),
       embeddings("text-embedding-v4", 8192),
+      modelEntry("qwen3-rerank", ["rerank"]),
     ],
   },
   {
