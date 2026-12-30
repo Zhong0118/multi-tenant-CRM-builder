@@ -286,6 +286,31 @@ describe("manual phone workspace", () => {
     expect(screen.queryByText("张岚")).not.toBeInTheDocument();
   });
 
+  it("labels mock history even when the current line could not be loaded", async () => {
+    vi.spyOn(telephonyApi, "runtime").mockRejectedValue(new Error("offline"));
+    vi.spyOn(telephonyApi, "calls").mockResolvedValue({
+      items: [],
+      page: 1,
+      limit: 20,
+      total: 0,
+    });
+    vi.spyOn(telephonyApi, "summary").mockResolvedValue({
+      ...overview,
+      mode: "YUNSHENG",
+      totals: counters,
+      members: [],
+    });
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CallsPage tenantCode="acme" memberId="m" isAdmin={false} />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("近 7 天趋势");
+    fireEvent.click(screen.getByRole("button", { name: "更多" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "模拟话单" }));
+    expect(container).toHaveTextContent("模拟话单");
+  });
+
   it("uses the company date for ranking, switches periods and exports the drilled-down filters", async () => {
     vi.spyOn(telephonyApi, "runtime").mockResolvedValue(runtime);
     vi.spyOn(telephonyApi, "members").mockResolvedValue({ members: [] });

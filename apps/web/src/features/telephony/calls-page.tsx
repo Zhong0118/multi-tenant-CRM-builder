@@ -273,12 +273,11 @@ export function CallsPage({
       <PageHeader
         title="通话记录"
         status={
-          runtime.data &&
-          (mode === "MOCK" ? (
+          mode === "MOCK" ? (
             <StatusTag tone="warning">模拟话单</StatusTag>
-          ) : mode !== runtime.data.mode ? (
+          ) : runtime.data && mode !== runtime.data.mode ? (
             <StatusTag>真实话单</StatusTag>
-          ) : null)
+          ) : null
         }
         extra={
           <>
