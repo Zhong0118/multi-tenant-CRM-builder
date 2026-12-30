@@ -36,6 +36,7 @@ export interface RecordFormProps {
   attachments?: AttachmentItem[];
   members?: DynamicFieldMember[];
   canChooseOwner?: boolean;
+  saveBlocked?: boolean;
   api?: RecordApi;
   onSaved: (record: RecordSummary) => void | Promise<void>;
   onCancel?: () => void;
@@ -61,6 +62,7 @@ export function RecordForm({
   attachments,
   members = [],
   canChooseOwner = false,
+  saveBlocked = false,
   api = defaultRecordApi,
   onSaved,
   onCancel,
@@ -222,7 +224,7 @@ export function RecordForm({
   }
 
   function submit() {
-    if (!canSave || committed || save.isPending) return;
+    if (!canSave || saveBlocked || committed || save.isPending) return;
     const missing = editable.filter(
       (field) => field.required && isEmpty(values[field.fieldKey]),
     );
@@ -359,7 +361,7 @@ export function RecordForm({
           <Button
             type="primary"
             loading={save.isPending || uploads.isPending}
-            disabled={!canSave || committed}
+            disabled={!canSave || saveBlocked || committed}
             onClick={submit}
           >
             {mode === "CREATE" ? "创建记录" : "保存修改"}
