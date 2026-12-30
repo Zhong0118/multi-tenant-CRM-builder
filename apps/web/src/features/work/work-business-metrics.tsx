@@ -4,6 +4,7 @@ import type { components } from "@crm/contracts";
 import { Table } from "antd";
 import { formatDashboardValue as number } from "@/features/dashboard/dashboard-value-format";
 import { MemberIdentity } from "@/components/identity/member-identity";
+import { InfoTip } from "@/components/workbench/info-tip";
 import styles from "./work-business-metrics.module.css";
 
 type Runtime = components["schemas"]["DashboardRuntimeDto"];
@@ -19,14 +20,29 @@ export function WorkBusinessMetrics({
   if (!data?.widgets.length) return null;
   const widgets = data.widgets.filter((w) => w.type === "METRIC");
   if (!widgets.length) return null;
+  const source = `按所选${members ? "时段" : "日报日期"}和管理员配置，直接统计业务表记录，无需另记沟通活动。`;
+  const caveat = `${
+    members
+      ? "按成员归属汇总，未指定归属的记录不计入。"
+      : "仅统计当前有权查看的数据。"
+  }状态、业务日期或负责人改变时，历史日期的结果也可能变化。`;
   return (
-    <section className={styles.section} aria-label="业务表自动统计">
-      <h3>
-        业务表 <span>自动统计</span>
-      </h3>
-      <p>
-        按所选{members ? "时段" : "日报日期"}和管理员配置，直接统计业务表记录，无需另记沟通活动。
-      </p>
+    <section
+      className={styles.section}
+      data-compact={members ? undefined : ""}
+      aria-label="业务表自动统计"
+    >
+      <div className={styles.head}>
+        <h3>业务表</h3>
+        <span>自动统计</span>
+        {members ? null : (
+          <InfoTip label="业务表统计说明">
+            {source}
+            {caveat}
+          </InfoTip>
+        )}
+      </div>
+      {members ? <p>{source}</p> : null}
       <dl className={styles.metrics}>
         {widgets.map((widget) => (
           <div key={widget.id}>
@@ -84,12 +100,7 @@ export function WorkBusinessMetrics({
           ]}
         />
       ) : null}
-      <p>
-        {members
-          ? "按成员归属汇总，未指定归属的记录不计入。"
-          : "仅统计当前有权查看的数据。"}
-        状态、业务日期或负责人改变时，历史日期的结果也可能变化。
-      </p>
+      {members ? <p>{caveat}</p> : null}
     </section>
   );
 }

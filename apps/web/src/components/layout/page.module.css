@@ -117,6 +117,8 @@
   gap: 16px;
   align-items: flex-end;
   justify-content: space-between;
+  /* Titles side by side line up whether or not they have a small control. */
+  min-height: var(--control-height-sm);
   margin-bottom: 10px;
 }
 
@@ -125,6 +127,13 @@
   font-size: 16px;
   font-weight: 600;
   line-height: 24px;
+}
+
+.sectionTitle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  align-items: center;
 }
 
 .sectionHead p {

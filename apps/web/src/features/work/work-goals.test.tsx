@@ -45,39 +45,33 @@ async function historyGo(direction: "back" | "forward") {
 }
 function setup(manage = false, history = false) {
   const api: WorkGoalsApi = {
-    settings: vi
-      .fn()
-      .mockResolvedValue({
-        timezone: "Asia/Shanghai",
-        rules: [rule],
-        members: [{ id: "m1", name: "赵晨" }],
-      }),
-    save: vi
-      .fn()
-      .mockImplementation(async (_tenant, metric, input) => ({
-        ...rule,
-        ...input,
-        metric,
-        version: 8,
-      })),
-    progress: vi
-      .fn()
-      .mockResolvedValue({
-        timezone: "Asia/Shanghai",
-        today: "2026-10-26",
-        items: [
-          {
-            ruleId: "goal",
-            metric: "calls",
-            memberId: "m1",
-            memberName: "赵晨",
-            target: 20,
-            actual: 8,
-            remindAt: "17:00",
-            scheduledToday: true,
-          },
-        ],
-      }),
+    settings: vi.fn().mockResolvedValue({
+      timezone: "Asia/Shanghai",
+      rules: [rule],
+      members: [{ id: "m1", name: "赵晨" }],
+    }),
+    save: vi.fn().mockImplementation(async (_tenant, metric, input) => ({
+      ...rule,
+      ...input,
+      metric,
+      version: 8,
+    })),
+    progress: vi.fn().mockResolvedValue({
+      timezone: "Asia/Shanghai",
+      today: "2026-10-26",
+      items: [
+        {
+          ruleId: "goal",
+          metric: "calls",
+          memberId: "m1",
+          memberName: "赵晨",
+          target: 20,
+          actual: 8,
+          remindAt: "17:00",
+          scheduledToday: true,
+        },
+      ],
+    }),
   };
   const client = new QueryClient({
     defaultOptions: {
@@ -130,6 +124,40 @@ describe("WorkGoalsPanel", () => {
     expect(
       screen.queryByRole("button", { name: "配置目标" }),
     ).not.toBeInTheDocument();
+  });
+  it("lists each member once with a column per goal, and marks goals not assigned", async () => {
+    const { api, client } = setup(true);
+    await screen.findByText("8 / 20");
+    const item = {
+      ruleId: "goal",
+      metric: "calls" as const,
+      memberId: "m1",
+      memberName: "赵晨",
+      target: 20,
+      actual: 8,
+      remindAt: "17:00",
+      scheduledToday: true,
+    };
+    const tasks = {
+      ...item,
+      ruleId: "tasks",
+      metric: "tasksDone" as const,
+      target: 3,
+      actual: 4,
+    };
+    vi.mocked(api.progress).mockResolvedValue({
+      timezone: "Asia/Shanghai",
+      today: "2026-10-26",
+      items: [item, tasks, { ...tasks, memberId: "m2", memberName: "孙悦" }],
+    });
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: goalKeys.progress("demo") });
+    });
+    const both = (await screen.findByText("8 / 20")).closest("tr")!;
+    expect(both).toHaveTextContent("赵晨");
+    expect(both).toHaveTextContent("4 / 3");
+    expect(screen.getAllByText("赵晨")).toHaveLength(1);
+    expect(screen.getByText("孙悦").closest("tr")).toHaveTextContent("—4 / 3");
   });
   it.each([false, true])(
     "isolates fresh progress when accounts change in the same tenant (manage=%s)",

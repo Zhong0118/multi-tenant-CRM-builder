@@ -1,14 +1,39 @@
+/* Measured by the space left for the page, which the docked assistant and the
+   phone panel both narrow. */
+.body {
+  container-type: inline-size;
+  margin-top: var(--space-5);
+}
+
 .columns {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  gap: 32px;
+  gap: var(--space-6) var(--space-8);
   align-items: start;
 }
 
-@media (max-width: 960px) {
+@container (max-width: 880px) {
   .columns {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.count {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.taskBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pager {
+  margin-top: var(--space-3);
 }
 
 .taskList {
@@ -23,8 +48,10 @@
 .task {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 12px;
-  padding: 12px 0;
+  gap: 2px var(--space-3);
+  align-items: center;
+  min-height: var(--row-identity);
+  padding: 6px 0;
   border-bottom: 1px solid var(--border-hairline);
 }
 
@@ -32,6 +59,11 @@
   background: var(--color-primary-soft);
   outline: 2px solid var(--color-primary);
   outline-offset: 4px;
+}
+
+.task strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
 }
 
 .task[data-status="DONE"] strong,
@@ -47,7 +79,7 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
 .taskMeta {
@@ -64,6 +96,7 @@
   font-weight: 600;
 }
 
+.task .taskNotes,
 .taskNotes,
 .taskResult {
   margin: 0;
@@ -108,7 +141,7 @@
   margin-top: 12px;
   padding: 12px;
   border: 1px solid var(--border-default);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 .taskForm > :global(.ant-picker) {
@@ -125,12 +158,12 @@
 
 .report {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 220px;
-  gap: 20px;
+  grid-template-columns: minmax(0, 1fr) 208px;
+  gap: var(--space-5);
   align-items: start;
 }
 
-@media (max-width: 1200px) {
+@container (max-width: 600px) {
   .report {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -148,55 +181,62 @@
   gap: 4px;
 }
 
-.reportField > span {
+.fieldHead {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  min-height: 20px;
+}
+
+.fieldHead label {
   color: var(--text-secondary);
   font-size: 13px;
   font-weight: 500;
 }
 
-.fillButton {
-  align-self: flex-start;
+.fieldHead .fillButton {
+  height: 20px;
   padding: 0;
+  font-size: var(--font-size-sm);
 }
 
 .reference {
-  padding: 12px 14px;
-  border-radius: 8px;
-  background: var(--bg-surface);
-  font-size: 13px;
+  align-self: stretch;
+  padding-left: var(--space-5);
+  border-left: 1px solid var(--border-hairline);
+  font-size: var(--font-size-sm);
 }
 
-.reference h3 {
-  margin: 0 0 8px;
-  font-size: 13px;
+@container (max-width: 600px) {
+  .reference {
+    padding: var(--space-4) 0 0;
+    border-top: 1px solid var(--border-hairline);
+    border-left: 0;
+  }
+}
+
+.factsHead {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 22px;
+  margin-bottom: var(--space-1);
+}
+
+.factsHead h3 {
+  margin: 0;
+  font-size: var(--font-size-sm);
   font-weight: 600;
 }
 
-.activityHeading {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.activityHeading span {
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: var(--bg-page);
+.factsHead > span {
   color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: var(--font-size-xs);
 }
 
-.reference .taskSummaryHeading {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border-hairline);
-}
-
-.reference .activityHint {
-  margin: 0 0 12px;
-  line-height: 1.65;
+.reference dl + .factsHead {
+  margin-top: var(--space-4);
 }
 
 .reference > dl {
@@ -242,12 +282,6 @@
   white-space: nowrap;
 }
 
-.reference p {
-  margin: 10px 0 0;
-  color: var(--text-tertiary);
-  font-size: 12px;
-}
-
 .reference li :global(.ant-tag) {
   flex: none;
   margin: 0;
@@ -259,6 +293,23 @@
   align-items: center;
   color: var(--text-secondary);
   font-size: 12px;
+}
+
+@media (max-width: 767px) {
+  .taskBar :global(.ant-btn),
+  .taskActions :global(.ant-btn),
+  .formActions :global(.ant-btn) {
+    min-height: 40px;
+  }
+
+  .reportDate :global(.ant-picker) {
+    min-height: 40px;
+  }
+
+  .taskBar :global(.ant-segmented-item-label) {
+    min-height: 36px;
+    line-height: 36px;
+  }
 }
 
 .recoveryActions {

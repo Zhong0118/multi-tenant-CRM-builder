@@ -15,7 +15,6 @@ import {
   Segmented,
   Select,
   Table,
-  Typography,
 } from "antd";
 import type { ColumnsType, ColumnGroupType, ColumnType } from "antd/es/table";
 import dayjs, { type Dayjs } from "dayjs";
@@ -24,6 +23,8 @@ import { useState } from "react";
 import { Page, PageSection, PageToolbar } from "@/components/layout/page";
 import { PageHeader } from "@/components/layout/page-header";
 import { MemberIdentity } from "@/components/identity/member-identity";
+import { EmptyState } from "@/components/workbench/empty-state";
+import { InfoTip } from "@/components/workbench/info-tip";
 import { toApiError } from "@/lib/api/api-error";
 import { browserApiClient } from "@/lib/api/browser-client";
 import {
@@ -233,7 +234,7 @@ export function TeamActivity({
       title: "成员",
       key: "member",
       fixed: "left",
-      width: 160,
+      width: 132,
       render: (_, row) => (
         <button
           type="button"
@@ -283,146 +284,152 @@ export function TeamActivity({
     <Page>
       <PageHeader
         title="团队动态"
-        description="按成员统计系统里登记的沟通、客户、待办、任务和日报，可直接安排任务、查看日报。"
-      />
-      <WorkGoalsPanel tenantCode={tenantCode} memberId={memberId} manage />
-      <PageToolbar
-        ariaLabel="统计期间"
-        start={
-          <>
-            <Segmented
-              aria-label="统计期间"
-              value={choice}
-              onChange={(value) => setChoice(value as Preset | "custom")}
-              options={[
-                { value: "today", label: "今天" },
-                { value: "yesterday", label: "昨天" },
-                { value: "week", label: "本周" },
-                { value: "month", label: "本月" },
-                { value: "custom", label: "自定义" },
-              ]}
-            />
-            {choice === "custom" ? (
-              <DatePicker.RangePicker
-                aria-label="自定义日期"
-                value={range}
-                allowClear={false}
-                onChange={(next) => {
-                  if (next?.[0] && next[1]) setRange([next[0], next[1]]);
-                }}
-              />
-            ) : null}
-            {query.data ? (
-              <span className={styles.period}>
-                {query.data.from === query.data.to
-                  ? query.data.from
-                  : `${query.data.from} 至 ${query.data.to}`}
-                （{query.data.timezone}）
-              </span>
-            ) : null}
-          </>
+        status={
+          <InfoTip label="团队动态说明">
+            按成员统计系统里登记的沟通、客户、待办、任务和日报，可直接安排任务、查看日报。
+          </InfoTip>
         }
       />
-      {query.data ? (
-        <ul className={styles.groupCards} aria-label="按类别查看">
-          {GROUPS.map((group) => (
-            <li key={group.title}>
+      <WorkGoalsPanel tenantCode={tenantCode} memberId={memberId} manage />
+      <div className={styles.activity}>
+        <PageToolbar
+          ariaLabel="统计期间"
+          start={
+            <>
+              <Segmented
+                aria-label="统计期间"
+                value={choice}
+                onChange={(value) => setChoice(value as Preset | "custom")}
+                options={[
+                  { value: "today", label: "今天" },
+                  { value: "yesterday", label: "昨天" },
+                  { value: "week", label: "本周" },
+                  { value: "month", label: "本月" },
+                  { value: "custom", label: "自定义" },
+                ]}
+              />
+              {choice === "custom" ? (
+                <DatePicker.RangePicker
+                  aria-label="自定义日期"
+                  value={range}
+                  allowClear={false}
+                  onChange={(next) => {
+                    if (next?.[0] && next[1]) setRange([next[0], next[1]]);
+                  }}
+                />
+              ) : null}
+              {query.data ? (
+                <span className={styles.period}>
+                  {query.data.from === query.data.to
+                    ? query.data.from
+                    : `${query.data.from} 至 ${query.data.to}`}
+                  （{query.data.timezone}）
+                </span>
+              ) : null}
+              <InfoTip label="沟通统计说明">
+                电话、微信和拜访按员工在记录「动态」中登记的条目统计；只有结果记为已接通、已沟通、新加上微信或已见面才算联系成功。没有登记的沟通不会出现在这里，日报里的文字也不计数。
+              </InfoTip>
+            </>
+          }
+        />
+        {query.data ? (
+          <ul className={styles.groupCards} aria-label="按类别查看">
+            {GROUPS.map((group) => (
+              <li key={group.title}>
+                <button
+                  type="button"
+                  aria-pressed={view === group.title}
+                  onClick={() => setView(group.title)}
+                >
+                  <strong>{group.title}</strong>
+                  <span className={styles.groupFacts}>
+                    {group.metrics.map((metric) => (
+                      <span
+                        key={metric.key}
+                        title={metric.help}
+                        data-warn={
+                          (metric.warn && query.data.totals[metric.key]) ||
+                          undefined
+                        }
+                      >
+                        <span title={metric.help}>{metric.title}</span>{" "}
+                        <b>{query.data.totals[metric.key]}</b>
+                      </span>
+                    ))}
+                  </span>
+                </button>
+              </li>
+            ))}
+            <li>
               <button
                 type="button"
-                aria-pressed={view === group.title}
-                onClick={() => setView(group.title)}
+                aria-pressed={view === "all"}
+                onClick={() => setView("all")}
               >
-                <strong>{group.title}</strong>
+                <strong>全部指标</strong>
                 <span className={styles.groupFacts}>
-                  {group.metrics.map((metric) => (
-                    <span
-                      key={metric.key}
-                      title={metric.help}
-                      data-warn={
-                        (metric.warn && query.data.totals[metric.key]) ||
-                        undefined
-                      }
-                    >
-                      <span title={metric.help}>{metric.title}</span>{" "}
-                      <b>{query.data.totals[metric.key]}</b>
-                    </span>
-                  ))}
+                  <span>
+                    {GROUPS.length} 类 · {METRICS.length} 项
+                  </span>
                 </span>
               </button>
             </li>
-          ))}
-          <li>
-            <button
-              type="button"
-              aria-pressed={view === "all"}
-              onClick={() => setView("all")}
-            >
-              <strong>全部指标</strong>
-              <span className={styles.groupFacts}>
-                <span>
-                  {GROUPS.length} 类 · {METRICS.length} 项
-                </span>
-              </span>
-            </button>
-          </li>
-        </ul>
-      ) : null}
-      {query.isError ? (
-        <Alert
-          type="error"
-          showIcon
-          title="团队动态暂时无法加载"
-          description={toApiError(query.error).message}
-          action={<Button onClick={() => void query.refetch()}>重试</Button>}
-        />
-      ) : (
-        <Table
-          className={styles.table}
-          rowKey="memberId"
-          size="small"
-          bordered
-          loading={query.isFetching}
-          columns={columns}
-          dataSource={query.data?.members ?? []}
-          pagination={false}
-          scroll={{ x: "max-content" }}
-          aria-label="成员动态"
-          summary={() =>
-            query.data ? (
-              <Table.Summary fixed="bottom">
-                <Table.Summary.Row className={styles.totals}>
-                  <Table.Summary.Cell index={0}>合计</Table.Summary.Cell>
-                  {shownGroups
-                    .flatMap((group) => group.metrics)
-                    .map((metric, index) => (
-                      <Table.Summary.Cell
-                        key={metric.key}
-                        index={index + 1}
-                        align={view === "all" ? "right" : "left"}
-                      >
-                        <span
-                          className={
-                            view === "all" ? undefined : styles.totalValue
-                          }
+          </ul>
+        ) : null}
+        {query.isError ? (
+          <Alert
+            type="error"
+            showIcon
+            title="团队动态暂时无法加载"
+            description={toApiError(query.error).message}
+            action={<Button onClick={() => void query.refetch()}>重试</Button>}
+          />
+        ) : (
+          <Table
+            className={styles.table}
+            rowKey="memberId"
+            size="small"
+            bordered={view === "all"}
+            loading={query.isFetching}
+            columns={columns}
+            dataSource={query.data?.members ?? []}
+            pagination={false}
+            scroll={{ x: "max-content" }}
+            aria-label="成员动态"
+            summary={() =>
+              query.data ? (
+                <Table.Summary fixed="bottom">
+                  <Table.Summary.Row className={styles.totals}>
+                    <Table.Summary.Cell index={0}>合计</Table.Summary.Cell>
+                    {shownGroups
+                      .flatMap((group) => group.metrics)
+                      .map((metric, index) => (
+                        <Table.Summary.Cell
+                          key={metric.key}
+                          index={index + 1}
+                          align={view === "all" ? "right" : "left"}
                         >
-                          {query.data.totals[metric.key]}
-                        </span>
-                      </Table.Summary.Cell>
-                    ))}
-                  <Table.Summary.Cell
-                    index={
-                      shownGroups.flatMap((group) => group.metrics).length + 1
-                    }
-                  />
-                </Table.Summary.Row>
-              </Table.Summary>
-            ) : null
-          }
-        />
-      )}
-      <p className={styles.source}>
-        电话、微信和拜访按员工在记录「动态」中登记的条目统计；只有结果记为已接通、已沟通、新加上微信或已见面才算联系成功。没有登记的沟通不会出现在这里，日报里的文字也不计数。
-      </p>
+                          <span
+                            className={
+                              view === "all" ? undefined : styles.totalValue
+                            }
+                          >
+                            {query.data.totals[metric.key]}
+                          </span>
+                        </Table.Summary.Cell>
+                      ))}
+                    <Table.Summary.Cell
+                      index={
+                        shownGroups.flatMap((group) => group.metrics).length + 1
+                      }
+                    />
+                  </Table.Summary.Row>
+                </Table.Summary>
+              ) : null
+            }
+          />
+        )}
+      </div>
 
       <WorkBusinessMetrics
         data={query.data?.businessMetrics}
@@ -537,12 +544,14 @@ export function TeamActivity({
         destroyOnHidden
       >
         {reportOf && query.data ? (
-          <MemberReport
-            tenantCode={tenantCode}
-            api={work}
-            memberId={reportOf.memberId}
-            workDate={query.data.from}
-          />
+          <div className={styles.reportBody}>
+            <MemberReport
+              tenantCode={tenantCode}
+              api={work}
+              memberId={reportOf.memberId}
+              workDate={query.data.from}
+            />
+          </div>
         ) : null}
       </Drawer>
     </Page>
@@ -639,7 +648,16 @@ function TeamTasks({
   return (
     <PageSection
       title="团队任务"
-      description="安排给成员的工作任务和他们自己的计划；完成时成员会写下结果。"
+      hint={
+        <>
+          {tasks.data?.total ? (
+            <span className={styles.period}>共 {tasks.data.total} 项</span>
+          ) : null}
+          <InfoTip label="团队任务说明">
+            安排给成员的工作任务和他们自己的计划；完成时成员会写下结果。
+          </InfoTip>
+        </>
+      }
       extra={
         <span className={styles.taskFilters}>
           <Select
@@ -687,16 +705,16 @@ function TeamTasks({
         ))}
       </ul>
       {tasks.isSuccess && tasks.data.items.length === 0 ? (
-        <Typography.Text type="secondary">没有符合条件的任务。</Typography.Text>
+        <EmptyState title="没有符合条件的任务" />
       ) : null}
-      {tasks.data ? (
+      {tasks.data && tasks.data.total > tasks.data.limit ? (
         <Pagination
+          className={styles.pager}
           size="small"
           current={page}
           total={tasks.data.total}
           pageSize={tasks.data.limit}
           showSizeChanger={false}
-          showTotal={(total) => `共 ${total} 项`}
           onChange={setPage}
         />
       ) : null}
