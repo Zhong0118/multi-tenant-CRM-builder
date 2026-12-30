@@ -117,11 +117,28 @@ export class BackgroundJobsRepository {
     return data;
   }
 
+  async lockLease(tx: Tx, c: Claim) {
+    const [row] = await tx.$queryRaw<unknown[]>`SELECT 1 FROM background_jobs
+      WHERE ${held(c)} AND cancel_requested_at IS NULL FOR UPDATE`;
+    return Boolean(row);
+  }
+
   async renewLease(tx: Tx, c: Claim) {
     return (
       (await tx.$executeRaw`UPDATE background_jobs SET lease_until=clock_timestamp()+interval '90 seconds',
       updated_at=clock_timestamp() WHERE ${held(c)} AND cancel_requested_at IS NULL`) ===
       1
+    );
+  }
+
+  // A busy slot refunds only this claim. A saved batch resets consecutive failures.
+  async defer(tx: Tx, c: Claim, progress = false) {
+    return (
+      (await tx.$executeRaw`UPDATE background_jobs SET status='QUEUED',
+      attempts=CASE WHEN ${progress} THEN 0 ELSE attempts-1 END,
+      due_at=clock_timestamp()+interval '5 seconds',lease_token=NULL,lease_until=NULL,
+      last_error_code=NULL,retryable=false,updated_at=clock_timestamp()
+      WHERE ${held(c)} AND cancel_requested_at IS NULL`) === 1
     );
   }
 

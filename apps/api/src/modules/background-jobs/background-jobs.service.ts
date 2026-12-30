@@ -46,6 +46,10 @@ export class BackgroundJobsService {
     return this.jobs.claim(allowed);
   }
 
+  lockLease(tx: Tx, c: Claim) {
+    return this.jobs.lockLease(tx, c);
+  }
+
   renewLease(c: Claim) {
     return this.runner.withTenant(c, (tx) => this.jobs.renewLease(tx, c));
   }
@@ -60,7 +64,7 @@ export class BackgroundJobsService {
     load?: (tx: Tx, c: Claim, data: JobData) => Promise<T>,
   ) {
     return this.runner.withTenant(c, async (tx) => {
-      if (c.kind === 'FILE_PARSE')
+      if (c.kind === 'FILE_PARSE' || c.kind === 'KNOWLEDGE_EMBED')
         await lockRuntimeObjectConfiguration(tx, c.tenantId);
       await lockMembers(tx, c);
       const data = await this.jobs.readInput(tx, c);
@@ -70,7 +74,7 @@ export class BackgroundJobsService {
 
   complete(c: Claim, commit?: Commit, failure?: string) {
     return this.runner.withTenant(c, async (tx) => {
-      if (c.kind === 'FILE_PARSE')
+      if (c.kind === 'FILE_PARSE' || c.kind === 'KNOWLEDGE_EMBED')
         await lockRuntimeObjectConfiguration(tx, c.tenantId);
       await lockMembers(tx, c);
       // The fenced update locks the job through the domain write. Any error rolls both back.
@@ -86,6 +90,23 @@ export class BackgroundJobsService {
       await commit?.(tx);
       return true;
     });
+  }
+
+  defer(c: Claim) {
+    return this.runner.withTenant(c, (tx) => this.jobs.defer(tx, c));
+  }
+
+  async batch(c: Claim, commit: (tx: Tx) => Promise<boolean>) {
+    // Take source locks before the job, matching deletion/transfer. Losing the
+    // lease at any point must roll back both the vectors and the audit.
+    return this.prepare(c, async (tx) => {
+      const ready = await commit(tx);
+      const accepted = ready
+        ? await this.jobs.transition(tx, c, 'SUCCEEDED', null)
+        : await this.jobs.defer(tx, c, true);
+      if (!accepted) throw new Error('Lost batch lease');
+      return true;
+    }).then(Boolean);
   }
 
   requeue(c: Claim, code: string) {

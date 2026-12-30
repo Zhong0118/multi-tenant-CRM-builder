@@ -18,7 +18,7 @@ export const changed = () =>
 export async function vectorStorage(tx: Tx) {
   const [row] = await tx.$queryRaw<{ installed: boolean }[]>`SELECT
     to_regclass('public.file_vectors') IS NOT NULL
-    AND to_regclass('public.file_semantic_access') IS NOT NULL AS installed`;
+    AND to_regclass('public.file_vector_indexes') IS NOT NULL AND to_regclass('public.file_semantic_access') IS NOT NULL AS installed`;
   return row.installed;
 }
 
@@ -45,7 +45,13 @@ export async function claimBatch(tx: Tx, s: VectorLease) {
     ON CONFLICT (tenant_id,entry_id,source_id,model_key) DO UPDATE
       SET lease_id=excluded.lease_id,lease_until=excluded.lease_until
       WHERE NOT i.ready AND (i.lease_until IS NULL OR i.lease_until<=now())`;
-  if (!claimed) return [];
+  if (!claimed) {
+    const [row] = await tx.$queryRaw<
+      { ready: boolean }[]
+    >`SELECT ready FROM file_vector_indexes
+      WHERE tenant_id=${s.tenantId}::uuid AND entry_id=${s.entryId}::uuid AND source_id=${s.sourceId}::uuid AND model_key=${s.key}`;
+    return row?.ready ? 'ready' : 'busy';
+  }
   const rows = await tx.$queryRaw<{ start: number; text: string }[]>`
     SELECT c.start_at AS start,
       substring(coalesce(v.extracted_text,a.extracted_text) FROM c.start_at+1 FOR c.end_at-c.start_at) AS text
@@ -70,12 +76,6 @@ export async function assertLease(tx: Tx, s: VectorLease) {
     await tx.$queryRaw(Prisma.sql`SELECT 1 FROM file_vector_indexes WHERE ${ownsLease(s)}
     AND lease_until>clock_timestamp() FOR UPDATE`);
   if (!Array.isArray(rows) || !rows.length) throw changed();
-}
-
-export async function releaseLease(tx: Tx, s: VectorLease) {
-  await tx.$executeRaw(
-    Prisma.sql`UPDATE file_vector_indexes SET lease_id=NULL,lease_until=NULL WHERE ${ownsLease(s)}`,
-  );
 }
 
 export async function saveBatch(

@@ -39,7 +39,10 @@ export async function assertWorkerRole(db: DatabaseService) {
   }
 }
 
-export async function startBackgroundWorker(registered: Handlers) {
+export async function startBackgroundWorker(
+  registered: Handlers | ((db: DatabaseService) => Handlers),
+  slot?: ConstructorParameters<typeof BackgroundJobWorker>[3],
+) {
   if (inRecoveryMode()) return;
   const db = new DatabaseService(
     new ConfigService({
@@ -55,7 +58,7 @@ export async function startBackgroundWorker(registered: Handlers) {
     await assertWorkerRole(db);
     const handlers = selectHandlers(
       process.env.BACKGROUND_WORKER_KINDS,
-      registered,
+      typeof registered === 'function' ? registered(db) : registered,
     );
     const file = process.env.BACKGROUND_WORKER_HEARTBEAT;
     const worker = new BackgroundJobWorker(
@@ -64,6 +67,7 @@ export async function startBackgroundWorker(registered: Handlers) {
       async () => {
         if (file) await writeFile(file, 'ok');
       },
+      slot,
     );
     console.info({ event: 'background.started', kinds: Object.keys(handlers) });
     await worker.run(stop.signal);

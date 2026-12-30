@@ -90,7 +90,11 @@ async function run() {
               lease: randomUUID(),
             };
             const rows = await claimBatch(tx, lease);
-            if (rows.length !== 1 || rows[0].text !== text)
+            if (
+              !Array.isArray(rows) ||
+              rows.length !== 1 ||
+              rows[0].text !== text
+            )
               throw new Error('Fixture must match a single indexed passage');
             await saveBatch(tx, lease, [rows[0].start], [vectors[text]]);
           },

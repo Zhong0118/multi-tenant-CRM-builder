@@ -21,6 +21,7 @@ import type {
   PreparedHandler,
   Handlers,
 } from '../background-jobs/background-job-worker';
+import { enqueueAutomatic } from './embedding-queue';
 import { textVersion } from './file-version-access';
 import { indexDocument, storeChunks } from './lexical-index';
 
@@ -131,6 +132,16 @@ const prepare: PreparedHandler['prepare'] = async (
             await tx.$executeRaw`DELETE FROM file_search_chunks WHERE tenant_id=${c.tenantId}::uuid AND source_id=${sourceId}::uuid`;
           if (removed || current.version.knowledge?.category)
             await storeChunks(tx, c, item, sourceId, chunks);
+          const knowledge = current.version.knowledge;
+          if (knowledge?.category && knowledge.canManage)
+            await enqueueAutomatic(
+              tx,
+              c,
+              id,
+              sourceId,
+              knowledge,
+              parserRevision,
+            );
         }
         await audit.append(tx, {
           tenantId: c.tenantId,

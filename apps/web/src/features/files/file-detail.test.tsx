@@ -21,7 +21,7 @@ const active: FileVersion = {
 function show(
   knowledge: NonNullable<FileVersion["knowledge"]>,
   library?: Library,
-  semantic?: (method: string) => Response,
+  semantic?: (method: string, body?: BodyInit | null) => Response,
 ) {
   const client = new QueryClient();
   const close = vi.fn();
@@ -47,7 +47,7 @@ function show(
     }
     if (url.endsWith("/knowledge/semantic"))
       return semantic
-        ? semantic(init?.method ?? "GET")
+        ? semantic(init?.method ?? "GET", init?.body)
         : Response.json({
             total: 0,
             completed: 0,
@@ -158,7 +158,7 @@ it("repairs the selected version without writing a stale category", async () => 
   expect(screen.queryByRole("button", { name: /语义索引/ })).toBeNull();
 });
 
-it("requires confirmation to send each version, resumes after a batch failure and deletes only its semantic index", async () => {
+it("queues once, controls the background job and deletes only its semantic index", async () => {
   const config = {
     modelKey: "c".repeat(64),
     model: "演示模型",
@@ -167,26 +167,29 @@ it("requires confirmation to send each version, resumes after a batch failure an
     enabled: true,
   };
   let completed = 0,
-    batches = 0;
-  const { requests } = show(
+    batches = 0,
+    jobStatus = "";
+  const { requests, client } = show(
     { library: "PERSONAL", category: "合同", canManage: true, indexed: true },
     "PERSONAL",
-    (method) => {
+    (method, body) => {
       if (method === "POST") {
-        if (++batches === 2)
-          return Response.json(
-            {
-              code: "RATE_LIMITED",
-              message: "请稍后继续",
-              requestId: "quota",
-              status: 429,
-            },
-            { status: 429 },
-          );
-        completed = Math.min(completed + 10, 15);
+        batches++;
+        jobStatus = "QUEUED";
+      }
+      if (method === "PUT") {
+        const control = JSON.parse(String(body));
+        expect(control.jobId).toBe("task");
+        jobStatus =
+          control.action === "pause"
+            ? "PAUSED"
+            : control.action === "cancel"
+              ? "CANCELLED"
+              : "RUNNING";
       }
       if (method === "DELETE") {
         completed = 0;
+        jobStatus = "";
         return new Response(null, { status: 204 });
       }
       return Response.json({
@@ -195,6 +198,8 @@ it("requires confirmation to send each version, resumes after a batch failure an
         completed,
         busy: false,
         hasVectors: completed > 0,
+        jobId: jobStatus ? "task" : undefined,
+        jobStatus,
       });
     },
   );
@@ -204,16 +209,16 @@ it("requires confirmation to send each version, resumes after a batch failure an
   ).toHaveTextContent("演示服务 · 演示模型");
   expect(batches).toBe(0);
   fireEvent.click(screen.getByRole("button", { name: "确认发送并建立" }));
-  await screen.findByText("请稍后继续");
-  expect(batches).toBe(2);
-  expect(screen.getByText(/10 \/ 15 段/)).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "继续建立" }));
-  expect(
-    screen.getByText(/剩余的 5 段正文/).closest('[role="dialog"]'),
-  ).toHaveTextContent("演示服务 · 演示模型");
-  fireEvent.click(screen.getByRole("button", { name: "确认发送并建立" }));
+  await screen.findByText(/语义索引排队中/);
+  fireEvent.click(screen.getByRole("button", { name: /暂\s*停/ }));
+  await screen.findByText(/语义索引已暂停/);
+  fireEvent.click(screen.getByRole("button", { name: /继\s*续/ }));
+  await screen.findByText(/语义索引处理中/);
+  completed = 15;
+  jobStatus = "SUCCEEDED";
+  await client.invalidateQueries({ queryKey: [...queryKey, "semantic"] });
   await screen.findByText(/语义索引已就绪/);
-  expect(batches).toBe(3);
+  expect(batches).toBe(1);
   const url = base + "/f/versions/v1/knowledge/semantic";
   expect(requests).toHaveBeenCalledWith(
     url,

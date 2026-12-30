@@ -2076,7 +2076,7 @@ export interface paths {
       cookie?: never;
     };
     get: operations["FilesController_semanticStatus"];
-    put?: never;
+    put: operations["FilesController_controlIndex"];
     post: operations["FilesController_buildSemantic"];
     delete: operations["FilesController_removeSemantic"];
     options?: never;
@@ -2157,6 +2157,22 @@ export interface paths {
     };
     get?: never;
     put: operations["FilesController_setSemanticAccess"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/files/semantic-automation": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations["FilesController_setAutomation"];
     post?: never;
     delete?: never;
     options?: never;
@@ -5441,6 +5457,12 @@ export interface components {
       minLength?: number;
       scale?: number;
     };
+    FileAutomationDto: {
+      enabled: boolean;
+      /** @enum {string} */
+      library: "COMPANY" | "PERSONAL";
+      modelKey: string;
+    };
     FileDetailDto: {
       byteSize: number;
       canManage: boolean;
@@ -5479,6 +5501,12 @@ export interface components {
       versionId: string;
       versionNumber: number;
       versions: components["schemas"]["FileVersionDto"][];
+    };
+    FileIndexControlDto: {
+      /** @enum {string} */
+      action: "pause" | "resume" | "cancel";
+      /** Format: uuid */
+      jobId: string;
     };
     FileItemDto: {
       byteSize: number;
@@ -5549,6 +5577,7 @@ export interface components {
       modelKey: string;
     };
     FileSemanticConfigDto: {
+      automatic?: boolean;
       canIndex: boolean;
       enabled: boolean;
       model: string;
@@ -5571,7 +5600,10 @@ export interface components {
       busy: boolean;
       completed: number;
       config?: components["schemas"]["FileSemanticConfigDto"];
+      errorCode?: string;
       hasVectors: boolean;
+      jobId?: string;
+      jobStatus?: string;
       total: number;
     };
     FilesPageDto: {
@@ -13286,6 +13318,33 @@ export interface operations {
       };
     };
   };
+  FilesController_controlIndex: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        tenantCode: string;
+        versionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FileIndexControlDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FileSemanticStatusDto"];
+        };
+      };
+    };
+  };
   FilesController_buildSemantic: {
     parameters: {
       query?: never;
@@ -13444,6 +13503,29 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": components["schemas"]["FileSemanticAccessDto"];
+      };
+    };
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  FilesController_setAutomation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FileAutomationDto"];
       };
     };
     responses: {

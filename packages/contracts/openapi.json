@@ -4696,6 +4696,22 @@
         },
         "type": "object"
       },
+      "FileAutomationDto": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "library": {
+            "enum": ["COMPANY", "PERSONAL"],
+            "type": "string"
+          },
+          "modelKey": {
+            "type": "string"
+          }
+        },
+        "required": ["modelKey", "enabled", "library"],
+        "type": "object"
+      },
       "FileDetailDto": {
         "properties": {
           "byteSize": {
@@ -4831,6 +4847,20 @@
           "updatedAt",
           "versions"
         ],
+        "type": "object"
+      },
+      "FileIndexControlDto": {
+        "properties": {
+          "action": {
+            "enum": ["pause", "resume", "cancel"],
+            "type": "string"
+          },
+          "jobId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["jobId", "action"],
         "type": "object"
       },
       "FileItemDto": {
@@ -5063,6 +5093,9 @@
       },
       "FileSemanticConfigDto": {
         "properties": {
+          "automatic": {
+            "type": "boolean"
+          },
           "canIndex": {
             "type": "boolean"
           },
@@ -5127,8 +5160,17 @@
           "config": {
             "$ref": "#/components/schemas/FileSemanticConfigDto"
           },
+          "errorCode": {
+            "type": "string"
+          },
           "hasVectors": {
             "type": "boolean"
+          },
+          "jobId": {
+            "type": "string"
+          },
+          "jobStatus": {
+            "type": "string"
           },
           "total": {
             "type": "number"
@@ -23880,6 +23922,42 @@
         "tags": ["files"]
       }
     },
+    "/api/v1/workspaces/{tenantCode}/files/semantic-automation": {
+      "put": {
+        "operationId": "FilesController_setAutomation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileAutomationDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      }
+    },
     "/api/v1/workspaces/{tenantCode}/files/semantic-search": {
       "post": {
         "operationId": "FilesController_searchSemantic",
@@ -24421,6 +24499,63 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/FileSemanticModelDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSemanticStatusDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["files"]
+      },
+      "put": {
+        "operationId": "FilesController_controlIndex",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "versionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileIndexControlDto"
               }
             }
           },

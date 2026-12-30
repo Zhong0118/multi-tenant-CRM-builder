@@ -53,6 +53,8 @@ import {
   FileVersionDto,
   FilesPageDto,
   FileSemanticAccessDto,
+  FileAutomationDto,
+  FileIndexControlDto,
   FileSemanticModelDto,
   FileSemanticQueryDto,
   FileSemanticStatusDto,
@@ -102,6 +104,26 @@ export class FilesController {
   list(@CurrentTenant() context: TenantContext, @Query() query: FileQueryDto) {
     return this.semantic.list(context, query);
   }
+  @Put('semantic-automation')
+  @HttpCode(204)
+  @ApiNoContentResponse()
+  setAutomation(
+    @CurrentTenant() ctx: TenantContext,
+    @Body() body: FileAutomationDto,
+    @Req() r: FileRequest,
+  ) {
+    return this.semanticAccess.automate(ctx, body, meta(r));
+  }
+  @Put(':id/versions/:versionId/knowledge/semantic')
+  @ApiOkResponse({ type: FileSemanticStatusDto })
+  controlIndex(
+    @CurrentTenant() ctx: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('versionId', ParseUUIDPipe) versionId: string,
+    @Body() body: FileIndexControlDto,
+  ) {
+    return this.semantic.control(ctx, id, versionId, body);
+  }
   @Put('semantic-access')
   @HttpCode(204)
   @ApiNoContentResponse()
@@ -141,9 +163,8 @@ export class FilesController {
     @Param('id', ParseUUIDPipe) id: string,
     @Param('versionId', ParseUUIDPipe) versionId: string,
     @Body() body: FileSemanticModelDto,
-    @Req() r: FileRequest,
   ) {
-    return this.semantic.build(ctx, id, versionId, body.modelKey, meta(r));
+    return this.semantic.build(ctx, id, versionId, body.modelKey);
   }
   @Delete(':id/versions/:versionId/knowledge/semantic')
   @HttpCode(204)

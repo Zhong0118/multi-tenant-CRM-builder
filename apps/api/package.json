@@ -13,6 +13,8 @@
     "start:dev": "PORT=3001 nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
+    "ai-worker:dev": "node --watch --require ./ai-worker-env.cjs --require ts-node/register/transpile-only src/ai-worker.ts",
+    "ai-worker:start": "node --require ./ai-worker-env.cjs dist/ai-worker.js",
     "worker:dev": "node --watch --require ./offline-env.cjs --require ts-node/register/transpile-only src/import-worker.ts",
     "worker:start": "node --require ./offline-env.cjs dist/import-worker.js",
     "bg-worker:dev": "node --watch --require ./offline-env.cjs --require ts-node/register/transpile-only src/background-worker.ts",

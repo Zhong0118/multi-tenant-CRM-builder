@@ -1,3 +1,4 @@
+import type { Prisma } from '@crm/database';
 import { Inject, Injectable } from '@nestjs/common';
 import { ApiException } from '../../../common/errors/api.exception';
 import type { TenantContext } from '../../../common/tenancy/tenant-context';
@@ -39,13 +40,16 @@ export class KnowledgeEmbeddingService {
     @Inject(RATE_LIMITER) private readonly limiter: CallRateLimiter,
   ) {}
 
-  private async resolve(ctx: TenantContext) {
-    const s = await this.models.resolve(ctx, 'embedding').catch(() => null);
+  private async resolve(ctx: TenantContext, tx?: Prisma.TransactionClient) {
+    const s = await this.models.resolve(ctx, 'embedding', tx).catch(() => null);
     return s?.purpose === 'embedding' && s.dimensions === dimensions ? s : null;
   }
 
-  async current(ctx: TenantContext): Promise<KnowledgeEmbeddingModel | null> {
-    const s = await this.resolve(ctx);
+  async current(
+    ctx: TenantContext,
+    tx?: Prisma.TransactionClient,
+  ): Promise<KnowledgeEmbeddingModel | null> {
+    const s = await this.resolve(ctx, tx);
     if (!s) return null;
     const { revisionId, assignmentVersion, model, provider } = s;
     return { revisionId, assignmentVersion, model, provider };
@@ -57,6 +61,7 @@ export class KnowledgeEmbeddingService {
     feature: EmbeddingFeature,
     inputs: string[],
     beforeSend: () => Promise<void>,
+    stop?: AbortSignal,
   ): Promise<number[][]> {
     if (
       !inputs.length ||
@@ -84,7 +89,8 @@ export class KnowledgeEmbeddingService {
         currency: s.currency,
       },
     );
-    const signal = AbortSignal.timeout(30_000);
+    const timeout = AbortSignal.timeout(30_000);
+    const signal = stop ? AbortSignal.any([stop, timeout]) : timeout;
     // Budget admission can wait behind other calls. Recheck the model, plan
     // and source after admission. A rejected dispatch settles as unsent.
     meter.onSend = async () => {
@@ -113,6 +119,7 @@ export class KnowledgeEmbeddingService {
       // An SDK error may include the wire request, API key or arbitrary
       // upstream content. Only return our own safe governance errors.
       if (meter.denial) throw meter.denial;
+      if (meter.rateLimited) throw new ApiException('RATE_LIMITED', 429);
       if (error instanceof ApiException) throw error;
       throw unavailable();
     }

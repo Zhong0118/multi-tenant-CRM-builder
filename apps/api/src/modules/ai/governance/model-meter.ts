@@ -62,6 +62,7 @@ export class ModelMeter {
   };
   // Preserve a governance decision if the SDK wraps it as a transport failure.
   denial?: ApiException;
+  rateLimited = false;
   onSend?: () => void | Promise<void>;
   constructor(
     private readonly ledger: MeterLedger,
@@ -78,7 +79,10 @@ export class ModelMeter {
     signal.throwIfAborted();
     if (this.callId) throw new Error('Previous AI step is still reserved');
     const callId = randomUUID();
-    const key = `ai:${this.actor.tenantId}:${this.actor.memberId}`;
+    const key =
+      this.feature === 'knowledge_index'
+        ? `ai-index:${this.actor.tenantId}`
+        : `ai:${this.actor.tenantId}:${this.actor.memberId}`;
     const timeout =
       Math.max(90_000, Number(process.env.AI_TIMEOUT_MS) || 45_000) + 30_000;
     const inputTokens = estimateRequestInput(body);
@@ -163,6 +167,7 @@ export class ModelMeter {
     }
     try {
       const response = await modelFetch(url, init);
+      this.rateLimited = response.status === 429;
       if (!response.ok) await this.finish('failed');
       return response;
     } catch (error) {

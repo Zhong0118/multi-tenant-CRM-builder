@@ -1888,3 +1888,29 @@ model FileSearchChunk {
   @@index([terms], type: Gin, map: "file_search_chunks_terms")
   @@map("file_search_chunks")
 }
+
+model FileKnowledgeEntry {
+  id                String  @id @default(dbgenerated("crm_uuid_v7()")) @db.Uuid
+  tenantId          String  @map("tenant_id") @db.Uuid
+  ownerUserId       String? @map("owner_user_id") @db.Uuid
+  fileId            String? @map("file_id") @db.Uuid
+  versionId         String? @map("version_id") @db.Uuid
+  attachmentId      String? @map("attachment_id") @db.Uuid
+  category          String  @db.VarChar(40)
+  vectorEpoch       String? @map("vector_epoch") @db.Uuid
+  autoIndexExcluded Boolean @default(false) @map("auto_index_excluded")
+
+  @@unique([tenantId, ownerUserId, versionId, attachmentId])
+  @@map("file_knowledge_entries")
+}
+
+model KnowledgeAutomationConsent {
+  consentEpoch String  @id @default(dbgenerated("crm_uuid_v7()")) @map("consent_epoch") @db.Uuid
+  tenantId     String  @map("tenant_id") @db.Uuid
+  ownerUserId  String? @map("owner_user_id") @db.Uuid
+  modelKey     String  @map("model_key")
+  grantId      String  @map("grant_id") @db.Uuid
+
+  @@unique([tenantId, ownerUserId])
+  @@map("knowledge_automation_consent")
+}

@@ -157,8 +157,9 @@ export class ModelConfigurationStore {
   resolve(
     actor: TenantContext,
     purpose: ModelPurpose,
+    transaction?: Tx,
   ): Promise<RuntimeModelSnapshot | null> {
-    return this.runner.withTenant(actor, async (tx) => {
+    const load = async (tx: Tx) => {
       const ring = this.config.get<string>('AI_MODEL_KEYRING')
         ? this.ring()
         : null;
@@ -178,7 +179,10 @@ export class ModelConfigurationStore {
         row.envelope,
       );
       return { ...row.snapshot, apiKey };
-    });
+    };
+    return transaction
+      ? load(transaction)
+      : this.runner.withTenant(actor, load);
   }
   list(user: string) {
     return this.runner.withUser(user, async (tx) => {
