@@ -11,7 +11,7 @@ import {
 import { Button, Tag, type TableProps } from "antd";
 import { Highlight, hitLocation } from "./file-reader";
 import {
-  parseLabel,
+  parseState,
   scopeLabel,
   statusLabel,
   type FileItem,
@@ -100,7 +100,7 @@ export function fileColumns(
                   ? item.knowledge?.category
                   : item.knowledge?.category
                     ? "已收录 · " + item.knowledge.category
-                    : parseLabel[item.parseStatus]}{" "}
+                    : parseState(item)}{" "}
                 · V{item.versionNumber}
                 {item.status !== "PUBLISHED" &&
                   " · " + statusLabel[item.status]}
@@ -170,7 +170,7 @@ export function fileColumns(
           </span>
         ) : (
           <>
-            <Tag>{parseLabel[item.parseStatus]}</Tag>
+            <Tag>{parseState(item)}</Tag>
             {item.knowledge?.category && (
               <div className={styles.meta}>
                 已收录 · {item.knowledge.category}

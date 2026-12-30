@@ -12,17 +12,17 @@ Real local Caddy browser observation at `https://localhost:3443` covers login, `
 
 ## Topology and configuration
 
-For the proposed Ubuntu 24.04 / 4 CPU / 8 GB target, [Compose](../../deploy/compose.production.yaml) runs API, Web, the import worker, PostgreSQL 18, authenticated Redis, and [Caddy](../../deploy/Caddyfile). Only Caddy publishes 80/443. API uses the actual `@crm/api start:prod` command (`node dist/main`); Web uses `@crm/web start` (`next start`). Each has a separate container `PORT` (3001 and 3000). The [worker](../../apps/api/src/import-worker.ts) runs the same application image as a separate Node process on the private network. It has no listening port and receives only the runtime database connection, environment mode and local heartbeat path.
+For the proposed Ubuntu 24.04 / 4 CPU / 8 GB target, [Compose](../../deploy/compose.production.yaml) runs API, Web, the import worker, PostgreSQL 18, authenticated Redis, and [Caddy](../../deploy/Caddyfile). Only Caddy publishes 80/443. API uses the actual `@crm/api start:prod` command (`node dist/main`); Web uses `@crm/web start` (`next start`). Each has a separate container `PORT` (3001 and 3000). The [worker](../../apps/api/src/import-worker.ts) runs the same application image as a separate Node process on the private network. It has no listening port and receives the restricted database URL, offline flags, read-only attachment directory and two heartbeat paths.
 
 Copy the [environment template](../../.env.internal-trial.example) to ignored `.env.internal-trial`, restrict its permissions to 0600, and replace every placeholder. `WEB_HOST` is a hostname without a scheme. Use one public HTTPS `WEB_ORIGIN`: Caddy routes `/api/v1/*` to API and all other paths to Web, preserving the host-only session cookie for browser requests and SSR. Compose supplies the browser build argument and API public origin from `WEB_ORIGIN`; keep the template's `API_ORIGIN` and `NEXT_PUBLIC_API_ORIGIN` aligned with it. Web SSR uses private `http://api:3001` and forwards incoming cookies. Do not restore split app/API domains without a separately verified session design. Supply unique owner, `crm_app`, and Redis passwords; passwords in connection URLs must be URL-encoded. Runtime URLs use Compose hostnames `postgres` and `redis`, not localhost. Keep `CRM_APP_PASSWORD` consistent with `DATABASE_URL`, and `REDIS_PASSWORD` with `REDIS_URL`. Environment-backed AI uses the existing AI settings. Production requires `SMS_PROVIDER=tencent` plus all `TENCENT_SMS_*` credentials and approved provider identifiers in the template. Compose forwards them only to API; Web and build arguments receive no SMS or AI secrets.
 
 ### 文件解析
 
-先应用当前版本全部常规迁移，再切换到新镜像。镜像的运行阶段安装了 `poppler-utils`。可在部署目录执行 `docker compose --env-file .env.internal-trial -f deploy/compose.production.yaml exec -T api pdftotext -v` 确认。解析后的正文、标题和词频位于 PostgreSQL，即使原件使用磁盘卷，备份也包含这些内容，需按原件的保密要求保管。
+先应用当前版本全部常规迁移，再切换到新镜像。镜像的运行阶段安装了 `poppler-utils`。可在部署目录执行 `docker compose --env-file .env.internal-trial -f deploy/compose.production.yaml exec -T worker pdftotext -v` 确认。解析后的正文、标题和词频位于 PostgreSQL，即使原件使用磁盘卷，备份也包含这些内容，需按原件的保密要求保管。
 
 关键词检索无需安装 pgvector。首次收录会自动建立关键词索引，迁移不会批量读取存量正文。旧收录保留字面搜索，可[按版本补建](../guides/local-development.md#收录与查找条款)。升级后抽查一份新资料和一份旧资料，确认多词检索和原文定位生效。
 
-要暂停此能力，在部署环境设置 `FILE_TEXT_ENABLED=false`，按正常发布流程重建所有 API 容器。已有正文和知识库收录保留，知识库暂停访问，用户仍可按原有权限查文件名、标题和下载原件。恢复后可在文件详情逐个解析停用期间上传的文件。无需重传原件或回滚数据库。
+要暂停此能力，在部署环境设置 `FILE_TEXT_ENABLED=false`，按正常发布流程同步重建 API 和 worker 容器，导入继续运行，待处理的解析任务在恢复后继续。已有正文和知识库收录保留，知识库暂停访问，用户仍可按原有权限查文件名、标题和下载原件。恢复后可在文件详情逐个解析停用期间上传的文件。无需重传原件或回滚数据库。
 
 ### 可选的知识库问答
 
@@ -147,11 +147,11 @@ The optional [host build script](../../scripts/deployment/build.sh) requires exp
 
 ### 通用作业部署边界
 
-0087 只增加[作业底座](../architecture.md#文件与知识库后台作业)。本版不启用新服务，保持原有发布、停写和导入心跳检查流程。不要将导入入口替换成 `background-worker.js`。
+先应用 0087 和 0088，再同时切换 API 与 worker。已有向量库使用同一迁移所有者，应用 0088 即可。首次启用向量时使用同版安装脚本。不要将导入入口替换成 `background-worker.js`。
 
-- PR2 接入离线解析时由现有 `worker` 兼跑 `FILE_PARSE`，保留 private 内网和导入心跳，按需只读挂载附件。解析子进程不得继承数据库连接、密钥或其他凭据。
+- 现有 `worker` 在 private 内网兼跑 `FILE_PARSE`，只读挂载 `attachments_data:/var/lib/crm/attachments:ro`。不接入 edge，不传模型密钥或 Redis 连接。Office 子进程使用空环境。用 `crm_compose exec -T worker test -r /var/lib/crm/attachments` 和合成文件验证上传、立即下载、解析状态与定位。禁用解析时不检查解析心跳。
 - 仅在接入向量化或 OCR 后再添加可选 Compose profile `ai-worker`。使用同版镜像和直接 Node 入口 `node apps/api/dist/background-worker.js`，设置 `BACKGROUND_WORKER_KINDS=KNOWLEDGE_EMBED,FILE_OCR` 或只启用其中已注册的一项。限制出站目标，按需提供模型治理配置。两个角色均只连接无超级用户和 BYPASSRLS 权限的 `crm_app`。
-- 通用作业使用独立 `BACKGROUND_WORKER_HEARTBEAT` 文件，只有成功轮询（含空队列）或成功续租才刷新。检查时为 20 秒续租留出余量，不能复用导入心跳。启用后须把该进程纳入停写、备份和回退流程。SIGTERM 和 SIGINT 停止领取并通知处理器中止，未完成作业等待租约过期。`CRM_RECOVERY_MODE=true` 时入口直接退出。
+- 通用作业使用独立 `BACKGROUND_WORKER_HEARTBEAT` 文件，只有成功轮询（含空队列）或成功续租才刷新。解析每秒续租，Compose 同时检查导入心跳和 `/run/crm-imports/parse`，单项超过 30 秒即探测失败。启用后须把该进程纳入停写、备份和回退流程。SIGTERM 和 SIGINT 停止领取并通知处理器中止，未完成作业等待租约过期。`CRM_RECOVERY_MODE=true` 时入口直接退出。
 
 ## Bootstrap, tenant, and invited member workflow
 

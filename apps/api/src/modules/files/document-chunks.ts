@@ -1,3 +1,4 @@
+import type { Block, Location } from '../attachments/document-body';
 export type DocumentChunk = {
   /** Half-open Unicode code-point range in the original normalized text. */
   start: number;
@@ -6,6 +7,7 @@ export type DocumentChunk = {
   /** First paragraph within the page. Blank lines and headings start a new one. */
   paragraph: number;
   heading: string | null;
+  location?: Location;
 };
 
 // Roughly 512 Chinese characters or 1,536 ASCII characters. These are
@@ -31,6 +33,7 @@ function section(line: string, markdown: boolean) {
 export function documentChunks(
   filename: string,
   text: string,
+  blocks?: Block[] | null,
 ): DocumentChunk[] {
   const pdf = /\.pdf$/i.test(filename);
   const markdown = /\.md$/i.test(filename);
@@ -40,7 +43,9 @@ export function documentChunks(
   const size = new Uint32Array(chars.length + 1);
   for (let i = 0; i < chars.length; i++) {
     const code = chars[i].charCodeAt(0);
-    size[i + 1] = size[i] + (code < 128 ? 1 : code < 2048 ? 2 : 3);
+    size[i + 1] =
+      size[i] +
+      (code < 128 ? 1 : code < 2048 ? 2 : chars[i].length === 2 ? 4 : 3);
   }
   // Dense outlines shouldn't produce tens of thousands of tiny postings.
   const minSection = Math.ceil(size[chars.length] / 2048);
@@ -69,6 +74,37 @@ export function documentChunks(
       if (!space && boundary) space = i;
     }
     return space || cut;
+  }
+
+  if (blocks?.length) {
+    let slide: number | undefined;
+    for (const block of blocks) {
+      const { start: from, end: until, title, ...location } = block;
+      if (slide !== block.slide) {
+        slide = block.slide;
+        heading = null;
+      }
+      if (title)
+        heading = chars.slice(from, Math.min(until, from + 180)).join('');
+      paragraph++;
+      let offset = from;
+      while (offset < until) {
+        const cut = breakAt(offset, until);
+        chunks.push({
+          start: offset,
+          end: cut,
+          page: 1,
+          paragraph,
+          heading,
+          location,
+        });
+        if (cut === until) break;
+        offset = cut;
+        while (offset > from && size[cut] - size[offset - 1] <= OVERLAP)
+          offset--;
+      }
+    }
+    return chunks;
   }
 
   function flush() {

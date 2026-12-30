@@ -10,10 +10,19 @@ import { AttachmentsService } from '../attachments/attachments.service';
 import type { AttachmentMeta } from '../attachments/attachments.repository';
 import {
   attachmentFilename,
+  initialParseStatus,
   validateAttachment,
   MAX_WORKSPACE_FILE_BYTES,
 } from '../attachments/attachment-policy';
-import { extractFileText } from '../attachments/file-text';
+import { fileTextEnabled } from '../attachments/file-text';
+import { enqueueParse } from '../attachments/parse-queue';
+import type { Block } from '../attachments/document-body';
+import {
+  lookupItem,
+  lockedItem,
+  versions,
+  textVersion,
+} from './file-version-access';
 import { indexDocument, storeChunks } from './lexical-index';
 import {
   attachmentStorageRoot,
@@ -23,13 +32,7 @@ import {
 } from '../attachments/attachment-storage';
 import { lockMembers } from '../records/record-ownership-locks';
 import { lockRuntimeObjectConfiguration } from '../objects/object-configuration-lock';
-import {
-  filePage,
-  objectGrants,
-  versionEntry,
-  versionFields,
-  visibleVersion,
-} from './file-visibility';
+import { filePage, objectGrants, visibleVersion } from './file-visibility';
 import {
   FileQueryDto,
   type FileItemDto,
@@ -80,7 +83,7 @@ export class FilesService {
     work: (tx: Tx, entryId: string, library: Library) => Promise<T>,
   ) {
     return this.run(context, async (tx) => {
-      const { item, version } = await this.textVersion(
+      const { item, version } = await textVersion(
         tx,
         context,
         id,
@@ -100,131 +103,33 @@ export class FilesService {
       return work(tx, entry.id, knowledge.library);
     });
   }
-  private async item(
-    tx: Tx,
-    context: TenantContext,
-    id: string,
-    query = new FileQueryDto(),
-  ) {
-    const [item] = (await filePage(tx, context, query, id)).items;
-    if (!item) throw missing();
-    return item;
-  }
-  private async lockedItem(
-    tx: Tx,
-    context: TenantContext,
-    id: string,
-    lock: 'read' | 'write',
-    query?: FileQueryDto,
-  ) {
-    // Publishing, replacement and deletion take the same file lock. Its selected
-    // version and version history therefore describe one file state.
-    await tx.$queryRaw(Prisma.sql`SELECT id FROM workspace_files
-      WHERE id=${id}::uuid AND tenant_id=${context.tenantId}::uuid AND deleted_at IS NULL
-        AND (scope <> 'PERSONAL' OR owner_member_id=${context.memberId}::uuid)
-      ${lock === 'write' ? Prisma.sql`FOR UPDATE` : Prisma.sql`FOR SHARE`}`);
-    return this.item(tx, context, id, query);
-  }
   private async managed(tx: Tx, context: TenantContext, id: string) {
-    const item = await this.lockedItem(tx, context, id, 'write');
+    const item = await lockedItem(tx, context, id, 'write');
     // Record attachment mutations delegate to the original locked write path.
     if (item.scope !== 'RECORD' && !item.canManage) throw forbidden();
     return item;
   }
-  private async versions(
-    tx: Tx,
-    context: TenantContext,
-    item: FileItemDto,
-    versionId?: string,
-  ) {
-    if (item.scope === 'RECORD') {
-      if (versionId && versionId !== item.id) return [];
-      const {
-        id,
-        filename,
-        byteSize,
-        status,
-        parseStatus,
-        parseError,
-        knowledge,
-        effectiveFrom,
-        effectiveUntil,
-        versionNumber,
-      } = item;
-      return [
-        {
-          id,
-          filename,
-          byteSize,
-          status,
-          parseStatus,
-          parseError,
-          knowledge,
-          effectiveFrom,
-          effectiveUntil,
-          versionNumber,
-        },
-      ];
-    }
-    return tx.$queryRaw<
-      FileVersionDto[]
-    >(Prisma.sql`SELECT v.id,${versionFields(context)} FROM workspace_files f
-   JOIN workspace_file_versions v ON v.tenant_id=f.tenant_id AND v.file_id=f.id
-   ${versionEntry(context)}
-   WHERE f.tenant_id=${context.tenantId}::uuid AND f.id=${item.id}::uuid AND v.deleted_at IS NULL AND ${visibleVersion(context)}
-   ${versionId ? Prisma.sql`AND v.id=${versionId}::uuid` : Prisma.empty} ORDER BY v.version_number DESC`);
-  }
   detail(context: TenantContext, id: string) {
     return this.run(context, async (tx) => {
-      const item = await this.lockedItem(tx, context, id, 'read');
-      return { ...item, versions: await this.versions(tx, context, item) };
+      const item = await lockedItem(tx, context, id, 'read');
+      return { ...item, versions: await versions(tx, context, item) };
     });
-  }
-  private async textVersion(
-    tx: Tx,
-    context: TenantContext,
-    id: string,
-    versionId: string,
-    operation: 'read' | 'parse' | 'knowledge',
-    library?: Library,
-  ) {
-    const write = operation !== 'read';
-    let item = await this.lockedItem(tx, context, id, write ? 'write' : 'read');
-    if (item.scope === 'RECORD') {
-      // Record ownership and attachment removal are serialized on the record.
-      // Re-evaluate file visibility after waiting for a concurrent transfer.
-      await tx.$queryRaw(Prisma.sql`SELECT id FROM records
-        WHERE tenant_id=${context.tenantId}::uuid AND id=${item.recordId}::uuid
-        ${write ? Prisma.sql`FOR UPDATE` : Prisma.sql`FOR SHARE`}`);
-      item = await this.item(tx, context, id);
-    }
-    const [version] = await this.versions(tx, context, item, versionId);
-    if (!version || version.status === 'WITHDRAWN') throw missing();
-    if (
-      operation === 'parse' &&
-      !item.canManage &&
-      !(item.scope === 'COMPANY' && version.status === 'DRAFT')
-    )
-      throw forbidden();
-    if (
-      library &&
-      (version.knowledge?.library !== library || !version.knowledge.category)
-    )
-      throw missing();
-    return { item, version };
   }
   private async originalText(
     tx: Tx,
     context: TenantContext,
     item: FileItemDto,
     versionId: string,
+    includeMetadata = false,
   ) {
     const source =
       item.scope === 'RECORD'
         ? Prisma.sql`record_attachments WHERE record_id=${item.recordId}::uuid`
         : Prisma.sql`workspace_file_versions WHERE file_id=${item.id}::uuid`;
-    const [row] = await tx.$queryRaw<{ text: string }[]>(Prisma.sql`
-      SELECT extracted_text AS text FROM ${source}
+    const [row] = await tx.$queryRaw<
+      { text: string; metadata?: Block[] | null }[]
+    >(Prisma.sql`
+      SELECT extracted_text AS text ${includeMetadata ? Prisma.sql`,parse_metadata AS metadata` : Prisma.empty} FROM ${source}
       AND id=${versionId}::uuid AND tenant_id=${context.tenantId}::uuid
       AND deleted_at IS NULL AND extracted_text IS NOT NULL`);
     if (!row) throw missing();
@@ -237,7 +142,7 @@ export class FilesService {
     repair: boolean,
   ) {
     const original = await this.run(context, async (tx) => {
-      const { item, version } = await this.textVersion(
+      const { item, version } = await textVersion(
         tx,
         context,
         id,
@@ -256,12 +161,27 @@ export class FilesService {
         )`;
         if (indexed.exists) return;
       }
-      const { text } = await this.originalText(tx, context, item, versionId);
-      return { text, filename: version.filename };
+      const { text, metadata } = await this.originalText(
+        tx,
+        context,
+        item,
+        versionId,
+        true,
+      );
+      return { text, metadata, filename: version.filename };
     });
     // Segment outside the transaction. Source versions are immutable, and
     // collection rechecks the exact version under lock before writing.
-    return original && indexDocument(original.filename, original.text);
+    return (
+      original && {
+        chunks: indexDocument(
+          original.filename,
+          original.text,
+          original.metadata,
+        ),
+        original,
+      }
+    );
   }
   async manageKnowledge(
     context: TenantContext,
@@ -275,7 +195,7 @@ export class FilesService {
         ? undefined
         : await this.prepareIndex(context, id, versionId, change === 'index');
     return this.run(context, async (tx) => {
-      const { item, version } = await this.textVersion(
+      const { item, version } = await textVersion(
         tx,
         context,
         id,
@@ -283,7 +203,23 @@ export class FilesService {
         'knowledge',
       );
       const knowledge = editableKnowledge(version, change === 'index');
-      if (chunks) await storeChunks(tx, context, item, versionId, chunks);
+      if (chunks) {
+        // Re-parsing can now race the transaction-free segmentation step.
+        const current = await this.originalText(
+          tx,
+          context,
+          item,
+          versionId,
+          true,
+        );
+        if (
+          current.text !== chunks.original.text ||
+          JSON.stringify(current.metadata) !==
+            JSON.stringify(chunks.original.metadata)
+        )
+          throw invalid('正文已更新，请刷新重试');
+        await storeChunks(tx, context, item, versionId, chunks.chunks);
+      }
       // A repair cannot undo a concurrent removal or category edit.
       if (change === 'index') return;
 
@@ -327,7 +263,7 @@ export class FilesService {
     library?: Library,
   ) {
     return this.run(context, async (tx) => {
-      const { item, version } = await this.textVersion(
+      const { item, version } = await textVersion(
         tx,
         context,
         id,
@@ -345,41 +281,47 @@ export class FilesService {
     versionId: string,
     meta: AttachmentMeta,
   ) {
-    const { version } = await this.run(context, (tx) =>
-      this.textVersion(tx, context, id, versionId, 'parse'),
-    );
-    if (version.parseStatus !== 'PENDING' && version.parseStatus !== 'FAILED')
-      return version;
-    // Do not hold tenant, record or file locks while running the PDF reader.
-    const original = await this.download(context, id, versionId);
-    if (!original.content) throw missing();
-    const parsed = await extractFileText(original.filename, original.content);
     return this.run(context, async (tx) => {
-      const { item, version: current } = await this.textVersion(
+      const { item, version } = await textVersion(
         tx,
         context,
         id,
         versionId,
         'parse',
       );
-      if (current.parseStatus !== 'PENDING' && current.parseStatus !== 'FAILED')
-        return current;
-      const target =
-        item.scope === 'RECORD'
-          ? Prisma.sql`record_attachments`
-          : Prisma.sql`workspace_file_versions`;
-      const updated = await tx.$executeRaw(Prisma.sql`UPDATE ${target}
-        SET parse_status=${parsed.status},parse_error=${parsed.error},extracted_text=${parsed.text}
-        WHERE tenant_id=${context.tenantId}::uuid AND id=${versionId}::uuid AND deleted_at IS NULL`);
-      if (!updated) throw missing();
-      await this.log(tx, context, id, item.scope, 'file.parsed', meta, {
-        versionId,
-        parseStatus: parsed.status,
-      });
+      if (
+        !fileTextEnabled() ||
+        initialParseStatus(version.filename) === 'UNSUPPORTED' ||
+        version.parseQueued
+      )
+        return version;
+      if (version.parseStatus !== 'READY') {
+        const target =
+          item.scope === 'RECORD'
+            ? Prisma.sql`record_attachments`
+            : Prisma.sql`workspace_file_versions`;
+        await tx.$executeRaw(
+          Prisma.sql`UPDATE ${target} SET parse_status='PENDING',parse_error=NULL WHERE tenant_id=${context.tenantId}::uuid AND id=${versionId}::uuid AND deleted_at IS NULL`,
+        );
+      }
+      await enqueueParse(tx, context, id, versionId, version.filename);
+      await this.log(
+        tx,
+        context,
+        id,
+        item.scope,
+        'file.parse_requested',
+        meta,
+        { versionId },
+      );
       return {
-        ...current,
-        parseStatus: parsed.status,
-        parseError: parsed.error,
+        ...version,
+        parseQueued: true,
+        parseStatus:
+          version.parseStatus === 'READY'
+            ? ('READY' as const)
+            : ('PENDING' as const),
+        parseError: null,
       };
     });
   }
@@ -413,7 +355,7 @@ export class FilesService {
     if (!upload) throw invalid('请选择文件');
     const filename = attachmentFilename(upload.originalname);
     validateAttachment(filename, upload.buffer, MAX_WORKSPACE_FILE_BYTES);
-    const parsed = await extractFileText(filename, upload.buffer);
+    const parseStatus = initialParseStatus(filename);
     const versionId = randomUUID();
     const root = attachmentStorageRoot();
     const key = root ? workspaceStorageKey(context.tenantId, versionId) : null;
@@ -471,8 +413,9 @@ export class FilesService {
           staged = true;
         }
         await tx.$executeRaw`INSERT INTO workspace_file_versions(id,tenant_id,file_id,version_number,filename,byte_size,content,storage_key,status,parse_status,parse_error,extracted_text,uploaded_by_member_id,published_by_member_id,published_at)
-    SELECT ${versionId}::uuid,${context.tenantId}::uuid,${id}::uuid,COALESCE(max(version_number),0)+1,${filename},${upload.buffer.length},${key ? null : upload.buffer}::bytea,${key},${status},${parsed.status},${parsed.error},${parsed.text},${context.memberId}::uuid,${status === 'PUBLISHED' ? context.memberId : null}::uuid,CASE WHEN ${status}='PUBLISHED' THEN now() END
+    SELECT ${versionId}::uuid,${context.tenantId}::uuid,${id}::uuid,COALESCE(max(version_number),0)+1,${filename},${upload.buffer.length},${key ? null : upload.buffer}::bytea,${key},${status},${parseStatus},NULL,NULL,${context.memberId}::uuid,${status === 'PUBLISHED' ? context.memberId : null}::uuid,CASE WHEN ${status}='PUBLISHED' THEN now() END
     FROM workspace_file_versions WHERE tenant_id=${context.tenantId}::uuid AND file_id=${id}::uuid`;
+        await enqueueParse(tx, context, id, versionId, filename);
         await tx.$executeRaw`UPDATE workspace_files SET current_version_id=${versionId}::uuid,updated_at=now() WHERE id=${id}::uuid AND tenant_id=${context.tenantId}::uuid`;
         await this.log(tx, context, id, scope, 'file.version_created', meta, {
           versionId,
@@ -487,7 +430,7 @@ export class FilesService {
           await this.log(tx, context, id, scope, 'file.published', meta, {
             versionId,
           });
-        return this.item(tx, context, id);
+        return lookupItem(tx, context, id);
       });
     } catch (error) {
       if (staged && path) await rm(path, { force: true });
@@ -526,7 +469,7 @@ export class FilesService {
         meta,
         { versionId, effectiveFrom: from, effectiveUntil: until },
       );
-      return this.item(tx, context, id);
+      return lookupItem(tx, context, id);
     });
   }
   async copyToRecord(
@@ -541,7 +484,7 @@ export class FilesService {
     const source = async (tx: Tx) => {
       const query = new FileQueryDto();
       query.copyToRecord = 'true';
-      const item = await this.lockedItem(tx, context, id, 'read', query);
+      const item = await lockedItem(tx, context, id, 'read', query);
       if (item.versionId !== versionId) throw missing();
       return item;
     };
@@ -569,9 +512,8 @@ export class FilesService {
     if (library && !versionId) throw invalid('请选择知识库中的文件版本');
     return this.readOriginal(context, id, versionId, async (tx) =>
       library && versionId
-        ? (await this.textVersion(tx, context, id, versionId, 'read', library))
-            .item
-        : this.lockedItem(tx, context, id, 'read'),
+        ? (await textVersion(tx, context, id, versionId, 'read', library)).item
+        : lockedItem(tx, context, id, 'read'),
     );
   }
   private async readOriginal(
@@ -647,7 +589,7 @@ export class FilesService {
         workspaceStoragePath(root!, row.storageKey, context.tenantId, row.id),
       );
       await tx.$executeRaw`DELETE FROM file_search_chunks WHERE tenant_id=${context.tenantId}::uuid AND file_id=${id}::uuid`;
-      await tx.$executeRaw`UPDATE workspace_file_versions SET deleted_at=now(),content=NULL,storage_key=NULL,extracted_text=NULL,parse_error=NULL WHERE tenant_id=${context.tenantId}::uuid AND file_id=${id}::uuid AND deleted_at IS NULL`;
+      await tx.$executeRaw`UPDATE workspace_file_versions SET deleted_at=now(),content=NULL,storage_key=NULL,extracted_text=NULL,parse_error=NULL,parse_metadata=NULL,parser_revision=NULL WHERE tenant_id=${context.tenantId}::uuid AND file_id=${id}::uuid AND deleted_at IS NULL`;
       await tx.$executeRaw`UPDATE workspace_files SET deleted_at=now(),updated_at=now(),current_version_id=NULL WHERE tenant_id=${context.tenantId}::uuid AND id=${id}::uuid`;
       await this.log(tx, context, id, item.scope, 'file.deleted', meta);
       return { paths };

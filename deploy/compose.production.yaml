@@ -65,7 +65,7 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
-  # Keep offline parsing on this private worker when its handler ships.
+  # Offline import and document parsing share a private worker.
   # Reserve the optional ai-worker profile for embedding/OCR (see runbook).
   worker:
     <<: *app
@@ -76,8 +76,13 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Set the crm_app runtime URL}
       CRM_RECOVERY_MODE: ${CRM_RECOVERY_MODE:-false}
       IMPORT_WORKER_HEARTBEAT: /run/crm-imports/heartbeat
+      BACKGROUND_WORKER_HEARTBEAT: /run/crm-imports/parse
+      FILE_TEXT_ENABLED: ${FILE_TEXT_ENABLED:-true}
+      ATTACHMENTS_STORAGE_DIR: /var/lib/crm/attachments
     networks: [private]
-    volumes: [import_heartbeat:/run/crm-imports]
+    volumes:
+      - import_heartbeat:/run/crm-imports
+      - attachments_data:/var/lib/crm/attachments:ro
     restart: unless-stopped
     stop_grace_period: 45s
     depends_on:
@@ -89,7 +94,9 @@ services:
         - -e
         - >-
           const fs = require('node:fs');
-          const file = process.env.IMPORT_WORKER_HEARTBEAT;
+          const files = [process.env.IMPORT_WORKER_HEARTBEAT];
+          if (process.env.FILE_TEXT_ENABLED !== 'false') files.push(process.env.BACKGROUND_WORKER_HEARTBEAT);
+          for (const file of files)
           if (!fs.existsSync(file) || Date.now() - fs.statSync(file).mtimeMs > 30000) process.exit(1);
       interval: 10s
       timeout: 3s

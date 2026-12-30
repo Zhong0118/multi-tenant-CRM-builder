@@ -111,8 +111,8 @@ export function FileUpload({
           <Button icon={<UploadOutlined />}>选择文件</Button>
         </Upload>
         <div className={styles.meta}>
-          开启正文解析后，上传 TXT、Markdown 和带文字的 PDF
-          会自动提取正文。扫描件和其他格式可下载原件。
+          开启正文解析后，TXT、Markdown、文字版 PDF、DOCX、XLSX、PPTX 和 CSV
+          会在后台提取正文。原件可立即下载。
         </div>
         {scope === "COMPANY" && admin && (
           <Radio.Group

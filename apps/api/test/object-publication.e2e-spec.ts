@@ -1,3 +1,4 @@
+import { parseFiles } from './helpers/parse-files';
 import type { INestApplication } from '@nestjs/common';
 import type { PrismaClient } from '@crm/database';
 import request from 'supertest';
@@ -255,6 +256,7 @@ describe('Object publication chain (e2e)', () => {
         .expect(400);
     }
     const version = `/files/${ids[0]}/versions/${ids[0]}`;
+    await parseFiles({ app });
     await api('put', version + '/knowledge')
       .send({ category: '投稿' })
       .expect(204);

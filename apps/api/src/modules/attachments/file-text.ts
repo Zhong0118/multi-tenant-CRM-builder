@@ -1,4 +1,5 @@
-import { execFile } from 'node:child_process';
+import { execFile, type ChildProcess } from 'node:child_process';
+import type { Block } from './document-body';
 import { initialParseStatus } from './attachment-policy';
 
 const MAX_TEXT_BYTES = 1024 * 1024;
@@ -6,8 +7,8 @@ const MAX_PAGES = 200;
 let activePdfReaders = 0;
 export const fileTextEnabled = () => process.env.FILE_TEXT_ENABLED !== 'false';
 
-type Extracted =
-  | { status: 'READY'; text: string; error: null }
+export type Extracted =
+  | { status: 'READY'; text: string; metadata?: Block[]; error: null }
   | { status: 'FAILED'; text: null; error: string }
   | { status: 'UNSUPPORTED' | 'PENDING'; text: null; error: null };
 const failure = (error: string): Extracted => ({
@@ -35,7 +36,18 @@ function normalize(text: string, pdf: boolean): Extracted {
   return { status: 'READY', text, error: null };
 }
 
-function readPdf(bytes: Buffer): Promise<Extracted> {
+function sendInput(child: ChildProcess, bytes: Buffer, signal?: AbortSignal) {
+  // execFile's timeout honors killSignal, but AbortSignal can use SIGTERM.
+  const kill = () => {
+    child.kill('SIGKILL');
+  };
+  signal?.addEventListener('abort', kill, { once: true });
+  child.once('close', () => signal?.removeEventListener('abort', kill));
+  if (signal?.aborted) kill();
+  child.stdin?.on('error', () => {}).end(bytes);
+}
+
+function readPdf(bytes: Buffer, signal?: AbortSignal): Promise<Extracted> {
   return new Promise((resolve) => {
     // No shell, user-supplied path, temporary copy, or application credentials.
     const child = execFile(
@@ -65,24 +77,62 @@ function readPdf(bytes: Buffer): Promise<Extracted> {
       },
     );
     // The child can exit before it has consumed the entire input.
-    child.stdin?.on('error', () => {}).end(bytes);
+    sendInput(child, bytes, signal);
   });
 }
 
-// Run before acquiring the file/record locks. Extraction failure is metadata,
-// so unsupported or malformed documents can still be downloaded unchanged.
+function readOffice(
+  format: string,
+  bytes: Buffer,
+  signal?: AbortSignal,
+): Promise<Extracted> {
+  const entry = require.resolve('./office-child');
+  const loader = entry.endsWith('.ts')
+    ? ['--require', require.resolve('ts-node/register/transpile-only')]
+    : [];
+  return new Promise((resolve) => {
+    const child = execFile(
+      process.execPath,
+      [...loader, '--max-old-space-size=192', entry, format],
+      {
+        env: {},
+        timeout: 10000,
+        killSignal: 'SIGKILL',
+        maxBuffer: 8 * MAX_TEXT_BYTES,
+        encoding: 'utf8',
+      },
+      (error, output) => {
+        if (error?.killed) return resolve(failure('解析超时，请拆分后重试。'));
+        if (!error) {
+          try {
+            return resolve(JSON.parse(output) as Extracted);
+          } catch {
+            /* Discard partial output. */
+          }
+        }
+        resolve(failure('解析进程异常退出，请检查文件或拆分后重试。'));
+      },
+    );
+    sendInput(child, bytes, signal);
+  });
+}
+
 export async function extractFileText(
   filename: string,
   bytes: Buffer,
+  signal?: AbortSignal,
 ): Promise<Extracted> {
   if (initialParseStatus(filename) === 'UNSUPPORTED')
     return { status: 'UNSUPPORTED', text: null, error: null };
   if (!fileTextEnabled()) return { status: 'PENDING', text: null, error: null };
+  signal?.throwIfAborted();
+  const office = /\.(docx|xlsx|pptx|csv)$/i.exec(filename);
+  if (office) return readOffice(office[1].toLowerCase(), bytes, signal);
   if (/\.pdf$/i.test(filename)) {
     if (activePdfReaders >= 2) return failure('PDF 解析繁忙，请稍后重试。');
     activePdfReaders++;
     try {
-      return await readPdf(bytes);
+      return await readPdf(bytes, signal);
     } catch {
       return failure('PDF 解析工具暂时不可用，请稍后重试。');
     } finally {

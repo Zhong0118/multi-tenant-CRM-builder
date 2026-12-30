@@ -2,11 +2,13 @@ import type { Prisma } from '@crm/database';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { DatabaseContextRunner } from '../../infrastructure/database/context-runner';
 import { DatabaseService } from '../../infrastructure/database/database.service';
+import { lockRuntimeObjectConfiguration } from '../objects/object-configuration-lock';
 import { lockMembers } from '../records/record-ownership-locks';
 import {
   BackgroundJobsRepository,
   type Claim,
   type JobInput,
+  type JobData,
   type Kind,
 } from './background-jobs.repository';
 
@@ -22,8 +24,10 @@ export class BackgroundJobsService {
     this.jobs = new BackgroundJobsRepository(db);
   }
 
-  enqueue(tx: Tx, ctx: TenantContext, input: JobInput) {
-    return this.jobs.enqueue(tx, ctx, input);
+  readonly enqueue = BackgroundJobsService.enqueue;
+
+  static enqueue(this: void, tx: Tx, ctx: TenantContext, input: JobInput) {
+    return BackgroundJobsRepository.enqueue(tx, ctx, input);
   }
 
   status(ctx: TenantContext, id: string) {
@@ -46,18 +50,39 @@ export class BackgroundJobsService {
     return this.runner.withTenant(c, (tx) => this.jobs.renewLease(tx, c));
   }
 
-  async prepare(c: Claim) {
+  prepare(c: Claim): Promise<JobData | undefined>;
+  prepare<T>(
+    c: Claim,
+    load: (tx: Tx, c: Claim, data: JobData) => Promise<T>,
+  ): Promise<T | undefined>;
+  async prepare<T>(
+    c: Claim,
+    load?: (tx: Tx, c: Claim, data: JobData) => Promise<T>,
+  ) {
     return this.runner.withTenant(c, async (tx) => {
+      if (c.kind === 'FILE_PARSE')
+        await lockRuntimeObjectConfiguration(tx, c.tenantId);
       await lockMembers(tx, c);
-      return this.jobs.readInput(tx, c);
+      const data = await this.jobs.readInput(tx, c);
+      return data && load ? load(tx, c, data) : data;
     });
   }
 
-  complete(c: Claim, commit?: Commit) {
+  complete(c: Claim, commit?: Commit, failure?: string) {
     return this.runner.withTenant(c, async (tx) => {
+      if (c.kind === 'FILE_PARSE')
+        await lockRuntimeObjectConfiguration(tx, c.tenantId);
       await lockMembers(tx, c);
       // The fenced update locks the job through the domain write. Any error rolls both back.
-      if (!(await this.jobs.transition(tx, c, 'SUCCEEDED', null))) return false;
+      if (
+        !(await this.jobs.transition(
+          tx,
+          c,
+          failure ? 'FAILED' : 'SUCCEEDED',
+          failure ?? null,
+        ))
+      )
+        return false;
       await commit?.(tx);
       return true;
     });

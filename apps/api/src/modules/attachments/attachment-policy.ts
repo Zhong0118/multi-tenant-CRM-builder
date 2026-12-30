@@ -1,7 +1,7 @@
 import { ApiException } from '../../common/errors/api.exception';
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 export const MAX_WORKSPACE_FILE_BYTES = 20 * 1024 * 1024;
-export const PARSEABLE_FILENAME_PATTERN = '[.](txt|md|pdf)$';
+export const PARSEABLE_FILENAME_PATTERN = '[.](txt|md|pdf|docx|xlsx|pptx|csv)$';
 const parseableFilename = new RegExp(PARSEABLE_FILENAME_PATTERN, 'i');
 export function initialParseStatus(filename: string) {
   return parseableFilename.test(filename) ? 'PENDING' : 'UNSUPPORTED';

@@ -22,11 +22,11 @@ describe('attachment boundary', () => {
     ] as const)
       expect(() => validateAttachment(name, Buffer.alloc(size))).toThrow();
   });
-  it('accepts .pptx as a download without enabling document text extraction', () => {
+  it('accepts .pptx for offline extraction', () => {
     expect(() =>
       validateAttachment('slides.PPTX', Buffer.from('deck')),
     ).not.toThrow();
-    expect(initialParseStatus('slides.PPTX')).toBe('UNSUPPORTED');
+    expect(initialParseStatus('slides.PPTX')).toBe('PENDING');
   });
   it('accepts Markdown record attachments', () =>
     expect(() =>
@@ -47,9 +47,9 @@ describe('attachment boundary', () => {
     ).toThrow();
   });
   it('initializes parsing only for supported extensions', () => {
-    for (const ext of ['MD', 'txt', 'pdf'])
+    for (const ext of ['MD', 'txt', 'pdf', 'csv', 'docx', 'xlsx'])
       expect(initialParseStatus('a.' + ext)).toBe('PENDING');
-    for (const ext of ['csv', 'png', 'jpg', 'jpeg', 'docx', 'xlsx'])
+    for (const ext of ['png', 'jpg', 'jpeg'])
       expect(initialParseStatus('a.' + ext)).toBe('UNSUPPORTED');
   });
   it('accepts a bounded document', () =>

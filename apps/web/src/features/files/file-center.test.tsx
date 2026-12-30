@@ -910,3 +910,37 @@ it.each([true, false])(
     expect(Boolean(screen.queryByText("上传新版本", buttonText))).toBe(admin);
   },
 );
+
+it("queues one legacy Office backfill and keeps the original available", async () => {
+  let queued = false;
+  const requests = show(true, (url, method) => {
+    if (method === "POST" && url.pathname.endsWith("/versions/draft/parse")) {
+      queued = true;
+      return Response.json({});
+    }
+    const legacy = {
+      ...item,
+      filename: "旧报价.xlsx",
+      parseStatus: queued ? "PENDING" : "UNSUPPORTED",
+      parseQueued: queued,
+    };
+    if (url.pathname.endsWith("/" + item.id))
+      return Response.json({
+        ...legacy,
+        versions: [{ ...legacy, id: "draft" }],
+      });
+    return Response.json({
+      items: [legacy],
+      total: 1,
+      page: 1,
+      limit: 20,
+      textEnabled: true,
+    });
+  });
+  fireEvent.click(await screen.findByText(item.title, buttonText));
+  fireEvent.click(await screen.findByText("补解析", buttonText));
+  await screen.findAllByText("解析中");
+  expect(screen.queryByText("补解析", buttonText)).toBeNull();
+  expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
+  expect(screen.getAllByText(/下载/, buttonText).length).toBeGreaterThan(0);
+});

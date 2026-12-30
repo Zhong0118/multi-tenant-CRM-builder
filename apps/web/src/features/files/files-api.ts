@@ -33,6 +33,9 @@ export const parseLabel = {
   READY: "已解析",
   FAILED: "解析失败",
 };
+export function parseState(version: FileVersion) {
+  return version.parseQueued ? "解析中" : parseLabel[version.parseStatus];
+}
 export const accept =
   ".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.csv,.docx,.xlsx,.pptx";
 export type ObjectOption = { code: string; name: string };

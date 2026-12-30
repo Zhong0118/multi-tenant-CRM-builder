@@ -105,8 +105,10 @@ function MemberFiles({
       () => ["workspace-files", tenantCode, memberId],
       [tenantCode, memberId],
     );
-  const query = useQuery({
+  const query = useQuery<FilePage | null>({
     ...fileQueryOptions,
+    refetchInterval: (query) =>
+      query.state.data?.items.some((item) => item.parseQueued) ? 2500 : false,
     queryKey: [...key, "list", library, category, scope, q, page, limit],
     queryFn: ({ signal }) =>
       fetchFiles<FilePage>(
@@ -561,6 +563,7 @@ function MemberFiles({
         <FileDrawer
           key={[view, selected.id, selected.hitVersionId].join("/")}
           id={selected.id}
+          textEnabled={textEnabled}
           library={library}
           hitVersionId={selected.hitVersionId}
           searchHit={selectedItem?.searchHit}
@@ -620,7 +623,7 @@ function FileEmptyState({
         <>
           <p>
             {textEnabled
-              ? "上传 TXT、Markdown 或带文字的 PDF 即可预览正文。其他格式可保存和下载原件。"
+              ? "TXT、Markdown、文字版 PDF、DOCX、XLSX、PPTX 和 CSV 上传后在后台解析，原件可立即下载。"
               : "可上传文件、保留多个版本并下载原件。"}
           </p>
           <dl className={styles.guidance}>
