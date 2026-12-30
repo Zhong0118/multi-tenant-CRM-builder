@@ -18,6 +18,7 @@ import type {
 
 import type { DynamicFieldMember } from "./dynamic-field";
 import { AssistantFilterDraftProvider } from "@/features/ai/assistant-filter-draft";
+import type { TelephonyCall } from "@/features/telephony/telephony-api";
 import { RecordDetailPage } from "./record-detail-page";
 import { RecordList } from "./record-list";
 import styles from "./record-list.module.css";
@@ -186,6 +187,15 @@ function RecordWorkspaceSession({
               }}
               onChanged={async (next) => {
                 if (next) setRecord(next);
+                // A finished call no longer polls, but its protection actions
+                // still need this record's current version and permissions.
+                void client.invalidateQueries({
+                  queryKey: ["telephony-call", tenantCode],
+                  predicate: ({ state }) => {
+                    const call = state.data as TelephonyCall | undefined;
+                    return call?.objectCode === schema.object.code && call.recordId === record.id;
+                  },
+                });
                 await Promise.all([
                   client.invalidateQueries({ queryKey: ["workspace", tenantCode, "records"], refetchType: "all" }, { throwOnError: true }),
                   client.invalidateQueries({ queryKey: followUpQueryKeys.root(tenantCode), refetchType: "all" }, { throwOnError: true }),

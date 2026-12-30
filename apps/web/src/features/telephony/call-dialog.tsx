@@ -413,6 +413,7 @@ function CallPanel({
             key={call.data.id}
             call={call.data}
             tenantCode={tenantCode}
+            protectionBlocked={call.isRefetching || call.isError}
             allowManual={!!runtime.data?.allowManual}
             showRecord={!queue}
           />
