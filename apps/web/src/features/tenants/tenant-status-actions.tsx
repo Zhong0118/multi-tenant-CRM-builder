@@ -145,6 +145,7 @@ export function TenantStatusActions({
             title="确认暂停该公司？"
             description="成员将无法继续进入工作空间。保留配置和数据，可在此重新启用。"
             okText="确认暂停"
+            okButtonProps={{ danger: true }}
             cancelText="取消"
             onConfirm={() => mutation.mutate("SUSPENDED")}
           >
@@ -158,6 +159,7 @@ export function TenantStatusActions({
             title="确认关闭该公司？"
             description="关闭后所有成员无法进入，且不能重新启用。请确认业务已完成交接。"
             okText="确认关闭"
+            okButtonProps={{ danger: true }}
             cancelText="取消"
             onConfirm={() => mutation.mutate("CLOSED")}
           >
