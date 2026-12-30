@@ -16,6 +16,8 @@ import type {
 import { RecordDetailPage } from "./record-detail-page";
 import { recordApi } from "./record-api";
 import { recordPoolApi } from "./record-pool-api";
+import { CallJournal } from "@/features/telephony/call-journal";
+import { telephonyApi } from "@/features/telephony/telephony-api";
 
 // What the mocked follow-up panel and history report having, if anything.
 const counts = vi.hoisted(() => ({
@@ -212,7 +214,8 @@ it.each([
   },
 );
 
-it("waits for contact confirmation and its refresh before opening an editor with the new version", async () => {
+const actions = ["detail", "dock-confirm", "dock-sync", "dock-retry"];
+it.each(actions)("edits the new version after %s", async (action) => {
   const original: RecordSummary = {
     id: "r1",
     recordNo: "1",
@@ -220,7 +223,7 @@ it("waits for contact confirmation and its refresh before opening an editor with
     version: 7,
     ownerMemberId: "me",
     inPublicPool: false,
-    poolStage: "PENDING_CONTACT",
+    poolStage: action === "dock-sync" ? "FOLLOWING" : "PENDING_CONTACT",
     ownershipExpiresAt: "2026-10-24T00:00:00Z",
     values: { name: "客户甲" },
     createdAt: "2026-10-23T00:00:00Z",
@@ -286,11 +289,19 @@ it("waits for contact confirmation and its refresh before opening an editor with
   const ownership = vi
     .spyOn(recordPoolApi, "changeOwnership")
     .mockReturnValue(confirmation);
+  const sync = vi
+    .spyOn(telephonyApi, "syncNote")
+    .mockImplementation(async () => {
+      await confirmation;
+      return { accepted: true };
+    });
   const api = {
     ...recordApi,
     detail: vi.fn().mockReturnValue(refresh),
     update: vi.fn().mockResolvedValue({ ...updated, version: 9 }),
   };
+  if (action === "dock-retry")
+    api.detail.mockRejectedValueOnce(new Error("offline"));
   function Host() {
     const [record, setRecord] = useState(original);
     return (
@@ -316,8 +327,47 @@ it("waits for contact confirmation and its refresh before opening an editor with
     );
   }
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
       <Host />
+      {action !== "detail" && (
+        <CallJournal
+          tenantCode="northwind"
+          allowManual={false}
+          call={{
+            id: "call-1",
+            requestId: "req",
+            actorMemberId: "me",
+            actorName: "我",
+            canAnnotate: true,
+            unlinked: false,
+            manual: false,
+            mode: "MOCK",
+            status: "ENDED",
+            note: "确认需求",
+            callerPhone: "10000000000",
+            calleePhone: null,
+            fieldKey: null,
+            beganAt: null,
+            endedAt: null,
+            durationSeconds: null,
+            recordingUrl: null,
+            failureReason: null,
+            createdAt: original.createdAt,
+            objectCode: schema.object.code,
+            recordId: original.id,
+            recordTitle: original.title,
+            protection: {
+              stage: action === "dock-sync" ? "FOLLOWING" : "PENDING_CONTACT",
+              version: original.version,
+              expiresAt: original.ownershipExpiresAt!,
+            },
+          }}
+        />
+      )}
     </QueryClientProvider>,
   );
   try {
@@ -335,11 +385,19 @@ it("waits for contact confirmation and its refresh before opening an editor with
     expect(
       screen.getAllByRole("button", { name: "整理本次沟通" }),
     ).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "确认已联系 客户甲" }));
+    if (action === "detail") {
+      fireEvent.click(
+        screen.getByRole("button", { name: "确认已联系 客户甲" }),
+      );
+    }
     fireEvent.click(
-      await screen.findByRole("button", { name: "确认建立联系" }),
+      await screen.findByRole("button", {
+        name: action === "dock-sync" ? /同步记为人工跟进/ : "确认建立联系",
+      }),
     );
-    await waitFor(() => expect(ownership).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(action === "dock-sync" ? sync : ownership).toHaveBeenCalled(),
+    );
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /^编\s*辑$/ })).toBeDisabled(),
     );
@@ -353,6 +411,11 @@ it("waits for contact confirmation and its refresh before opening an editor with
     });
     await waitFor(() => expect(api.detail).toHaveBeenCalled());
     expect(screen.getByRole("button", { name: /^编\s*辑$/ })).toBeDisabled();
+    if (action === "dock-retry") {
+      fireEvent.click(await screen.findByRole("button", { name: "重试刷新" }));
+      await waitFor(() => expect(api.detail).toHaveBeenCalledTimes(2));
+      expect(ownership).toHaveBeenCalledTimes(1);
+    }
 
     await act(async () => {
       finishRefresh(updated);
@@ -360,6 +423,9 @@ it("waits for contact confirmation and its refresh before opening an editor with
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /^编\s*辑$/ })).toBeEnabled(),
     );
+    expect(
+      screen.queryByRole("button", { name: "确认已联系 客户甲" }),
+    ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^编\s*辑$/ }));
     fireEvent.change(screen.getByRole("textbox", { name: "客户名称" }), {
       target: { value: "已确认需求的客户" },
@@ -372,6 +438,7 @@ it("waits for contact confirmation and its refresh before opening an editor with
       }),
     );
   } finally {
+    sync.mockRestore();
     ownership.mockRestore();
   }
 });

@@ -95,7 +95,7 @@ export function RecordDetailPage({
   tenantCode,
   timeZone = "Asia/Shanghai",
   schema,
-  record,
+  record: initialRecord,
   members = [],
   currentMemberId,
   canChooseOwner = false,
@@ -110,15 +110,26 @@ export function RecordDetailPage({
   onClose,
   onChanged,
 }: RecordDetailPageProps) {
-  const ownershipPending =
-    useIsMutating({
-      mutationKey: [
-        "record-ownership",
-        tenantCode,
-        schema.object.code,
-        record.id,
-      ],
-    }) > 0;
+  const ownershipKey = [
+    "record-ownership",
+    tenantCode,
+    schema.object.code,
+    initialRecord.id,
+  ];
+  const ownershipPending = useIsMutating({ mutationKey: ownershipKey }) > 0;
+  // The phone dock lives outside this page. Its ownership writes invalidate
+  // only the matching open record, before a new edit can capture its version.
+  const ownershipDetail = useQuery({
+    queryKey: [...ownershipKey, initialRecord.version],
+    queryFn: () => api.detail(tenantCode, schema.object.code, initialRecord.id),
+    initialData: initialRecord,
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+  const record =
+    ownershipDetail.data.version > initialRecord.version
+      ? ownershipDetail.data
+      : initialRecord;
   const poolPreview = record.inPublicPool && !canChooseOwner;
   const canOperate = canEditRecord(
     schema,
@@ -636,7 +647,9 @@ export function RecordDetailPage({
           {shownTab !== "activity" && communicationAction}
           {canEdit && !editing && !deleted ? (
             <Button
-              disabled={ownershipPending}
+              disabled={
+                ownershipPending || ownershipDetail.isFetching || ownershipDetail.isError
+              }
               type={canOperate ? "default" : "primary"}
               onClick={() => {
                 setEditingRecord(record);
@@ -692,8 +705,24 @@ export function RecordDetailPage({
                 </time>
               </span>
             </p>
-            {refreshWarning || error || poolPreview ? (
+            {refreshWarning || error || poolPreview || ownershipDetail.isError ? (
               <div className={styles.notices}>
+                {ownershipDetail.isError ? (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    title="客户保护状态已更新，记录刷新失败，请重试后再编辑"
+                    action={
+                      <Button
+                        size="small"
+                        loading={ownershipDetail.isFetching}
+                        onClick={() => void ownershipDetail.refetch()}
+                      >
+                        重试刷新
+                      </Button>
+                    }
+                  />
+                ) : null}
                 {refreshWarning ? (
                   <Alert type="warning" showIcon title={refreshWarning} />
                 ) : null}
