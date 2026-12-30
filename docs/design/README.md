@@ -19,7 +19,7 @@
 
 ## 品牌与语义角色
 
-[百杰标志](../../apps/web/src/components/brand/logo-mark.tsx)用于品牌识别。[台账插画](../../apps/web/src/components/brand/ledger.webp)用于公开介绍和账号入口。个人账号页使用 [AccountHeader](../../apps/web/src/components/layout/account-header.tsx) 的浅绿格纹和一行范围说明。业务页以白底、细分隔线和紧凑工具条为主，给记录和图表留出空间。
+[百杰标志](../../apps/web/src/components/brand/logo-mark.tsx)用于品牌识别。[台账插画](../../apps/web/src/components/brand/ledger.webp)用于公开介绍和账号入口。个人账号页的邀请、等待和选择公司使用 [AccountHeader](../../apps/web/src/components/layout/account-header.tsx) 的浅绿格纹和一行范围说明，资料与安全用普通页头。业务页以白底、细分隔线和紧凑工具条为主，给记录和图表留出空间。
 
 令牌定义见 [globals.css](../../apps/web/src/app/globals.css) 与 [Ant Design 主题](../../apps/web/src/components/theme/workspace-theme.ts)，[主题测试](../../apps/web/src/app/providers.test.ts)核对两处一致性。页面引用语义令牌。
 
@@ -32,7 +32,7 @@
 
 ### 尺寸标尺
 
-新增或改动页面按下表取值，取舍原因与各波次计划见 [UI 升级路线图](../plans/2026-12-29-ui-polish-roadmap.md#4-第-0-波统一标尺)。尚未轮到的旧页面可能还没有对齐。
+新增或改动页面按下表取值，取舍原因与各波次计划见 [UI 升级路线图](../plans/2026-12-29-ui-polish-roadmap.md#4-第-0-波统一标尺)。五个波次已全部实施，旧别名变量已删除，字重只有 400、500、600。
 
 | 用途 | 取值 |
 | --- | --- |
@@ -53,6 +53,10 @@
 | 分析与下钻 | [工作台时段](../../apps/web/src/features/dashboard/workbench-period.ts) 保留起止时间与工作台，比较开关只作用于分析页。明确时区、单位、字段和是否受时段影响。空值、零值、失权和查询失败分别呈现。无配置时不填演示数字 |
 | 状态与恢复 | 整页为空、出错或无权限用 [StatePanel](../../apps/web/src/components/workbench/state-panel.tsx)，页面里某一块没有内容用一行高的 [EmptyState](../../apps/web/src/components/workbench/empty-state.tsx)。复用[路由状态](../../apps/web/src/components/feedback/route-states.tsx)与[弹层宽度](../../apps/web/src/components/feedback/overlay-size.ts)。加载时保留位置，失败给出恢复入口和可用的请求编号。批量结果分成功、失败、跳过 |
 | 记录列表 | 标题行、工具行、条件行共三层，说明收进标题旁的提示。行内动作只留「…」，常用动作在标题悬停或聚焦时出现，触屏从「…」进入。卡片标题最多两行，金额或日期作主字段 |
+| 管理名单与平台表格 | 双行身份行高 56，表头白底。行内链接默认次要色，悬停或聚焦才变绿，点击范围是整格。手机上用 [stackedTable](../../apps/web/src/components/workbench/stacked-table.ts) 把每行排成卡片，由 `stackedCell` 写明列名和位置，不隐藏列，也不重复内容 |
+| 层级与人数 | 下级用连线挂在上级下面。上级写合计并注明直属人数，避免 0 被读成没有人 |
+| 危险操作 | 放进「…」或确认层，确认按钮用危险色。暂时不能执行的原因写在菜单项文字里，触屏也能看到 |
+| 原生下拉 | 保留原生 `<select>`，外观由 `globals.css` 统一。局部样式只调尺寸，不要改它的背景，箭头画在背景里 |
 | 边看边写 | 需要对照记录填写的内容用右侧抽屉，遮罩透明。从抽屉进入下一步时在原位覆盖（`push={false}`），不在抽屉上叠弹窗 |
 | 统计与话单表 | 通话明细、排行、日月统计和坐席共用行高 40、表头 36 的样式，数字列与表头靠右。整页没有录音或纪要时收窄该列，不隐藏。对比用同色细条，不自动标红。模拟数据在标题旁标明，不逐行重复 |
 | 标题旁的说明 | 口径和规则用 [InfoTip](../../apps/web/src/components/workbench/info-tip.tsx) 放在标题旁，悬停、聚焦、点按都能打开。`PageSection` 用 `hint` 接收提示和总数。发送给模型的范围、费用、不可逆后果和脱敏不收进提示 |
