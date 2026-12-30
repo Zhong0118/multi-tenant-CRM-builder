@@ -183,6 +183,7 @@ enum AiMessageStatus {
 }
 
 model User {
+  backgroundJobs BackgroundJob[]
   avatarVersion String? @map("avatar_version") @db.Uuid
   modelTests AiModelTest[]
   id                  String                        @id @default(dbgenerated("crm_uuid_v7()")) @db.Uuid
@@ -322,6 +323,7 @@ model TenantDashboardPublication {
 }
 
 model TenantMember {
+  backgroundJobs BackgroundJob[]
   groupJoinedAt DateTime? @map("group_joined_at") @db.Timestamptz(3)
   managedTelephonyGroups MemberGroupTelephonyManager[]
   verifiedPhones TelephonyVerifiedPhone[]
@@ -1769,4 +1771,42 @@ model TelephonyCall {
   @@index([tenantId, month])
   @@index([tenantId, mode, actorMemberId, calleePhone, createdAt(sort: Desc), id(sort: Desc)], map: "telephony_calls_last_target_idx")
   @@map("telephony_calls")
+}
+
+// Active deduplication, scheduling indexes and CHECK constraints live in 0087.
+model BackgroundJob {
+  id                String       @id @default(dbgenerated("crm_uuid_v7()")) @db.Uuid
+  tenantId          String       @map("tenant_id") @db.Uuid
+  tenantCode        String       @map("tenant_code")
+  userId            String       @map("user_id") @db.Uuid
+  memberId          String       @map("member_id") @db.Uuid
+  actorRole         MemberRole   @map("actor_role")
+  sessionCreatedAt  DateTime     @map("session_created_at") @db.Timestamptz(3)
+  kind              String
+  resourceId        String?      @map("resource_id") @db.Uuid
+  sourceId          String?      @map("source_id") @db.Uuid
+  entryId           String?      @map("entry_id") @db.Uuid
+  inputRevision     String       @map("input_revision")
+  modelKey          String?      @map("model_key")
+  grantId           String?      @map("grant_id") @db.Uuid
+  consentEpoch      String?      @map("consent_epoch") @db.Uuid
+  payloadMeta       Json         @default("{}") @map("payload_meta")
+  dedupeKey         String       @map("dedupe_key")
+  status            String       @default("QUEUED")
+  attempts          Int          @default(0)
+  maxAttempts       Int          @default(3) @map("max_attempts")
+  dueAt             DateTime     @default(now()) @map("due_at") @db.Timestamptz(6)
+  leaseToken        String?      @map("lease_token") @db.Uuid
+  leaseUntil        DateTime?    @map("lease_until") @db.Timestamptz(6)
+  cancelRequestedAt DateTime?    @map("cancel_requested_at") @db.Timestamptz(6)
+  lastErrorCode     String?      @map("last_error_code")
+  retryable         Boolean      @default(false)
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime     @default(now()) @map("updated_at") @db.Timestamptz(3)
+  finishedAt        DateTime?    @map("finished_at") @db.Timestamptz(6)
+  expiresAt         DateTime?    @map("expires_at") @db.Timestamptz(6)
+  user              User         @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  member            TenantMember @relation(fields: [tenantId, memberId], references: [tenantId, id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@map("background_jobs")
 }

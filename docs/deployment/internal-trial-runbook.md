@@ -145,6 +145,14 @@ The optional [host build script](../../scripts/deployment/build.sh) requires exp
 - API 的 `/health/ready` 单独检查 API 依赖。若导入积压，先检查 `crm_compose logs --tail 50 worker`、迁移版本、受限连接和数据库锁。Compose 的重启策略只在进程退出时生效。确认数据库正常后可单独 `crm_compose restart worker`，用原任务查看进度。
 - 停写备份、升级或回退前先停止接收请求，再执行 `crm_compose stop worker`。SIGTERM 会停止下一轮领取并等待本批事务，Compose 最多等待 45 秒。强制中止时未提交事务回滚，重启后按数据库租约恢复。核对任务和已提交行后再恢复流量。旧镜像若没有 Worker，保持该服务停止，待兼容版本上线后再继续处理积压。回退 API 还须通过[会话兼容性检查](#回退前的会话兼容性)。
 
+### 通用作业部署边界
+
+0087 只增加[作业底座](../architecture.md#文件与知识库后台作业)。本版不启用新服务，保持原有发布、停写和导入心跳检查流程。不要将导入入口替换成 `background-worker.js`。
+
+- PR2 接入离线解析时由现有 `worker` 兼跑 `FILE_PARSE`，保留 private 内网和导入心跳，按需只读挂载附件。解析子进程不得继承数据库连接、密钥或其他凭据。
+- 仅在接入向量化或 OCR 后再添加可选 Compose profile `ai-worker`。使用同版镜像和直接 Node 入口 `node apps/api/dist/background-worker.js`，设置 `BACKGROUND_WORKER_KINDS=KNOWLEDGE_EMBED,FILE_OCR` 或只启用其中已注册的一项。限制出站目标，按需提供模型治理配置。两个角色均只连接无超级用户和 BYPASSRLS 权限的 `crm_app`。
+- 通用作业使用独立 `BACKGROUND_WORKER_HEARTBEAT` 文件，只有成功轮询（含空队列）或成功续租才刷新。检查时为 20 秒续租留出余量，不能复用导入心跳。启用后须把该进程纳入停写、备份和回退流程。SIGTERM 和 SIGINT 停止领取并通知处理器中止，未完成作业等待租约过期。`CRM_RECOVERY_MODE=true` 时入口直接退出。
+
 ## Bootstrap, tenant, and invited member workflow
 
 1. Keep `PUBLIC_REGISTRATION_ENABLED=false`. Set `FIRST_ADMIN_PHONE` to the approved platform bootstrap phone in normalized `+86...` form, then recreate API. This is a registration allowlist, not a platform-admin grant.
