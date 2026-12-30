@@ -24,7 +24,7 @@
 .shell {
   display: grid;
   grid-template-columns: 208px minmax(0, 1fr);
-  gap: var(--space-8, 32px);
+  gap: var(--space-8);
   align-items: start;
 }
 
@@ -255,7 +255,7 @@
   min-width: 0;
 }
 
-@media (max-width: 1023px) {
+@media (max-width: 1199px) {
   .split {
     grid-template-columns: minmax(0, 1fr);
     gap: 24px;
@@ -359,7 +359,7 @@
 
 .tablePreviewHead em {
   color: var(--color-primary);
-  font-size: 11px;
+  font-size: 12px;
   font-style: normal;
   font-weight: 400;
 }
@@ -424,7 +424,6 @@
 
 .matrix thead th,
 .effectTable thead th {
-  background: var(--bg-surface-subtle);
   color: var(--text-secondary);
   font-weight: 500;
 }
@@ -505,7 +504,7 @@
 
 .statusStrip strong {
   color: var(--text-primary);
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
   line-height: 26px;
 }
@@ -589,7 +588,7 @@
 .changeList li {
   padding: 0 6px;
   border-radius: 4px;
-  background: var(--color-neutral-soft, #eef1f5);
+  background: var(--color-neutral-soft);
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 20px;

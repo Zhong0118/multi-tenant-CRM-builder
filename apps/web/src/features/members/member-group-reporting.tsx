@@ -3,6 +3,8 @@
 import { Select, Tree } from "antd";
 import { useState } from "react";
 
+import { InfoTip } from "@/components/workbench/info-tip";
+
 import type { MemberGroup, MemberGroupsResponse } from "./member-groups-api";
 import styles from "./members.module.css";
 
@@ -50,14 +52,16 @@ export function MemberGroupReporting({
   return (
     <section className={styles.reporting} aria-label="组内汇报关系">
       <div className={styles.groupHeader}>
-        <strong>汇报关系</strong>
+        <span className={styles.labelWithTip}>
+          汇报关系
+          <InfoTip label="汇报关系说明">
+            组长不会自动成为主管。主管只能查看任期内直属员工的通话表现与脱敏话单，不含间接下属。业务表和录音权限保持不变。
+          </InfoTip>
+        </span>
         <span className={styles.secondary} aria-live="polite">
           {supervisors.size} 人已指定主管
         </span>
       </div>
-      <p className={styles.secondary}>
-        组长不会自动成为主管。主管只能查看任期内直属员工的通话表现与脱敏话单，不含间接下属。业务表和录音权限保持不变。
-      </p>
       {members.length < 2 ? (
         <p className={styles.secondary}>选入至少两名在职员工后可设置直属主管</p>
       ) : (

@@ -7,6 +7,10 @@ import type { ColumnsType } from "antd/es/table";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
+import {
+  stackedCell,
+  stackedTable,
+} from "@/components/workbench/stacked-table";
 import { StatusTag } from "@/components/workbench/status-tag";
 import { DataPanel } from "@/components/workbench/surface";
 
@@ -27,6 +31,8 @@ export type PlatformTenantPage =
 const columns: ColumnsType<PlatformTenant> = [
   {
     title: "公司管理员",
+    width: 164,
+    onCell: () => stackedCell({ label: "管理员" }),
     // A company that is already running has no pending invitation to show, and
     // "尚未邀请" beside a non-zero admin count contradicts itself. Say what is
     // actually true — no invitation row — as the company detail page does.
@@ -49,18 +55,23 @@ const columns: ColumnsType<PlatformTenant> = [
   },
   {
     title: "业务配置",
+    width: 124,
+    onCell: () => stackedCell({ label: "配置" }),
     render: (_, tenant) => {
       const text = tenantConfigurationText(tenant);
       return (
         <span className={styles.configuration}>
           <span>{text.summary}</span>
-          {text.provenance ? <small>{text.provenance}</small> : null}
+          {text.provenance ? (
+            <small title={text.provenance}>{text.provenance}</small>
+          ) : null}
         </span>
       );
     },
   },
   {
     title: "下一步",
+    onCell: () => stackedCell({ label: "下一步" }),
     render: (_, tenant) => (
       <span className={styles.nextStep}>{tenantNextStep(tenant)}</span>
     ),
@@ -68,7 +79,8 @@ const columns: ColumnsType<PlatformTenant> = [
   {
     title: "创建时间",
     dataIndex: "createdAt",
-    width: 116,
+    width: 104,
+    onCell: () => stackedCell({ label: "创建" }),
     render: (value?: string) => formatDate(value),
   },
 ];
@@ -88,12 +100,14 @@ export function TenantTable({
   return (
     <DataPanel ariaLabel="公司列表" className={styles.tenantTable}>
       <Table
+        className={stackedTable}
         rowKey="id"
         columns={[
           {
             title: "公司",
             dataIndex: "name",
-            width: 176,
+            width: 144,
+            onCell: () => stackedCell({ place: "start" }),
             render: (name: string, tenant) => (
               <span className={styles.tenantName}>
                 <Link
@@ -110,7 +124,8 @@ export function TenantTable({
           {
             title: "状态",
             dataIndex: "status",
-            width: 96,
+            width: 76,
+            onCell: () => stackedCell({ place: "end" }),
             render: (status: PlatformTenant["status"]) => (
               <TenantStatusTag status={status} />
             ),
@@ -118,6 +133,8 @@ export function TenantTable({
           {
             title: "AI 套餐 · 本月用量",
             key: "ai",
+            width: 158,
+            onCell: () => stackedCell({ label: "AI" }),
             sorter: true,
             sortOrder:
               filters.aiOrder === "asc"
@@ -158,12 +175,12 @@ export function TenantTable({
           (navigate ?? router.push)(tenantsHref({ ...filters, aiOrder }));
         }}
         dataSource={data.items}
-        scroll={{ x: 920 }}
         pagination={{
           current: data.page,
           pageSize: data.limit,
           total: data.total,
           showSizeChanger: false,
+          hideOnSinglePage: true,
           showTotal: (total) => `共 ${total} 家公司`,
           onChange: (page) =>
             (navigate ?? router.push)(tenantsHref(filters, page)),

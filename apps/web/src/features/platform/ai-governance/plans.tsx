@@ -5,7 +5,6 @@ import {
   Button,
   Checkbox,
   Drawer,
-  Empty,
   Form,
   Input,
   Modal,
@@ -19,6 +18,11 @@ import {
 import { InfoCircleOutlined } from "@ant-design/icons";
 import { PageHeader } from "@/components/layout/page-header";
 import { DataPanel } from "@/components/workbench/surface";
+import { EmptyState } from "@/components/workbench/empty-state";
+import {
+  stackedCell,
+  stackedTable,
+} from "@/components/workbench/stacked-table";
 import { StatusTag } from "@/components/workbench/status-tag";
 import { browserApiClient as api } from "@/lib/api/browser-client";
 import {
@@ -143,17 +147,18 @@ export function PlatformPlans() {
         <DataPanel ariaLabel="AI 套餐列表">
           <Table<Plan>
             rowKey="id"
-            className={styles.planTable}
+            className={`${styles.planTable} ${stackedTable}`}
             dataSource={plans.data}
             pagination={false}
-            locale={{ emptyText: <Empty description="尚未创建 AI 套餐" /> }}
+            locale={{ emptyText: <EmptyState title="尚未创建 AI 套餐" /> }}
             columns={[
               {
                 title: "套餐名称",
                 dataIndex: "name",
+                onCell: () => stackedCell({ place: "start" }),
                 render: (_, p) => (
                   <>
-                    <strong>{p.name}</strong>
+                    <span className={styles.planName}>{p.name}</span>
                     {p.description && (
                       <small className={styles.detail}>{p.description}</small>
                     )}
@@ -163,6 +168,7 @@ export function PlatformPlans() {
               {
                 title: "包含功能",
                 width: "36%",
+                onCell: () => stackedCell({ label: "功能" }),
                 render: (_, p) => (
                   <Space wrap size={4}>
                     {p.features.length
@@ -173,10 +179,14 @@ export function PlatformPlans() {
               },
               {
                 title: "月额度",
+                align: "right",
+                onCell: () => stackedCell({ label: "月额度" }),
                 render: (_, p) => formatTokens(p.monthlyTokens),
               },
               {
                 title: "额度用满估算",
+                align: "right",
+                onCell: () => stackedCell({ label: "用满估算" }),
                 render: (_, p) =>
                   p.costEstimate ? (
                     <span
@@ -211,9 +221,15 @@ export function PlatformPlans() {
                     </Tooltip>
                   ),
               },
-              { title: "使用公司", render: (_, p) => p.companies + " 家" },
+              {
+                title: "使用公司",
+                align: "right",
+                onCell: () => stackedCell({ label: "使用公司" }),
+                render: (_, p) => p.companies + " 家",
+              },
               {
                 title: "分配状态",
+                onCell: () => stackedCell({ place: "end" }),
                 render: (_, p) => (
                   <StatusTag tone={p.assignable ? "success" : "neutral"}>
                     {p.assignable ? "可分配" : "已停止分配"}
@@ -222,15 +238,20 @@ export function PlatformPlans() {
               },
               {
                 title: "操作",
+                align: "right",
                 render: (_, p) => (
                   <Space wrap size="small">
-                    <Button size="small" type="link" onClick={() => open(p)}>
+                    <Button
+                      size="small"
+                      autoInsertSpace={false}
+                      onClick={() => open(p)}
+                    >
                       编辑
                     </Button>
                     {p.assignable && (
                       <Button
                         size="small"
-                        type="link"
+                        type="text"
                         onClick={() => open(p, true)}
                       >
                         停止分配
@@ -240,7 +261,8 @@ export function PlatformPlans() {
                       p.id !== settings.data?.defaultPlanId && (
                         <Button
                           size="small"
-                          type="link"
+                          type="text"
+                          autoInsertSpace={false}
                           danger
                           onClick={() => {
                             action.clear();

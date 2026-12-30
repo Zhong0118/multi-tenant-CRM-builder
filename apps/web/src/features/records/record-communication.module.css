@@ -86,7 +86,7 @@
 .meta,
 .unavailable {
   font-size: 11px;
-  color: var(--ink-secondary, #64748b);
+  color: var(--text-secondary);
 }
 .empty {
   display: flex;
@@ -112,13 +112,13 @@
   gap: 10px;
   padding-bottom: 16px;
   margin-bottom: 16px;
-  border-bottom: 1px solid var(--rule, #e2e8f0);
+  border-bottom: 1px solid var(--border-default);
 }
 .heading strong {
   overflow-wrap: anywhere;
 }
 .heading span {
-  color: var(--ink-secondary, #64748b);
+  color: var(--text-secondary);
 }
 @keyframes communication-enter {
   from {

@@ -10,6 +10,7 @@ import {
   tenantsHref,
   type TenantListParams,
 } from "@/features/tenants/tenant-navigation";
+import { groupPhone } from "@/features/tenants/mask-phone";
 import { TenantSetupProgress } from "@/features/tenants/tenant-setup-progress";
 import { TenantStatusActions } from "@/features/tenants/tenant-status-actions";
 import {
@@ -123,8 +124,11 @@ export default async function TenantDetailPage({
             <div>
               <dt>手机号</dt>
               <dd>
-                {tenant.firstAdminInvitation?.targetPhone ??
-                  (activeAdminReady ? "无邀请记录" : "未创建邀请")}
+                {tenant.firstAdminInvitation?.targetPhone
+                  ? groupPhone(tenant.firstAdminInvitation.targetPhone)
+                  : activeAdminReady
+                    ? "无邀请记录"
+                    : "未创建邀请"}
               </dd>
             </div>
             <div>

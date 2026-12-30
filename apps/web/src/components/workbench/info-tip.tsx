@@ -1,3 +1,5 @@
+"use client";
+
 import { InfoCircleOutlined } from "@ant-design/icons";
 import { Tooltip } from "antd";
 import type { ReactNode } from "react";

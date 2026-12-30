@@ -1,4 +1,4 @@
-import { Tag } from "antd";
+import { StatusTag } from "@/components/workbench/status-tag";
 
 const STATUS_COPY = {
   DRAFT: "草稿",
@@ -7,11 +7,11 @@ const STATUS_COPY = {
   CLOSED: "已关闭",
 } as const;
 
-const STATUS_COLOR = {
+const STATUS_TONE = {
   DRAFT: "warning",
   ACTIVE: "success",
   SUSPENDED: "warning",
-  CLOSED: "default",
+  CLOSED: "neutral",
 } as const;
 
 export type TenantStatus = keyof typeof STATUS_COPY;
@@ -21,5 +21,7 @@ export function tenantStatusText(status: TenantStatus) {
 }
 
 export function TenantStatusTag({ status }: { status: TenantStatus }) {
-  return <Tag color={STATUS_COLOR[status]}>{STATUS_COPY[status]}</Tag>;
+  return (
+    <StatusTag tone={STATUS_TONE[status]}>{STATUS_COPY[status]}</StatusTag>
+  );
 }

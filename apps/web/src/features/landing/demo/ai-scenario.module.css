@@ -32,7 +32,7 @@
   grid-template-columns: 6em 9em minmax(0, 1fr);
   gap: 0 8px;
   padding: 8px 0;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--border-default);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }

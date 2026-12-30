@@ -62,22 +62,9 @@
     var(--font-inter), Inter, "PingFang SC", "Noto Sans SC", "Microsoft YaHei",
     sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, "PingFang SC", monospace;
-  --font-label: var(--font-ui);
 
   --background: var(--bg-page);
   --foreground: var(--text-primary);
-
-  /* Aliases of the first palette. Do not use them in new styles; they go once
-     the last module stops reading them. */
-  --ledger-ink: var(--shell-ink);
-  --working-blue: var(--color-primary);
-  --canvas: var(--bg-page);
-  --paper: var(--bg-surface);
-  --rule: var(--border-default);
-  --verified-teal: var(--color-success);
-  --review-amber: var(--color-warning);
-  --stop-red: var(--color-danger);
-  --ink-secondary: var(--text-secondary);
 }
 
 /* Scale tokens shared by every surface: spacing, type, motion, elevation. */
@@ -176,6 +163,30 @@ textarea {
 table,
 [data-numeric] {
   font-variant-numeric: tabular-nums;
+}
+
+/* A native select keeps its own list, which phones handle best, and borrows
+   the outline and arrow of the controls beside it. */
+:root select:not([multiple]) {
+  padding-inline-end: 28px;
+  appearance: none;
+  background-color: var(--bg-surface);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%2371717a' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+  background-size: 12px;
+  text-overflow: ellipsis;
+}
+
+:root select:not([multiple]):disabled {
+  background-color: var(--bg-surface-subtle);
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+/* The browser's own bold is 700, one step past the scale. */
+:where(h1, h2, h3, h4, strong, b) {
+  font-weight: 600;
 }
 
 /* Column headers label the data, they do not compete with it. */

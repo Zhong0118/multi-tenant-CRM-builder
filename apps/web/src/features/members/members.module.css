@@ -52,8 +52,41 @@
   font-weight: 500;
 }
 
-.compactRole {
+/* Name over number: two 20px lines in a 56px row. */
+.table :global(.ant-table-tbody > tr.ant-table-row > td) {
+  height: var(--row-identity);
+  padding-block: var(--space-1);
+}
+
+/* Phone-only copies of what the hidden columns show. */
+.compactRole,
+.table .compactAccess,
+.compactGroup {
   display: none;
+}
+
+.memberColumn {
+  width: 280px;
+}
+
+/* A long job title gives way so that the number is never cut. */
+.contact {
+  display: flex;
+}
+
+.contactRole {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.contactRole > span::after {
+  content: " · ";
+  white-space: pre;
+}
+
+.contact > span:last-child {
+  flex: none;
 }
 
 .muted {
@@ -61,8 +94,47 @@
   font-size: 13px;
 }
 
-.accessLink {
+.table .accessColumn {
+  position: relative;
+}
+
+/* Every row has this link, so it turns green only on its own row. */
+.table :is(.accessLink, .compactAccess) {
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-secondary);
   font-size: 13px;
+  white-space: nowrap;
+}
+
+.accessLink {
+  display: inline-flex;
+}
+
+/* The whole cell takes the click or the tap. */
+.table :is(.accessLink, .compactAccess)::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.table :is(.accessLink, .compactAccess) :global(.anticon) {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.table tr:hover :is(.accessLink, .compactAccess),
+.table :is(.accessLink, .compactAccess):is(:focus-visible, :hover) {
+  color: var(--color-primary);
+}
+
+.table :is(.accessLink, .compactAccess):focus-visible {
+  outline: none;
+}
+
+.table :is(.accessLink, .compactAccess):focus-visible::after {
+  border-radius: var(--radius-control);
+  box-shadow: inset 0 0 0 2px var(--color-primary);
 }
 
 .disabledRow > td {
@@ -149,6 +221,49 @@
   .compactRole {
     display: inline;
   }
+
+  /* Takes what the other columns leave, however long the name is. */
+  .table.table .memberColumn {
+    width: 100%;
+    max-width: 0;
+    padding-inline: 0;
+  }
+
+  .table.table .groupColumn {
+    position: relative;
+    min-width: 74px;
+    padding-inline-end: 0;
+  }
+
+  .groupName {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .table .compactAccess {
+    display: flex;
+  }
+
+  .groupNameColumn .compactGroup {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-3);
+    color: var(--text-secondary);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .table.table :global(.ant-table-tbody > tr > td:last-child) {
+    padding-inline: 0;
+    text-align: center;
+  }
+
+  .table :global(.ant-table-tbody .ant-btn) {
+    min-width: 40px;
+    height: 40px;
+  }
 }
 
 .accessList {
@@ -158,13 +273,12 @@
 }
 .accessCode {
   margin-left: 8px;
-  color: var(--ink-secondary);
-  font-family: var(--font-mono);
+  color: var(--text-secondary);
   font-size: 12px;
 }
 .accessInherited {
   margin: 8px 0 0;
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
   font-size: 13px;
 }
 .accessGrid {
@@ -173,7 +287,7 @@
   gap: 0 20px;
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--border-default);
 }
 .accessGrid :global(.ant-select) {
   width: 100%;
@@ -214,7 +328,7 @@
   gap: 16px;
   align-items: center;
   padding-block: 12px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--border-default);
   transition: background-color 160ms ease;
 }
 .fieldAccessRow:hover {
@@ -224,9 +338,6 @@
   transition:
     transform 160ms ease,
     background-color 160ms ease;
-}
-.accessDrawer :global(.ant-btn:not(:disabled):hover) {
-  transform: scale(1.02);
 }
 .accessDrawer :global(.ant-btn:not(:disabled):active) {
   transform: scale(0.98);
@@ -359,17 +470,13 @@
   border-bottom: 1px solid var(--border-hairline);
 }
 
-.accessRow[data-exception] {
-  box-shadow: inset 3px 0 0 var(--color-warning);
-}
-
 .accessRowHead {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(300px, auto);
-  gap: 12px 16px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: var(--space-2) var(--space-4);
   align-items: center;
-  min-height: 56px;
-  padding: 8px 8px 8px 4px;
+  min-height: var(--row-default);
+  padding: 4px 8px 4px 0;
 }
 
 .accessToggle {
@@ -431,8 +538,8 @@
 
 .policySummary {
   display: grid;
-  grid-template-columns: 72px repeat(2, minmax(96px, auto));
-  gap: 12px;
+  grid-template-columns: 64px 104px 104px 88px 140px;
+  gap: var(--space-3);
   margin: 0;
 }
 
@@ -443,6 +550,7 @@
 }
 
 .policySummary dt {
+  white-space: nowrap;
   color: var(--text-tertiary);
   font-size: 12px;
 }
@@ -509,7 +617,6 @@
 }
 
 .compareTable thead th {
-  background: var(--bg-surface-subtle);
   color: var(--text-secondary);
   font-weight: 500;
 }
@@ -571,9 +678,7 @@
   animation: access-appear var(--motion-base) var(--ease-standard);
 }
 
-.groupHeader,
-.groupActions,
-.groupIdentity {
+.groupHeader {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -583,19 +688,95 @@
 .groupHeader {
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 16px;
+  margin-bottom: var(--space-3);
 }
 
-.groupHeader p {
-  flex: 1 1 300px;
+.groupSummary {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
   margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.rowActions {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.headcount {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Editing a group: three titled blocks instead of one long column. */
+.groupForm {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.formSection + .formSection {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-default);
+}
+
+.formSection h3,
+.labelWithTip {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.formSection h3 {
+  margin: 0 0 var(--space-2);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.formSection > p {
+  margin: calc(-1 * var(--space-1)) 0 var(--space-3);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.formSection :global(.ant-form-item) {
+  margin-bottom: var(--space-3);
+}
+
+.formSection > :global(.ant-form-item:last-child),
+.formPair > :global(.ant-form-item) {
+  margin-bottom: 0;
+}
+
+.formPair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.drawerActions {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+.labelWithTip {
+  color: var(--text-secondary);
 }
 
 .reporting {
   display: grid;
-  gap: 8px;
-  border-top: 1px solid var(--border-default);
-  padding-top: 12px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
 }
 
 .reporting .groupHeader,
@@ -628,14 +809,14 @@
 }
 
 @media (max-width: 420px) {
+  .formPair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .reportingFields {
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;
   }
-}
-
-.groupActions {
-  font-size: 13px;
 }
 
 .groupPanel :global(.ant-btn),
@@ -645,17 +826,12 @@
     background-color var(--motion-fast) var(--ease-standard);
 }
 
-.groupPanel :global(.ant-btn:not(:disabled):hover),
-.groupPanel a:hover {
-  transform: scale(1.02);
-}
-
 .groupPanel :global(.ant-btn:not(:disabled):active),
 .groupPanel a:active {
   transform: scale(0.98);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1199px) {
   .accessRowHead {
     grid-template-columns: minmax(0, 1fr) auto;
   }
@@ -727,9 +903,40 @@
   }
 }
 
+.parentGroup {
+  font-weight: 600;
+}
+
+/* A subgroup hangs off its parent by a line that ends at the last one. */
+.table .groupNameColumn {
+  position: relative;
+}
+
 .childGroup {
-  display: inline-block;
-  padding-inline-start: 20px;
+  padding-inline-start: var(--space-6);
+}
+
+.childGroup::before,
+.childGroup::after {
+  position: absolute;
+  inset-inline-start: 20px;
+  content: "";
+}
+
+.childGroup::before {
+  top: 0;
+  bottom: 0;
+  border-inline-start: 1px solid var(--border-strong);
+}
+
+.childGroup[data-last="true"]::before {
+  bottom: 50%;
+}
+
+.childGroup::after {
+  top: 50%;
+  width: 10px;
+  border-top: 1px solid var(--border-strong);
 }
 
 .managerReview {

@@ -40,19 +40,6 @@
 .header p {
   margin: 0;
 }
-.settings {
-  --inset: 24px;
-  padding-block: 20px;
-  border-radius: var(--radius-reading);
-  margin-bottom: 24px;
-  color: var(--text-secondary);
-  font-size: 14px;
-  line-height: 1.6;
-}
-.settings h1 {
-  font-size: 22px;
-  margin-bottom: 4px;
-}
 @media (max-width: 600px) {
   .panel {
     --inset: 18px;
@@ -64,11 +51,5 @@
   }
   .header h1 {
     font-size: 22px;
-  }
-
-  .settings {
-    --inset: 16px;
-    padding-block: 16px;
-    margin-bottom: 18px;
   }
 }

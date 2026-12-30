@@ -46,7 +46,7 @@
   color: var(--color-primary-hover);
 }
 .tabs button[aria-selected="true"] {
-  font-weight: 650;
+  font-weight: 600;
 }
 .tabs button[aria-selected="true"]::after {
   transform: scaleX(1);
@@ -115,7 +115,7 @@
   color: var(--color-primary-hover);
   white-space: nowrap;
   padding-inline-end: 12px;
-  border-inline-end: 1px solid var(--rule-strong);
+  border-inline-end: 1px solid var(--border-strong);
 }
 .dialog {
   margin: auto;
@@ -125,7 +125,7 @@
   max-width: 96vw;
   max-height: 96dvh;
   color: var(--text);
-  background: var(--paper);
+  background: var(--bg-surface);
 }
 .dialog::backdrop {
   background: rgb(9 26 26 / 78%);
@@ -139,7 +139,7 @@
   align-items: center;
   gap: 6px;
   font-size: 15px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--border-default);
 }
 .tools strong {
   margin-right: auto;

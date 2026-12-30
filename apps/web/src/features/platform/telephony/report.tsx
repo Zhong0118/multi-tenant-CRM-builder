@@ -4,6 +4,10 @@ import { DatePicker, Skeleton, Table, Tooltip } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useState } from "react";
 
+import {
+  stackedCell,
+  stackedTable,
+} from "@/components/workbench/stacked-table";
 import { DataPanel } from "@/components/workbench/surface";
 import { LoadError } from "@/features/ai-governance/view-feedback";
 
@@ -56,19 +60,30 @@ export function TelephonyReportPanel({
         <DataPanel ariaLabel="通话收支">
           <Table<TelephonyReportRow>
             rowKey="tenantId"
-            className={styles.table}
+            className={`${styles.table} ${stackedTable}`}
             dataSource={data.rows}
             pagination={false}
             locale={{ emptyText: "这个月没有开通通话的公司" }}
             columns={[
-              { title: "公司", dataIndex: "tenantName" },
-              { title: "套餐", render: (_, row) => row.planName ?? "—" },
+              {
+                title: "公司",
+                dataIndex: "tenantName",
+                onCell: () => stackedCell({ place: "start" }),
+              },
+              {
+                title: "套餐",
+                onCell: () => stackedCell({ place: "end" }),
+                render: (_, row) => row.planName ?? "—",
+              },
               {
                 title: "分钟",
+                align: "right",
+                onCell: () => stackedCell({ label: "分钟" }),
                 render: (_, row) => `${row.usedMinutes} / ${row.allowance}`,
               },
               {
                 title: "收入",
+                onCell: () => stackedCell({ label: "收入" }),
                 align: "right",
                 render: (_, row) => (
                   <Tooltip
@@ -80,6 +95,7 @@ export function TelephonyReportPanel({
               },
               {
                 title: "成本",
+                onCell: () => stackedCell({ label: "成本" }),
                 align: "right",
                 render: (_, row) => (
                   <Tooltip
@@ -91,25 +107,30 @@ export function TelephonyReportPanel({
               },
               {
                 title: "毛利",
+                onCell: () => stackedCell({ label: "毛利" }),
                 align: "right",
                 render: (_, row) => money(row.margin),
               },
             ]}
             summary={() => (
-              <Table.Summary.Row>
+              <Table.Summary.Row className={styles.sum}>
                 <Table.Summary.Cell index={0} colSpan={2}>
                   <strong>合计</strong>
                 </Table.Summary.Cell>
-                <Table.Summary.Cell index={2}>
+                <Table.Summary.Cell index={2} align="right">
+                  <span className={styles.sumLabel}>分钟</span>
                   {data.total.usedMinutes}
                 </Table.Summary.Cell>
                 <Table.Summary.Cell index={3} align="right">
+                  <span className={styles.sumLabel}>收入</span>
                   {yuan(data.total.revenue)}
                 </Table.Summary.Cell>
                 <Table.Summary.Cell index={4} align="right">
+                  <span className={styles.sumLabel}>成本</span>
                   {yuan(data.total.cost)}
                 </Table.Summary.Cell>
                 <Table.Summary.Cell index={5} align="right">
+                  <span className={styles.sumLabel}>毛利</span>
                   {money(data.total.margin)}
                 </Table.Summary.Cell>
               </Table.Summary.Row>

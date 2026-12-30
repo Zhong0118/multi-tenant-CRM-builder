@@ -1,0 +1,20 @@
+// 键盘、触屏、菜单、确认与长名称。写请求在浏览器里拦下，不进数据库。
+import {b,open,go,shot,overflow,metrics} from './lib.mjs';
+const writes=[];const block=q=>{if(q.method()!=='GET'&&!/auth/.test(q.url())){writes.push(q.method()+' '+q.url().split('nebula-demo')[1]);return {__status:409,code:'CONFLICT',message:'小组已被他人修改',requestId:'local',fieldErrors:{}}}};
+const focused=p=>p.evaluate(()=>{const e=document.activeElement;return e===document.body?'BODY':e.getAttribute('aria-label')||e.textContent.trim().slice(0,30)});
+const groups=async p=>{await p.locator('.ant-segmented-item',{hasText:'小组'}).click();await p.waitForTimeout(700)};
+{const p=await open('admin',1440,block);await go(p,'~/members');
+ await p.getByRole('checkbox',{name:'选择 赵晨'}).focus();await p.keyboard.press('Tab');console.log('Tab ->',await focused(p));await shot(p,'members-focus-1440');await p.keyboard.press('Enter');await p.waitForURL(/access/);console.log('Enter ->',p.url().replace(/.*nebula-demo/,'').replace(/[0-9a-f-]{36}/,':id'));
+ await go(p,'~/members');await p.getByRole('checkbox',{name:'选择 赵晨'}).click();await p.waitForTimeout(300);console.log('select bar',(await p.getByRole('toolbar',{name:'批量操作'}).innerText()).replace(/\n/g,' '));
+ await p.getByRole('button',{name:'更多操作 赵晨'}).click();await p.waitForTimeout(400);console.log('row menu',(await p.getByRole('menuitem').allInnerTexts()).join('/'));await p.keyboard.press('Escape');
+ await groups(p);const more=p.getByRole('button',{name:'更多操作 一组'});await more.focus();await p.keyboard.press('Enter');await p.waitForTimeout(400);console.log('group menu',(await p.getByRole('menuitem').allInnerTexts()).join('/'));await shot(p,'groups-menu-1440');
+ await p.getByRole('menuitem',{name:'解散'}).click();await p.waitForTimeout(500);console.log('confirm:',(await p.locator('.ant-modal:visible').innerText()).replace(/\n/g,' '));await p.keyboard.press('Escape');await p.waitForTimeout(500);console.log('after Esc focus',await focused(p),'writes',writes.length);
+ const edit=p.getByRole('button',{name:/^编\s?辑/}).nth(1);await edit.click();await p.waitForTimeout(600);await p.getByLabel('小组名称').fill('一组改名');await p.getByRole('button',{name:'保存小组'}).click();await p.waitForTimeout(600);console.log('409 keeps',await p.getByLabel('小组名称').inputValue(),(await p.locator('.ant-drawer .ant-alert').innerText()));await p.keyboard.press('Escape');await p.waitForTimeout(1200);console.log('drawer closed focus',await focused(p));console.log(writes,p.errs);await p.context().close()}
+{const p=await open('admin',390,block);await go(p,'~/members');console.log('touch<40',await p.evaluate(()=>[...document.querySelectorAll('main tbody button')].filter(e=>e.offsetHeight<40).length));
+ const cell=p.locator('main tbody tr',{hasText:'钱宇'}).locator('td').nth(2);const r=await cell.boundingBox();console.log('access target',Math.round(r.width),Math.round(r.height));await p.touchscreen.tap(r.x+8,r.y+8);await p.waitForURL(/access/);console.log('tap -> access');
+ await go(p,'~/members');await groups(p);await p.getByRole('button',{name:'小组说明'}).tap();await p.waitForTimeout(400);console.log('tip',(await p.locator('.ant-tooltip:visible').innerText()).slice(0,30));await p.context().close()}
+// 长名称、停用成员和 24 人分页，数据在浏览器里替换。
+for(const w of [1440,390,360]){const p=await open('admin',w,async(q,real)=>{const u=new URL(q.url()).pathname;if(/member-groups$/.test(u)&&q.method()==='GET'){const d=await real();d.items[1].name='华东大客户与渠道伙伴联合电话销售一组';d.items[0].memberIds=[d.members[0].id];return d}
+  if(/\/members$/.test(u)&&q.method()==='GET'){const d=await real();d.total=24;d.items[2]={...d.items[2],displayName:'欧阳上官慕容诸葛长名称员工',jobTitle:'高级客户成功经理',groupName:'华东大客户与渠道伙伴联合电话销售一组'};d.items[3]={...d.items[3],status:'DISABLED'};return d}return block(q)});
+ await go(p,'~/members');await p.getByLabel('搜索成员').fill('1');await p.waitForTimeout(1500);console.log(w,'long members',await overflow(p),JSON.stringify(await metrics(p)),'pager',await p.locator('.ant-pagination').count());await shot(p,`members-long-${w}`);await groups(p);console.log(w,'long groups',await overflow(p),JSON.stringify(await metrics(p)));await shot(p,`groups-long-${w}`);await p.context().close()}
+await b.close();

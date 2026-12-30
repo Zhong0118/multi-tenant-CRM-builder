@@ -341,7 +341,8 @@ describe("MemberGroups", () => {
   it("confirms disbanding with preservation of members and business records", async () => {
     const { api } = setup();
     await screen.findByText("销售一组");
-    clickText("解散");
+    fireEvent.click(screen.getByRole("button", { name: "更多操作 销售一组" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "解散" }));
     expect(screen.getByText(/成员账号和业务记录.*保留/)).toBeInTheDocument();
     expect(api.remove).not.toHaveBeenCalled();
     clickText("确认解散");
@@ -351,6 +352,37 @@ describe("MemberGroups", () => {
     expect(
       await screen.findByText("小组已解散，成员和业务记录已保留"),
     ).toBeInTheDocument();
+  });
+
+  it("counts subgroup members on the parent and explains why it cannot be disbanded", async () => {
+    const { api } = setup({
+      list: vi.fn().mockResolvedValue({
+        ...data,
+        items: [
+          {
+            ...data.items[0],
+            id: "root",
+            name: "华东中心",
+            memberIds: [],
+            leaderMemberId: null,
+          },
+          { ...data.items[0], parentId: "root" },
+        ],
+      }),
+    });
+    const parent = (await screen.findByText("华东中心")).closest("tr")!;
+    expect(within(parent).getAllByText("共 2 人")[0]).toBeInTheDocument();
+    expect(
+      within(parent).getAllByText("1 个下级小组 · 直属 0 人")[0],
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "更多操作 华东中心" }));
+    const remove = await screen.findByRole("menuitem", {
+      name: "解散（请先移出或解散子小组）",
+    });
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(remove);
+    expect(screen.queryByText("确认解散")).not.toBeInTheDocument();
+    expect(api.remove).not.toHaveBeenCalled();
   });
 
   it("allows clearing a disabled leader while keeping disabled members", async () => {

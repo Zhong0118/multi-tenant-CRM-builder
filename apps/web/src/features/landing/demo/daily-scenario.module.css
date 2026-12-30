@@ -31,7 +31,7 @@
   resize: vertical;
   min-width: 0;
   padding: 7px 10px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-control);
   font: inherit;
 }

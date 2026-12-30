@@ -1,9 +1,6 @@
 .page {
-  --paper: var(--bg-surface);
   --band: var(--bg-page);
   --band-2: var(--bg-hover);
-  --rule: var(--border-default);
-  --rule-strong: var(--border-strong);
   --text: var(--text-primary);
   --muted: var(--text-secondary);
   --subtle: #62666c;
@@ -18,7 +15,7 @@
   --nav-height: 68px;
   min-height: 100vh;
   color: var(--text);
-  background: var(--paper);
+  background: var(--bg-surface);
   font-size: 16px;
   line-height: 1.7;
   line-break: strict;
@@ -116,8 +113,8 @@
 }
 .buttonSecondary {
   color: var(--text);
-  border-color: var(--rule-strong);
-  background: var(--paper);
+  border-color: var(--border-strong);
+  background: var(--bg-surface);
 }
 .buttonSecondary svg {
   color: var(--color-ai);
@@ -137,7 +134,7 @@
   position: sticky;
   top: 0;
   z-index: 50;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--border-default);
   background: rgb(255 255 255 / 0.92);
   backdrop-filter: saturate(1.4) blur(10px);
 }
@@ -156,7 +153,7 @@
   align-items: center;
   gap: 9px;
   font-size: 19px;
-  font-weight: 650;
+  font-weight: 600;
   white-space: nowrap;
 }
 .brandMark {
@@ -221,10 +218,10 @@
   align-items: center;
   gap: 8px;
   padding: 0 12px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   color: var(--text);
-  background: var(--paper);
+  background: var(--bg-surface);
   font: inherit;
   font-size: 15px;
   cursor: pointer;
@@ -266,7 +263,7 @@
   left: 0;
   display: grid;
   grid-template-rows: 0fr;
-  background: var(--paper);
+  background: var(--bg-surface);
   box-shadow: 0 24px 40px -28px rgb(15 26 43 / 0.45);
   visibility: hidden;
   transition:
@@ -287,7 +284,7 @@
 .menuPanel nav {
   display: grid;
   padding: 4px var(--gutter);
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--border-default);
 }
 .menuPanel nav a {
   padding: 13px 0;
@@ -519,7 +516,7 @@
 .aiTitle a {
   color: var(--color-primary-hover);
   font-size: 15px;
-  font-weight: 550;
+  font-weight: 500;
 }
 .shortcuts a:hover,
 .aiTitle a:hover {
@@ -561,7 +558,7 @@
   font-size: 16px;
   padding: 8px 0;
   justify-content: space-between;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--border-default);
 }
 .jobList a:hover {
   color: var(--color-ai);
@@ -787,7 +784,7 @@
   gap: 5vw;
 }
 .start p a {
-  font-weight: 550;
+  font-weight: 500;
   white-space: nowrap;
   color: var(--color-primary-hover);
 }
@@ -826,11 +823,11 @@
   font-size: 15px;
 }
 .faq details {
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--border-default);
   interpolate-size: allow-keywords;
 }
 .faq details:first-child {
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--border-default);
 }
 .faq summary {
   position: relative;
@@ -888,7 +885,7 @@
 .footer {
   background: var(--bg-surface-subtle);
   font-size: 14px;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--border-default);
 }
 .footerTop {
   display: flex;
@@ -919,7 +916,7 @@
   gap: 4px;
   padding-top: 18px;
   padding-bottom: 24px;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--border-default);
   color: var(--muted);
   text-align: center;
 }

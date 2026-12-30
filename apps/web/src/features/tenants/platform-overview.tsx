@@ -69,23 +69,12 @@ export function PlatformOverview({
             <>
               <nav aria-label="按状态查看公司" className={styles.kpis}>
                 <Kpi value={summary.total} hint="全部工作空间" />
-                <Kpi
-                  status="DRAFT"
-                  value={summary.draft}
-                  hint="尚未启用"
-                  tone={summary.draft ? "warning" : undefined}
-                />
-                <Kpi
-                  status="ACTIVE"
-                  value={summary.active}
-                  hint="成员可进入"
-                  tone={summary.active ? "success" : undefined}
-                />
+                <Kpi status="DRAFT" value={summary.draft} hint="尚未启用" />
+                <Kpi status="ACTIVE" value={summary.active} hint="成员可进入" />
                 <Kpi
                   status="SUSPENDED"
                   value={summary.suspended}
                   hint="成员暂不可进入"
-                  tone={summary.suspended ? "warning" : undefined}
                 />
                 <Kpi
                   status="CLOSED"
@@ -222,12 +211,10 @@ function Kpi({
   status,
   value,
   hint,
-  tone,
 }: {
   status?: TenantStatus;
   value: number;
   hint: string;
-  tone?: "success" | "warning";
 }) {
   const content = (
     <>
@@ -243,17 +230,10 @@ function Kpi({
   );
   if (!value) return <div className={styles.kpi}>{content}</div>;
   return (
-    <Link
-      href={tenantsHref({ status })}
-      className={`${styles.kpi} ${tone ? styles[`kpi${capitalize(tone)}`] : ""}`}
-    >
+    <Link href={tenantsHref({ status })} className={styles.kpi}>
       {content}
     </Link>
   );
-}
-
-function capitalize(value: string) {
-  return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 function RecentTenants({ tenants }: { tenants: PlatformTenantPage }) {

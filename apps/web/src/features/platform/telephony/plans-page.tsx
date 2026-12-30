@@ -4,7 +4,6 @@ import {
   Alert,
   Button,
   Drawer,
-  Empty,
   Form,
   Input,
   InputNumber,
@@ -19,6 +18,11 @@ import { useState } from "react";
 
 import { useToast } from "@/components/feedback/use-toast";
 import { PageHeader } from "@/components/layout/page-header";
+import { EmptyState } from "@/components/workbench/empty-state";
+import {
+  stackedCell,
+  stackedTable,
+} from "@/components/workbench/stacked-table";
 import { StatusTag } from "@/components/workbench/status-tag";
 import { DataPanel } from "@/components/workbench/surface";
 import { LoadError } from "@/features/ai-governance/view-feedback";
@@ -128,36 +132,49 @@ export function PlatformTelephonyPlans() {
               <DataPanel ariaLabel="通话套餐列表">
                 <Table<TelephonyPlan>
                   rowKey="id"
-                  className={styles.table}
+                  className={`${styles.table} ${stackedTable}`}
                   dataSource={plans.data}
                   pagination={false}
-                  scroll={{ x: "max-content" }}
                   locale={{
-                    emptyText: <Empty description="还没有通话套餐" />,
+                    emptyText: <EmptyState title="还没有通话套餐" />,
                   }}
                   columns={[
                     {
                       title: "套餐名称",
                       dataIndex: "name",
-                      render: (_, plan) => <strong>{plan.name}</strong>,
+                      onCell: () => stackedCell({ place: "start" }),
+                      render: (_, plan) => (
+                        <span className={styles.planName}>{plan.name}</span>
+                      ),
                     },
-                    { title: "坐席", render: (_, plan) => `${plan.seats} 个` },
+                    {
+                      title: "坐席",
+                      align: "right",
+                      onCell: () => stackedCell({ label: "坐席" }),
+                      render: (_, plan) => `${plan.seats} 个`,
+                    },
                     {
                       title: "每月分钟",
+                      align: "right",
+                      onCell: () => stackedCell({ label: "每月分钟" }),
                       render: (_, plan) =>
                         plan.monthlyMinutes.toLocaleString("zh-CN"),
                     },
                     {
                       title: "月售价",
                       align: "right",
+                      onCell: () => stackedCell({ label: "月售价" }),
                       render: (_, plan) => yuan(plan.monthlyPrice),
                     },
                     {
                       title: "使用公司",
+                      align: "right",
+                      onCell: () => stackedCell({ label: "使用公司" }),
                       render: (_, plan) => `${plan.companies} 家`,
                     },
                     {
                       title: "分配状态",
+                      onCell: () => stackedCell({ place: "end" }),
                       render: (_, plan) => (
                         <StatusTag
                           tone={plan.assignable ? "success" : "neutral"}
@@ -168,11 +185,12 @@ export function PlatformTelephonyPlans() {
                     },
                     {
                       title: "操作",
+                      align: "right",
                       render: (_, plan) => (
                         <Space size="small">
                           <Button
                             size="small"
-                            type="link"
+                            autoInsertSpace={false}
                             onClick={() => open(plan)}
                           >
                             编辑
@@ -180,7 +198,8 @@ export function PlatformTelephonyPlans() {
                           {plan.companies === 0 ? (
                             <Button
                               size="small"
-                              type="link"
+                              type="text"
+                              autoInsertSpace={false}
                               danger
                               onClick={() => {
                                 setError(undefined);
@@ -212,11 +231,12 @@ export function PlatformTelephonyPlans() {
         open={Boolean(editor)}
         title={current ? "编辑套餐" : "新建套餐"}
         destroyOnHidden
+        closable={{ placement: "end" }}
         onClose={() => {
           if (!save.isPending) setEditor(null);
         }}
         footer={
-          <Space>
+          <>
             <Button disabled={save.isPending} onClick={() => setEditor(null)}>
               取消
             </Button>
@@ -227,7 +247,7 @@ export function PlatformTelephonyPlans() {
             >
               保存
             </Button>
-          </Space>
+          </>
         }
       >
         <Form<TelephonyPlanInput>

@@ -10,31 +10,30 @@
 
 .pageHeader h1 {
   margin: 4px 0 8px;
-  color: var(--ledger-ink);
+  color: var(--text-primary);
   font-size: 24px;
   line-height: 32px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .pageHeader p {
   max-width: 68ch;
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
   font-size: 14px;
   line-height: 22px;
 }
 
-/* Stable identifiers are monospace so a code or field key never reads as prose. */
+/* A key beside a name is a detail of it, so it stays in the text face. */
 .stableKey {
-  font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
 }
 
 .panel {
   padding: 20px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-reading);
-  background: var(--paper);
+  background: var(--bg-surface);
 }
 
 /* Inside the designer a section sits on the page surface instead of in a card. */
@@ -68,7 +67,7 @@
   align-items: flex-start;
   justify-content: space-between;
   padding-bottom: 16px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--border-default);
 }
 
 .designerIdentity {
@@ -79,10 +78,10 @@
 
 .designerIdentity h1 {
   margin: 0;
-  color: var(--ledger-ink);
-  font-size: 22px;
+  color: var(--text-primary);
+  font-size: 20px;
   line-height: 30px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .designerMeta {
@@ -104,8 +103,7 @@
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border-left: 3px solid var(--rule);
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--bg-surface-subtle);
 }
 
@@ -122,9 +120,9 @@
   flex-direction: column;
   gap: 8px;
   padding: 10px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--border-default);
   border-radius: 6px;
-  background: var(--paper);
+  background: var(--bg-surface);
 }
 
 .actionStepHead {
@@ -147,7 +145,7 @@
   flex-direction: column;
   gap: 4px;
   font-size: 12px;
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
 }
 
 .actionMappings {
@@ -166,7 +164,7 @@
 
 .actionMappingHead {
   font-size: 12px;
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
 }
 
 .actionMappingHead span {
@@ -307,8 +305,8 @@
 
 .sectionHeading h2 {
   margin: 0;
-  color: var(--ledger-ink);
-  font-size: 18px;
+  color: var(--text-primary);
+  font-size: 16px;
   line-height: 26px;
   font-weight: 600;
 }
@@ -323,6 +321,11 @@
   color: var(--text-secondary);
   font-size: 13px;
   font-weight: 500;
+}
+
+.ledger :global(.ant-table-tbody > tr.ant-table-row > td) {
+  height: var(--row-identity);
+  padding-block: var(--space-1);
 }
 
 .tableName {
@@ -386,15 +389,15 @@
 }
 
 .ledgerName {
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .ledgerRequired {
-  color: var(--ledger-ink);
+  color: var(--text-primary);
 }
 
 .ledgerMuted {
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
 }
 
 .ledgerFlags {
@@ -404,7 +407,7 @@
 }
 
 .ledgerRowInactive :global(.ant-table-cell) {
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
 }
 
 .fieldStatusSummary {
@@ -435,9 +438,9 @@
   background: transparent;
   cursor: grab;
   transition:
-    color 140ms ease,
-    border-color 140ms ease,
-    background-color 140ms ease;
+    color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    background-color var(--motion-fast) ease;
   touch-action: none;
 }
 
@@ -470,7 +473,7 @@
   align-items: center;
   margin-bottom: 18px;
   padding: 10px 12px;
-  border-left: 3px solid var(--verified-teal);
+  border-radius: var(--radius-control);
   background: var(--bg-page);
   color: var(--text-secondary);
   font-size: 13px;
@@ -501,9 +504,9 @@
 
 .drawerTitle > span {
   color: var(--color-primary);
-  font-family: var(--font-label);
-  font-size: 10px;
-  font-weight: 700;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
   letter-spacing: 0.12em;
 }
 
@@ -517,7 +520,7 @@
 .drawerTitle strong {
   overflow: hidden;
   color: var(--text-primary);
-  font-size: 18px;
+  font-size: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -563,7 +566,7 @@
 .drawerSectionHeading > span {
   color: var(--color-primary);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -614,7 +617,7 @@
 .optionEditorHeader {
   padding: 0 1px;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .optionKeyInput {
@@ -658,7 +661,7 @@
 .columnChooserRow code {
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .fieldTypeDescription {
@@ -682,12 +685,12 @@
 }
 
 .lockNote {
-  color: var(--review-amber);
+  color: var(--color-warning);
   font-size: 12px;
   line-height: 18px;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .fieldDrawer :global(.ant-drawer-content-wrapper) {
     width: 100vw !important;
   }
@@ -724,28 +727,19 @@
 }
 
 .issueGroupBlocking .issueGroupLabel {
-  color: var(--stop-red);
+  color: var(--color-danger);
 }
 
 .issueGroupWarning .issueGroupLabel {
-  color: var(--review-amber);
+  color: var(--color-warning);
 }
 
 .issueList {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding-left: 12px;
-  border-left: 2px solid var(--rule);
+  padding: 0;
   list-style: none;
-}
-
-.issueGroupBlocking .issueList {
-  border-left-color: var(--stop-red);
-}
-
-.issueGroupWarning .issueList {
-  border-left-color: var(--review-amber);
 }
 
 .issue {
@@ -771,7 +765,7 @@
 .publicationList {
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--border-default);
 }
 
 .publicationRow {
@@ -780,12 +774,12 @@
   gap: 12px;
   align-items: baseline;
   padding: 12px 0;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--border-default);
 }
 
 .publicationNumber {
   min-width: 48px;
-  color: var(--verified-teal);
+  color: var(--color-success);
   font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 600;
@@ -794,7 +788,7 @@
 /* The preview answers "what will this role actually see", so it is laid out
    like the record form itself: label above value, on paper, in field order. */
 .preview {
-  border-top: 2px solid var(--ledger-ink);
+  border-top: 1px solid var(--border-default);
 }
 
 .previewHeader {
@@ -804,17 +798,17 @@
   align-items: baseline;
   justify-content: space-between;
   padding: 12px 0;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--border-default);
 }
 
 .previewTitle {
-  color: var(--ledger-ink);
+  color: var(--text-primary);
   font-size: 16px;
   font-weight: 600;
 }
 
 .previewScope {
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
@@ -843,13 +837,13 @@
   display: flex;
   gap: 6px;
   align-items: baseline;
-  color: var(--ink-secondary);
+  color: var(--text-secondary);
   font-size: 13px;
   font-weight: 500;
 }
 
 .previewFieldRequired {
-  color: var(--stop-red);
+  color: var(--color-danger);
 }
 
 /* An editable field shows the control it will be; a read-only one shows plain
@@ -857,10 +851,10 @@
 .previewFieldControl {
   height: 32px;
   padding: 5px 10px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--border-default);
   border-radius: 6px;
-  background: var(--paper);
-  color: var(--ink-secondary);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
   font-size: 13px;
   line-height: 20px;
 }
@@ -871,13 +865,13 @@
   align-items: baseline;
   min-height: 32px;
   padding: 5px 0;
-  color: var(--ledger-ink);
+  color: var(--text-primary);
   font-size: 13px;
   line-height: 20px;
 }
 
 .previewFieldReason {
-  color: var(--review-amber);
+  color: var(--color-warning);
   font-size: 12px;
 }
 
@@ -928,19 +922,19 @@
 .permissionChange {
   display: inline-block;
   margin-left: 6px;
-  color: #92400e;
+  color: var(--color-warning);
   font-size: 12px;
 }
 
 .fileCreate {
   margin: 24px 0;
   padding-top: 20px;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--border-default);
   min-width: 0;
 }
 
 .fileCreate h2 {
-  font-size: 17px;
+  font-size: 16px;
   margin: 0 0 12px;
 }
 .fileCreateControls {
@@ -965,7 +959,7 @@
   margin: 16px 0;
 }
 .fileCreateField {
-  border: 1px solid var(--rule);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-reading);
   padding: 14px;
   min-width: 0;
@@ -990,7 +984,7 @@
   max-width: 100%;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .fileCreateFieldRow {
     grid-template-columns: 1fr 1fr;
   }
@@ -1004,7 +998,7 @@
   display: grid;
   gap: 12px;
   margin-block: 12px;
-  animation: lifecycleEnter 180ms ease both;
+  animation: lifecycleEnter var(--motion-base) ease both;
 }
 
 .lifecycleSummary {
@@ -1019,13 +1013,9 @@
 
 .lifecycleControl button {
   transition:
-    transform 160ms ease,
-    background-color 160ms ease,
-    opacity 160ms ease;
-}
-
-.lifecycleControl button:not(:disabled):hover {
-  transform: scale(1.02);
+    transform var(--motion-fast) ease,
+    background-color var(--motion-fast) ease,
+    opacity var(--motion-fast) ease;
 }
 
 .lifecycleControl button:not(:disabled):active {
@@ -1189,7 +1179,8 @@
   flex: 1;
   gap: 10px;
   align-items: center;
-  padding: 10px 12px 10px 2px;
+  min-height: var(--row-identity);
+  padding: 6px 12px 6px 2px;
   border: 0;
   background: transparent;
   font: inherit;
@@ -1224,7 +1215,7 @@
   min-width: 0;
   flex: 1;
   flex-direction: column;
-  line-height: 1.45;
+  line-height: 20px;
 }
 
 .fieldListName {
@@ -1270,14 +1261,14 @@
 
 .fieldFlag {
   display: inline-flex;
-  height: 22px;
+  height: 20px;
   align-items: center;
-  padding: 0 7px;
+  padding: 0 6px;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
-  background: var(--bg-hover);
-  border-radius: 6px;
+  background: var(--color-neutral-soft);
+  border-radius: var(--radius-status);
 }
 
 .fieldListItemSelected .fieldFlag {
@@ -1285,12 +1276,11 @@
 }
 
 .fieldFlagRequired {
-  color: var(--color-primary);
-  background: var(--color-primary-soft);
+  color: var(--text-primary);
 }
 
 .fieldFlagDraft {
-  color: #94500f;
+  color: var(--color-warning);
   background: var(--color-warning-soft);
 }
 
@@ -1316,7 +1306,7 @@
   width: 40px;
   height: 40px;
   color: var(--color-primary);
-  font-size: 18px;
+  font-size: 16px;
   background: var(--color-primary-soft);
   border-radius: 10px;
 }
@@ -1329,7 +1319,7 @@
   margin: 0;
   overflow: hidden;
   color: var(--text-primary);
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
   line-height: 26px;
   text-overflow: ellipsis;
@@ -1394,7 +1384,7 @@
 }
 
 .fieldPanelDirty {
-  color: #94500f;
+  color: var(--color-warning);
   font-weight: 500;
 }
 
@@ -1419,7 +1409,7 @@
 }
 
 .unpublishedNote {
-  color: #94500f;
+  color: var(--color-warning);
   font-weight: 500;
 }
 
@@ -1458,7 +1448,6 @@
 }
 
 .designerWorkspace .statusExplanation {
-  border-left: 0;
   padding-left: 0;
   background: transparent;
 }
@@ -1536,6 +1525,14 @@
 
 /* Phones: the field list stacks above the editor instead of beside it. */
 @media (max-width: 767px) {
+  .fieldPanelFooter {
+    position: static;
+    flex-direction: column;
+    align-items: stretch;
+    margin-bottom: 0;
+    padding-bottom: 0;
+  }
+
   .fieldsLayout {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;

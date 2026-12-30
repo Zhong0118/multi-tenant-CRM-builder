@@ -31,7 +31,7 @@
 }
 .header {
   justify-content: space-between;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--border-default);
 }
 .header strong {
   font-weight: 600;
@@ -41,7 +41,7 @@
   min-width: 0;
   height: 32px;
   padding: 0 8px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--border-default);
   border-radius: 6px;
   background: var(--bg-surface);
   color: inherit;
@@ -111,7 +111,7 @@
 .footer {
   justify-content: flex-end;
   padding: 12px 2px 2px;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--border-default);
 }
 .chips {
   display: flex;
@@ -212,7 +212,7 @@
   gap: 8px;
   margin: 0 0 12px;
   padding: 8px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--border-default);
   border-radius: 8px;
   background: var(--bg-hover);
 }
