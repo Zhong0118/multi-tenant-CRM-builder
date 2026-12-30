@@ -48,6 +48,7 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-}
       MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
+      FILE_OCR_ENABLED: ${FILE_OCR_ENABLED:-false}
       AVATARS_STORAGE_DIR: /var/lib/crm/avatars
       ATTACHMENTS_STORAGE_DIR: /var/lib/crm/attachments
       FILE_TEXT_ENABLED: ${FILE_TEXT_ENABLED:-true}
@@ -114,7 +115,7 @@ services:
       CRM_RECOVERY_MODE: ${CRM_RECOVERY_MODE:-false}
       FILE_TEXT_ENABLED: ${FILE_TEXT_ENABLED:-true}
       FILE_VECTOR_ENABLED: ${FILE_VECTOR_ENABLED:-false}
-      BACKGROUND_WORKER_KINDS: KNOWLEDGE_EMBED
+      FILE_OCR_ENABLED: ${FILE_OCR_ENABLED:-false}
       BACKGROUND_WORKER_HEARTBEAT: /tmp/ai-heartbeat
     networks: [private, model-egress]
     read_only: true

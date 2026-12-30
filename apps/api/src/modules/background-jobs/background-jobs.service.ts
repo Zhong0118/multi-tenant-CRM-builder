@@ -64,8 +64,7 @@ export class BackgroundJobsService {
     load?: (tx: Tx, c: Claim, data: JobData) => Promise<T>,
   ) {
     return this.runner.withTenant(c, async (tx) => {
-      if (c.kind === 'FILE_PARSE' || c.kind === 'KNOWLEDGE_EMBED')
-        await lockRuntimeObjectConfiguration(tx, c.tenantId);
+      await lockRuntimeObjectConfiguration(tx, c.tenantId);
       await lockMembers(tx, c);
       const data = await this.jobs.readInput(tx, c);
       return data && load ? load(tx, c, data) : data;
@@ -74,8 +73,7 @@ export class BackgroundJobsService {
 
   complete(c: Claim, commit?: Commit, failure?: string) {
     return this.runner.withTenant(c, async (tx) => {
-      if (c.kind === 'FILE_PARSE' || c.kind === 'KNOWLEDGE_EMBED')
-        await lockRuntimeObjectConfiguration(tx, c.tenantId);
+      await lockRuntimeObjectConfiguration(tx, c.tenantId);
       await lockMembers(tx, c);
       // The fenced update locks the job through the domain write. Any error rolls both back.
       if (

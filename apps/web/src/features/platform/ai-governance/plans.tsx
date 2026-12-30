@@ -211,7 +211,8 @@ export function PlatformPlans() {
                     <Tooltip
                       title={
                         p.features.includes("knowledge_search") ||
-                        p.features.includes("knowledge_rerank")
+                        p.features.includes("knowledge_rerank") ||
+                        p.features.includes("document_ocr")
                           ? "知识库与文本生成按不同模型计价，实际成本见企业用量"
                           : "未设置单价，无法估算"
                       }

@@ -147,12 +147,18 @@ The optional [host build script](../../scripts/deployment/build.sh) requires exp
 
 ### 通用作业部署边界
 
-先用原迁移所有者应用 0087 至 0089，再同时切换 API 与 worker。普通库无需安装 pgvector。首次启用向量时使用同版安装脚本。不要将导入入口替换成 `background-worker.js`。
+先用原迁移所有者应用 0087 至 0093，再同时切换 API 与 worker。普通库无需安装 pgvector。首次启用向量时使用同版安装脚本。不要将导入入口替换成 `background-worker.js`。
 
 - 现有 `worker` 在 private 内网兼跑 `FILE_PARSE`，只读挂载 `attachments_data:/var/lib/crm/attachments:ro`。不接入 edge，不传模型密钥或 Redis 连接。Office 子进程使用空环境。用 `crm_compose exec -T worker test -r /var/lib/crm/attachments` 和合成文件验证上传、立即下载、解析状态与定位。禁用解析时不检查解析心跳。
-- 后台建索引需要同版可选服务。先在主机防火墙为独立的 `model-egress` 网络配置仅允许 DNS 和批准的供应商 HTTPS 出口。Compose 网络本身不限制域名，应用层模型传输拒绝私网地址和重定向。确认 `FILE_VECTOR_ENABLED=true`，配置与 API 相同的 Redis 和模型密钥环，再运行 `crm_compose --profile ai-worker up -d ai-worker`。默认 profile 不启动该进程，未启动时手动和自动任务都保持排队。检查 `crm_compose --profile ai-worker ps ai-worker`、独立心跳 `/tmp/ai-heartbeat` 和合成资料进度。仅允许 `BACKGROUND_WORKER_KINDS=KNOWLEDGE_EMBED`，不挂载附件卷。两种进程均只接受无超级用户和 BYPASSRLS 权限的 `crm_app`。
+- 后台建索引需要同版可选服务。先在主机防火墙为独立的 `model-egress` 网络配置仅允许 DNS 和批准的供应商 HTTPS 出口。Compose 网络本身不限制域名，应用层模型传输拒绝私网地址和重定向。确认 `FILE_VECTOR_ENABLED=true`，配置与 API 相同的 Redis 和模型密钥环，再运行 `crm_compose --profile ai-worker up -d ai-worker`。默认 profile 不启动该进程，未启动时手动和自动任务都保持排队。检查 `crm_compose --profile ai-worker ps ai-worker`、独立心跳 `/tmp/ai-heartbeat` 和合成资料进度。仅启用向量时领取 `KNOWLEDGE_EMBED`，不挂载附件卷。两种进程均只接受无超级用户和 BYPASSRLS 权限的 `crm_app`。
 - 升级不会替老租户授权自动发送。公司管理员和个人分别确认范围、模型和费用后开启。关闭自动开关取消对应未完成的自动任务。停写、恢复及回退前运行 `crm_compose --profile ai-worker stop ai-worker`，核对授权和积压后才恢复消费。
 - 通用作业使用独立 `BACKGROUND_WORKER_HEARTBEAT` 文件，只有成功轮询（含空队列）或成功续租才刷新。解析每秒续租，Compose 同时检查导入心跳和 `/run/crm-imports/parse`，单项超过 30 秒即探测失败。启用后须把该进程纳入停写、备份和回退流程。SIGTERM 和 SIGINT 停止领取并通知处理器中止，未完成作业等待租约过期。`CRM_RECOVERY_MODE=true` 时入口直接退出。
+
+### 可选的扫描件识别
+
+- 默认 `FILE_OCR_ENABLED=false`，常驻服务仍为 6 个。仅 OCR 无需向量扩展。先核对处理地域、保留期限、单价、预算、平台 vision 模型的测试与分配，以及目标套餐的 `document_ocr`。沿用上面的模型出口白名单、受限数据库、Redis 和密钥环。核对可选进程的 `pdfinfo -v`、`pdftoppm -v` 和只读卷权限。
+- 启用时在环境文件中设置 `FILE_TEXT_ENABLED=true`、`FILE_OCR_ENABLED=true`。在现有 Compose 文件列表最后追加 `-f deploy/compose.ocr.yaml`，启用 `--profile ai-worker`。保留站点原有覆盖文件和项目名。先用 `config --services` 确认 7 个服务，再按发布流程重建 API 与 ai-worker。只有该覆盖文件为 ai-worker 提供只读附件卷，生产环境缺少目录设置时拒绝启动。两个功能同时开启仍共用一个 ai-worker，自动领取 `FILE_OCR,KNOWLEDGE_EMBED`，拒绝导入和离线解析。
+- 用合成资料检查普通上传没有视觉调用，逐次确认后才产生计费，暂停恢复保留进度，收录后按页命中。数据库备份包括未完成作业的临时页，按原件保护。停用时先停止 ai-worker，关闭开关、撤下 OCR 覆盖文件并重建 API。如保留向量服务，以基础配置重建 ai-worker。重新启用前核对尚未结束的任务和原授权。
 
 ## Bootstrap, tenant, and invited member workflow
 

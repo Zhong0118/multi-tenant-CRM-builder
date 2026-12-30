@@ -1,3 +1,5 @@
+import { DocumentOcrService } from './modules/ai/governance/document-ocr.service';
+import { ocrHandler } from './modules/files/ocr-handler';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { startBackgroundWorker } from './background-worker';
@@ -13,12 +15,21 @@ import { embeddingHandler } from './modules/files/embedding-handler';
 
 export async function startAiWorker() {
   if (inRecoveryMode()) return;
-  process.env.BACKGROUND_WORKER_KINDS ??= 'KNOWLEDGE_EMBED';
+  const enabled = [
+    ...(process.env.FILE_VECTOR_ENABLED === 'true' ? ['KNOWLEDGE_EMBED'] : []),
+    ...(process.env.FILE_OCR_ENABLED === 'true' ? ['FILE_OCR'] : []),
+  ];
+  process.env.BACKGROUND_WORKER_KINDS ??= enabled.join(',');
+  const requested = process.env.BACKGROUND_WORKER_KINDS.split(',').map((k) =>
+    k.trim(),
+  );
   if (
-    process.env.BACKGROUND_WORKER_KINDS !== 'KNOWLEDGE_EMBED' ||
+    requested.some((k) => !enabled.includes(k)) ||
+    (requested.includes('FILE_OCR') &&
+      process.env.NODE_ENV === 'production' &&
+      !process.env.ATTACHMENTS_STORAGE_DIR?.trim()) ||
     !process.env.REDIS_URL ||
     !process.env.AI_MODEL_KEYRING ||
-    process.env.FILE_VECTOR_ENABLED !== 'true' ||
     process.env.FILE_TEXT_ENABLED === 'false'
   )
     throw new Error('Invalid AI worker configuration');
@@ -30,12 +41,16 @@ export async function startAiWorker() {
         const runner = new DatabaseContextRunner(db);
         const ledger = new AiLedgerService(runner);
         const models = new ModelConfigurationStore(runner, new ConfigService());
-        const service = new KnowledgeEmbeddingService(models, ledger, limiter);
+        const jobs = new BackgroundJobsService(db);
         return {
           KNOWLEDGE_EMBED: embeddingHandler(
-            new BackgroundJobsService(db),
+            jobs,
             ledger,
-            service,
+            new KnowledgeEmbeddingService(models, ledger, limiter),
+          ),
+          FILE_OCR: ocrHandler(
+            jobs,
+            new DocumentOcrService(models, ledger, limiter),
           ),
         };
       },

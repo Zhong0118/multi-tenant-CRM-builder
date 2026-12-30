@@ -24,6 +24,7 @@ import {
 import { PreviewButton } from "./document-preview";
 import { FileReader } from "./file-reader";
 import { VersionKnowledge } from "./version-knowledge";
+import { DocumentOcr } from "./document-ocr";
 import { SemanticIndex } from "./semantic-index";
 import {
   accept,
@@ -150,6 +151,32 @@ export function FileDrawer({
       await refresh();
     },
   });
+  function ocr(v: FileVersion) {
+    if (
+      !file ||
+      !textEnabled ||
+      readOnly ||
+      v.status === "WITHDRAWN" ||
+      v.parseQueued ||
+      !(file.canManage || (file.scope === "COMPANY" && v.status === "DRAFT")) ||
+      !(
+        /\.(png|jpe?g|webp)$/i.test(v.filename) ||
+        (/\.pdf$/i.test(v.filename) &&
+          (v.parseStatus === "FAILED" || v.parserRevision === "vision-1"))
+      )
+    )
+      return null;
+    return (
+      <DocumentOcr
+        key={"ocr-" + v.id}
+        fileUrl={url}
+        version={v}
+        queryKey={queryKey}
+        refresh={refresh}
+        onAccessLost={onAccessLost ?? close}
+      />
+    );
+  }
   const publication = admin && file?.scope === "COMPANY" && file.canManage;
   const error = mutation.isError ? (
     <Alert type="error" title={mutation.error.message} />
@@ -246,6 +273,7 @@ export function FileDrawer({
               {download.isError && (
                 <Alert type="error" title={download.error.message} />
               )}
+              {ocr(version)}
               {!readOnly && knowledgeActions(version)}
               {!readOnly &&
                 version.knowledge?.canManage &&
@@ -380,7 +408,10 @@ export function FileDrawer({
                           title={
                             readable(v)
                               ? `重新解析失败，已保留原正文和索引。${v.parseError}`
-                              : (v.parseError ?? "无法提取正文，仍可下载此版本")
+                              : v.parseError?.startsWith("未发现文字层")
+                                ? "未发现文字层，请检查是否为扫描件"
+                                : (v.parseError ??
+                                  "无法提取正文，仍可下载此版本")
                           }
                         />
                       )}
@@ -394,7 +425,10 @@ export function FileDrawer({
                           {readingId === v.id ? "收起正文" : "阅读正文"}
                         </Button>
                       )}
+                      {ocr(v)}
                       {v.status !== "WITHDRAWN" &&
+                        v.parserRevision !== "vision-1" &&
+                        !/\.(png|jpe?g|webp)$/i.test(v.filename) &&
                         textEnabled &&
                         !v.parseQueued &&
                         (v.parseStatus === "PENDING" ||

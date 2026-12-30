@@ -1805,6 +1805,9 @@ model BackgroundJob {
   grantId           String?      @map("grant_id") @db.Uuid
   consentEpoch      String?      @map("consent_epoch") @db.Uuid
   payloadMeta       Json         @default("{}") @map("payload_meta")
+  ocrTotal          Int          @default(0) @map("ocr_total")
+  ocrCompleted      Int          @default(0) @map("ocr_completed")
+  ocrPages          DocumentOcrPage[]
   dedupeKey         String       @map("dedupe_key")
   status            String       @default("QUEUED")
   attempts          Int          @default(0)
@@ -1946,4 +1949,14 @@ model AssistantPersonalKnowledge {
 
   @@id([tenantId, memberId])
   @@map("assistant_personal_knowledge")
+}
+
+model DocumentOcrPage {
+  jobId String        @map("job_id") @db.Uuid
+  job   BackgroundJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  page  Int
+  body  String
+
+  @@id([jobId, page])
+  @@map("document_ocr_pages")
 }

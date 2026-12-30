@@ -14,7 +14,7 @@ import {
 export const outputLimit = generationLimits;
 export type GenerationFeature = Exclude<
   MeteredKey,
-  EmbeddingFeature | 'knowledge_rerank'
+  EmbeddingFeature | 'knowledge_rerank' | 'document_ocr'
 >;
 export type ModelMeterFactory = (
   actor: TenantContext | undefined,

@@ -1,0 +1,7 @@
+# Apply only with FILE_OCR_ENABLED=true and --profile ai-worker.
+services:
+  ai-worker:
+    environment:
+      ATTACHMENTS_STORAGE_DIR: /var/lib/crm/attachments
+    volumes:
+      - attachments_data:/var/lib/crm/attachments:ro

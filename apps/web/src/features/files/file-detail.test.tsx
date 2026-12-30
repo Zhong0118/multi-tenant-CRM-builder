@@ -303,3 +303,98 @@ it("lets a reader remove a private reference without deleting the attachment", a
     expect.objectContaining({ method: "DELETE" }),
   );
 });
+
+function showScan(manage = true, configured = true) {
+  const client = new QueryClient();
+  const version = {
+    ...active,
+    filename: "资料扫描.pdf",
+    parseStatus: "FAILED",
+    parseError: "未发现文字层，请检查是否为扫描件。",
+  };
+  const writes: unknown[] = [];
+  const requests = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === base + "/f")
+      return Response.json({
+        ...version,
+        id: "f",
+        versionId: "v1",
+        scope: "RECORD",
+        canManage: manage,
+        title: version.filename,
+        versions: [version],
+      });
+    if (url !== base + "/f/versions/v1/ocr")
+      throw new Error("Unexpected " + url);
+    const config = configured
+      ? { modelKey: "confirmed", model: "ScanVision", provider: "示例" }
+      : undefined;
+    if (!init?.body) return Response.json({ config, completed: 0, total: 0 });
+    const body = JSON.parse(String(init.body)) as {
+      action?: "pause" | "resume" | "cancel";
+    };
+    writes.push(body);
+    const jobStatus = body.action
+      ? { pause: "PAUSED", resume: "RUNNING", cancel: "CANCELLED" }[body.action]
+      : "QUEUED";
+    return Response.json({
+      config,
+      jobId: "job",
+      jobStatus,
+      completed: body.action ? 1 : 0,
+      total: 2,
+    });
+  });
+  vi.stubGlobal("fetch", requests);
+  render(
+    <QueryClientProvider client={client}>
+      <FileDrawer
+        id="f"
+        base={base}
+        keyword=""
+        tenantCode="demo"
+        queryKey={queryKey}
+        admin={false}
+        close={vi.fn()}
+        refresh={() => client.invalidateQueries({ queryKey })}
+      />
+    </QueryClientProvider>,
+  );
+  return { writes, requests };
+}
+
+it("confirms a specific scan before sending and controls the page job", async () => {
+  const { writes } = showScan();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "识别文字（OCR）" }),
+  );
+  await screen.findByText(/ScanVision.*消耗 AI 额度/);
+  expect(screen.getByText(/最多 10 页/)).toBeInTheDocument();
+  expect(writes).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "确认发送并识别" }));
+  await screen.findByText(/OCR 排队中/);
+  fireEvent.click(screen.getByRole("button", { name: /暂\s*停/ }));
+  await screen.findByText(/OCR 已暂停/);
+  fireEvent.click(screen.getByRole("button", { name: /继\s*续/ }));
+  await screen.findByText(/OCR 识别中.*1 \/ 2 页/);
+  fireEvent.click(screen.getByRole("button", { name: "取消任务" }));
+  await screen.findByText(/OCR 已取消/);
+  expect(writes).toEqual([
+    { modelKey: "confirmed" },
+    ...["pause", "resume", "cancel"].map((action) => ({
+      jobId: "job",
+      action,
+    })),
+  ]);
+});
+it.each([false, true])(
+  "hides OCR without permission or configuration (manage=%s)",
+  async (manage) => {
+    const { requests } = showScan(manage, false);
+    await screen.findByText("版本记录");
+    await waitFor(() => expect(requests).toHaveBeenCalledTimes(manage ? 2 : 1));
+    expect(
+      screen.queryByRole("button", { name: "识别文字（OCR）" }),
+    ).toBeNull();
+  },
+);

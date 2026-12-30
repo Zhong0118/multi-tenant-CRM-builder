@@ -183,7 +183,8 @@ export class PlatformAiAdminService {
         // A mixed plan may spend its entire allowance on a different model.
         costEstimate:
           plan.features.includes('knowledge_search') ||
-          plan.features.includes('knowledge_rerank')
+          plan.features.includes('knowledge_rerank') ||
+          plan.features.includes('document_ocr')
             ? null
             : estimatePlanCost(
                 plan.monthlyTokens,
