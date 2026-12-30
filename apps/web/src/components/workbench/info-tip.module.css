@@ -1,0 +1,29 @@
+.tip {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-md);
+  cursor: help;
+}
+
+.tip:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+/* A finger needs more room than the icon shows. */
+@media (max-width: 767px) {
+  .tip::after {
+    position: absolute;
+    inset: -9px;
+    content: "";
+  }
+}

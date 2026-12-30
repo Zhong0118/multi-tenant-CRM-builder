@@ -6,60 +6,136 @@
 .loading {
   min-height: 80px;
 }
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
-  gap: 12px;
-}
-.card {
-  min-width: 0;
-  padding: 16px;
-  border: 1px solid var(--border-default);
-  border-radius: 12px;
-  background: var(--bg-surface);
-  animation: goal-enter 180ms ease both;
-  transition:
-    border-color 160ms ease,
-    box-shadow 160ms ease;
-}
-.card:hover {
-  border-color: var(--color-primary);
-}
-.cardHeading {
+/* The member's own goals: one line above the tasks and the report. */
+.mine {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 0 var(--space-6);
   align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 12px;
+  border-block: 1px solid var(--border-hairline);
 }
-.cardHeading h3 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.mine h2 {
   margin: 0;
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: var(--font-size-lg);
   font-weight: 600;
+  line-height: 42px;
 }
-.cardHeading h3 :global(.anticon) {
-  color: var(--color-primary);
+.goals {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  gap: 0 var(--space-6);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  color: var(--text-secondary);
+  line-height: 42px;
+  list-style: none;
 }
-.card p,
+.goals > li {
+  flex: 1 1 228px;
+  min-width: 0;
+  max-width: 300px;
+}
+/* Bars start and end at the same place from one goal to the next. */
+.goal {
+  display: grid;
+  grid-template-columns: 52px minmax(40px, 1fr) minmax(46px, auto) minmax(
+      58px,
+      auto
+    );
+  width: 100%;
+  gap: var(--space-2);
+  align-items: center;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  text-align: left;
+  white-space: nowrap;
+  cursor: help;
+}
+.goal > :last-child {
+  justify-self: end;
+}
+.goal:hover > span:first-child {
+  color: var(--text-primary);
+}
+.goal progress {
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  appearance: none;
+  background: var(--bg-track);
+}
+.goal progress::-webkit-progress-bar {
+  background: var(--bg-track);
+}
+.goal progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--color-primary);
+}
+.goal progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: var(--color-primary);
+}
+.goal strong {
+  color: var(--text-primary);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.mineMeta {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-height: 42px;
+  color: var(--text-tertiary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+.mine > :global(.ant-alert) {
+  flex: 1 1 100%;
+  margin-bottom: var(--space-2);
+}
+.goals > :global(.ant-alert) {
+  flex: 1;
+}
+@media (max-width: 767px) {
+  .mine {
+    gap: 0 var(--space-2);
+  }
+  .mineMeta {
+    margin-left: auto;
+  }
+  .mineMeta > button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .goals {
+    flex-basis: 100%;
+    order: 1;
+  }
+  .goals > li {
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
 .help {
   margin: 0;
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.7;
 }
-.reminder {
-  display: block;
-  margin-top: 8px;
-  color: var(--text-tertiary);
-  font-size: 12px;
-}
 .meter strong {
   font-variant-numeric: tabular-nums;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
 }
 .meter :global(.ant-progress) {
@@ -130,11 +206,9 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .card,
   .form {
     animation: none;
   }
-  .card,
   .actions :global(.ant-btn),
   .formFooter :global(.ant-btn) {
     transition: none;

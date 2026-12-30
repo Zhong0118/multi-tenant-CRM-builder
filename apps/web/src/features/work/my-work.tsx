@@ -17,11 +17,12 @@ import {
   Typography,
 } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { useToast } from "@/components/feedback/use-toast";
 import { DueLabel } from "@/components/workbench/due-label";
 import { EmptyState } from "@/components/workbench/empty-state";
+import { InfoTip } from "@/components/workbench/info-tip";
 import { StatusTag } from "@/components/workbench/status-tag";
 import { useTenantTimezone } from "@/features/follow-ups/use-tenant-timezone";
 import { useNow } from "@/lib/format/use-now";
@@ -62,12 +63,22 @@ export function MyWork({
     <Page>
       <PageHeader
         title="任务与日报"
-        description="安排给你的工作和自己的计划，以及每天的工作日报。客户跟进请在「跟进待办」处理。"
+        status={
+          <InfoTip label="任务与日报说明">
+            安排给你的工作和自己的计划，以及每天的工作日报。客户跟进请在「跟进待办」处理。
+          </InfoTip>
+        }
       />
       <WorkGoalsPanel tenantCode={tenantCode} memberId={memberId} />
-      <div className={styles.columns}>
-        <MyTasks tenantCode={tenantCode} api={api} />
-        <ReportEditor tenantCode={tenantCode} api={api} />
+      <div className={styles.body}>
+        <div className={styles.columns}>
+          <div>
+            <MyTasks tenantCode={tenantCode} api={api} />
+          </div>
+          <div>
+            <ReportEditor tenantCode={tenantCode} api={api} />
+          </div>
+        </div>
       </div>
     </Page>
   );
@@ -109,31 +120,39 @@ function MyTasks({ tenantCode, api }: { tenantCode: string; api: WorkApi }) {
   return (
     <PageSection
       title="我的任务"
-      description="完成时写下结果，安排任务的人会看到。"
-      extra={
+      hint={
+        <>
+          {query.data?.total ? (
+            <span className={styles.count}>共 {query.data.total} 项</span>
+          ) : null}
+          <InfoTip label="我的任务说明">
+            完成时写下结果，安排任务的人会看到。
+          </InfoTip>
+        </>
+      }
+    >
+      <div className={styles.taskBar}>
+        <Segmented
+          aria-label="任务状态"
+          value={status}
+          onChange={(value) => {
+            setStatus(value as "OPEN" | "DONE" | "CANCELLED");
+            setPage(1);
+          }}
+          options={[
+            { value: "OPEN", label: "进行中" },
+            { value: "DONE", label: "已完成" },
+            { value: "CANCELLED", label: "已取消" },
+          ]}
+        />
         <Button
-          size="small"
           icon={<PlusOutlined aria-hidden />}
           onClick={() => setAdding(true)}
           disabled={adding}
         >
           添加任务
         </Button>
-      }
-    >
-      <Segmented
-        aria-label="任务状态"
-        value={status}
-        onChange={(value) => {
-          setStatus(value as "OPEN" | "DONE" | "CANCELLED");
-          setPage(1);
-        }}
-        options={[
-          { value: "OPEN", label: "进行中" },
-          { value: "DONE", label: "已完成" },
-          { value: "CANCELLED", label: "已取消" },
-        ]}
-      />
+      </div>
       {adding ? (
         <NewTaskForm
           tenantCode={tenantCode}
@@ -174,14 +193,14 @@ function MyTasks({ tenantCode, api }: { tenantCode: string; api: WorkApi }) {
           }
         />
       ) : null}
-      {query.data ? (
+      {query.data && query.data.total > query.data.limit ? (
         <Pagination
+          className={styles.pager}
           size="small"
           current={page}
           total={query.data.total}
           pageSize={query.data.limit}
           showSizeChanger={false}
-          showTotal={(total) => `共 ${total} 项`}
           onChange={setPage}
         />
       ) : null}
@@ -328,7 +347,18 @@ export function TaskItem({
             <span>由 {task.createdByName} 安排</span>
           ) : null}
         </span>
-        {task.notes ? <p className={styles.taskNotes}>{task.notes}</p> : null}
+        {task.notes ? (
+          <Typography.Paragraph
+            className={styles.taskNotes}
+            ellipsis={{
+              rows: 2,
+              expandable: "collapsible",
+              symbol: (expanded) => (expanded ? "收起" : "展开"),
+            }}
+          >
+            {task.notes}
+          </Typography.Paragraph>
+        ) : null}
         {task.status === "DONE" && task.result ? (
           <p className={styles.taskResult}>结果：{task.result}</p>
         ) : null}
@@ -379,7 +409,11 @@ function ReportEditor({
   return (
     <PageSection
       title="工作日报"
-      description="写下工作总结；旁边按所选日报日期展示业务表统计、已登记的沟通活动和任务完成情况。"
+      hint={
+        <InfoTip label="工作日报说明">
+          写下工作总结；旁边按所选日报日期展示业务表统计、已登记的沟通活动和任务完成情况。
+        </InfoTip>
+      }
       extra={
         <span className={styles.reportDate}>
           {loaded ? <span>{weekdayOf(loaded.workDate)}</span> : null}
@@ -547,6 +581,7 @@ function ReportForm({
   const queryClient = useQueryClient();
   const toast = useToast();
   const timeZone = useTenantTimezone(tenantCode);
+  const fieldId = useId();
   const [baseReport, setBaseReport] = useState(loaded.report);
   const saved = reportSections(baseReport);
   const baseVersion = baseReport?.version ?? 0;
@@ -643,6 +678,31 @@ function ReportForm({
     (task) => task.status === "DONE",
   );
   const readOnly = !loaded.canEdit;
+  const fillDone =
+    doneTasks.length > 0 && !readOnly ? (
+      <Button
+        size="small"
+        type="link"
+        className={styles.fillButton}
+        disabled={save.isPending || reloading}
+        onClick={() =>
+          updateDraft({
+            ...draft,
+            completed: [
+              draft.completed.trim(),
+              ...doneTasks.map(
+                (task) =>
+                  `· ${task.title}${task.result ? `：${task.result}` : ""}`,
+              ),
+            ]
+              .filter(Boolean)
+              .join("\n"),
+          })
+        }
+      >
+        填入当天完成的任务
+      </Button>
+    ) : null;
   return (
     <form
       className={styles.reportForm}
@@ -652,7 +712,17 @@ function ReportForm({
         if (!empty && !readOnly) save.mutate();
       }}
     >
-      {!readOnly && <FeatureGate feature="daily_report"><ReportDraft tenantCode={tenantCode} workDate={loaded.workDate} current={draft} disabled={save.isPending || reloading} onApply={updateDraft}/></FeatureGate>}
+      {!readOnly && (
+        <FeatureGate feature="daily_report">
+          <ReportDraft
+            tenantCode={tenantCode}
+            workDate={loaded.workDate}
+            current={draft}
+            disabled={save.isPending || reloading}
+            onApply={updateDraft}
+          />
+        </FeatureGate>
+      )}
       {readOnly ? (
         <Alert
           type="info"
@@ -718,11 +788,15 @@ function ReportForm({
         />
       ) : null}
       {SECTIONS.map(({ key: section, label }) => (
-        <label key={section} className={styles.reportField}>
-          <span>{label}</span>
+        <div key={section} className={styles.reportField}>
+          <div className={styles.fieldHead}>
+            <label htmlFor={`${fieldId}-${section}`}>{label}</label>
+            {section === "completed" ? fillDone : null}
+          </div>
           <Input.TextArea
+            id={`${fieldId}-${section}`}
             aria-label={label}
-            rows={section === "completed" ? 4 : 2}
+            autoSize={{ minRows: 2, maxRows: 12 }}
             maxLength={4000}
             value={draft[section]}
             readOnly={readOnly}
@@ -731,32 +805,8 @@ function ReportForm({
               updateDraft({ ...draft, [section]: event.target.value })
             }
           />
-        </label>
+        </div>
       ))}
-      {doneTasks.length > 0 && !readOnly ? (
-        <Button
-          size="small"
-          type="link"
-          className={styles.fillButton}
-          disabled={save.isPending || reloading}
-          onClick={() =>
-            updateDraft({
-              ...draft,
-              completed: [
-                draft.completed.trim(),
-                ...doneTasks.map(
-                  (task) =>
-                    `· ${task.title}${task.result ? `：${task.result}` : ""}`,
-                ),
-              ]
-                .filter(Boolean)
-                .join("\n"),
-            })
-          }
-        >
-          填入当天完成的任务
-        </Button>
-      ) : null}
       {storageError ? (
         <Alert
           type="warning"
@@ -834,13 +884,14 @@ export function ReportReference({
   return (
     <aside className={styles.reference} aria-label="当天记录">
       <WorkBusinessMetrics data={businessMetrics} />
-      <h3 className={styles.activityHeading}>
-        沟通活动 <span>手动登记</span>
-      </h3>
-      <p className={styles.activityHint}>
-        来自业务记录的「动态 → 追加活动」，按所选日报日期汇总。这里为 0
-        不代表业务表漏统计，无需重复登记。
-      </p>
+      <div className={styles.factsHead}>
+        <h3>沟通活动</h3>
+        <span>手动登记</span>
+        <InfoTip label="沟通活动说明">
+          来自业务记录的「动态 → 追加活动」，按所选日报日期汇总。这里为 0
+          不代表业务表漏统计，无需重复登记。
+        </InfoTip>
+      </div>
       <dl>
         {facts.map(([label, value]) => (
           <div key={label}>
@@ -849,8 +900,12 @@ export function ReportReference({
           </div>
         ))}
       </dl>
-      <h3 className={styles.taskSummaryHeading}>任务完成情况</h3>
-      <p className={styles.activityHint}>完成跟进待办或任务后，按完成日期自动计入。</p>
+      <div className={styles.factsHead}>
+        <h3>任务完成情况</h3>
+        <InfoTip label="任务完成情况说明">
+          完成跟进待办或任务后，按完成日期自动计入。
+        </InfoTip>
+      </div>
       <dl>
         <div>
           <dt>完成的跟进待办</dt>
@@ -865,7 +920,7 @@ export function ReportReference({
         <ul>
           {tasks.map((task) => (
             <li key={task.id}>
-              <span>{task.title}</span>
+              <span title={task.title}>{task.title}</span>
               <StatusTag
                 tone={
                   task.status === "DONE"

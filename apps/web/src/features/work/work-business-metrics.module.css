@@ -3,20 +3,52 @@
   margin-bottom: 20px;
   animation: appear 180ms ease-out;
 }
-.section h3 {
+.head {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   align-items: center;
-  margin: 0 0 8px;
-  font-size: 14px;
+  margin-bottom: var(--space-2);
 }
-.section h3 span {
-  border-radius: 6px;
-  padding: 2px 6px;
-  background: var(--color-primary-soft);
-  color: var(--color-primary);
-  font-size: 11px;
-  font-weight: 500;
+.head h3 {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: 600;
+}
+.head > span {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+}
+/* Beside a report: the same label-and-figure rows as the activity below it. */
+.section[data-compact] {
+  margin-bottom: var(--space-4);
+}
+.section[data-compact] .head {
+  margin-bottom: var(--space-1);
+}
+.section[data-compact] .head h3 {
+  font-size: var(--font-size-sm);
+}
+.section[data-compact] .metrics {
+  display: block;
+  margin: 0;
+}
+.section[data-compact] .metrics > div {
+  display: flex;
+  gap: var(--space-3);
+  justify-content: space-between;
+  padding: 3px 0;
+  border: 0;
+  border-radius: 0;
+  transform: none;
+}
+.section[data-compact] .metrics dt {
+  font-size: var(--font-size-sm);
+}
+.section[data-compact] .metrics dd {
+  flex: none;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 400;
 }
 .section p {
   margin: 6px 0 12px;
@@ -53,7 +85,7 @@
   margin: 5px 0 0;
   color: var(--text-primary);
   font-size: 22px;
-  font-weight: 650;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .unavailable {

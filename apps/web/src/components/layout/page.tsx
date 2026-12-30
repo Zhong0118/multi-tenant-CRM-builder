@@ -59,11 +59,14 @@ export function PageToolbar({
 /** A titled block inside a page: a heading outside the content, as in Linear settings. */
 export function PageSection({
   title,
+  hint,
   description,
   extra,
   children,
 }: {
   title: ReactNode;
+  /** Sits on the title's line: a count, or an InfoTip instead of a description. */
+  hint?: ReactNode;
   description?: ReactNode;
   extra?: ReactNode;
   children: ReactNode;
@@ -72,7 +75,14 @@ export function PageSection({
     <section className={styles.section}>
       <div className={styles.sectionHead}>
         <div>
-          <h2>{title}</h2>
+          {hint ? (
+            <div className={styles.sectionTitle}>
+              <h2>{title}</h2>
+              {hint}
+            </div>
+          ) : (
+            <h2>{title}</h2>
+          )}
           {description ? <p>{description}</p> : null}
         </div>
         {extra ? <div className={styles.sectionExtra}>{extra}</div> : null}
