@@ -1396,6 +1396,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/ai/knowledge/assistant": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations["KnowledgeController_setAssistant"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/ai/knowledge/preview": {
     parameters: {
       query?: never;
@@ -4077,9 +4093,15 @@ export interface components {
         turnId: string;
       }[];
       role: string;
-      sourceSummary: {
-        [key: string]: unknown;
-      }[];
+      sourceSummary: (
+        | ({
+            /** @enum {string} */
+            kind: "RECORDS" | "AGGREGATE" | "TIMELINE";
+          } & {
+            [key: string]: unknown;
+          })
+        | components["schemas"]["AssistantKnowledgeSourceDto"]
+      )[];
       status: string;
       toolSummary: {
         [key: string]: unknown;
@@ -4163,6 +4185,28 @@ export interface components {
       /** Format: uuid */
       planId: string | null;
       version: number;
+    };
+    AssistantKnowledgeAccessDto: {
+      enabled: boolean;
+      /** @enum {string} */
+      library: "COMPANY" | "PERSONAL";
+      modelKey: string;
+    };
+    AssistantKnowledgeSourceDto: {
+      /** Format: uuid */
+      entryId: string;
+      /** Format: uuid */
+      fileId: string;
+      filename: string;
+      hit: components["schemas"]["FileSearchHitDto"];
+      /** @enum {string} */
+      kind: "KNOWLEDGE";
+      /** @enum {string} */
+      library: "COMPANY" | "PERSONAL";
+      title: string;
+      /** Format: uuid */
+      versionId: string;
+      versionNumber: number;
     };
     AttachmentDto: {
       byteSize: number;
@@ -5920,10 +5964,12 @@ export interface components {
       versionNumber: number;
     };
     KnowledgeConfigDto: {
+      assistantEnabled: boolean;
       canManage: boolean;
       enabled: boolean;
       model?: string;
       modelKey?: string;
+      personalEnabled: boolean;
       provider?: string;
     };
     KnowledgePassageDto: {
@@ -11518,6 +11564,29 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["KnowledgeTurnDto"];
         };
+      };
+    };
+  };
+  KnowledgeController_setAssistant: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AssistantKnowledgeAccessDto"];
+      };
+    };
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

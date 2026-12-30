@@ -90,6 +90,7 @@ export interface AiProvider {
   streamTurn(input: {
     actor?: TenantContext;
     messages: AiProviderMessage[];
+    onSend?: () => Promise<void>;
     system: string;
     tools: AiProviderTool[];
     abortSignal: AbortSignal;

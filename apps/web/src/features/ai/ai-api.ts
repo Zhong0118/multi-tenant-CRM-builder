@@ -4,7 +4,7 @@ import type {
   AssistantBatchConfirmation,
   AssistantBatchResult,
 } from "@crm/contracts";
-import { actionSchema, questionSchema } from "./assistant-card-schema";
+import { actionSchema, questionSchema, knowledgeSourceSchema } from "./assistant-card-schema";
 import { browserApiOrigin } from "@/lib/api/api-origin";
 import { toApiError } from "@/lib/api/api-error";
 import { browserApiClient } from "@/lib/api/browser-client";
@@ -243,6 +243,7 @@ function isSourceSummary(value: unknown): value is AiSourceSummary {
   if (!value || typeof value !== "object") return false;
   const record = value as Record<string, unknown>;
   return (
+    (record.kind === "KNOWLEDGE" && knowledgeSourceSchema.safeParse(value).success) ||
     (record.kind === "RECORDS" ||
       record.kind === "AGGREGATE" ||
       record.kind === "TIMELINE") &&

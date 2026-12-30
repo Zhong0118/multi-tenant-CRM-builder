@@ -1,4 +1,5 @@
 import {
+  knowledgeSourceSchema,
   actionSchema,
   questionSchema,
   assistantFields,
@@ -377,6 +378,11 @@ function parseSources(data: unknown): AiSourceSummary[] {
 
 function parseSource(value: unknown): AiSourceSummary {
   const kind = requiredString(value, "kind");
+  if (kind === "KNOWLEDGE") {
+    const parsed = knowledgeSourceSchema.safeParse(value);
+    if (!parsed.success) throw new AiStreamError("AI 数据流无法解析。");
+    return parsed.data;
+  }
   const objectCode = requiredString(value, "objectCode");
   const objectName = requiredString(value, "objectName");
   if (kind === "RECORDS") {

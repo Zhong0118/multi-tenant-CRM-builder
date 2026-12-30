@@ -76,7 +76,7 @@ export function AssistantMessage({
   );
   const citationLinks = Object.fromEntries(
     message.sourceSummary.flatMap((source) => {
-      if (source.kind === "AGGREGATE" || !source.briefKey || !source.recordId)
+      if (source.kind === "KNOWLEDGE" || source.kind === "AGGREGATE" || !source.briefKey || !source.recordId)
         return [];
       const label = {
         record: "【记录】",
@@ -227,7 +227,8 @@ export function AssistantMessage({
             <div className={styles.sources}>
               {message.sourceSummary.map((source, index) => (
                 <SourceCard
-                  key={`${source.kind}-${source.objectCode}-${index}`}
+                  key={source.kind === "KNOWLEDGE" ? `${source.entryId}-${source.hit.start}` : `${source.kind}-${source.objectCode}-${index}`}
+                  conversationId={message.conversationId}
                   tenantCode={tenantCode}
                   source={source}
                 />

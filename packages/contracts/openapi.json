@@ -353,8 +353,22 @@
           },
           "sourceSummary": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "oneOf": [
+                {
+                  "additionalProperties": true,
+                  "properties": {
+                    "kind": {
+                      "enum": ["RECORDS", "AGGREGATE", "TIMELINE"],
+                      "type": "string"
+                    }
+                  },
+                  "required": ["kind"],
+                  "type": "object"
+                },
+                {
+                  "$ref": "#/components/schemas/AssistantKnowledgeSourceDto"
+                }
+              ]
             },
             "type": "array"
           },
@@ -618,6 +632,70 @@
           }
         },
         "required": ["version", "planId"],
+        "type": "object"
+      },
+      "AssistantKnowledgeAccessDto": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "library": {
+            "enum": ["COMPANY", "PERSONAL"],
+            "type": "string"
+          },
+          "modelKey": {
+            "type": "string"
+          }
+        },
+        "required": ["modelKey", "enabled", "library"],
+        "type": "object"
+      },
+      "AssistantKnowledgeSourceDto": {
+        "properties": {
+          "entryId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "fileId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "hit": {
+            "$ref": "#/components/schemas/FileSearchHitDto"
+          },
+          "kind": {
+            "enum": ["KNOWLEDGE"],
+            "type": "string"
+          },
+          "library": {
+            "enum": ["COMPANY", "PERSONAL"],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "versionId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "versionNumber": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "fileId",
+          "versionId",
+          "versionNumber",
+          "title",
+          "filename",
+          "library",
+          "hit",
+          "kind",
+          "entryId"
+        ],
         "type": "object"
       },
       "AttachmentDto": {
@@ -6058,6 +6136,9 @@
       },
       "KnowledgeConfigDto": {
         "properties": {
+          "assistantEnabled": {
+            "type": "boolean"
+          },
           "canManage": {
             "type": "boolean"
           },
@@ -6070,11 +6151,19 @@
           "modelKey": {
             "type": "string"
           },
+          "personalEnabled": {
+            "type": "boolean"
+          },
           "provider": {
             "type": "string"
           }
         },
-        "required": ["enabled", "canManage"],
+        "required": [
+          "assistantEnabled",
+          "personalEnabled",
+          "enabled",
+          "canManage"
+        ],
         "type": "object"
       },
       "KnowledgePassageDto": {
@@ -20129,6 +20218,42 @@
                 }
               }
             },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["ai"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/ai/knowledge/assistant": {
+      "put": {
+        "operationId": "KnowledgeController_setAssistant",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistantKnowledgeAccessDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
             "description": ""
           }
         },

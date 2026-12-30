@@ -1,3 +1,4 @@
+import { readableSources } from '../files/knowledge-retrieval.service';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Prisma } from '@crm/database';
@@ -183,4 +184,53 @@ export async function knowledgeHistory(
       results.set(row.id, { status: row.status, citations });
   }
   return results;
+}
+
+const sourceRef = z.object({
+  library: z.enum(['COMPANY', 'PERSONAL']),
+  entryId: z.uuid(),
+  fileId: z.uuid(),
+  versionId: z.uuid(),
+  hit: z.object({ start: point }),
+});
+
+export function assistantSources(summary: unknown): unknown[] {
+  return Array.isArray(summary)
+    ? summary.filter(
+        (value: unknown) =>
+          value &&
+          typeof value === 'object' &&
+          'kind' in value &&
+          value.kind === 'KNOWLEDGE',
+      )
+    : [];
+}
+
+// Validate all tool hits, including hits the model did not explicitly cite.
+// Missing or malformed coordinates hide the whole turn, including its metadata.
+export async function hiddenKnowledgeAnswers(
+  tx: Prisma.TransactionClient,
+  ctx: TenantContext,
+  rows: { id: string; sourceSummary: unknown }[],
+) {
+  const hidden = new Set<string>();
+  const refs = rows.flatMap((row) =>
+    assistantSources(row.sourceSummary).flatMap((source) => {
+      const parsed = sourceRef.safeParse(source);
+      if (!parsed.success) {
+        hidden.add(row.id);
+        return [];
+      }
+      return [{ ...parsed.data, id: row.id }];
+    }),
+  );
+  if (refs.length) {
+    await lockRuntimeObjectConfiguration(tx, ctx.tenantId);
+    await lockMembers(tx, ctx);
+    const allowed = await readableSources(tx, ctx, refs);
+    allowed.forEach((ok, i) => {
+      if (!ok) hidden.add(refs[i].id);
+    });
+  }
+  return hidden;
 }

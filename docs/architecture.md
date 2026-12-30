@@ -113,7 +113,7 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 
 [可见性查询](../apps/api/src/modules/files/file-visibility.ts)在同一查询中检查来源、当前版本和收录范围，再计算分类、命中数和片段。公司库始终使用生效版本，即使管理员在文件中心能看到较新的草稿。资料失效或撤权后隐藏引用，来源版本的读取权恢复时才可能重新可见。搜索、正文和下载由服务端分别核验，客户端按工作区、成员、版本和知识库区分查询，失权后清除缓存。已打开页面在重新获取数据时更新，没有权限变更推送。
 
-[收录命令](../apps/api/src/modules/files/files.service.ts)在租户事务内锁定成员和文件或记录，根据来源决定写入公司库或个人库。重复设置同一分类不会追加审计。个人引用沿用私人文件的审计隔离。普通助手工具无权主动读取知识库，独立的[问答入口](#带出处的知识库问答)只使用用户确认过的资料。
+[收录命令](../apps/api/src/modules/files/files.service.ts)在租户事务内锁定成员和文件或记录，根据来源决定写入公司库或个人库。重复设置同一分类不会追加审计。个人引用沿用私人文件的审计隔离。主助手自动查库与[逐次确认问答](#带出处的知识库问答)分别授权。
 
 ### 知识库检索
 
@@ -138,7 +138,19 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 
 两路排名在同一条 SQL 中共享权限、库、分类和有效版本。未建向量的资料仍能通过关键词命中。每个收录只返回一次，完整字面命中优先，其余用加权[倒数排名融合](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/reciprocal-rank-fusion)。排名从 1 开始，得分为 `1/(1+关键词排名) + 2/(1+语义排名)`，语义只取前 5 份，缺席的一项计 0。返回前 20 份和命中方式。完整正文命中直接定位原文，否则取名次较高的片段，同名次优先关键词。语义片段不高亮无关词。当前权重基于[小样本对照](ai-roadmap.md#4d-本地检索对照)，分数不能表示答案可信度。
 
+### 主助手自动查库
+
+[0090](../packages/database/prisma/migrations/0090_assistant_knowledge_access/migration.sql) 为公司授权和成员选择分别启用强制 RLS。两表初始为空，无向量表依赖。管理员通过 `PUT …/ai/knowledge/assistant` 管理公司开关，成员只能管理自己的个人库。公司授权绑定文字模型标识和随机授权 ID，个人选择随该授权级联清除。平台文字模型分配新增、变更或删除时，触发器撤销授权并写入 `file.assistant_access_invalidated`。手动切换分别记录 `file.assistant_access` 和 `file.assistant_personal`。
+
+[只读工具](../apps/api/src/modules/ai/tools/search-knowledge.tool.ts) 仅在启用文件正文、具备 `assistant` 权限且当前文字模型获授权时提供。检索前后和实际外发前复核授权。语义查询沿用向量模型授权与计量。工具结果标为不可信业务资料，命中后该轮禁止继续创建独立保存的提议、追问或草稿。写作路由不提供此工具。
+
+[统一检索](../apps/api/src/modules/files/knowledge-retrieval.service.ts) 在同一次排名中合并公司库和本人选择参与的个人库，按当前生效版本与可见收录在排名前排除记录附件。默认取 4 份，最多 5 份。完整编号走本地精确匹配。当前模型存在可用索引时用混合检索，缺少扩展、授权、可用索引或语义请求失败时回退关键词。按租户和 `source_id` 重查命中块，保留位置，只扩展同页、同标题、同工作表或幻灯片内的直接邻块。表格按工作表、表格和表头行号补表头。每份最多 3,200 个 Unicode 码点，优先保留命中正文。
+
+工具进度和来源通过现有 SSE 输出。PR4 暂将综合回答保存在 `ai_messages.content`，`sourceSummary` 记录本轮全部命中的收录、文件、版本、库和位置。回放按页批量复核任一来源是否失效，失效则隐藏整条回答、工具摘要和全部来源。后续模型上下文排除这些回答。PR5 迁移至独立受保护正文表、实现服务端完整缓冲和最终验权后，才能开放私人记录附件。
+
 ### 带出处的知识库问答
+
+以下规则适用于手动选择片段的独立问答。
 
 - **授权**　[迁移 0075](../packages/database/prisma/migrations/0075_knowledge_answer_access/migration.sql)增加强制 RLS 的 `file_answer_access`，默认无授权。[公司授权](../apps/api/src/modules/ai/knowledge-access.ts)需租户管理员确认，独立于向量开关。平台文字模型绑定供应商、修订、分配版本和模型名，环境模型绑定供应商、模型名和服务地址。暂停再开启产生新授权 ID。审计 `file.answer_access` 仅记录开关和模型标识。
 - **取证**　[预览与确认](../apps/api/src/modules/ai/knowledge-answer.service.ts)分两次 POST。预览默认复用关键词检索，显式选择混合时单独核对向量授权并按原规则计费。服务端按[当前可读范围](../apps/api/src/modules/files/knowledge-passages.ts)提取命中分块。10 分钟的确认凭据绑定成员、问题、文字模型授权、收录、版本、位置和原文摘要。确认时只接受坐标与凭据，不接受客户端提交的正文。发给文字模型前、回复后再次核对模型、公司授权和所选资料。

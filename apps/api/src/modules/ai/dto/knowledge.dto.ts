@@ -19,12 +19,19 @@ import {
 } from 'class-validator';
 import {
   FileSearchHitDto,
+  FileSemanticAccessDto,
   FileSemanticModelDto,
   type Library,
 } from '../../files/files.dto';
 
 const libraries = ['COMPANY', 'PERSONAL'] as const;
+export class AssistantKnowledgeAccessDto extends FileSemanticAccessDto {
+  @ApiProperty({ enum: libraries }) @IsIn(libraries) library!: Library;
+}
+
 export class KnowledgeConfigDto {
+  @ApiProperty() assistantEnabled!: boolean;
+  @ApiProperty() personalEnabled!: boolean;
   @ApiProperty() enabled!: boolean;
   @ApiProperty() canManage!: boolean;
   @ApiPropertyOptional() modelKey?: string;

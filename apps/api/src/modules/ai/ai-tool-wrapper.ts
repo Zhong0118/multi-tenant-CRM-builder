@@ -148,7 +148,12 @@ export function wrapAiReadTool(
             objectCode ? objectNames.get(objectCode) : undefined,
           ),
           durationMs: elapsed(startedAt),
-          detail: sourceDetail(source),
+          detail:
+            tool.name === 'search_knowledge' &&
+            isRecord(sanitized) &&
+            Array.isArray(sanitized.items)
+              ? `命中 ${sanitized.items.length} 份资料`
+              : sourceDetail(source),
         };
         upsertSummary(callbacks.toolSummaries, completed);
         callbacks.emit({ event: 'tool.completed', data: completed });
@@ -171,6 +176,8 @@ export function wrapAiReadTool(
 
 export function genericToolDisplayName(toolName: string): string {
   switch (toolName) {
+    case 'search_knowledge':
+      return '查阅知识库';
     case 'list_objects':
       return '查询业务对象';
     case 'describe_object':
@@ -254,7 +261,7 @@ async function raceDomainTool(
 }
 
 function sourceDetail(source: AiSourceSummary | null): string | undefined {
-  if (!source) return undefined;
+  if (!source || source.kind === 'KNOWLEDGE') return undefined;
   if (source.kind === 'RECORDS' || source.kind === 'TIMELINE') {
     return `${source.count} 条`;
   }

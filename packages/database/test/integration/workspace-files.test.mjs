@@ -38,6 +38,48 @@ test("workspace file and version RLS enforces tenant boundaries with restricted 
       },
     });
     const context = { tenantId: a.id, userId: user.id };
+    const modelKey = "b".repeat(64);
+    await admin.$executeRaw`INSERT INTO file_answer_access(tenant_id,model_key) VALUES (${a.id}::uuid,${modelKey})`;
+    await withSettings(runtime, context, async (tx) => {
+      const tables =
+        await tx.$queryRaw`SELECT relrowsecurity AND relforcerowsecurity AS secured
+        FROM pg_class WHERE oid IN ('assistant_knowledge_access'::regclass,'assistant_personal_knowledge'::regclass)`;
+      assert.deepEqual(tables, [{ secured: true }, { secured: true }]);
+      assert.equal(await tx.assistantKnowledgeAccess.count(), 0);
+      assert.equal(await tx.assistantPersonalKnowledge.count(), 0);
+    });
+    await assert.rejects(
+      withSettings(
+        runtime,
+        context,
+        (tx) =>
+          tx.$executeRaw`INSERT INTO assistant_knowledge_access(tenant_id,model_key) VALUES (${a.id}::uuid,${modelKey})`,
+      ),
+      /row-level security/,
+    );
+    await admin.tenantMember.update({
+      where: { id: member.id },
+      data: { role: "TENANT_ADMIN" },
+    });
+    await withSettings(runtime, context, async (tx) => {
+      const [grant] =
+        await tx.$queryRaw`INSERT INTO assistant_knowledge_access(tenant_id,model_key) VALUES (${a.id}::uuid,${modelKey}) RETURNING grant_id`;
+      await tx.assistantPersonalKnowledge.create({
+        data: { tenantId: a.id, memberId: member.id, grantId: grant.grant_id },
+      });
+    });
+    await withSettings(runtime, { ...context, tenantId: b.id }, async (tx) => {
+      assert.equal(await tx.assistantKnowledgeAccess.count(), 0);
+      assert.equal(await tx.assistantPersonalKnowledge.count(), 0);
+    });
+    await admin.tenantMember.update({
+      where: { id: member.id },
+      data: { role: "EMPLOYEE" },
+    });
+    await withSettings(runtime, context, async (tx) => {
+      assert.equal((await tx.assistantKnowledgeAccess.deleteMany()).count, 0);
+      assert.equal(await tx.assistantPersonalKnowledge.count(), 1);
+    });
     const consent = {
       tenantId: a.id,
       ownerUserId: user.id,

@@ -1914,3 +1914,21 @@ model KnowledgeAutomationConsent {
   @@unique([tenantId, ownerUserId])
   @@map("knowledge_automation_consent")
 }
+
+model AssistantKnowledgeAccess {
+  tenantId String @id @map("tenant_id") @db.Uuid
+  modelKey String @map("model_key")
+  grantId  String @default(dbgenerated("gen_random_uuid()")) @map("grant_id") @db.Uuid
+
+  @@unique([tenantId, grantId])
+  @@map("assistant_knowledge_access")
+}
+
+model AssistantPersonalKnowledge {
+  tenantId String @map("tenant_id") @db.Uuid
+  memberId String @map("member_id") @db.Uuid
+  grantId  String @map("grant_id") @db.Uuid
+
+  @@id([tenantId, memberId])
+  @@map("assistant_personal_knowledge")
+}

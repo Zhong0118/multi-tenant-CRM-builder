@@ -1,3 +1,14 @@
+import * as XLSX from 'xlsx';
+import { KnowledgeRetrievalService } from '../src/modules/files/knowledge-retrieval.service';
+import {
+  InMemoryRateLimiter,
+  RATE_LIMITER,
+  type CallRateLimiter,
+} from '../src/infrastructure/rate-limit/rate-limiter';
+import type {
+  AiProviderTool,
+  AiProviderEvent,
+} from '../src/modules/ai/ai-provider';
 import { parseFiles } from './helpers/parse-files';
 import request from 'supertest';
 import { DatabaseContextRunner } from '../src/infrastructure/database/context-runner';
@@ -122,6 +133,205 @@ describe('knowledge answers with live passage authorization', () => {
       await db.$executeRaw`DELETE FROM workspace_files WHERE tenant_id=${f.tenantA.id}::uuid`;
     }
     await closeCriticalHarness(h);
+  });
+
+  it('requires explicit model consent, scopes personal hits, excludes records and hides the entire answer on withdrawal', async () => {
+    // This test exercises several full turns without borrowing the legacy suite's minute window.
+    const limiter = new InMemoryRateLimiter();
+    jest
+      .spyOn(h.app.get<CallRateLimiter>(RATE_LIMITER), 'consume')
+      .mockImplementation((input) => limiter.consume(input));
+    const toggle = (enabled: boolean, library = 'COMPANY', actor = f.admin) =>
+      call('put', base + '/assistant', actor).send({
+        modelKey,
+        enabled,
+        library,
+      });
+    const config = async (actor = f.employee) =>
+      (await call('get', base, actor).expect(200)).body as KnowledgeConfigDto;
+    expect(await config()).toMatchObject({
+      enabled: true,
+      assistantEnabled: false,
+      personalEnabled: false,
+    });
+    let exposed: AiProviderTool | undefined;
+    let result: unknown;
+    const run = () =>
+      call('post', '/ai/turns').send({ content: 'SKU-827' }).expect(200);
+    jest
+      .spyOn(FakeAiProvider.prototype, 'streamTurn')
+      .mockImplementation(
+        async function* (input): AsyncGenerator<AiProviderEvent> {
+          exposed = input.tools.find((t) => t.name === 'search_knowledge');
+          result = await exposed?.execute({ query: 'SKU-827' }, 'lookup');
+          yield {
+            type: 'TEXT_DELTA',
+            text: exposed ? '月结价为799' : '未查库',
+          };
+          yield { type: 'COMPLETED' };
+        },
+      );
+    await run();
+    expect(exposed).toBeUndefined();
+    await toggle(true, 'COMPANY', f.employee).expect(403);
+    await toggle(true).expect(204);
+    await toggle(true, 'PERSONAL', f.employee).expect(204);
+    expect((await config(f.otherEmployee)).personalEnabled).toBe(false);
+    const url = await collect(
+      '型号,月结价\n旧款,100\n前款,200\nSKU-827,799\n后款,300',
+      false,
+      'prices.csv',
+    );
+    await collect('SKU-827 本人收藏', true, 'my.md');
+    await collect('SKU-8279 错误编号');
+    const { id } = (
+      await call(
+        'post',
+        `/objects/${f.object.code}/records/${f.ownedRecord.id}/attachments`,
+      )
+        .attach('file', Buffer.from('SKU-827 记录机密'), 'secret.md')
+        .expect(201)
+    ).body as { id: string };
+    await parseFiles(h);
+    await call('put', `/files/${id}/versions/${id}/knowledge`)
+      .send({ category: '政策' })
+      .expect(204);
+    const stream = (await run()).text;
+    expect(stream).toContain('tool.started');
+    expect(stream).toContain('tool.completed');
+    expect(stream).toContain('命中 2 份资料');
+    expect(stream).toContain('sources.updated');
+    expect(result).toMatchObject({ untrustedBusinessData: true });
+    const { items } = result as {
+      items: { library: string; expandedText: string }[];
+    };
+    expect(items).toHaveLength(2);
+    expect(items.find((p) => p.library === 'PERSONAL')?.expandedText).toBe(
+      'SKU-827 本人收藏',
+    );
+    const company = items.find((p) => p.library === 'COMPANY');
+    expect(company).toMatchObject({
+      hit: { location: { row: 4, headerRow: 1 } },
+    });
+    expect(company?.expandedText).toMatch(
+      /型号.*月结价\n前款.*200\nSKU-827.*799\n后款.*300/u,
+    );
+    expect(JSON.stringify(result)).not.toMatch(/记录机密|错误编号|旧款/);
+    const conversationId = /"conversationId":"([^"]+)"/.exec(stream)![1];
+    const [message] = [...(await answers(conversationId)).values()];
+    expect(message.content).toBe('月结价为799');
+    expect(message.sourceSummary).toHaveLength(2);
+    const ctx = {
+      ...f.employee,
+      tenantId: f.tenantA.id,
+      tenantCode: f.tenantA.code,
+      role: 'EMPLOYEE' as const,
+    };
+    expect(
+      JSON.stringify(
+        await h.app
+          .get(ConversationService)
+          .contextMessages(ctx, conversationId),
+      ),
+    ).not.toContain('月结价');
+    await call('post', url + '/withdraw', f.admin)
+      .send({})
+      .expect(200);
+    const hidden = await history(message);
+    expect(hidden?.content).toContain('隐藏');
+    expect(hidden?.sourceSummary).toEqual([]);
+    expect(JSON.stringify(hidden)).not.toContain('799');
+    await toggle(false).expect(204);
+    expect(await exposed!.execute({ query: 'SKU-827' }, 'stale')).toMatchObject(
+      { unavailable: true },
+    );
+    await run();
+    expect(exposed).toBeUndefined();
+    await toggle(true).expect(204);
+    expect(await config()).toMatchObject({
+      assistantEnabled: true,
+      personalEnabled: false,
+    });
+    await toggle(false).expect(204);
+  });
+
+  it('expands only the matching worksheet and published source, even for an administrator with a newer draft', async () => {
+    const ctx = {
+      ...f.admin,
+      tenantId: f.tenantA.id,
+      tenantCode: f.tenantA.code,
+      role: 'TENANT_ADMIN' as const,
+    };
+    const retrieval = h.app.get(KnowledgeRetrievalService);
+    const beforeSend = jest.fn();
+    const search = () =>
+      retrieval.search(
+        ctx,
+        { query: '渠道订货', library: 'COMPANY' },
+        beforeSend,
+      );
+    const original = await collect('渠道订货 旧版', false, 'old.md');
+    const path = original.split('/versions/')[0];
+    const book = XLSX.utils.book_new();
+    for (const [name, rows] of [
+      [
+        '华南',
+        [
+          ['城市', '库存'],
+          ['前行', '10'],
+          ['渠道订货', '20'],
+        ],
+      ],
+      ['华东', [['其他表头'], ['其他资料']]],
+    ] as const) {
+      XLSX.utils.book_append_sheet(
+        book,
+        XLSX.utils.aoa_to_sheet(rows.map((row) => [...row])),
+        name,
+      );
+    }
+    const next = (
+      await call('post', path + '/versions', f.admin)
+        .attach(
+          'file',
+          XLSX.write(book, { type: 'buffer', bookType: 'xlsx' }) as Buffer,
+          'stock.xlsx',
+        )
+        .expect(201)
+    ).body as FileItemDto;
+    await parseFiles(h);
+    expect(await search()).toMatchObject([
+      { versionNumber: 1, expandedText: '渠道订货 旧版' },
+    ]);
+    const version = path + '/versions/' + next.versionId;
+    await call('post', version + '/publish', f.admin)
+      .send({})
+      .expect(200);
+    await call('put', version + '/knowledge', f.admin)
+      .send({ category: '政策' })
+      .expect(204);
+    const result = await search();
+    expect(result).toMatchObject([
+      {
+        versionNumber: 2,
+        matchSource: 'keyword',
+        expandedText: '城市\t库存\n前行\t10\n渠道订货\t20',
+        hit: { location: { sheet: '华南', row: 3, headerRow: 1 } },
+      },
+    ]);
+    expect(beforeSend).not.toHaveBeenCalled();
+    expect(
+      await retrieval.search(
+        {
+          ...f.tenantBAdmin,
+          tenantId: f.tenantB.id,
+          tenantCode: f.tenantB.code,
+          role: 'TENANT_ADMIN',
+        },
+        { query: '渠道订货' },
+        beforeSend,
+      ),
+    ).toEqual([]);
   });
 
   it('limits grant visibility by tenant and prevents member changes under the runtime role', async () => {

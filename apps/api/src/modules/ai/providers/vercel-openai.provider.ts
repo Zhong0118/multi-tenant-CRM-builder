@@ -296,6 +296,7 @@ export class VercelOpenAiProvider implements AiProvider {
   async *streamTurn(input: {
     actor?: TenantContext;
     messages: AiProviderMessage[];
+    onSend?: () => Promise<void>;
     system: string;
     tools: AiProviderTool[];
     abortSignal: AbortSignal;
@@ -306,6 +307,7 @@ export class VercelOpenAiProvider implements AiProvider {
       this.providerKey,
       this.modelKey,
     );
+    if (meter) meter.onSend = input.onSend;
     const signal = boundedSignal(input.abortSignal, 'assistant');
     try {
       const result = streamText({

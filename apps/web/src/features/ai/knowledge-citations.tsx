@@ -18,19 +18,36 @@ export function KnowledgeCitations({
   tenantCode: string;
   conversationId: string;
 }) {
+  if (result.status !== "supported" && result.status !== "conflict")
+    return null;
+  return (
+    <KnowledgeSources
+      citations={result.citations}
+      tenantCode={tenantCode}
+      conversationId={conversationId}
+    />
+  );
+}
+
+type Citation = NonNullable<AiMessage["knowledge"]>["citations"][number];
+
+export function KnowledgeSources({
+  citations,
+  tenantCode,
+  conversationId,
+}: {
+  citations: (Omit<Citation, "text"> & { text?: string })[];
+  tenantCode: string;
+  conversationId: string;
+}) {
   const client = useQueryClient();
   const [reading, setReading] = useState<number>();
-  const citation =
-    reading === undefined ? undefined : result.citations[reading];
+  const citation = reading === undefined ? undefined : citations[reading];
   const key = useMemo(
     () => ["ai-source", tenantCode, conversationId],
     [tenantCode, conversationId],
   );
-  if (
-    !result.citations.length ||
-    (result.status !== "supported" && result.status !== "conflict")
-  )
-    return null;
+  if (!citations.length) return null;
   async function refresh() {
     setReading(undefined);
     await client.resetQueries({
@@ -40,7 +57,7 @@ export function KnowledgeCitations({
 
   return (
     <div className={styles.citations}>
-      {result.citations.map((item, i) => (
+      {citations.map((item, i) => (
         <blockquote key={i} className={styles.quote}>
           <button
             type="button"
@@ -51,7 +68,7 @@ export function KnowledgeCitations({
             {item.title} · V{item.versionNumber} ·{" "}
             {hitLocation(item.filename, item.hit)}
           </button>
-          <span className={styles.excerpt}>{item.text}</span>
+          {item.text && <span className={styles.excerpt}>{item.text}</span>}
         </blockquote>
       ))}
       {citation && (

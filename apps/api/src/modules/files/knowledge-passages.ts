@@ -2,7 +2,12 @@ import { Prisma } from '@crm/database';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { fileTextEnabled } from '../attachments/file-text';
 import { fileVisibility } from './file-visibility';
-import { FileQueryDto, type FileSearchHitDto, type Library } from './files.dto';
+import {
+  FileQueryDto,
+  type FileSearchHitDto,
+  type Library,
+  type Scope,
+} from './files.dto';
 
 export type PassageRef = {
   library: Library;
@@ -20,7 +25,37 @@ export type KnowledgePassage = PassageRef & {
   versionNumber: number;
   hit: FileSearchHitDto;
   text: string;
+  context?: {
+    scope: Scope;
+    before: string | null;
+    after: string | null;
+    header: string | null;
+  };
 };
+
+// Select the physical neighbors before testing their section. A repeated
+// heading later in the document must never cause us to jump over a boundary.
+function passageContext(tenantId: string) {
+  const scope = Prisma.sql`c.tenant_id=${tenantId}::uuid AND c.source_id=d."versionId"
+    AND (c.attachment_id IS NOT NULL)=(d.scope='RECORD')`;
+  const sameSection = Prisma.sql`c.page=p.page AND c.heading IS NOT DISTINCT FROM p.heading
+    AND (c.location - 'row') IS NOT DISTINCT FROM (p.location - 'row')`;
+  const body = Prisma.sql`coalesce(v.extracted_text,a.extracted_text)`;
+  const headerRow = Prisma.sql`coalesce(p.location->>'headerRow', '1')`;
+  return Prisma.sql`, jsonb_build_object('scope',d.scope,
+    'before', (SELECT substring(${body} FROM c.start_at+1 FOR least(c.end_at,p.start_at)-c.start_at)
+      FROM (SELECT * FROM file_search_chunks c WHERE ${scope} AND c.start_at<p.start_at
+        ORDER BY c.start_at DESC LIMIT 1) c WHERE ${sameSection}
+        AND (c.location->>'row' IS DISTINCT FROM ${headerRow} OR p.location->>'row'=${headerRow})),
+    'after', (SELECT substring(${body} FROM greatest(c.start_at,p.end_at)+1 FOR c.end_at-greatest(c.start_at,p.end_at))
+      FROM (SELECT * FROM file_search_chunks c WHERE ${scope} AND c.start_at>p.start_at
+        ORDER BY c.start_at LIMIT 1) c WHERE ${sameSection}),
+    'header', (SELECT substring(${body} FROM c.start_at+1 FOR c.end_at-c.start_at)
+      FROM file_search_chunks c WHERE ${scope} AND ${sameSection}
+        AND p.location->>'row'<>${headerRow} AND c.location->>'row'=${headerRow}
+      ORDER BY c.start_at LIMIT 1)
+    ) AS context`;
+}
 
 // Reuse the live library scope for both preview and replay. Slots preserve
 // duplicates and missing references, even when a page spans both libraries.
@@ -28,6 +63,7 @@ export async function loadKnowledgePassages(
   tx: Prisma.TransactionClient,
   ctx: TenantContext,
   refs: PassageRef[],
+  expand = false,
 ): Promise<(KnowledgePassage | null)[]> {
   const result = Array<KnowledgePassage | null>(refs.length).fill(null);
   if (!fileTextEnabled()) return result;
@@ -61,6 +97,7 @@ export async function loadKnowledgePassages(
         ) AS hit,
         substring(coalesce(v.extracted_text,a.extracted_text)
           FROM p.start_at+1 FOR p.end_at-p.start_at) AS text
+        ${expand ? passageContext(ctx.tenantId) : Prisma.empty}
       FROM jsonb_to_recordset(${JSON.stringify(requested)}::jsonb)
         AS r(slot int, file uuid, version uuid, point int)
       JOIN scoped d ON d.id=r.file AND d."versionId"=r.version

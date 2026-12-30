@@ -25,6 +25,7 @@ import { SessionAuthGuard } from '../auth/session-auth.guard';
 import { FileSemanticAccessDto } from '../files/files.dto';
 import {
   KnowledgeConfigDto,
+  AssistantKnowledgeAccessDto,
   KnowledgePreviewDto,
   KnowledgePreviewQueryDto,
   KnowledgeAnswerDto,
@@ -60,6 +61,20 @@ export class KnowledgeController {
     @Req() req: Request & { requestId?: string },
   ) {
     return this.access.set(ctx, dto, {
+      requestId: req.requestId ?? 'unknown',
+      ip: req.ip,
+    });
+  }
+
+  @Put('assistant')
+  @HttpCode(204)
+  @ApiNoContentResponse()
+  setAssistant(
+    @CurrentTenant() ctx: TenantContext,
+    @Body() dto: AssistantKnowledgeAccessDto,
+    @Req() req: Request & { requestId?: string },
+  ) {
+    return this.access.setAssistant(ctx, dto, {
       requestId: req.requestId ?? 'unknown',
       ip: req.ip,
     });

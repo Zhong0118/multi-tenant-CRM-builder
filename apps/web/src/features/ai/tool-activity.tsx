@@ -9,6 +9,8 @@ import type { AiToolSummary } from "./ai-types";
 
 export function ToolActivity({ tools, running = true, now }: { tools: AiToolSummary[]; running?: boolean; now?: number }) {
   const active = running && tools.some((tool) => tool.status === "RUNNING");
+  const reading = active && tools.some((tool) => tool.toolName === "search_knowledge" && tool.status === "RUNNING");
+  const knowledge = tools.length === 1 && tools[0].toolName === "search_knowledge" ? tools[0].detail : undefined;
   const completedCount = tools.filter((tool) => tool.status === "COMPLETED").length;
   const failedCount = tools.filter((tool) => tool.status === "FAILED").length;
   const interruptedCount = running ? 0 : tools.filter((tool) => tool.status === "RUNNING").length;
@@ -23,7 +25,7 @@ export function ToolActivity({ tools, running = true, now }: { tools: AiToolSumm
         <span aria-hidden className={failedCount ? styles.toolFailed : styles.toolStatus}>
           {active ? <LoadingOutlined spin /> : failedCount ? <CloseCircleOutlined /> : interruptedCount ? <StopOutlined /> : <CheckCircleOutlined />}
         </span>
-        <span>{active ? "正在查询 CRM 数据…" : failedCount || interruptedCount ? summary : `查了 ${completedCount} 次 CRM 数据`}</span>
+        <span>{reading ? "正在查阅知识库…" : active ? "正在查询 CRM 数据…" : failedCount || interruptedCount ? summary : knowledge ?? `查了 ${completedCount} 次 CRM 数据`}</span>
         <RightOutlined aria-hidden className={`${styles.toolChevron} ${open ? styles.toolChevronOpen : ""}`} />
       </button>
       <div id={id} className={`${styles.toolReveal} ${open ? styles.toolRevealOpen : ""}`} inert={!open} aria-hidden={!open}>

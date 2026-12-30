@@ -2,7 +2,7 @@
 
 import { ReadOutlined } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Checkbox, Input, Modal, Segmented } from "antd";
+import { Alert, Button, Checkbox, Input, Modal, Segmented, Switch } from "antd";
 import { useState } from "react";
 import type { components } from "@crm/contracts";
 import { OVERLAY_SIZE } from "@/components/feedback/overlay-size";
@@ -50,7 +50,7 @@ export function KnowledgeLookup(props: Props) {
   if (
     !config?.modelKey ||
     access.isError ||
-    (!config.enabled && !config.canManage)
+    (!config.enabled && !config.canManage && !config.assistantEnabled)
   )
     return null;
   return (
@@ -142,6 +142,23 @@ function KnowledgeDialog({
     setChecked([]);
     action.clear();
   }
+  function toggle(library: Library, enabled: boolean) {
+    if (!verifiedAt || action.pending) return;
+    void action.run(async (signal) => {
+      const body: Schema["AssistantKnowledgeAccessDto"] = {
+        library,
+        enabled,
+        modelKey,
+      };
+      await fileRequest(base + "/assistant", {
+        signal,
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!signal.aborted) refresh();
+    });
+  }
   function submit() {
     if (!verifiedAt || action.pending) return;
     if (!settings && (!canAsk || !enabled || (preview && !chosen.length)))
@@ -228,16 +245,13 @@ function KnowledgeDialog({
       cancelButtonProps={{ disabled: action.pending }}
       confirmLoading={action.pending}
       onOk={submit}
+      footer={settings ? null : undefined}
       okText={
-        settings
-          ? enabled
-            ? "暂停使用"
-            : "授权使用"
-          : preview
-            ? "确认发送并回答"
-            : hybrid && semantic
-              ? "确认混合检索"
-              : "查找片段"
+        preview
+          ? "确认发送并回答"
+          : hybrid && semantic
+            ? "确认混合检索"
+            : "查找片段"
       }
       okButtonProps={{
         disabled:
@@ -251,11 +265,50 @@ function KnowledgeDialog({
             <strong>
               {provider} · {model}
             </strong>
-            <span>
-              {enabled
-                ? "暂停后，公司成员无法再将公司库或个人库的片段发给该文字模型。普通搜索仍可用。"
-                : "授权后，公司成员可逐次确认，将问题和选中的可读原文片段发送给该文字模型。范围包括公司库和个人库。请先核对资料外发许可、服务地域和费用。"}
+            <div className={styles.row}>
+              <strong>企业知识库 AI 问答</strong>
+              <Switch
+                aria-label="企业知识库 AI 问答"
+                checked={config.assistantEnabled}
+                disabled={!verifiedAt || action.pending || !config.canManage}
+                onChange={(value) => toggle("COMPANY", value)}
+              />
+            </div>
+            <span className={styles.meta}>
+              开启后，主助手可自动将公司知识库中可读的原文、邻段和表头发送给上述文字模型，无需逐次确认。语义检索可用时，还会向已授权的向量模型发送检索词。请核对外发许可、服务地域和费用。
             </span>
+            {config.assistantEnabled && (
+              <>
+                <div className={styles.row}>
+                  <strong>我的知识库参与问答</strong>
+                  <Switch
+                    aria-label="我的知识库参与问答"
+                    checked={config.personalEnabled}
+                    disabled={!verifiedAt || action.pending}
+                    onChange={(value) => toggle("PERSONAL", value)}
+                  />
+                </div>
+                <span className={styles.meta}>
+                  仅在我的对话中自动查阅本人收录的个人文件和业务表资料，暂不包含记录附件。公司关闭问答或切换模型后需重新开启。
+                </span>
+              </>
+            )}
+            {config.canManage && (
+              <>
+                <div className={styles.row}>
+                  <strong>逐次确认问答</strong>
+                  <Switch
+                    aria-label="逐次确认问答"
+                    checked={enabled}
+                    disabled={!verifiedAt || action.pending}
+                    onChange={submit}
+                  />
+                </div>
+                <span className={styles.meta}>
+                  独立授权成员手动选择公司库或个人库片段，逐次确认后将问题和原文发送给上述文字模型。
+                </span>
+              </>
+            )}
             {enabled && (
               <Button
                 disabled={action.pending}
@@ -385,7 +438,7 @@ function KnowledgeDialog({
                   title="没有可引用的片段，请调整问题或切换知识库"
                 />
               ))}
-            {config.canManage && (
+            {(config.canManage || config.assistantEnabled) && (
               <Button
                 className={styles.settings}
                 type="link"
@@ -396,7 +449,7 @@ function KnowledgeDialog({
                   setSettings(true);
                 }}
               >
-                管理问答授权
+                {config.canManage ? "管理问答授权" : "问答设置"}
               </Button>
             )}
           </>

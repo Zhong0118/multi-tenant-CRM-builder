@@ -213,22 +213,38 @@ export class FileSemanticService {
       category: input.category,
       q: input.q.trim(),
     });
+    return this.searchPage(
+      ctx,
+      query,
+      input.mode ?? 'semantic',
+      input.modelKey,
+    );
+  }
+
+  async searchPage(
+    ctx: TenantContext,
+    query: FileQueryDto & { q: string },
+    mode: 'semantic' | 'hybrid',
+    confirmedKey?: string,
+    beforeSend?: () => Promise<void>,
+  ): Promise<FilesPageDto> {
     const fallback = async (reason: string): Promise<FilesPageDto> => ({
       ...(await this.files.list(ctx, query)),
       semanticMode: 'keyword',
       semanticReason: reason,
     });
-    const mode = input.mode ?? 'semantic';
+
     if (mode === 'hybrid' && searchIdentifier(query.q))
       return fallback('识别到完整编号，已按编号精确查找，未调用模型。');
     try {
       const access = await this.access.resolve(ctx);
-      if (!access?.grantId || access.config.modelKey !== input.modelKey)
+      const key = confirmedKey ?? access?.config.modelKey;
+      if (!access?.grantId || !key || access.config.modelKey !== key)
         return fallback('语义检索未启用或模型已变更，已按关键词查找。');
       const available = () =>
         this.files.run(ctx, async (tx) => {
           await this.access.check(tx, ctx, access, 'knowledge_search');
-          return canSearchVectors(tx, ctx, query, input.modelKey);
+          return canSearchVectors(tx, ctx, query, key);
         });
       if (!(await available()))
         return fallback('当前范围没有已完成的语义索引，已按关键词查找。');
@@ -239,13 +255,14 @@ export class FileSemanticService {
         [query.q],
         async () => {
           if (!(await available())) throw changed();
+          await beforeSend?.();
         },
       );
-      if ((await this.access.resolve(ctx))?.config.modelKey !== input.modelKey)
+      if ((await this.access.resolve(ctx))?.config.modelKey !== key)
         throw changed();
       const result = await this.files.run(ctx, async (tx) => {
         await this.access.check(tx, ctx, access, 'knowledge_search');
-        return searchVectors(tx, ctx, query, input.modelKey, vector, mode);
+        return searchVectors(tx, ctx, query, key, vector, mode);
       });
       if (!result.total) return fallback('可用资料已变更，已按关键词查找。');
       return {

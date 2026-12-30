@@ -1,3 +1,4 @@
+import { KnowledgeRetrievalService } from './knowledge-retrieval.service';
 import { Module } from '@nestjs/common';
 import { AttachmentsModule } from '../attachments/attachments.module';
 import { AuthModule } from '../auth/auth.module';
@@ -19,9 +20,10 @@ import { SemanticAccessService } from './semantic-access';
     AiGovernanceAdminModule,
   ],
   controllers: [FilesController],
-  exports: [FilesService, FileSemanticService],
+  exports: [FilesService, FileSemanticService, KnowledgeRetrievalService],
   providers: [
     FilesService,
+    KnowledgeRetrievalService,
     AiLedgerService,
     KnowledgeEmbeddingService,
     SemanticAccessService,

@@ -9,16 +9,22 @@ import {
 import Link from "next/link";
 
 import styles from "./ai-assistant.module.css";
+import { KnowledgeSources } from "./knowledge-citations";
 import { sourceHref } from "./ai-copy";
 import type { AiSourceSummary } from "./ai-types";
 
 export function SourceCard({
   tenantCode,
+  conversationId,
   source,
 }: {
   tenantCode: string;
+  conversationId?: string;
   source: AiSourceSummary;
 }) {
+  if(source.kind==="KNOWLEDGE") return conversationId ? (
+    <KnowledgeSources tenantCode={tenantCode} conversationId={conversationId} citations={[source]} />
+  ) : null;
   const href = sourceHref(tenantCode, source);
   const title =
     source.kind === "AGGREGATE"
