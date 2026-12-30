@@ -1,3 +1,7 @@
+import { DatabaseService } from '../src/infrastructure/database/database.service';
+import { BackgroundJobsService } from '../src/modules/background-jobs/background-jobs.service';
+import { offlineHandlers } from '../src/modules/files/file-parse';
+import { parseFiles } from './helpers/parse-files';
 import request from 'supertest';
 import sharp from 'sharp';
 import type { AttachmentDto } from '../src/modules/attachments/attachments.dto';
@@ -106,11 +110,164 @@ describe('workspace files', () => {
     await closeCriticalHarness(h);
   });
 
+  const sheet = Buffer.from('名称,编号\n𠮷📎,首行\n合同,ABC-2026');
+  async function uploadSheet(attachment = false) {
+    const { employee, object, ownedRecord } = f;
+    if (attachment) {
+      const url =
+        base() +
+        '/objects/' +
+        object.code +
+        '/records/' +
+        ownedRecord.id +
+        '/attachments';
+      const { id } = (
+        await call('post', employee, url)
+          .attach('file', sheet, 'data.csv')
+          .expect(201)
+      ).body as AttachmentDto;
+      return detail(employee, id);
+    }
+    return (
+      await call('post', employee, center())
+        .field('scope', 'PERSONAL')
+        .attach('file', sheet, 'data.csv')
+        .expect(201)
+    ).body as FileItemDto;
+  }
+  it.each([false, true])(
+    'downloads before parsing, indexes verified row coordinates, preserves a good index after failed retry (record=%s)',
+    async (record) => {
+      process.env.ATTACHMENTS_STORAGE_DIR = disk;
+      const file = await uploadSheet(record);
+      expect(file).toMatchObject({ parseStatus: 'PENDING', parseQueued: true });
+      const version = versionPath(file);
+      const download = center() + '/' + file.id + '/download';
+      expect(
+        (await call('get', f.employee, download).expect(200)).body,
+      ).toEqual(sheet);
+      await call('get', f.employee, version + '/text').expect(404);
+      process.env.FILE_TEXT_ENABLED = 'false';
+      expect(await parseFiles(h)).toBe(0);
+      process.env.FILE_TEXT_ENABLED = 'true';
+      expect(await parseFiles(h)).toBe(1);
+      expect(await detail(f.employee, file.id)).toMatchObject({
+        parseStatus: 'READY',
+        parseQueued: false,
+        parserRevision: 'office-1',
+      });
+      expect((await page(f.employee, personal)).total).toBe(0);
+      const literal = (await page(f.employee, '?q=ABC-2026')).items[0]
+        .searchHit;
+      expect(literal?.location).toMatchObject({ row: 3 });
+      await collect(f.employee, version, '合同').expect(204);
+      const find = async () =>
+        (await page(f.employee, personal + '&q=ABC-2026')).items[0];
+      const hit = (await find()).searchHit!;
+      expect(hit.location).toMatchObject({ row: 3, headerRow: 1 });
+      expect(literal).toMatchObject({
+        start: hit.start,
+        end: hit.end,
+        location: hit.location,
+        paragraph: hit.paragraph,
+      });
+      const { text } = (
+        await call('get', f.employee, version + '/text').expect(200)
+      ).body as { text: string };
+      expect(Array.from(text).slice(hit.start, hit.end).join('')).toBe(
+        'ABC-2026',
+      );
+      const path = process.env.ATTACHMENTS_STORAGE_DIR;
+      process.env.ATTACHMENTS_STORAGE_DIR = join(disk, 'missing');
+      await call('post', f.employee, version + '/parse').expect(200);
+      await parseFiles(h);
+      process.env.ATTACHMENTS_STORAGE_DIR = path;
+      const retained = await detail(f.employee, file.id);
+      expect(retained.parseStatus).toBe('READY');
+      expect(retained.parseError).toContain('原件');
+      expect((await find()).searchHit).toEqual(hit);
+      expect(
+        (await call('get', f.employee, download).expect(200)).body,
+      ).toEqual(sheet);
+    },
+  );
+  it.each([false, true])(
+    'backfills legacy unsupported data only at an authorized request (record=%s)',
+    async (record) => {
+      process.env.FILE_TEXT_ENABLED = 'false';
+      const file = await uploadSheet(record);
+      expect(
+        await h.adminDatabase.backgroundJob.count({
+          where: { sourceId: file.versionId },
+        }),
+      ).toBe(0);
+      expect(await parseFiles(h)).toBe(0);
+      const where = { id: file.versionId };
+      const data = { parseStatus: 'UNSUPPORTED' };
+      if (record)
+        await h.adminDatabase.recordAttachment.update({ where, data });
+      else await h.adminDatabase.workspaceFileVersion.update({ where, data });
+      process.env.FILE_TEXT_ENABLED = 'true';
+      const url = versionPath(file) + '/parse';
+      await call('post', f.otherEmployee, url).expect(404);
+      await Promise.all(
+        [1, 2].map(() => call('post', f.employee, url).expect(200)),
+      );
+      expect(await parseFiles(h)).toBe(1);
+      expect((await detail(f.employee, file.id)).parseStatus).toBe('READY');
+      expect(await page(f.employee, personal)).toMatchObject(emptyLibrary);
+    },
+  );
+  it.each(['cancel', 'delete', 'transfer', 'lease'])(
+    'fences late parse writes after %s',
+    async (change) => {
+      const file = await uploadSheet(change === 'transfer');
+      const jobs = new BackgroundJobsService(h.app.get(DatabaseService));
+      const claim = (await jobs.claim(['FILE_PARSE']))!;
+      const handler = offlineHandlers().FILE_PARSE;
+      if (!handler || typeof handler === 'function') throw Error();
+      const run = await jobs.prepare(claim, handler.prepare);
+      const parsing = run!(new AbortController().signal);
+      if (change === 'cancel')
+        expect(await jobs.requestCancel(claim, claim.jobId)).toBe(true);
+      if (change === 'delete')
+        await call('delete', f.employee, center() + '/' + file.id).expect(204);
+      if (change === 'transfer')
+        await h.adminDatabase.record.update({
+          where: { id: f.ownedRecord.id },
+          data: { ownerMemberId: f.otherEmployee.memberId },
+        });
+      if (change === 'lease')
+        await h.adminDatabase.backgroundJob.update({
+          where: { id: claim.jobId },
+          data: { leaseUntil: new Date(0) },
+        });
+      const result = await parsing;
+      if (result.action !== 'complete') throw Error();
+      const commit = jobs.complete(claim, result.commit);
+      if (change === 'cancel' || change === 'lease')
+        expect(await commit).toBe(false);
+      else await expect(commit).rejects.toMatchObject({ status: 404 });
+      const where = { id: file.versionId };
+      const row =
+        change === 'transfer'
+          ? await h.adminDatabase.recordAttachment.findUnique({ where })
+          : await h.adminDatabase.workspaceFileVersion.findUnique({ where });
+      expect(row).toMatchObject({ extractedText: null, parseMetadata: null });
+      expect(
+        await h.adminDatabase.auditLog.count({
+          where: { resourceId: file.id, action: 'file.parsed' },
+        }),
+      ).toBe(0);
+    },
+  );
+
   it('limits company drafts, scheduled, expired, withdrawn and superseded versions at every read', async () => {
     const { admin, employee, otherEmployee: peer } = f;
     await upload(employee, 'COMPANY', { status: 'PUBLISHED' }).expect(403);
     const { id } = (await upload(employee, 'COMPANY').expect(201))
       .body as FileDetailDto;
+    await parseFiles(h);
     const v1 = (await detail(employee, id)).versions[0];
     expect(v1).toMatchObject({ status: 'DRAFT', parseStatus: 'READY' });
     const textPath = (version: string) =>
@@ -127,6 +284,7 @@ describe('workspace files', () => {
       await call('post', admin, path + '/versions')
         .attach('file', Buffer.from(name), name + '.txt')
         .expect(201);
+      await parseFiles(h);
       return (await detail(admin, id)).versions[0].id;
     };
     await call('post', employee, path + '/versions/' + v1.id + '/publish')
@@ -188,6 +346,7 @@ describe('workspace files', () => {
     expect(new Set(events.map((e) => e.action))).toEqual(
       new Set([
         'file.created',
+        'file.parsed',
         'file.version_created',
         'file.published',
         'file.withdrawn',
@@ -208,6 +367,7 @@ describe('workspace files', () => {
         .attach('file', Buffer.from('second'), 'policy.md')
         .expect(201)
     ).body as FileItemDto;
+    await parseFiles(h);
     const version = versionPath(a);
     await collect(employee, version, 'Sales').expect(403);
     await collect(admin, version, 'x'.repeat(41)).expect(400);
@@ -300,6 +460,7 @@ describe('workspace files', () => {
           .attach('file', Buffer.from(text), category + '.md')
           .expect(201)
       ).body as FileItemDto;
+      await parseFiles(h);
       await collect(admin, versionPath(item), category).expect(204);
       return item;
     };
@@ -347,6 +508,7 @@ describe('workspace files', () => {
     const item = (
       await upload(admin, 'COMPANY', { status: 'PUBLISHED' }).expect(201)
     ).body as FileItemDto;
+    await parseFiles(h);
     const version = versionPath(item);
     const repair = (actor: CriticalActor) =>
       call('put', actor, version + '/knowledge/index');
@@ -388,6 +550,7 @@ describe('workspace files', () => {
     const file = (
       await upload(admin, 'COMPANY', { status: 'PUBLISHED' }).expect(201)
     ).body as FileItemDto;
+    await parseFiles(h);
     const v1 = versionPath(file);
     await collect(admin, v1, 'Policy').expect(204);
     const draft = async () => {
@@ -398,6 +561,7 @@ describe('workspace files', () => {
       )
         .attach('file', Buffer.from('new policy'), 'policy.md')
         .expect(201);
+      await parseFiles(h);
       return versionPath(upload.body as FileItemDto);
     };
     const future = await draft();
@@ -431,6 +595,7 @@ describe('workspace files', () => {
     const shared = (
       await upload(admin, 'OBJECT', { objectCode: object.code }).expect(201)
     ).body as FileItemDto;
+    await parseFiles(h);
     const ref = versionPath(shared);
     await collect(employee, mine, ' ').expect(204);
     await collect(employee, ref, 'Templates').expect(204);
@@ -505,6 +670,7 @@ describe('workspace files', () => {
     await Promise.all(
       [1, 2].map(() => call('post', employee, version + '/parse').expect(200)),
     );
+    expect(await parseFiles(h)).toBe(1);
     expect(
       await h.adminDatabase.auditLog.count({
         where: { resourceId: id, action: 'file.parsed' },
@@ -541,8 +707,11 @@ describe('workspace files', () => {
         .attach('file', data, 'bad.txt')
         .expect(201)
     ).body as FileDetailDto;
-    expect(file.parseStatus).toBe('FAILED');
-    expect(file.parseError).toContain('UTF-8');
+    expect(file.parseStatus).toBe('PENDING');
+    await parseFiles(h);
+    const failed = await detail(f.employee, file.id);
+    expect(failed.parseStatus).toBe('FAILED');
+    expect(failed.parseError).toContain('UTF-8');
     const path = center() + '/' + file.id;
     const version = path + '/versions/' + file.versionId;
     await collect(f.employee, version, 'Invalid').expect(400);
@@ -551,8 +720,10 @@ describe('workspace files', () => {
     );
     expect(retry.body).toMatchObject({
       id: file.versionId,
-      parseStatus: 'FAILED',
+      parseStatus: 'PENDING',
     });
+    await parseFiles(h);
+    expect((await detail(f.employee, file.id)).parseStatus).toBe('FAILED');
     await call('get', f.employee, version + '/text').expect(404);
     expect(
       (await call('get', f.employee, path + '/download').expect(200)).body,
@@ -566,10 +737,11 @@ describe('workspace files', () => {
     await call('post', owner, center() + '/' + id + '/versions')
       .attach('file', Buffer.from('second'), 'private.csv')
       .expect(201);
+    await parseFiles(h);
     const file = await detail(owner, id);
     expect(file).toMatchObject({
       versionNumber: 2,
-      parseStatus: 'UNSUPPORTED',
+      parseStatus: 'READY',
     });
     expect(file.versions).toBeInstanceOf(Array);
     expect(file.versions).toHaveLength(2);
@@ -583,7 +755,7 @@ describe('workspace files', () => {
     expect(audit.body).toMatchObject({ items: [], total: 0 });
     expect(
       await h.adminDatabase.auditLog.count({ where: { resourceId: id } }),
-    ).toBe(3);
+    ).toBe(5);
     await group();
     for (const actor of [employee, admin]) {
       expect((await page(actor)).total).toBe(0);
@@ -681,6 +853,7 @@ describe('workspace files', () => {
     const first = await add('bytea');
     process.env.ATTACHMENTS_STORAGE_DIR = disk;
     const second = await add('disk');
+    await parseFiles(h);
     const version = center() + '/' + second + '/versions/' + second;
     const body = version + '/text';
     await collect(employee, version, 'Follow-up').expect(204);
@@ -865,6 +1038,7 @@ describe('workspace files', () => {
         .attach('file', Buffer.from('private-note'), 'note.txt')
         .expect(201)
     ).body as AttachmentDto;
+    await parseFiles(h);
     const version = center() + '/' + ordinary.id + '/versions/' + ordinary.id;
     await collect(employee, version, '收藏').expect(204);
     const move = (actor: CriticalActor, id: string) =>

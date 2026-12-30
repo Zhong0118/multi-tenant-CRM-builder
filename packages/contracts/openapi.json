@@ -4750,8 +4750,16 @@
             "nullable": true,
             "type": "string"
           },
+          "parseQueued": {
+            "description": "当前用户是否已提交待处理或运行中的解析任务",
+            "type": "boolean"
+          },
           "parseStatus": {
             "enum": ["PENDING", "UNSUPPORTED", "PROCESSING", "READY", "FAILED"],
+            "type": "string"
+          },
+          "parserRevision": {
+            "nullable": true,
             "type": "string"
           },
           "recordId": {
@@ -4879,8 +4887,16 @@
             "nullable": true,
             "type": "string"
           },
+          "parseQueued": {
+            "description": "当前用户是否已提交待处理或运行中的解析任务",
+            "type": "boolean"
+          },
           "parseStatus": {
             "enum": ["PENDING", "UNSUPPORTED", "PROCESSING", "READY", "FAILED"],
+            "type": "string"
+          },
+          "parserRevision": {
+            "nullable": true,
             "type": "string"
           },
           "recordId": {
@@ -4968,6 +4984,30 @@
         "required": ["library", "category", "canManage"],
         "type": "object"
       },
+      "FileLocationDto": {
+        "properties": {
+          "headerRow": {
+            "minimum": 1,
+            "type": "number"
+          },
+          "row": {
+            "minimum": 1,
+            "type": "number"
+          },
+          "sheet": {
+            "type": "string"
+          },
+          "slide": {
+            "minimum": 1,
+            "type": "number"
+          },
+          "table": {
+            "minimum": 1,
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
       "FileSearchHitDto": {
         "properties": {
           "end": {
@@ -4977,6 +5017,15 @@
           "heading": {
             "nullable": true,
             "type": "string"
+          },
+          "location": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FileLocationDto"
+              }
+            ],
+            "nullable": true,
+            "type": "object"
           },
           "page": {
             "minimum": 1,
@@ -5133,8 +5182,16 @@
             "nullable": true,
             "type": "string"
           },
+          "parseQueued": {
+            "description": "当前用户是否已提交待处理或运行中的解析任务",
+            "type": "boolean"
+          },
           "parseStatus": {
             "enum": ["PENDING", "UNSUPPORTED", "PROCESSING", "READY", "FAILED"],
+            "type": "string"
+          },
+          "parserRevision": {
+            "nullable": true,
             "type": "string"
           },
           "status": {

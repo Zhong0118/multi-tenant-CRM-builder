@@ -108,11 +108,16 @@ function knowledge(context: TenantContext, attachment = false) {
   ) END AS knowledge`;
 }
 
-const disabled = Prisma.sql`'UNSUPPORTED'::text AS "parseStatus", NULL::text AS "parseError"`;
+function queued(context: TenantContext, source: Prisma.Sql) {
+  return Prisma.sql`EXISTS(SELECT FROM background_jobs j WHERE j.tenant_id=${context.tenantId}::uuid AND j.user_id=${context.userId}::uuid
+    AND j.kind='FILE_PARSE' AND j.source_id=${source} AND j.status IN ('QUEUED','RUNNING'))`;
+}
+
+const disabled = Prisma.sql`'UNSUPPORTED'::text AS "parseStatus", NULL::text AS "parseError",false AS "parseQueued",NULL::text AS "parserRevision"`;
 export const versionFields = (context: TenantContext) => Prisma.sql`
   v.filename, v.byte_size AS "byteSize", v.version_number AS "versionNumber",
   v.status, v.effective_from AS "effectiveFrom", v.effective_until AS "effectiveUntil",
-  ${fileTextEnabled() ? Prisma.sql`v.parse_status AS "parseStatus", v.parse_error AS "parseError"` : disabled},
+  ${fileTextEnabled() ? Prisma.sql`v.parse_status AS "parseStatus", v.parse_error AS "parseError",${queued(context, Prisma.sql`v.id`)} AS "parseQueued",v.parser_revision AS "parserRevision"` : disabled},
   ${knowledge(context)}`;
 
 export async function fileVisibility(
@@ -185,7 +190,7 @@ export async function fileVisibility(
       UNION ALL
 
       SELECT a.id, 'RECORD', a.filename, a.filename, a.byte_size, 1, 'PUBLISHED', NULL::timestamptz, NULL::timestamptz,
-        ${fileTextEnabled() ? Prisma.sql`COALESCE(a.parse_status, CASE WHEN a.filename ~* ${PARSEABLE_FILENAME_PATTERN} THEN 'PENDING' ELSE 'UNSUPPORTED' END), a.parse_error` : disabled},
+        ${fileTextEnabled() ? Prisma.sql`COALESCE(a.parse_status, CASE WHEN a.filename ~* ${PARSEABLE_FILENAME_PATTERN} THEN 'PENDING' ELSE 'UNSUPPORTED' END), a.parse_error,${queued(context, Prisma.sql`a.id`)},a.parser_revision` : disabled},
         ${knowledge(context, true)}, a.id, CASE WHEN a.parse_status='READY' THEN ${excerpt(Prisma.sql`a.extracted_text`)} END,
         ${entryMode ? Prisma.sql`k.id,` : Prisma.empty}
         g.code, g.name, r.id, r.title,
@@ -214,6 +219,34 @@ export async function fileVisibility(
         ${query.objectCode ? Prisma.sql`AND "objectCode" = ${query.objectCode}` : Prisma.empty}
     )`;
   return { visible, ranked, keyword };
+}
+
+// Uncollected Office versions have no search chunks. Look up only the first
+// literal match on the authorized result page, in the same statement snapshot.
+function literalLocation(tenantId: string, keyword: string) {
+  return Prisma.sql` || CASE WHEN page_items.excerpt IS NULL THEN '{}'::jsonb ELSE
+    jsonb_build_object('searchHit', (
+      WITH original AS MATERIALIZED (
+        SELECT extracted_text AS body,parse_metadata AS blocks FROM workspace_file_versions
+        WHERE page_items.scope<>'RECORD' AND tenant_id=${tenantId}::uuid AND id=page_items."versionId" AND parse_metadata IS NOT NULL
+        UNION ALL
+        SELECT extracted_text,parse_metadata FROM record_attachments
+        WHERE page_items.scope='RECORD' AND tenant_id=${tenantId}::uuid AND id=page_items."versionId" AND parse_metadata IS NOT NULL
+      ), hit AS (
+        SELECT *,strpos(lower(body),lower(${keyword}))-1 AS point FROM original
+      )
+      SELECT jsonb_build_object('start',point,'end',point+char_length(${keyword}::text),
+        'page',1,'paragraph',n,'terms',ARRAY[${keyword}::text],
+        'location',block-ARRAY['start','end','title'],
+        'heading',(
+          SELECT substring(body FROM (h.element->>'start')::int+1 FOR least(180,(h.element->>'end')::int-(h.element->>'start')::int))
+          FROM jsonb_array_elements(blocks) AS h(element) WHERE h.element->>'title'='true'
+            AND (h.element->>'start')::int<=point AND h.element->'slide' IS NOT DISTINCT FROM block->'slide'
+          ORDER BY (h.element->>'start')::int DESC LIMIT 1
+        ))
+      FROM hit,jsonb_array_elements(blocks) WITH ORDINALITY AS b(block,n)
+      WHERE (block->>'start')::int<=point AND (block->>'end')::int>point LIMIT 1
+    )) END`;
 }
 
 export async function filePage(
@@ -256,7 +289,7 @@ export async function filePage(
     )
     SELECT (SELECT count(*)::int FROM filtered) AS total,
       ${query.library ? Prisma.sql`ARRAY(SELECT DISTINCT knowledge->>'category' FROM scoped ORDER BY 1) AS categories,` : Prisma.empty}
-      COALESCE(jsonb_agg(to_jsonb(page_items) ORDER BY "updatedAt" DESC, id DESC), '[]'::jsonb) AS items
+      COALESCE(jsonb_agg(to_jsonb(page_items) ${keyword && fileTextEnabled() ? literalLocation(context.tenantId, keyword) : Prisma.empty} ORDER BY "updatedAt" DESC, id DESC), '[]'::jsonb) AS items
     FROM page_items
   `);
   return { ...page, ...info };

@@ -162,6 +162,12 @@ export class FileVersionDto {
   @ApiProperty({ enum: statuses }) status!: (typeof statuses)[number];
   @ApiProperty({ enum: parseStatuses })
   parseStatus!: (typeof parseStatuses)[number];
+  @ApiPropertyOptional({
+    description: '当前用户是否已提交待处理或运行中的解析任务',
+  })
+  parseQueued?: boolean;
+  @ApiPropertyOptional({ type: String, nullable: true }) parserRevision?:
+    string | null;
   @ApiProperty({ type: String, nullable: true }) parseError!: string | null;
   @ApiPropertyOptional({ type: FileKnowledgeDto, nullable: true })
   knowledge?: FileKnowledgeDto | null;
@@ -170,7 +176,16 @@ export class FileVersionDto {
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   effectiveUntil!: string | null;
 }
+export class FileLocationDto {
+  @ApiPropertyOptional() sheet?: string;
+  @ApiPropertyOptional({ minimum: 1 }) row?: number;
+  @ApiPropertyOptional({ minimum: 1 }) headerRow?: number;
+  @ApiPropertyOptional({ minimum: 1 }) slide?: number;
+  @ApiPropertyOptional({ minimum: 1 }) table?: number;
+}
 export class FileSearchHitDto {
+  @ApiPropertyOptional({ type: FileLocationDto, nullable: true })
+  location?: FileLocationDto | null;
   @ApiProperty({ description: '原文起始位置，按 Unicode 码点从 0 计数' })
   start!: number;
   @ApiProperty({ description: '原文结束位置，不含该码点' }) end!: number;

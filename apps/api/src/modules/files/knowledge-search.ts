@@ -137,7 +137,7 @@ export async function rankedPage(
       coalesce(jsonb_agg(jsonb_build_object(
         'item', to_jsonb(d)-ARRAY['named','rank','literal_at','start_at','words','entry_id'],
         'hit', CASE WHEN pos.start_at IS NOT NULL THEN jsonb_build_object(
-           'page',pos.page,'paragraph',pos.paragraph,'heading',pos.heading,
+           'page',pos.page,'paragraph',pos.paragraph,'heading',pos.heading,'location',pos.location,
            'start',CASE WHEN d.literal_at>0 THEN d.literal_at-1 ELSE pos.start_at END,
            'end',CASE WHEN d.literal_at>0 THEN d.literal_at-1+char_length(${literal}::text) ELSE pos.end_at END,
            'terms',CASE WHEN d.literal_at>0 THEN ARRAY[${literal}::text] ELSE d.words END
@@ -147,7 +147,7 @@ export async function rankedPage(
       ) ORDER BY d.rank),'[]'::jsonb) AS matches
     FROM selected d
     LEFT JOIN LATERAL (
-      SELECT c.start_at,c.end_at,c.page,c.paragraph,c.heading FROM file_search_chunks c
+      SELECT c.start_at,c.end_at,c.page,c.paragraph,c.heading,c.location FROM file_search_chunks c
       WHERE ${scope} AND (CASE WHEN d.literal_at>0 THEN c.start_at<d.literal_at AND c.end_at>=d.literal_at
                                    ELSE c.start_at=d.start_at END)
       ORDER BY c.start_at DESC LIMIT 1

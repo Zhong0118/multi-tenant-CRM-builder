@@ -6,11 +6,11 @@
 
 ## 文件正文
 
-应用最新迁移后，API 默认在上传时提取 UTF-8 的 TXT、Markdown 与带文字层的 PDF。PDF 需要 `pdftotext`，macOS 可用 `brew install poppler`，Debian 可用 `apt-get install poppler-utils`。用 `pdftotext -v` 检查 API 进程使用的环境。Docker 运行镜像已声明该依赖。单份正文上限 1 MiB，PDF 另限 200 页。超限、扫描件或解析工具缺失时可下载原件。
+应用最新迁移后，上传后可立即下载，离线 Worker 自动提取 UTF-8 TXT、Markdown、CSV、文字版 PDF、DOCX、XLSX 和 PPTX。PDF 需要 `pdftotext`，macOS 可用 `brew install poppler`，Debian 可用 `apt-get install poppler-utils`。用 `pdftotext -v` 检查 Worker 进程使用的环境。Docker 运行镜像已声明该依赖。单份正文上限 1 MiB，结构信息 512 KiB。PDF 最多 200 页、5 秒。Office 和 CSV 限 10 秒。压缩包最多 1,500 项、单项展开 12 MiB、合计 32 MiB，拒绝加密、宏和高压缩比。工作簿最多 10 张表，每表或 CSV 最多 500 行 × 30 列，CSV 单条记录最多 64 KiB，PPTX 最多 100 页。超限、扫描件或解析工具缺失时可下载原件。
 
 在「文件与知识库」搜索正文，点高亮片段可定位命中版本。视口宽度达到 1200 像素时，右侧默认预览首条结果，点其他行可切换。只读取当前选中且允许阅读的版本，预览不会调用模型。点「详情与版本」或「打开资料」查看操作，点「收起预览」展开表格各列。在窄屏或收起预览后，点文件名直接打开详情，已解析的正文随详情展开。
 
-旧资料不会自动回填。具备管理权限的人可在版本记录里点「解析正文」或「重新解析」。设置 `FILE_TEXT_ENABLED=false` 并重启 API 可保留文件名搜索和原件下载，停用正文提取、检索、阅读和知识库。已有收录会保留。
+旧资料不会自动回填。具备管理权限的人可在版本记录里点「补解析」「解析正文」或「重新解析」。已有正文在重试期间和失败后仍可阅读。设置 `FILE_TEXT_ENABLED=false` 并重启 API 和 Worker 可保留文件名搜索和原件下载，停用正文提取、检索、阅读和知识库。已有收录会保留。
 
 ### 收录与查找条款
 
@@ -90,11 +90,11 @@ pnpm --filter @crm/database prisma:migrate:deploy
 pnpm dev
 ```
 
-`pnpm dev` 同时启动独立的导入进程。分开启动 Web 和 API 时，另用 `pnpm --filter @crm/worker dev` 启动消费者。导入任务需要迁移 0083 和受限角色 `crm_app`。详见[导入进程说明](../deployment/internal-trial-runbook.md#后台导入进程)。
+`pnpm dev` 同时启动导入与解析共用的离线 Worker。磁盘模式下确保 API 与 Worker 的 `ATTACHMENTS_STORAGE_DIR` 指向同一目录。分开启动 Web 和 API 时，另用 `pnpm --filter @crm/worker dev` 启动消费者。导入任务需要迁移 0083 和受限角色 `crm_app`。详见[导入进程说明](../deployment/internal-trial-runbook.md#后台导入进程)。
 
-[知识库二期作业](../architecture.md#文件与知识库后台作业)需要 0087。当前未注册业务处理器，`pnpm dev` 不启动通用消费者。用下文的专用测试库完成迁移后，可运行 `pnpm --filter @crm/api test:e2e --runTestsByPath test/background-jobs.e2e-spec.ts test/record-import-jobs.e2e-spec.ts`，测试会等待一次真实的 20 秒续租。
+[知识库二期作业](../architecture.md#文件与知识库后台作业)需要 0087、0088。也可运行 `pnpm --filter @crm/api worker:dev`，脚本只加载本地离线设置。用下文的专用测试库完成迁移后，可运行 `pnpm --filter @crm/api test:e2e --runTestsByPath test/background-jobs.e2e-spec.ts test/record-import-jobs.e2e-spec.ts`，测试会等待一次真实的 20 秒续租。
 
-后续注册处理器后，可用 `pnpm --filter @crm/api bg-worker:dev` 或构建后用 `pnpm --filter @crm/api bg-worker:start`。配置受限的 `DATABASE_URL` 和独立的 `BACKGROUND_WORKER_HEARTBEAT` 文件路径。`BACKGROUND_WORKER_KINDS` 只填 `FILE_PARSE`，或从 `KNOWLEDGE_EMBED,FILE_OCR` 中选一项或两项。空配置、未注册类型和混合网络边界均拒绝启动。
+单独调试解析可用 `pnpm --filter @crm/api bg-worker:dev` 或构建后用 `pnpm --filter @crm/api bg-worker:start`。配置受限的 `DATABASE_URL` 和独立的 `BACKGROUND_WORKER_HEARTBEAT` 文件路径。`BACKGROUND_WORKER_KINDS` 只填 `FILE_PARSE`。空配置、未注册类型和混合网络边界均拒绝启动。
 
 打开 [Web](http://localhost:3000)、[API 存活检查](http://localhost:3001/api/v1/health)、[依赖就绪检查](http://localhost:3001/api/v1/health/ready) 或[非生产 API 文档](http://localhost:3001/api/docs)。本地验证码见自己配置的 `DEV_VERIFICATION_CODE`，生产必须接入真实短信服务。
 

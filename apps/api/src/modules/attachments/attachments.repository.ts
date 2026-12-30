@@ -25,13 +25,13 @@ import {
   attachmentStoragePath,
   writeAttachmentFile,
 } from './attachment-storage';
-import { validateAttachment } from './attachment-policy';
+import { initialParseStatus, validateAttachment } from './attachment-policy';
 import { attachmentThumbnail } from './attachment-thumbnail';
 import type {
   AttachmentOrderDto,
   AttachmentUploadQuery,
 } from './attachments.dto';
-import { extractFileText } from './file-text';
+import { enqueueParse } from './parse-queue';
 
 export interface AttachmentScope {
   objectId: string;
@@ -265,7 +265,7 @@ export class AttachmentsRepository {
     const id = randomUUID();
     const key = root ? attachmentStorageKey(c.tenantId, id) : undefined;
     const thumbnail = await attachmentThumbnail(filename, content);
-    const parsed = await extractFileText(filename, content);
+    const status = initialParseStatus(filename);
     const work = this.runner.withTenant(c, async (tx) => {
       const { field, previous, position } = await this.placement(
         tx,
@@ -284,8 +284,9 @@ export class AttachmentsRepository {
       if (previous) await this.retire(tx, c, s, previous.id);
       const [row] = await tx.$queryRaw<AttachmentRow[]>`
         INSERT INTO record_attachments(id,tenant_id,record_id,filename,byte_size,content,storage_key,created_by_member_id,parse_status,parse_error,extracted_text,object_id,field_id,position,thumbnail)
-        VALUES (${id}::uuid,${c.tenantId}::uuid,${s.recordId}::uuid,${filename},${content.length},${root ? null : content},${key ?? null},${c.memberId}::uuid,${parsed.status},${parsed.error},${parsed.text},${field ? s.objectId : null}::uuid,${fieldId ?? null}::uuid,${position},${thumbnail})
+        VALUES (${id}::uuid,${c.tenantId}::uuid,${s.recordId}::uuid,${filename},${content.length},${root ? null : content},${key ?? null},${c.memberId}::uuid,${status},NULL,NULL,${field ? s.objectId : null}::uuid,${fieldId ?? null}::uuid,${position},${thumbnail})
         RETURNING id,filename,byte_size AS "byteSize",created_at AS "createdAt",field_id AS "fieldId",thumbnail IS NOT NULL AS "isImage"`;
+      await enqueueParse(tx, c, id, id, filename);
       await this.audit.append(tx, {
         tenantId: c.tenantId,
         actorId: c.userId,
@@ -394,7 +395,7 @@ export class AttachmentsRepository {
     id: string,
   ) {
     const count = await tx.$executeRaw`UPDATE record_attachments
-      SET content=NULL,storage_key=NULL,thumbnail=NULL,extracted_text=NULL,parse_error=NULL,deleted_at=now()
+      SET content=NULL,storage_key=NULL,thumbnail=NULL,extracted_text=NULL,parse_error=NULL,parse_metadata=NULL,parser_revision=NULL,deleted_at=now()
       WHERE id=${id}::uuid AND tenant_id=${c.tenantId}::uuid AND record_id=${s.recordId}::uuid AND deleted_at IS NULL`;
     if (count !== 1) throw new ApiException('RECORD_NOT_FOUND', 404);
     await tx.$executeRaw`DELETE FROM file_search_chunks WHERE tenant_id=${c.tenantId}::uuid AND attachment_id=${id}::uuid`;

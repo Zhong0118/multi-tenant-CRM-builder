@@ -5458,6 +5458,9 @@ export interface components {
       objectCode: string | null;
       objectName: string | null;
       parseError: string | null;
+      /** @description 当前用户是否已提交待处理或运行中的解析任务 */
+      parseQueued?: boolean;
+      parserRevision?: string | null;
       /** @enum {string} */
       parseStatus:
         "PENDING" | "UNSUPPORTED" | "PROCESSING" | "READY" | "FAILED";
@@ -5494,6 +5497,9 @@ export interface components {
       objectCode: string | null;
       objectName: string | null;
       parseError: string | null;
+      /** @description 当前用户是否已提交待处理或运行中的解析任务 */
+      parseQueued?: boolean;
+      parserRevision?: string | null;
       /** @enum {string} */
       parseStatus:
         "PENDING" | "UNSUPPORTED" | "PROCESSING" | "READY" | "FAILED";
@@ -5520,10 +5526,18 @@ export interface components {
       /** @enum {string} */
       library: "COMPANY" | "PERSONAL";
     };
+    FileLocationDto: {
+      headerRow?: number;
+      row?: number;
+      sheet?: string;
+      slide?: number;
+      table?: number;
+    };
     FileSearchHitDto: {
       /** @description 原文结束位置，不含该码点 */
       end: number;
       heading: string | null;
+      location?: components["schemas"]["FileLocationDto"] | null;
       page: number;
       paragraph: number;
       /** @description 原文起始位置，按 Unicode 码点从 0 计数 */
@@ -5587,6 +5601,9 @@ export interface components {
       id: string;
       knowledge?: components["schemas"]["FileKnowledgeDto"] | null;
       parseError: string | null;
+      /** @description 当前用户是否已提交待处理或运行中的解析任务 */
+      parseQueued?: boolean;
+      parserRevision?: string | null;
       /** @enum {string} */
       parseStatus:
         "PENDING" | "UNSUPPORTED" | "PROCESSING" | "READY" | "FAILED";

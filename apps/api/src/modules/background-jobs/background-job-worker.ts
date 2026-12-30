@@ -1,3 +1,4 @@
+import type { Prisma } from '@crm/database';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { ApiException } from '../../common/errors/api.exception';
 import { pollWorker } from '../../import-worker-runtime';
@@ -10,14 +11,21 @@ import {
 import type { BackgroundJobsService, Commit } from './background-jobs.service';
 
 type Outcome =
-  | { action: 'complete'; commit?: Commit }
+  | { action: 'complete'; commit?: Commit; failure?: string }
   | { action: 'pause' | 'fail' | 'requeue'; code: string };
 export type Handler = (
   claim: Claim,
   data: JobData,
   signal: AbortSignal,
 ) => Promise<Outcome>;
-export type Handlers = Partial<Record<Kind, Handler>>;
+export type PreparedHandler = {
+  prepare: (
+    tx: Prisma.TransactionClient,
+    claim: Claim,
+    data: JobData,
+  ) => Promise<(signal: AbortSignal) => Promise<Outcome>>;
+};
+export type Handlers = Partial<Record<Kind, Handler | PreparedHandler>>;
 // Future replicas can share a tenant admission limit around this callback.
 type TenantSlot = (
   tenantId: string,
@@ -75,7 +83,11 @@ export class BackgroundJobWorker {
   ) {
     try {
       while (!signal.aborted) {
-        await sleep(20000, undefined, { signal });
+        await sleep(
+          typeof this.handlers[c.kind] === 'object' ? 1000 : 20000,
+          undefined,
+          { signal },
+        );
         if (signal.aborted) return;
         if (!(await this.jobs.renewLease(c))) {
           controller.abort();
@@ -99,15 +111,21 @@ export class BackgroundJobWorker {
     try {
       if (!signal.aborted) {
         const result = await this.withTenantSlot(c.tenantId, async () => {
+          const handler = this.handlers[c.kind]!;
+          if (typeof handler !== 'function') {
+            const run = await this.jobs.prepare(c, handler.prepare);
+            signal.throwIfAborted();
+            return run ? run(signal) : { action: 'fail', code: 'LEASE_LOST' };
+          }
           const data = await this.jobs.prepare(c);
           signal.throwIfAborted();
           if (!data) return { action: 'fail', code: 'LEASE_LOST' };
-          return this.handlers[c.kind]!(c, data, signal);
+          return handler(c, data, signal);
         });
         if (!signal.aborted) {
           accepted =
             result.action === 'complete'
-              ? await this.jobs.complete(c, result.commit)
+              ? await this.jobs.complete(c, result.commit, result.failure)
               : await this.jobs[result.action](c, result.code);
         }
       }

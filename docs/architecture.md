@@ -26,7 +26,7 @@
 | [契约](../packages/contracts/) | API 生成 OpenAPI JSON 与 TypeScript，手写协议覆盖组合筛选、视图列、工作台筛选和部分 AI 协议 | HTTP DTO、持久化快照和浏览器编辑态有不同兼容要求。生成文件由 `pnpm contracts:generate` 维护，`contracts:check` 检查漂移 |
 | [数据库](../packages/database/) | Prisma 客户端、迁移、SQL 策略、触发器和集成测试 | [Prisma 模型](../packages/database/prisma/schema.prisma)省略了部分手写 SQL 表。关系、附件、工作区文件和导入去重还要看[迁移](../packages/database/prisma/migrations/) |
 | [模板](../apps/api/src/modules/business-templates/) | 读取配置、保存草稿、校验并生成模板版本、应用和记录来源 | `packages/tenant-templates` 是预留包。模板内容由 API 和数据库管理。演示脚本及公司名称不参与平台对象识别 |
-| [Worker](../apps/api/src/import-worker.ts) | 独立 Node 进程，使用 API 镜像和受限数据库连接。[开发脚本](../apps/worker/package.json)转发到同一入口 | 只处理[后台导入](#后台导入)。公海回收、消息和邮件扫描仍由 API 执行 |
+| [Worker](../apps/api/src/import-worker.ts) | 独立 Node 进程，使用 API 镜像和受限数据库连接。[开发脚本](../apps/worker/package.json)转发到同一入口 | 并行轮询[后台导入](#后台导入)和离线文件解析。公海回收、消息和邮件扫描仍由 API 执行 |
 
 ## 身份到数据的权限链
 
@@ -78,10 +78,10 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 
 ### 文件与知识库后台作业
 
-[0087](../packages/database/prisma/migrations/0087_background_jobs/migration.sql) 和[通用作业模块](../apps/api/src/modules/background-jobs/)用于[知识库二期](plans/2026-12-30-knowledge-ai-v2-roadmap.md)。当前没有业务处理器、对外接口或常驻消费者。记录导入仍独立使用 0083。
+[0087](../packages/database/prisma/migrations/0087_background_jobs/migration.sql) 和[通用作业模块](../apps/api/src/modules/background-jobs/)用于[知识库二期](plans/2026-12-30-knowledge-ai-v2-roadmap.md)。现有离线 Worker 消费 `FILE_PARSE`，没有通用作业对外接口。记录导入仍独立使用 0083。
 
 - 调用方在业务事务中用原始会话时间入队。活动任务按租户、用户、类型和去重键唯一。键只使用业务标识和版本摘要。元信息只允许空对象或数字页码范围，不能传入正文、字节、密钥或提示词。RLS 限当前租户内的发起人或在职公司管理员。状态查询不返回来源、授权或租约令牌，也不授予原件读取权。
-- 领取函数跳过已锁行，跨租户仅返回身份和任务头。租约 90 秒，每 20 秒续租。处理前锁定并复核原成员、角色和会话截止时间，事务结束后再执行耗时工作。处理器须响应中止信号，并在读取和外发前检查来源权限、版本与授权。将结果写入放在返回的 `commit(tx)` 内，再次核验业务条件。作业终态更新与业务写入同事务提交，任一失败则一起回滚。失租可能导致重复计算，外部调用需要独立幂等和计量。
+- 领取函数跳过已锁行，跨租户仅返回身份和任务头。租约 90 秒，普通处理器每 20 秒续租，离线解析每秒续租以检查取消或失租。处理前锁定并复核原成员、角色和会话截止时间，事务结束后再执行耗时工作。处理器须响应中止信号，并在读取和外发前检查来源权限、版本与授权。将结果写入放在返回的 `commit(tx)` 内，再次核验业务条件。作业终态更新与业务写入同事务提交，任一失败则一起回滚。失租可能导致重复计算，外部调用需要独立幂等和计量。
 - 排队或暂停时可直接取消。运行中的取消请求阻止续租与结果写入，消费者确认取消，崩溃时由后续轮询在租约到期后收尾。默认最多尝试 3 次，重排退避 2、4 秒。暂停后恢复会重置尝试次数，保留原始会话。终态保留 7 天，轮询时每次最多清理 5 条。当前单进程串行，预留租户并发控制接口，未实施跨副本限流。
 
 ### 记录附件字段
@@ -97,9 +97,13 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 
 ### 文件正文与版本
 
-[正文提取](../apps/api/src/modules/attachments/file-text.ts)在上传事务前执行。TXT 和 Markdown 只按 UTF-8 文本解码，PDF 由本机 Poppler 的 `pdftotext` 通过标准输入输出读取。每个 API 进程至多同时运行 2 个 PDF 读取进程，单次限时 5 秒，最多 200 页和 1 MiB 正文。繁忙或失败时保留原件和可读的失败原因。解析期间不占用文件或记录锁。
+工作区版本、记录附件及其独立副本在保存原件的业务事务内登记 `PENDING` 并[入队](../apps/api/src/modules/attachments/parse-queue.ts)。键由不可变来源 ID 和解析器版本组成。图片仍为 `UNSUPPORTED`。停用时保留待解析状态，不入队、不消费。历史资料由有权管理该版本的成员逐件发起，既不自动收录也不发送给模型。
 
-[迁移 0071](../packages/database/prisma/migrations/0071_file_text/migration.sql)将正文与原件或其存储键放在同一版本行或记录附件行，沿用租户 RLS。上传与删除同时写入或清空派生文本。旧文件按需解析，重试在取原件前和提交前核对权限、版本和记录归属，已成功版本不重复写入。手动解析的审计记录包含版本 ID 和状态，不保存正文。
+[解析任务](../apps/api/src/modules/files/file-parse.ts)在准备和提交事务中依次锁定运行配置、原成员及文件或父记录，复用[版本权限](../apps/api/src/modules/files/file-version-access.ts)检查角色、原会话截止时间、发布状态、归属与字段权限。准备时读取数据库原件或受限存储键，释放事务后才访问磁盘、解析和分词。结果与租约终态原子提交，撤回、转交后失权、删除、取消或失租均不能写回。审计只记标识、解析器版本和结果。
+
+[正文提取](../apps/api/src/modules/attachments/file-text.ts)保留严格 UTF-8 TXT、Markdown 和 Poppler 文字 PDF（200 页、5 秒）。Office 和 CSV 每份启动一个空环境 Node 子进程，经标准输入传字节，10 秒超时或中止时强杀。OOXML 先由 yauzl 流式校验 ZIP、本地头、路径、CRC、宏、加密与解压额度，再将已校验内容交给下游。Word 读取固定版 Mammoth 的文档树，升级时回归内部 reader 接口。Excel 复用 Web 的 SheetJS，跳过隐藏表、行列，仅读缓存值。CSV 用 csv-parse，PPTX 用 SAX 按演示关系顺序读取可见页，忽略备注。详见[限制](guides/local-development.md#文件正文)。
+
+[0088](../packages/database/prisma/migrations/0088_document_parse_metadata/migration.sql)在原行存纯文本、解析器版本、可空结构坐标，删除时一并清理。首次失败保留原件与错误，重解析失败保留已有正文、结构和索引。正文或结构变化时，来源触发器跨私人引用轮换 `vector_epoch`、删除可选的向量索引及租约，解析事务重建已有关键词块。触发器无调用参数，不向运行角色返回其他人的收录信息。向量扩展与迁移使用同一迁移角色。
 
 「全部文件」的[搜索](../apps/api/src/modules/files/file-visibility.ts)按可见版本查找字面子串，命中时最多返回 260 字符。打开正文时重新核对版本，响应禁止缓存。知识库另有关键词索引和可选的语义索引。目前不提供 OCR。停用方法见[部署手册](deployment/internal-trial-runbook.md#文件解析)。
 
@@ -113,7 +117,7 @@ AI 逐项确认时，[提议服务](../apps/api/src/modules/ai/ai-proposal.servi
 
 ### 知识库检索
 
-首次收录时，[切块器](../apps/api/src/modules/files/document-chunks.ts)按 PDF 页、Markdown 标题和中文章、节、条组织正文。短段可合并，长段优先按句拆分，保留少量重叠。页和块起始段落从 1 开始，原文位置采用整个已解析版本的 Unicode 码点半开区间 `[start, end)`，含换页符。[阅读器](../apps/web/src/features/files/file-reader.tsx)再换算为当前页的 JavaScript 下标。
+首次收录时，[切块器](../apps/api/src/modules/files/document-chunks.ts)优先使用 Office 段落、表格行、工作表和幻灯片边界。块的 `location` 记录工作表、原行号、首个可见非空表头行、幻灯片页序或表格序号。其他格式按 PDF 页、Markdown 标题和中文章、节、条组织正文。短段可合并，长段优先按句拆分，保留少量重叠。页和块起始段落从 1 开始，原文位置采用整个已解析版本的 Unicode 码点半开区间 `[start, end)`，含换页符。[阅读器](../apps/web/src/features/files/file-reader.tsx)再换算为当前页的 JavaScript 下标。
 
 [迁移 0073](../packages/database/prisma/migrations/0073_file_search_chunks/migration.sql)为同一租户的每个版本或记录附件存一套块位置、标题和词频。无整段正文副本。受限角色启用强制 RLS，个人文件另限本人。授权读取后在事务外[分词](../apps/api/src/modules/files/lexical-index.ts)，写入前加锁复查来源和管理资格，索引与收录一起提交。多个私人引用可复用同一份业务资料索引。移出、换版和撤权后，旧块不再参与该用户的查询。删除原件时同步清理索引。
 

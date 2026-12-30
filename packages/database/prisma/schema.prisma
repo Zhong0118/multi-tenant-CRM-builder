@@ -1810,3 +1810,81 @@ model BackgroundJob {
 
   @@map("background_jobs")
 }
+
+// Composite foreign keys, partial indexes and tenant policies live in SQL.
+model WorkspaceFileVersion {
+  id                  String    @id @default(dbgenerated("crm_uuid_v7()")) @db.Uuid
+  tenantId            String    @map("tenant_id") @db.Uuid
+  fileId              String    @map("file_id") @db.Uuid
+  versionNumber       Int       @map("version_number")
+  filename            String    @db.VarChar(180)
+  byteSize            Int       @map("byte_size")
+  content             Bytes?
+  storageKey          String?   @map("storage_key") @db.VarChar(300)
+  status              String    @db.VarChar(16)
+  effectiveFrom       DateTime? @map("effective_from") @db.Timestamptz
+  effectiveUntil      DateTime? @map("effective_until") @db.Timestamptz
+  parseStatus         String    @default("PENDING") @map("parse_status") @db.VarChar(16)
+  parseError          String?   @map("parse_error") @db.VarChar(500)
+  extractedText       String?   @map("extracted_text")
+  parserRevision      String?   @map("parser_revision")
+  parseMetadata       Json?     @map("parse_metadata") @db.JsonB
+  uploadedByMemberId  String    @map("uploaded_by_member_id") @db.Uuid
+  publishedByMemberId String?   @map("published_by_member_id") @db.Uuid
+  publishedAt         DateTime? @map("published_at") @db.Timestamptz
+  withdrawnByMemberId String?   @map("withdrawn_by_member_id") @db.Uuid
+  withdrawnAt         DateTime? @map("withdrawn_at") @db.Timestamptz
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  deletedAt           DateTime? @map("deleted_at") @db.Timestamptz
+
+  @@unique([tenantId, fileId, versionNumber])
+  @@unique([tenantId, fileId, id])
+  @@map("workspace_file_versions")
+}
+
+model RecordAttachment {
+  id                String    @id @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  recordId          String    @map("record_id") @db.Uuid
+  filename          String    @db.VarChar(180)
+  byteSize          Int       @map("byte_size")
+  content           Bytes?
+  storageKey        String?   @map("storage_key") @db.VarChar(300)
+  createdByMemberId String    @map("created_by_member_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  deletedAt         DateTime? @map("deleted_at") @db.Timestamptz
+  parseStatus       String?   @map("parse_status") @db.VarChar(16)
+  parseError        String?   @map("parse_error") @db.VarChar(500)
+  extractedText     String?   @map("extracted_text")
+  parserRevision    String?   @map("parser_revision")
+  parseMetadata     Json?     @map("parse_metadata") @db.JsonB
+  objectId          String?   @map("object_id") @db.Uuid
+  fieldId           String?   @map("field_id") @db.Uuid
+  position          Int       @default(0)
+  thumbnail         Bytes?
+
+  @@unique([tenantId, id])
+  @@index([tenantId, recordId, createdAt], map: "record_attachments_record_idx")
+  @@map("record_attachments")
+}
+
+model FileSearchChunk {
+  tenantId     String  @map("tenant_id") @db.Uuid
+  fileId       String? @map("file_id") @db.Uuid
+  versionId    String? @map("version_id") @db.Uuid
+  attachmentId String? @map("attachment_id") @db.Uuid
+  sourceId     String  @default(dbgenerated("COALESCE(version_id, attachment_id)")) @map("source_id") @db.Uuid
+  ownerUserId  String? @map("owner_user_id") @db.Uuid
+  startAt      Int     @map("start_at")
+  endAt        Int     @map("end_at")
+  page         Int
+  paragraph    Int
+  heading      String? @db.VarChar(180)
+  location     Json?   @db.JsonB
+  tokenCount   Int     @map("token_count")
+  terms        Json    @db.JsonB
+
+  @@id([tenantId, sourceId, startAt])
+  @@index([terms], type: Gin, map: "file_search_chunks_terms")
+  @@map("file_search_chunks")
+}

@@ -62,6 +62,8 @@ CREATE POLICY semantic_manage ON file_semantic_access FOR ALL TO crm_app
 -- publication, object and record visibility before reading or sending content.
 ALTER TABLE file_vector_indexes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE file_vector_indexes FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS vector_invalidation ON file_vector_indexes;
+CREATE POLICY vector_invalidation ON file_vector_indexes TO CURRENT_USER USING (true);
 DROP POLICY IF EXISTS vector_entry ON file_vector_indexes;
 CREATE POLICY vector_entry ON file_vector_indexes AS RESTRICTIVE TO crm_app
   USING (tenant_id = nullif(current_setting('app.tenant_id',true),'')::uuid

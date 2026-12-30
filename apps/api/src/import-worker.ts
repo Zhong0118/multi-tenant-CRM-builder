@@ -1,3 +1,6 @@
+import { offlineHandlers } from './modules/files/file-parse';
+import { BackgroundJobsService } from './modules/background-jobs/background-jobs.service';
+import { BackgroundJobWorker } from './modules/background-jobs/background-job-worker';
 import { inRecoveryMode } from './config/recovery-mode';
 import { ConfigService } from '@nestjs/config';
 import { writeFile } from 'node:fs/promises';
@@ -40,11 +43,23 @@ async function start() {
       ),
     );
     console.info('Import worker started');
-    await pollImports(async () => {
-      const worked = await worker.runOnce();
-      if (heartbeat) await writeFile(heartbeat, 'ok');
-      return worked;
-    }, stop.signal);
+    const handlers = offlineHandlers();
+    const parseHeartbeat = process.env.BACKGROUND_WORKER_HEARTBEAT;
+    const parser = new BackgroundJobWorker(
+      new BackgroundJobsService(database),
+      handlers,
+      async () => {
+        if (parseHeartbeat) await writeFile(parseHeartbeat, 'ok');
+      },
+    );
+    await Promise.all([
+      handlers.FILE_PARSE && parser.run(stop.signal),
+      pollImports(async () => {
+        const worked = await worker.runOnce();
+        if (heartbeat) await writeFile(heartbeat, 'ok');
+        return worked;
+      }, stop.signal),
+    ]);
   } finally {
     await database.onModuleDestroy();
   }

@@ -11,9 +11,14 @@ import type { FileSearchHit, FileVersion } from "./files-api";
 import styles from "./files.module.css";
 
 export function hitLocation(filename: string, hit: FileSearchHit) {
+  const location = hit.location;
   return [
+    location?.sheet,
+    location?.slide && `第 ${location.slide} 张幻灯片`,
+    location?.table && `表 ${location.table}`,
+    location?.row && `第 ${location.row} 行`,
     /\.pdf$/i.test(filename) && `第 ${hit.page} 页`,
-    `第 ${hit.paragraph} 段起`,
+    !location?.row && `第 ${hit.paragraph} 段起`,
     hit.heading,
   ]
     .filter(Boolean)

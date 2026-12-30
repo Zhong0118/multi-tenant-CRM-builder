@@ -1,3 +1,4 @@
+import { parseFiles } from './helpers/parse-files';
 import request from 'supertest';
 import { DatabaseContextRunner } from '../src/infrastructure/database/context-runner';
 import { ConversationService } from '../src/modules/ai/conversation.service';
@@ -49,6 +50,7 @@ describe('knowledge answers with live passage authorization', () => {
       await upload.attach('file', Buffer.from(text), filename).expect(201)
     ).body as FileItemDto;
     const url = '/files/' + file.id + '/versions/' + file.versionId;
+    await parseFiles(h);
     await call('put', url + '/knowledge', actor)
       .send({ category: '政策' })
       .expect(204);
@@ -269,6 +271,7 @@ describe('knowledge answers with live passage authorization', () => {
         .expect(201)
     ).body as { id: string };
     const url = `/files/${id}/versions/${id}`;
+    await parseFiles(h);
     await call('put', url + '/knowledge')
       .send({ category: '交接' })
       .expect(204);

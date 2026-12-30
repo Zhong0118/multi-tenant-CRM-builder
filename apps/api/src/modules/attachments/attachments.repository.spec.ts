@@ -42,6 +42,7 @@ const field = {
   config: { maxFiles: 1 },
 };
 const context: TenantContext = {
+  sessionCreatedAt: new Date(),
   userId,
   tenantId,
   tenantCode: 'tenant-a',

@@ -59,7 +59,7 @@ const held = (c: Claim) => Prisma.sql`
 export class BackgroundJobsRepository {
   constructor(private readonly database: DatabaseService) {}
 
-  async enqueue(tx: Tx, c: TenantContext, input: JobInput) {
+  static async enqueue(tx: Tx, c: TenantContext, input: JobInput) {
     if (!c.sessionCreatedAt) throw new Error('Missing original session');
     // A no-op conflict update also returns a concurrent winner under READ COMMITTED.
     const [job] = await tx.$queryRaw<Summary[]>`

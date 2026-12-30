@@ -34,7 +34,7 @@ import {
   fileRequest,
   fileTextQuery,
   fileDownloadUrl,
-  parseLabel,
+  parseState,
   scopeLabel,
   statusLabel,
   unavailableOnRevocation,
@@ -62,6 +62,7 @@ export function FileDrawer({
   queryKey,
   admin,
   readOnly = false,
+  textEnabled = true,
   onAccessLost,
   close,
   refresh,
@@ -76,6 +77,7 @@ export function FileDrawer({
   queryKey: string[];
   admin: boolean;
   readOnly?: boolean;
+  textEnabled?: boolean;
   onAccessLost?: () => void;
   close: () => void;
   refresh: () => Promise<void>;
@@ -92,8 +94,10 @@ export function FileDrawer({
     }) => downloadFile(fileDownloadUrl(base, id, versionId, library), filename),
   });
   const accessLost = fileAccessLost(download.error);
-  const query = useQuery({
+  const query = useQuery<FileDetail | null>({
     ...fileQueryOptions,
+    refetchInterval: (q) =>
+      q.state.data?.versions.some((v) => v.parseQueued) ? 2500 : false,
     queryKey: [...queryKey, "detail", id, library, accessLost],
     queryFn: accessLost
       ? skipToken
@@ -284,7 +288,7 @@ export function FileDrawer({
           <>
             <Space wrap>
               <Tag>{scopeLabel[file.scope]}</Tag>
-              <Tag>{parseLabel[version?.parseStatus ?? file.parseStatus]}</Tag>
+              <Tag>{parseState(version ?? file)}</Tag>
               {downloadButton}
               {file.scope === "RECORD" && file.recordId && file.objectCode && (
                 <Link
@@ -360,7 +364,7 @@ export function FileDrawer({
                         V{v.versionNumber} · {v.filename}
                       </strong>
                       <Tag>{statusLabel[v.status]}</Tag>
-                      <Tag>{parseLabel[v.parseStatus]}</Tag>
+                      <Tag>{parseState(v)}</Tag>
                     </Space>
                     <div className={styles.meta}>
                       {v.byteSize.toLocaleString()} 字节
@@ -369,12 +373,17 @@ export function FileDrawer({
                       {v.effectiveUntil &&
                         ` · 失效 ${new Date(v.effectiveUntil).toLocaleString()}`}
                     </div>
-                    {v.parseStatus === "FAILED" && v.status !== "WITHDRAWN" && (
-                      <Alert
-                        type="warning"
-                        title={v.parseError ?? "无法提取正文，仍可下载此版本"}
-                      />
-                    )}
+                    {(v.parseStatus === "FAILED" || v.parseError) &&
+                      v.status !== "WITHDRAWN" && (
+                        <Alert
+                          type="warning"
+                          title={
+                            readable(v)
+                              ? `重新解析失败，已保留原正文和索引。${v.parseError}`
+                              : (v.parseError ?? "无法提取正文，仍可下载此版本")
+                          }
+                        />
+                      )}
                     <Space wrap>
                       {readable(v) && (
                         <Button
@@ -386,8 +395,13 @@ export function FileDrawer({
                         </Button>
                       )}
                       {v.status !== "WITHDRAWN" &&
+                        textEnabled &&
+                        !v.parseQueued &&
                         (v.parseStatus === "PENDING" ||
-                          v.parseStatus === "FAILED") &&
+                          v.parseStatus === "READY" ||
+                          v.parseStatus === "FAILED" ||
+                          (v.parseStatus === "UNSUPPORTED" &&
+                            /\.(docx|xlsx|pptx|csv)$/i.test(v.filename))) &&
                         (file.canManage ||
                           (file.scope === "COMPANY" &&
                             v.status === "DRAFT")) && (
@@ -405,9 +419,11 @@ export function FileDrawer({
                               })
                             }
                           >
-                            {v.parseStatus === "FAILED"
-                              ? "重新解析"
-                              : "解析正文"}
+                            {v.parseStatus === "UNSUPPORTED"
+                              ? "补解析"
+                              : v.parseStatus === "FAILED" || readable(v)
+                                ? "重新解析"
+                                : "解析正文"}
                           </Button>
                         )}
                       {v.status !== "WITHDRAWN" &&

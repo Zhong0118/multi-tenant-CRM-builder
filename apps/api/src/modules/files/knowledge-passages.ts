@@ -57,7 +57,7 @@ export async function loadKnowledgePassages(
         d.knowledge->>'library' AS library, d.title, d.filename, d."versionNumber",
         p.start_at AS "start", jsonb_build_object(
           'start',p.start_at,'end',p.end_at,'page',p.page,'paragraph',p.paragraph,
-          'heading',p.heading,'terms',ARRAY[]::text[]
+          'heading',p.heading,'location',p.location,'terms',ARRAY[]::text[]
         ) AS hit,
         substring(coalesce(v.extracted_text,a.extracted_text)
           FROM p.start_at+1 FOR p.end_at-p.start_at) AS text
@@ -65,7 +65,7 @@ export async function loadKnowledgePassages(
         AS r(slot int, file uuid, version uuid, point int)
       JOIN scoped d ON d.id=r.file AND d."versionId"=r.version
       CROSS JOIN LATERAL (
-        SELECT c.start_at,c.end_at,c.page,c.paragraph,c.heading FROM file_search_chunks c
+        SELECT c.start_at,c.end_at,c.page,c.paragraph,c.heading,c.location FROM file_search_chunks c
         WHERE c.tenant_id=${ctx.tenantId}::uuid AND c.source_id=d."versionId"
           AND (c.attachment_id IS NOT NULL)=(d.scope='RECORD')
           AND (r.point IS NULL OR (c.start_at<=r.point AND c.end_at>r.point))

@@ -7,7 +7,7 @@ import { FileReader } from "./file-reader";
 import {
   fileTextQuery,
   fileDownloadUrl,
-  parseLabel,
+  parseState,
   scopeLabel,
   statusLabel,
   type FileItem,
@@ -82,10 +82,12 @@ export function FilePreview({
       {!readable ? (
         <p className={styles.unavailable}>
           {textEnabled && item.status !== "WITHDRAWN"
-            ? parseLabel[item.parseStatus] + "。"
+            ? parseState(item) + "。"
             : ""}
           {item.status !== "WITHDRAWN" && canPreviewDocument(item.filename)
-            ? "可查看原件，暂不支持搜索文件正文。"
+            ? item.parseQueued
+              ? "可先查看原件，完成后即可搜索正文。"
+              : "可查看原件，暂不支持搜索文件正文。"
             : "暂无正文预览，可下载原件查看。"}
         </p>
       ) : text.isError ? (

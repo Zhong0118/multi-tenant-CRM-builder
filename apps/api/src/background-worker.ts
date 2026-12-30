@@ -1,3 +1,4 @@
+import { offlineHandlers } from './modules/files/file-parse';
 import { ConfigService } from '@nestjs/config';
 import { writeFile } from 'node:fs/promises';
 import { inRecoveryMode } from './config/recovery-mode';
@@ -73,9 +74,8 @@ export async function startBackgroundWorker(registered: Handlers) {
   }
 }
 
-// Business handlers are registered only when their domain safeguards ship.
 if (require.main === module) {
-  void startBackgroundWorker({}).catch(() => {
+  void startBackgroundWorker(offlineHandlers()).catch(() => {
     console.error({
       event: 'background.start_failed',
       check:

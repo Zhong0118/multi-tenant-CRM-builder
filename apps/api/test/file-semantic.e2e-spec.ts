@@ -1,3 +1,4 @@
+import { parseFiles } from './helpers/parse-files';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { ModelConfigurationStore } from '../src/modules/ai/governance/model-configuration.store';
@@ -67,6 +68,7 @@ suite('permission-scoped semantic file retrieval', () => {
     const file = (
       await upload.attach('file', Buffer.from(text), 'manual.md').expect(201)
     ).body as FileItemDto;
+    await parseFiles(h);
     const path = `/${file.id}/versions/${file.versionId}/knowledge`;
     await call(actor, 'put', path).send({ category }).expect(204);
     return { file, path: path + '/semantic' };
@@ -148,6 +150,35 @@ suite('permission-scoped semantic file retrieval', () => {
     await closeCriticalHarness(h);
   });
 
+  it('invalidates vector leases and confirmations when a parser replaces legacy text', async () => {
+    const network = fakeModel();
+    await setting((await config(f.admin))!.modelKey).expect(204);
+    const { file, path } = await add('新版退款须核对金额');
+    const id = file.versionId;
+    await h.adminDatabase.workspaceFileVersion.update({
+      where: { id },
+      data: { extractedText: '旧规则', parserRevision: null },
+    });
+    const key = (await status(path)).config!.modelKey;
+    await build(path, key).expect(200);
+    expect(await status(path)).toMatchObject({ completed: 1 });
+    await call(f.admin, 'post', `/${file.id}/versions/${id}/parse`).expect(200);
+    await parseFiles(h);
+    const after = await status(path);
+    expect(after).toMatchObject({ completed: 0, hasVectors: false, total: 1 });
+    expect(after.config!.modelKey).not.toBe(key);
+    await build(path, key).expect(409);
+    expect(network).toHaveBeenCalledTimes(1);
+    expect(
+      await h.adminDatabase
+        .$queryRaw`SELECT substring(v.extracted_text FROM c.start_at+1 FOR c.end_at-c.start_at) AS body FROM file_search_chunks c JOIN workspace_file_versions v ON v.id=c.version_id WHERE c.source_id=${id}::uuid`,
+    ).toEqual([{ body: '新版退款须核对金额' }]);
+    await call(
+      f.admin,
+      'delete',
+      `/${file.id}/versions/${id}/knowledge`,
+    ).expect(204);
+  });
   it('requires explicit grants, resumes missing chunks and searches only a complete model revision', async () => {
     const network = fakeModel();
     process.env.FILE_VECTOR_ENABLED = 'false';
@@ -423,6 +454,7 @@ suite('permission-scoped semantic file retrieval', () => {
       .attach('file', Buffer.from('退款申请'), 'refund.md')
       .expect(201);
     const { id } = response.body as { id: string };
+    await parseFiles(h);
     const path = `/${id}/versions/${id}/knowledge`;
     await call(employee, 'put', path).send({ category: 'Policy' }).expect(204);
     const url = path + '/semantic';

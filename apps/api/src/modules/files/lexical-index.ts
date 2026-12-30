@@ -1,3 +1,4 @@
+import type { Block } from '../attachments/document-body';
 import type { Prisma } from '@crm/database';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import type { FileItemDto } from './files.dto';
@@ -64,9 +65,13 @@ export type IndexedChunk = DocumentChunk & {
   count: number;
 };
 
-export function indexDocument(filename: string, text: string): IndexedChunk[] {
+export function indexDocument(
+  filename: string,
+  text: string,
+  blocks?: Block[] | null,
+): IndexedChunk[] {
   const chars = Array.from(text);
-  return documentChunks(filename, text).map((chunk) => {
+  return documentChunks(filename, text, blocks).map((chunk) => {
     const tokens = words(chars.slice(chunk.start, chunk.end).join(''));
     const terms = Object.create(null) as Record<string, number>;
     for (const word of tokens) terms[word] = (terms[word] ?? 0) + 1;
@@ -87,12 +92,12 @@ export async function storeChunks(
   for (let i = 0; i < chunks.length; i += 200) {
     const batch = JSON.stringify(chunks.slice(i, i + 200));
     await tx.$executeRaw`INSERT INTO file_search_chunks
-      (tenant_id,file_id,version_id,attachment_id,owner_user_id,start_at,end_at,page,paragraph,heading,token_count,terms)
+      (tenant_id,file_id,version_id,attachment_id,owner_user_id,start_at,end_at,page,paragraph,heading,location,token_count,terms)
       SELECT ${context.tenantId}::uuid,${attachment ? null : item.id}::uuid,
         ${attachment ? null : versionId}::uuid,${attachment ? versionId : null}::uuid,
         ${item.scope === 'PERSONAL' ? context.userId : null}::uuid,
-        c.start,c."end",c.page,c.paragraph,c.heading,c.count,c.terms
-      FROM jsonb_to_recordset(${batch}::jsonb) c(start int,"end" int,page int,paragraph int,heading text,count int,terms jsonb)
+        c.start,c."end",c.page,c.paragraph,c.heading,c.location,c.count,c.terms
+      FROM jsonb_to_recordset(${batch}::jsonb) c(start int,"end" int,page int,paragraph int,heading text,location jsonb,count int,terms jsonb)
       ON CONFLICT (tenant_id,source_id,start_at) DO NOTHING`;
   }
 }
