@@ -1762,6 +1762,8 @@ model TelephonyCall {
   calleePhone     String          @map("callee_phone") @db.VarChar(20)
   seatId          String          @map("seat_id") @db.VarChar(100)
   providerBindId  String?         @unique @map("provider_bind_id") @db.VarChar(200)
+  providerAccountRef String?      @map("provider_account_ref") @db.Char(64)
+  reconcileAfter  DateTime?       @map("reconcile_after") @db.Timestamptz(3)
   failureReason   String?         @map("failure_reason") @db.VarChar(200)
   recordingUrl    String?         @map("recording_url")
   beganAt         DateTime?       @map("began_at") @db.Timestamptz(3)
