@@ -3,6 +3,7 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Prisma } from '@crm/database';
 import { ApiException } from '../../../common/errors/api.exception';
 import type { TenantContext } from '../../../common/tenancy/tenant-context';
+import { inRecoveryMode } from '../../../config/recovery-mode';
 import { DatabaseContextRunner } from '../../../infrastructure/database/context-runner';
 import {
   RATE_LIMITER,
@@ -61,6 +62,7 @@ import {
   normalizePhone,
   recordingUrl,
 } from './telephony-provider';
+import { parseSupplierTime } from './telephony-hook';
 import { seatUsable, TelephonySeats, type Seat } from './telephony-seats';
 import type {
   SyncCallNoteDto,
@@ -103,7 +105,7 @@ const OPEN = ['REQUESTED', 'ACCEPTED', 'UNKNOWN'];
 const OUTCOMES = ['CONNECTED', 'NOT_CONNECTED'];
 /** An open call may be closed by hand only after the supplier had time to answer. */
 const CLOSE_AFTER_MS = 60_000;
-const ZERO_UUID = '00000000-0000-0000-0000-000000000000';
+export const TELEPHONY_SYSTEM_USER = '00000000-0000-0000-0000-000000000000';
 const REASON_TEXT: Record<TelephonyReason, string> = {
   NOT_ENABLED: '公司未开通电话外呼',
   PLATFORM_NOT_READY: '通话线路暂不可用，请联系管理员',
@@ -1105,22 +1107,26 @@ export class TelephonyService {
             fieldErrors: { confirmation: ['TELEPHONY_CONFIRMATION_CHANGED'] },
           });
         if (reason) unavailable(reason);
-        if (
-          await tx.telephonyCall.findFirst({
-            where: {
-              tenantId: context.tenantId,
-              actorMemberId: context.memberId,
-              ...(target
-                ? { OR: [{ recordId: target.recordId }, { recordId: null }] }
-                : {}),
-              calleePhone,
-              status: { in: OPEN },
-            },
-          })
-        )
+        const blocking = await tx.telephonyCall.findFirst({
+          where: {
+            tenantId: context.tenantId,
+            actorMemberId: context.memberId,
+            ...(target
+              ? { OR: [{ recordId: target.recordId }, { recordId: null }] }
+              : {}),
+            calleePhone,
+            status: { in: OPEN },
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: { id: true },
+        });
+        if (blocking)
           throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
             message: '这个号码还有一通未结束的电话，请在通话记录中查看。',
-            fieldErrors: { call: ['TELEPHONY_CALL_OPEN'] },
+            fieldErrors: {
+              call: ['TELEPHONY_CALL_OPEN'],
+              openCallId: [blocking.id],
+            },
           });
         const call = await tx.telephonyCall.create({
           data: {
@@ -1133,6 +1139,10 @@ export class TelephonyService {
             recordId: target?.recordId,
             fieldKey: target?.fieldKey,
             mode: line.mode,
+            ...(line.mode === 'YUNSHENG' && {
+              providerAccountRef: accountRef(line.appKey),
+              reconcileAfter: new Date(Date.now() + 5 * 60_000),
+            }),
             callerPhone,
             calleePhone,
             seatId: binding.seatId,
@@ -1215,7 +1225,11 @@ export class TelephonyService {
             where: { id: call.id },
             data: collision
               ? { status: status === 'ACCEPTED' ? 'UNKNOWN' : status }
-              : { ...outcome, status },
+              : {
+                  ...outcome,
+                  status,
+                  ...(status === 'FAILED' && { reconcileAfter: null }),
+                },
           });
         });
       }
@@ -1422,14 +1436,131 @@ export class TelephonyService {
    * submission or a missing callback). It never dials again; a late supplier
    * outcome still replaces ENDED.
    */
+  private async manageableCall(
+    tx: Prisma.TransactionClient,
+    context: TenantContext,
+    callId: string,
+  ) {
+    await lockMembers(tx, context);
+    const call = await this.lockCall(tx, context.tenantId, callId);
+    if (
+      context.role !== 'TENANT_ADMIN' &&
+      call.actorMemberId !== context.memberId
+    )
+      throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
+    return call;
+  }
+
+  async reconcileCall(context: TenantContext, callId: string) {
+    return this.project(context, await this.reconcile(context, callId, false));
+  }
+
+  async reconcileScheduledCall(tenantId: string, callId: string) {
+    await this.reconcile(this.hookContext(tenantId), callId, true);
+  }
+
+  private async reconcile(
+    context: TenantContext,
+    callId: string,
+    automatic: boolean,
+  ) {
+    // Both sides of the network request must still authorize the same call and
+    // supplier account. Never hold a transaction while awaiting the supplier.
+    const prepare = async (tx: Prisma.TransactionClient) => {
+      if (
+        automatic &&
+        !(await tx.tenant.findFirst({
+          where: { id: context.tenantId, status: 'ACTIVE' },
+          select: { id: true },
+        }))
+      )
+        throw new ApiException('WORKSPACE_FORBIDDEN', 403);
+      const call = automatic
+        ? await this.lockCall(tx, context.tenantId, callId)
+        : await this.manageableCall(tx, context, callId);
+      if (OUTCOMES.includes(call.status)) return { call, account: null };
+      if (
+        call.mode !== 'YUNSHENG' ||
+        (!OPEN.includes(call.status) && call.status !== 'ENDED') ||
+        !call.providerBindId
+      )
+        throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
+          message: '缺少可核对的线路话单编号，暂时无法补查。',
+        });
+      if (Date.now() - call.createdAt.getTime() < CLOSE_AFTER_MS)
+        throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
+          message: '线路可能还在接通，请 1 分钟后再补查。',
+        });
+      const line = await this.line.read(tx);
+      if (
+        inRecoveryMode() ||
+        line.mode !== 'YUNSHENG' ||
+        this.line.problems(line).length
+      )
+        throw new ApiException('VALIDATION_FAILED', 503, {
+          message: '真实线路暂不可用，请稍后补查。',
+        });
+      if (call.providerAccountRef !== accountRef(line.appKey))
+        throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
+          message: '无法确认拨打时的线路账号，请联系管理员核对话单。',
+        });
+      return { call, account: this.line.account(line) };
+    };
+    const { call, account } = await this.runner.withTenant(context, prepare);
+    if (!account) return call;
+    await this.limiter.consume({
+      key: `telephony-reconcile:${context.tenantId}:${callId}`,
+      limit: 1,
+      windowSeconds: 15,
+    });
+    const detail = await this.provider
+      .callDetail(account, call)
+      .catch(() => undefined);
+    return this.runner.withTenant(context, async (tx) => {
+      const { call: current, account: active } = await prepare(tx);
+      // The push won the race. It already recorded the outcome under this lock.
+      if (!active) return current;
+      if (detail === undefined)
+        throw new ApiException('VALIDATION_FAILED', 503, {
+          message: '暂时无法获取线路话单，请稍后重试。',
+        });
+      if (
+        !detail ||
+        current.providerBindId !== call.providerBindId ||
+        current.providerAccountRef !== call.providerAccountRef ||
+        current.callerPhone !== call.callerPhone ||
+        current.calleePhone !== call.calleePhone
+      ) {
+        throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
+          message: '暂未查到唯一匹配的已挂断话单，请稍后再试。',
+          fieldErrors: { call: ['TELEPHONY_DETAIL_PENDING'] },
+        });
+      }
+      const saved = await this.merge(tx, current, {
+        status: detail.duration > 0 ? 'CONNECTED' : 'NOT_CONNECTED',
+        durationSeconds: detail.duration,
+        beganAt: detail.beganAt,
+        endedAt: detail.endedAt,
+        recordingUrl: detail.recordingUrl,
+      });
+      await this.audit.append(tx, {
+        tenantId: context.tenantId,
+        actorType: automatic ? 'SYSTEM' : 'USER',
+        actorId: automatic ? undefined : context.userId,
+        action: 'telephony.call_reconciled',
+        resourceType: 'telephony_call',
+        resourceId: callId,
+        requestId: randomUUID(),
+        before: { status: current.status },
+        after: { status: saved.status },
+      });
+      return saved;
+    });
+  }
+
   async closeCall(context: TenantContext, callId: string) {
     const call = await this.runner.withTenant(context, async (tx) => {
-      const current = await this.lockCall(tx, context.tenantId, callId);
-      if (
-        context.role !== 'TENANT_ADMIN' &&
-        current.actorMemberId !== context.memberId
-      )
-        throw new ApiException('OBJECT_ACTION_FORBIDDEN', 403);
+      const current = await this.manageableCall(tx, context, callId);
       if (!OPEN.includes(current.status)) return current;
       if (Date.now() - current.createdAt.getTime() < CLOSE_AFTER_MS)
         throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
@@ -1804,6 +1935,7 @@ export class TelephonyService {
       manual: call.manual,
       unlinked: call.recordId === null,
       canAnnotate: visible && call.actorMemberId === context.memberId,
+      canManageCall: ownOrAdmin,
       note: visible && review ? call.note : null,
       requestId: call.requestId,
       actorMemberId: call.actorMemberId,
@@ -1836,7 +1968,7 @@ export class TelephonyService {
         ? queryToken
         : '';
     if (!supplied) throw new ApiException('AUTH_REQUIRED', 401);
-    const line = await this.runner.withUser(ZERO_UUID, (tx) =>
+    const line = await this.runner.withUser(TELEPHONY_SYSTEM_USER, (tx) =>
       this.line.read(tx),
     );
     if (!line.callbackTokenEncrypted)
@@ -1855,12 +1987,12 @@ export class TelephonyService {
   }
 
   private hookContext(tenantId: string): TenantContext {
-    // A verified callback acts only on the company that owns the supplier call.
+    // Hooks and scheduled checks enter only the tenant selected by the database.
     return {
       tenantId,
       tenantCode: '',
-      userId: ZERO_UUID,
-      memberId: ZERO_UUID,
+      userId: TELEPHONY_SYSTEM_USER,
+      memberId: TELEPHONY_SYSTEM_USER,
       role: 'EMPLOYEE',
     };
   }
@@ -1889,17 +2021,23 @@ export class TelephonyService {
    * records, the recording address. A repeated push changes nothing.
    */
   async hook(input: TelephonyHookDto) {
+    if (!input.bindId && !input.notifyData)
+      throw new ApiException('VALIDATION_FAILED', 400, {
+        fieldErrors: { bindId: ['MISSING_BINDING'] },
+      });
     const caller = normalizePhone(input.telA);
     const callee = normalizePhone(input.telB);
     const beganAt = parseSupplierTime(input.startTime);
-    const endedAt = parseSupplierTime(input.endTime);
+    const endedAt = parseSupplierTime(input.endTime, 'endTime');
     if (beganAt && endedAt && endedAt < beganAt)
-      throw new ApiException('VALIDATION_FAILED', 400);
+      throw new ApiException('VALIDATION_FAILED', 400, {
+        fieldErrors: { endTime: ['END_BEFORE_START'] },
+      });
     const [target] = await this.runner.withUser(
-      ZERO_UUID,
+      TELEPHONY_SYSTEM_USER,
       (tx) =>
         tx.$queryRaw<Array<{ tenant_id: string; call_id: string }>>`
-        SELECT tenant_id, call_id FROM telephony_hook_target(${input.bindId}, ${input.notifyData || null}::uuid)`,
+        SELECT tenant_id, call_id FROM telephony_hook_target(${input.bindId ?? null}::text, ${input.notifyData || null}::uuid)`,
     );
     if (!target) throw new ApiException('RECORD_NOT_FOUND', 404);
     return this.runner.withTenant(
@@ -1912,19 +2050,26 @@ export class TelephonyService {
           call.calleePhone !== callee
         )
           throw new ApiException('WORKSPACE_FORBIDDEN', 403);
-        if (call.providerBindId !== input.bindId) {
+        // A callback without a binding may only complete an already-bound
+        // call identified by the echoed UUID and both original phone numbers.
+        const bindId = input.bindId ?? call.providerBindId;
+        if (!bindId)
+          throw new ApiException('VALIDATION_FAILED', 400, {
+            fieldErrors: { bindId: ['MISSING_BINDING'] },
+          });
+        if (call.providerBindId !== bindId) {
           if (
             call.providerBindId ||
             !input.notifyData ||
             !['REQUESTED', 'UNKNOWN', 'ENDED'].includes(call.status) ||
-            (await this.bindTaken(tx, input.bindId))
+            (await this.bindTaken(tx, bindId))
           )
             throw new ApiException('WORKSPACE_FORBIDDEN', 403);
         }
         await this.merge(tx, call, {
           // The push has no answered flag: any talk time means it was answered.
           status: input.duration > 0 ? 'CONNECTED' : 'NOT_CONNECTED',
-          providerBindId: input.bindId,
+          providerBindId: bindId,
           recordingUrl: recordingUrl(input.preRecordUrl),
           durationSeconds: input.duration,
           beganAt,
@@ -1965,6 +2110,7 @@ export class TelephonyService {
       data: {
         status,
         providerBindId: result.providerBindId,
+        ...(createsOutcome && { reconcileAfter: null }),
         activityId,
         ...(result.recordingUrl ? { recordingUrl: result.recordingUrl } : {}),
         ...(!final
@@ -2006,22 +2152,4 @@ export class TelephonyService {
       });
     }
   }
-}
-
-function parseSupplierTime(value?: string): Date | null {
-  if (!value) return null;
-  // Supplier's timezone-free examples are China local time; do not use the server timezone.
-  const normalized = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}$/.test(value)
-    ? value.replace(' ', 'T') + '+08:00'
-    : value;
-  if (
-    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(
-      normalized,
-    )
-  )
-    throw new ApiException('VALIDATION_FAILED', 400);
-  const date = new Date(normalized);
-  if (!Number.isFinite(date.getTime()))
-    throw new ApiException('VALIDATION_FAILED', 400);
-  return date;
 }

@@ -12,6 +12,7 @@ import cookieParser from 'cookie-parser';
 import type { Express, NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 
+import { reviveTelephonyId } from './modules/integrations/telephony/telephony-hook';
 import { tableBlueprintDefinition } from './modules/ai/table-builder.controller';
 import { ApiResponseTimes } from './modules/platform-operations/runtime-signals';
 import { AppModule } from './app.module';
@@ -47,6 +48,9 @@ export async function createApp(): Promise<INestApplication> {
   app.use(helmet());
   app.use(createHttpLogger());
   app.use(cookieParser());
+  const hookParser = new ExpressAdapter();
+  hookParser.useBodyParser('json', false, { reviver: reviveTelephonyId });
+  app.use('/api/v1/telephony/hooks', hookParser.getInstance());
   const tableBuilderParser = new ExpressAdapter();
   tableBuilderParser.useBodyParser('json', false, {
     limit: TABLE_BUILDER_REQUEST_LIMIT,

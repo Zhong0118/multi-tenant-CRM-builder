@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayUnique,
@@ -460,6 +460,7 @@ export class TelephonyCallResponseDto {
   @ApiProperty() manual!: boolean;
   @ApiProperty() unlinked!: boolean;
   @ApiProperty() canAnnotate!: boolean;
+  @ApiPropertyOptional() canManageCall?: boolean;
   @ApiProperty({ type: String, nullable: true }) note!: string | null;
   @ApiProperty() id!: string;
   @ApiProperty() requestId!: string;
@@ -500,7 +501,17 @@ export class TelephonyHookDto {
   @ValidateIf((_object, value: unknown) => value !== '')
   @IsUUID()
   notifyData?: string;
-  @ApiProperty() @IsString() @MinLength(1) @MaxLength(200) bindId!: string;
+  @ApiPropertyOptional({
+    description:
+      '绑定编号，建议按字符串发送。缺失时须回传 notifyData 且原通话已绑定。',
+    oneOf: [{ type: 'string' }, { type: 'integer', minimum: 0 }],
+    nullable: true,
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\S+$/)
+  @MaxLength(200)
+  bindId?: string | null;
   @ApiProperty() @IsString() @MaxLength(20) telA!: string;
   @ApiProperty() @IsString() @MaxLength(20) telB!: string;
   @ApiPropertyOptional({ example: '2021-08-01 20:22:00' })
@@ -515,7 +526,9 @@ export class TelephonyHookDto {
   endTime?: string;
   /** Talk time in seconds; 0 means nobody answered. */
   @ApiProperty()
-  @Type(() => Number)
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value,
+  )
   @IsInt()
   @Min(0)
   @Max(604800)

@@ -11052,6 +11052,9 @@
           "canAnnotate": {
             "type": "boolean"
           },
+          "canManageCall": {
+            "type": "boolean"
+          },
           "createdAt": {
             "type": "string"
           },
@@ -11164,7 +11167,17 @@
       "TelephonyHookDto": {
         "properties": {
           "bindId": {
-            "type": "string"
+            "description": "绑定编号，建议按字符串发送。缺失时须回传 notifyData 且原通话已绑定。",
+            "nullable": true,
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "minimum": 0,
+                "type": "integer"
+              }
+            ]
           },
           "duration": {
             "type": "number"
@@ -11191,7 +11204,7 @@
             "type": "string"
           }
         },
-        "required": ["bindId", "telA", "telB", "duration"],
+        "required": ["telA", "telB", "duration"],
         "type": "object"
       },
       "TelephonyHookResponseDto": {
@@ -32124,6 +32137,48 @@
           },
           "required": true
         },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelephonyCallResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["telephony"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/telephony/calls/{callId}/reconcile": {
+      "post": {
+        "operationId": "TelephonyController_reconcileCall",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "callId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
