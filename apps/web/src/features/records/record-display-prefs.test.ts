@@ -21,6 +21,8 @@ describe("record display preferences", () => {
       first.result.current.update({
         presentation: "gallery",
         coverField: "cover",
+        lastCallStatusVisible: true,
+        lastCallAtVisible: true,
         density: "compact",
         columns: ["name"],
         widths: { name: 320 },
@@ -39,6 +41,8 @@ describe("record display preferences", () => {
     expect(again.result.current.prefs).toMatchObject({
       presentation: "gallery",
       coverField: "cover",
+      lastCallStatusVisible: true,
+      lastCallAtVisible: true,
       density: "compact",
       columns: ["name"],
       widths: { name: 320 },

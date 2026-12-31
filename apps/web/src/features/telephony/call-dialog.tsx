@@ -202,6 +202,9 @@ function CallPanel({
     });
     if (!recordId || !objectCode) return;
     void client.invalidateQueries({
+      queryKey: ["workspace", tenantCode, "records", objectCode],
+    });
+    void client.invalidateQueries({
       queryKey: [
         "workspace",
         tenantCode,
@@ -250,6 +253,11 @@ function CallPanel({
     onSuccess: (result) => {
       client.setQueryData(["telephony-call", tenantCode, result.id], result);
       setCallId(result.id);
+      if (result.objectCode && OPEN_STATUSES.has(result.status)) {
+        void client.invalidateQueries({
+          queryKey: ["workspace", tenantCode, "records", result.objectCode],
+        });
+      }
       void client.invalidateQueries({
         queryKey: ["telephony-calls", tenantCode],
       });

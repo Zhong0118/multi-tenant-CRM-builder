@@ -13,6 +13,8 @@ export const SYSTEM_COLUMN_KEYS = [
   "systemOwner",
   "poolStatus",
   "latestActivity",
+  "lastCallStatus",
+  "lastCallAt",
   "nextFollowUpAt",
   "updatedAt",
 ] as const;
@@ -25,6 +27,8 @@ export const SYSTEM_COLUMN_LABELS: Record<SystemColumnKey, string> = {
   systemOwner: "负责人",
   poolStatus: "归属状态",
   latestActivity: "最近沟通",
+  lastCallStatus: "最近通话结果",
+  lastCallAt: "最近拨打时间",
   nextFollowUpAt: "下次跟进",
   updatedAt: "最近更新",
 };
@@ -76,6 +80,8 @@ export function defaultColumnOrder(
         "systemOwner",
         "poolStatus",
         "latestActivity",
+        "lastCallStatus",
+        "lastCallAt",
         "nextFollowUpAt",
         "updatedAt",
       ] as const

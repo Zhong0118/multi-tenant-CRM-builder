@@ -21,6 +21,7 @@ export function useRecordListLayout(
   schema: RuntimeObjectSchema,
   activeView: RecordView | undefined,
   poolEnabled: boolean,
+  callChoice: boolean,
 ) {
   const [layoutEdit, setLayoutEdit] = useState<{
     viewId: string;
@@ -110,6 +111,10 @@ export function useRecordListLayout(
     ...(poolEnabled ? (["poolStatus"] as const) : []),
     ...(prefs.nextFollowUpVisible ? (["nextFollowUpAt"] as const) : []),
     ...(prefs.activityVisible ? (["latestActivity"] as const) : []),
+    ...(callChoice && prefs.lastCallStatusVisible
+      ? (["lastCallStatus"] as const)
+      : []),
+    ...(callChoice && prefs.lastCallAtVisible ? (["lastCallAt"] as const) : []),
     ...(prefs.updatedAtVisible ? (["updatedAt"] as const) : []),
   ];
   const columnOrder = resolveColumnOrder(
@@ -145,10 +150,16 @@ export function useRecordListLayout(
     display.update(change);
   }
   function setColumnWidth(key: string, width: number | undefined) {
-    const widths = { ...prefs.widths };
-    if (width === undefined) delete widths[key];
-    else widths[key] = width;
-    changeDisplay({ widths });
+    const resized = (source: RecordDisplayPrefs["widths"]) => {
+      const widths = { ...source };
+      if (width === undefined) delete widths[key];
+      else widths[key] = width;
+      return widths;
+    };
+    const personal = key === "lastCallAt" || key === "lastCallStatus";
+    if (personal) display.update({ widths: resized(display.prefs.widths) });
+    if (!personal || layoutDraft?.widths)
+      changeDisplay({ widths: resized(prefs.widths) });
   }
   const viewColumn = (id: string) => {
     const system = systemColumnKey(id);
@@ -156,7 +167,12 @@ export function useRecordListLayout(
     if (system === "systemOwner") return "ownerMemberId";
     return system;
   };
-  const viewColumns = columnOrder.map(viewColumn);
+  // Call details are a personal preference, outside the published view schema.
+  const viewColumns = columnOrder
+    .filter(
+      (id) => id !== "system:lastCallAt" && id !== "system:lastCallStatus",
+    )
+    .map(viewColumn);
 
   const viewLayout = {
     columnFieldKeys: viewColumns,
@@ -193,6 +209,7 @@ export function useRecordListLayout(
       titleFieldKey: titleField?.fieldKey,
       prefs,
       ownerChoice: !owned || namedLayout,
+      callChoice,
       onChange: (change: Partial<RecordDisplayPrefs>) =>
         changeDisplay(
           change.columns

@@ -37,10 +37,12 @@ import {
   numericRangeFilterValue,
   optionFilterValues,
   presenceFilterValue,
+  RECORD_CALL_LABELS,
   relativeDateFilterValue,
   RELATIVE_DATE_PRESET_LABELS,
   RELATIVE_DATE_PRESETS,
   textContainsFilterValue,
+  type RecordCallStatus,
   type RecordFilterValue,
   type RecordFilters,
   type RecordQuery,
@@ -155,6 +157,58 @@ export function quickFilterValues(
   )
     return { [key]: { from: value.from, to: value.to } };
   return undefined;
+}
+
+function callOptions(...values: RecordCallStatus[]) {
+  return values.map((value) => ({ value, label: RECORD_CALL_LABELS[value] }));
+}
+
+const CALL_OPTIONS = [
+  {
+    label: "最近一次拨打",
+    options: callOptions("CONNECTED", "NOT_CONNECTED", "PENDING", "FAILED"),
+  },
+  {
+    label: "全部拨打记录",
+    options: callOptions("NEVER_DIALED", "NEVER_CONNECTED"),
+  },
+];
+
+export function CallQuickFilter({
+  available,
+  value,
+  onChange,
+}: {
+  available: boolean;
+  value?: RecordCallStatus;
+  onChange: (value?: RecordCallStatus) => void;
+}) {
+  // An old link may outlive the field permission. Keep its condition removable.
+  if (!available)
+    return value ? (
+      <Button
+        type="text"
+        size="small"
+        icon={<CloseOutlined />}
+        aria-label="移除通话状态筛选"
+        onClick={() => onChange()}
+      >
+        通话状态 · {RECORD_CALL_LABELS[value]}
+      </Button>
+    ) : null;
+  return (
+    <Select<RecordCallStatus>
+      aria-label="按通话状态筛选"
+      allowClear
+      variant="borderless"
+      placeholder="通话状态"
+      popupMatchSelectWidth={false}
+      className={styles.quickFilter}
+      value={value}
+      onChange={onChange}
+      options={CALL_OPTIONS}
+    />
+  );
 }
 
 export function OptionQuickFilter({

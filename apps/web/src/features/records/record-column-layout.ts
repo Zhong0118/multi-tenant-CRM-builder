@@ -40,6 +40,8 @@ export const SYSTEM_COLUMN_BOUNDS: Record<string, ColumnBounds> = {
   poolStatus: { width: 220, min: 160, max: 360 },
   nextFollowUpAt: { width: 148, min: 140, max: 240 },
   latestActivity: { width: 280, min: 200, max: 440 },
+  lastCallStatus: { width: 128, min: 112, max: 220 },
+  lastCallAt: { width: 164, min: 140, max: 240 },
   updatedAt: { width: 160, min: 140, max: 240 },
 };
 
