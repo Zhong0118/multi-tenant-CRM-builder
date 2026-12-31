@@ -17,15 +17,24 @@ export function isSensitiveAccountPath(url?: string): boolean {
   );
 }
 
+export function isTelephonyHookPath(url?: string): boolean {
+  return /^\/api\/v1\/telephony\/hooks(?:[/?]|$)/i.test(url ?? '');
+}
+
 export function createHttpLogger(stream?: { write(message: string): void }) {
   return pinoHttp(
     {
       serializers: {
-        req: (req: StdSerializedResults['req']) => ({
-          ...req,
-          url: req.url?.split('?')[0],
-          query: undefined,
-        }),
+        req: (req: StdSerializedResults['req']) => {
+          const url = req.url?.split('?')[0];
+          if (isTelephonyHookPath(url))
+            return {
+              id: req.id,
+              method: req.method,
+              url: '/api/v1/telephony/hooks',
+            };
+          return { ...req, url, query: undefined };
+        },
       },
       autoLogging: {
         ignore: (req) =>

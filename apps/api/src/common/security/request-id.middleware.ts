@@ -2,6 +2,7 @@ import { Injectable, type NestMiddleware } from '@nestjs/common';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
+import { isTelephonyHookPath } from './http-logger';
 
 export const requestExecution = new AsyncLocalStorage<{
   requestId: string;
@@ -19,7 +20,9 @@ export class RequestIdMiddleware implements NestMiddleware {
   use(request: Request, response: Response, next: NextFunction): void {
     const incoming = request.headers['x-request-id'];
     const requestId =
-      typeof incoming === 'string' && REQUEST_ID_PATTERN.test(incoming)
+      !isTelephonyHookPath(request.originalUrl ?? request.url) &&
+      typeof incoming === 'string' &&
+      REQUEST_ID_PATTERN.test(incoming)
         ? incoming
         : randomUUID();
 
