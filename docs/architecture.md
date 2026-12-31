@@ -59,6 +59,7 @@
 | 电话记录、纪要与换号历史 | 列表通过 `POST telephony/call-counts` 批量传入同表最多 1000 个记录 ID，租户事务内按当前归属范围、逐行列权限和配置过滤，按当前线路、记录及字段聚合。确认联系复用归属命令。同步纪要在锁内核对主叫、可见字段、记录版本、阶段与纪要，复用记录活动命令写入 `NOTE`，由 0066 触发器更新期限。核验成功的历史号码与绑定同事务写入，[0085](../packages/database/prisma/migrations/0085_telephony_verified_phones/migration.sql) 强制 RLS，快捷项另按当前云升账号与本人过滤 |
 | 电话坐席与报表 | [坐席登记命令](../packages/database/prisma/migrations/0084_telephony_self_seat_provision/migration.sql)由非登录角色 `crm_telephony_writer` 持有，仅授予 `crm_app` 执行权。自助换号在供应商请求后重新核对成员、授权和已消费的验证码，登记与本地换绑分事务。[报表](../apps/api/src/modules/integrations/telephony/telephony-reports.ts)在租户事务内按公司时区实时聚合，主管范围与生效时间取交集。管理员 CSV 复用明细权限投影并写入审计。测试见 telephony E2E |
 | AI、电话与通知 | AI 在功能开关、用量和用户权限下生成候选，确认前重验并复用领域命令。电话接口校验绑定、套餐和号码字段，回调单独认证并按已有呼叫核对。通知按收件人查询，跳转时重验目标。测试使用假供应商或受控回调，不能代替外部送达、计费和可用性验收 |
+| 话单推送与补查 | 仅云升请求及回包按原始 JSON 数字读取长编号。[定时器](../apps/api/src/modules/integrations/telephony/telephony-reconciliation.scheduler.ts)通过 [0094](../packages/database/prisma/migrations/0094_telephony_call_recovery/migration.sql) 的受限函数跨实例跳过已锁行，先推进下次检查时间，只返回公司及通话 ID。进入租户事务核对线路账号，在事务外查话单，再加锁复核。手动操作两次校验当前成员。补查和回调共用通话行锁、首次结果、动态及 0066 计费触发器。详见[匹配规则](integrations/yunsheng-telephony.md#话单推送与录音) |
 
 列表助手在提问和重试时使用 `context.viewId` 标识保存视图，手动改变条件后用 `context.appliedList` 表达已生效的完整条件。`filterDraft` 仅供预览。服务端在租户事务内重新核对视图、字段和成员权限。[搜索与聚合工具](../apps/api/src/modules/ai/tools/list-scope.ts)将同表的模型条件与列表条件交给[记录查询](../apps/api/src/modules/records/record-list-query.ts)分别编译，取交集。模型不能替换关联的视图。客户端传入的页面信息不授予权限。
 
