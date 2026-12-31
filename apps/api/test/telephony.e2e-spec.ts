@@ -2744,7 +2744,7 @@ describe('tenant telephony', () => {
       }
     });
   });
-  it('lets the caller or an administrator end a stuck call after a minute, never another employee', async () => {
+  it('lets the caller or administrator stop waiting immediately, never another employee', async () => {
     await setup();
     const fresh = await acceptedCall({
       status: 'UNKNOWN',
@@ -2755,23 +2755,19 @@ describe('tenant telephony', () => {
         .post(`${base()}/calls/${id}/close`)
         .set('Origin', origin)
         .set('Cookie', cookie);
-    const early = await close(fresh.id, f.employee.cookie);
-    expect(early.status).toBe(409);
-    expect(early.body).toMatchObject({
-      fieldErrors: { call: ['TELEPHONY_CLOSE_TOO_EARLY'] },
-    });
-    await h.adminDatabase.telephonyCall.update({
-      where: { id: fresh.id },
-      data: { createdAt: new Date(Date.now() - 120_000) },
-    });
     expect((await close(fresh.id, f.otherEmployee.cookie)).status).toBe(403);
     const closed = await close(fresh.id, f.employee.cookie);
     expect(closed.status).toBe(200);
     expect(json(closed).status).toBe('ENDED');
+    await close(fresh.id, f.employee.cookie).expect(200);
+    expect(
+      await h.adminDatabase.auditLog.count({
+        where: { resourceId: fresh.id, action: 'telephony.call_closed' },
+      }),
+    ).toBe(1);
     expect((await dial()).status).toBe(201);
     const stuck = await acceptedCall({
       actorMemberId: f.otherEmployee.memberId,
-      createdAt: new Date(Date.now() - 120_000),
     });
     expect(json(await close(stuck.id, f.admin.cookie)).status).toBe('ENDED');
     // Closing never writes an activity or touches the record.
@@ -2780,6 +2776,16 @@ describe('tenant telephony', () => {
         where: { tenantId: f.tenantA.id, recordId: f.ownedRecord.id },
       }),
     ).toBe(0);
+    await callback(stuck.providerBindId!, { duration: 0 }).expect(200);
+    expect((await close(stuck.id, f.admin.cookie)).body).toMatchObject({
+      status: 'NOT_CONNECTED',
+      durationSeconds: 0,
+    });
+    expect(
+      await h.adminDatabase.telephonyCall.findUniqueOrThrow({
+        where: { id: stuck.id },
+      }),
+    ).toMatchObject({ billedMinutes: 0, status: 'NOT_CONNECTED' });
   });
   it('shows the supplier refusal reason and frees the member when the line rejects the dial', async () => {
     await setup('YUNSHENG');

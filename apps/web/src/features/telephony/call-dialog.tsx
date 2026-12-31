@@ -50,8 +50,7 @@ export interface CallTarget {
   fieldKey?: string;
 }
 
-/** The backend refuses to close a call younger than this; the line may still be ringing. */
-const CLOSE_AFTER_MS = 60_000;
+const RECONCILE_AFTER_MS = 60_000;
 
 export function PhoneDock({ tenantCode }: { tenantCode: string }) {
   const phone = useWorkspacePhone();
@@ -179,6 +178,15 @@ function CallPanel({
   });
   const status = call.data?.status;
   const open = status ? OPEN_STATUSES.has(status) : false;
+  const reconcileAt =
+    call.data?.canManageCall &&
+    call.data.mode === "YUNSHENG" &&
+    (open || status === "ENDED")
+      ? Date.parse(call.data.createdAt) + RECONCILE_AFTER_MS
+      : null;
+  const canReconcile = reconcileAt !== null && now >= reconcileAt;
+  // An early local close stops polling. Still reveal 补查话单 at the one-minute mark.
+  const tick = open || (reconcileAt !== null && now < reconcileAt);
 
   const recordId = call.data?.recordId;
   const objectCode = call.data?.objectCode;
@@ -206,12 +214,11 @@ function CallPanel({
     });
   }, [client, open, status, objectCode, recordId, tenantCode]);
 
-  // The clock only matters while a call is open, for the 结束这通 button.
   useEffect(() => {
-    if (!open) return;
+    if (!tick) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
-  }, [open]);
+  }, [tick]);
 
   const dial = useMutation({
     mutationFn: () => {
@@ -447,18 +454,10 @@ function CallPanel({
         ) : (
           <Skeleton active paragraph={{ rows: 1 }} />
         );
-      const elapsed = now - new Date(call.data.createdAt).getTime();
       const canClose =
-        open &&
-        elapsed >= CLOSE_AFTER_MS &&
-        (call.data.canManageCall ?? call.data.canAnnotate);
-      const canReconcile =
-        call.data.canManageCall &&
-        call.data.mode === "YUNSHENG" &&
-        elapsed >= CLOSE_AFTER_MS &&
-        (open || status === "ENDED");
+        open && (call.data.canManageCall ?? call.data.canAnnotate);
       const showNavigation = !blockingId && !queue;
-      const canWait = open && !canClose && !blockingId;
+      const canWait = open && !canReconcile && !blockingId;
       const message =
         resolve.isError && (canClose || canReconcile)
           ? toApiError(resolve.error).message
@@ -502,6 +501,15 @@ function CallPanel({
               {showNavigation && workspace && runtime.data?.allowManual && (
                 <Button onClick={workspace.next}>下一通</Button>
               )}
+              {canWait && (
+                <Button
+                  onClick={() =>
+                    workspace ? workspace.minimize(true) : onClose()
+                  }
+                >
+                  后台等待
+                </Button>
+              )}
               {canReconcile && (
                 <Button
                   loading={
@@ -515,8 +523,8 @@ function CallPanel({
               )}
               {canClose && (
                 <Popconfirm
-                  title="确认实际通话已结束？"
-                  description="仅停止 CRM 等待，不会挂断电话或自动重拨。"
+                  title="确认手机通话已结束？"
+                  description="这里只停止等待，不会挂断电话或自动重拨。"
                   placement="topRight"
                   okText="确认结束"
                   cancelText="取消"
@@ -524,21 +532,13 @@ function CallPanel({
                   onConfirm={() => resolve.mutate("close")}
                 >
                   <Button
+                    danger
                     loading={resolve.isPending && resolve.variables === "close"}
                     disabled={resolve.isPending}
                   >
-                    结束这通
+                    已挂断，结束等待
                   </Button>
                 </Popconfirm>
-              )}
-              {canWait && (
-                <Button
-                  onClick={() =>
-                    workspace ? workspace.minimize(true) : onClose()
-                  }
-                >
-                  后台等待
-                </Button>
               )}
               {!open && showNavigation && (
                 <>
@@ -768,7 +768,7 @@ function CallOutcome({ call, now }: { call: TelephonyCall; now: number }) {
     detail =
       call.mode === "MOCK"
         ? "不会拨出真实电话"
-        : elapsed !== undefined && elapsed >= CLOSE_AFTER_MS
+        : elapsed !== undefined && elapsed >= RECONCILE_AFTER_MS
           ? "如果仍在通话，请继续等待。"
           : "请先接听回拨，再由线路拨给客户";
   return (
@@ -803,11 +803,6 @@ function CallOutcome({ call, now }: { call: TelephonyCall; now: number }) {
         )}
       </div>
       {detail && <p className={styles.muted}>{detail}</p>}
-      {elapsed !== undefined &&
-        elapsed < CLOSE_AFTER_MS &&
-        (call.canManageCall ?? call.canAnnotate) && (
-          <p className={styles.muted}>满一分钟仍无结果，可手动结束这通</p>
-        )}
     </div>
   );
 }

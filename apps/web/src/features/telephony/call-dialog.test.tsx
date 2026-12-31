@@ -673,7 +673,9 @@ describe("manual phone workspace", () => {
     expect(read).toHaveBeenCalledWith("acme", prior.id);
     expect(screen.queryByLabelText("通话纪要")).toBeNull();
     expect(screen.queryByText("华东客户")).toBeNull();
-    fireEvent.click(await screen.findByRole("button", { name: "结束这通" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "已挂断，结束等待" }),
+    );
     expect(close).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole("button", { name: "确认结束" }));
     await screen.findByText("已结束");
@@ -1161,12 +1163,38 @@ describe("call dialog", () => {
       show({ fields: [{ ...runtime.fields[1], openCallId: previous.id }] });
       await screen.findByText("你还有一通电话没有结束：");
       expect(screen.queryByText("补查话单")).toBeNull();
-      if (!canManageCall || age < 60_000)
-        expect(screen.queryByText("结束这通")).toBeNull();
+      if (!canManageCall)
+        expect(screen.queryByText("已挂断，结束等待")).toBeNull();
     },
   );
 
-  it("offers to end a call with no outcome only after a minute", async () => {
+  it("lets the caller stop waiting immediately after hanging up on the phone", async () => {
+    const accepted = call({ canManageCall: true });
+    const dial = vi
+      .spyOn(telephonyApi, "createCall")
+      .mockResolvedValue(accepted);
+    vi.spyOn(telephonyApi, "call").mockResolvedValue(accepted);
+    const close = vi
+      .spyOn(telephonyApi, "closeCall")
+      .mockResolvedValue({ ...accepted, status: "ENDED" });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /呼\s?叫/ }));
+    await screen.findByText("线路已受理，等待话单");
+    expect(screen.getByRole("button", { name: "后台等待" })).toBeEnabled();
+    expect(screen.queryByText("补查话单")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "已挂断，结束等待" }));
+    expect(close).not.toHaveBeenCalled();
+    expect(await screen.findByText(/不会挂断电话/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "确认结束" }));
+    await screen.findByText("已结束");
+    expect(close).toHaveBeenCalledWith("acme", accepted.id);
+    expect(close).toHaveBeenCalledOnce();
+    expect(dial).toHaveBeenCalledOnce();
+    expect(screen.queryByText("未接通")).toBeNull();
+    expect(screen.queryByText("补查话单")).toBeNull();
+  });
+
+  it("offers a supplier check as well as manual close after a minute", async () => {
     const old = new Date(Date.now() - 61_000).toISOString();
     vi.spyOn(telephonyApi, "call").mockResolvedValue(
       call({ status: "UNKNOWN", createdAt: old, canManageCall: true }),
@@ -1181,7 +1209,9 @@ describe("call dialog", () => {
     expect(screen.getByRole("timer", { name: "已等待" })).toHaveTextContent(
       /^1:0\d$/,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "结束这通" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "已挂断，结束等待" }),
+    );
     fireEvent.click(await screen.findByRole("button", { name: "确认结束" }));
     await waitFor(() => expect(close).toHaveBeenCalledWith("acme", call().id));
     expect(await screen.findByText("已结束")).toBeTruthy();

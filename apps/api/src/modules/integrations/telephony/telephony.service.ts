@@ -103,8 +103,8 @@ type TelephonyBinding = Prisma.TelephonyMemberBindingGetPayload<
 
 const OPEN = ['REQUESTED', 'ACCEPTED', 'UNKNOWN'];
 const OUTCOMES = ['CONNECTED', 'NOT_CONNECTED'];
-/** An open call may be closed by hand only after the supplier had time to answer. */
-const CLOSE_AFTER_MS = 60_000;
+/** Give the supplier time to publish a detail before querying it. */
+const RECONCILE_AFTER_MS = 60_000;
 export const TELEPHONY_SYSTEM_USER = '00000000-0000-0000-0000-000000000000';
 const REASON_TEXT: Record<TelephonyReason, string> = {
   NOT_ENABLED: '公司未开通电话外呼',
@@ -1487,7 +1487,7 @@ export class TelephonyService {
         throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
           message: '缺少可核对的线路话单编号，暂时无法补查。',
         });
-      if (Date.now() - call.createdAt.getTime() < CLOSE_AFTER_MS)
+      if (Date.now() - call.createdAt.getTime() < RECONCILE_AFTER_MS)
         throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
           message: '线路可能还在接通，请 1 分钟后再补查。',
         });
@@ -1562,11 +1562,8 @@ export class TelephonyService {
     const call = await this.runner.withTenant(context, async (tx) => {
       const current = await this.manageableCall(tx, context, callId);
       if (!OPEN.includes(current.status)) return current;
-      if (Date.now() - current.createdAt.getTime() < CLOSE_AFTER_MS)
-        throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
-          message: '线路可能还在接通，请 1 分钟后再结束。',
-          fieldErrors: { call: ['TELEPHONY_CLOSE_TOO_EARLY'] },
-        });
+      // Release only the local redial guard. A late push or scheduled lookup
+      // can still settle this call with the supplier's actual outcome.
       const saved = await tx.telephonyCall.update({
         where: { id: callId },
         data: { status: 'ENDED', endedAt: current.endedAt ?? new Date() },
