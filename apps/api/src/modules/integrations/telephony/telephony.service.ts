@@ -34,8 +34,7 @@ import {
   requireVisibleRecord,
   projectRecord,
 } from '../../records/record-command';
-import { recordOwnerFilter } from '../../objects/record-read-scope';
-import { recordFieldAccess } from '../../objects/effective-access';
+import { recordCallCounts } from '../../records/record-call-query';
 import { isPoolPreview } from '../../records/record-visibility';
 import {
   matchPhoneRecords,
@@ -876,77 +875,11 @@ export class TelephonyService {
       context,
       objectCode,
     );
-    const { tenantId, memberId } = context;
     return this.repository.withTenantTransaction(
       context,
       async ({ tx, store }) => {
-        const { schema, access } = await store.resolveCurrentObject(initial);
-        if (!access.canRead || access.readScope === 'NONE' || !recordIds.length)
-          return [];
-        const settings = await tx.telephonySettings.findUnique({
-          where: { tenantId },
-        });
-        const configured = fieldsOf(settings).find(
-          (entry) => entry.objectCode === objectCode,
-        )?.fieldKeys;
-        const keys = schema.fields
-          .filter(
-            (field) =>
-              configured?.includes(field.fieldKey) &&
-              ['PHONE', 'TEXT'].includes(field.type),
-          )
-          .map((field) => field.fieldKey);
-        if (!keys.length) return [];
-        const objectId = schema.object.id;
-        const records = await tx.record.findMany({
-          where: {
-            tenantId,
-            objectId,
-            id: { in: recordIds },
-            deletedAt: null,
-            ownerMemberId: recordOwnerFilter(access, memberId),
-            ...(context.role !== 'TENANT_ADMIN' && { inPublicPool: false }),
-          },
-          select: {
-            id: true,
-            ownerMemberId: true,
-            inPublicPool: true,
-            data: true,
-          },
-        });
-        // GROUP permissions can differ per row, even for identical numbers.
-        const visible = new Map<string, Set<string>>();
-        for (const row of records) {
-          const fields = recordFieldAccess(access, row);
-          const data = row.data as Record<string, unknown>;
-          const allowed = keys.filter((key) => {
-            const value = data[key];
-            return (
-              (fields[key] ?? 'HIDDEN') !== 'HIDDEN' &&
-              typeof value === 'string' &&
-              /^(\+86)?1[3-9]\d{9}$/.test(value)
-            );
-          });
-          if (allowed.length) visible.set(row.id, new Set(allowed));
-        }
-        if (!visible.size) return [];
-        const { mode } = await this.line.read(tx);
-        const groups = await tx.telephonyCall.groupBy({
-          by: ['recordId', 'fieldKey'],
-          where: {
-            tenantId,
-            objectId,
-            mode,
-            recordId: { in: [...visible.keys()] },
-            fieldKey: { in: keys },
-          },
-          _count: { _all: true },
-        });
-        return groups.flatMap(({ recordId, fieldKey, _count }) =>
-          recordId && fieldKey && visible.get(recordId)?.has(fieldKey)
-            ? [{ recordId, fieldKey, count: _count._all }]
-            : [],
-        );
+        const resolved = await store.resolveCurrentObject(initial);
+        return recordCallCounts(tx, context, resolved, recordIds);
       },
     );
   }

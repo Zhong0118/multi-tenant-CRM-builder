@@ -15,6 +15,22 @@ const rule = {
 };
 
 describe('cross-table rule contract', () => {
+  it('only permits mutually exclusive automatic transfers', () => {
+    const move = { ...rule, sourceDisposition: 'MOVE' };
+    const other = { ...move, key: 'other', targetObjectCode: 'invoice' };
+    const check = (extra: unknown) =>
+      validateAutomationRules([move, extra], 'customer', ['stage', 'name']);
+    expect(() => check(other)).toThrow(/转出/);
+    expect(() =>
+      check({ ...other, trigger: { ...rule.trigger, fieldKey: 'name' } }),
+    ).toThrow(/转出/);
+    expect(() =>
+      check({ ...other, trigger: { ...rule.trigger, equals: 'lost' } }),
+    ).not.toThrow();
+    expect(() => check({ ...other, sourceDisposition: 'DELETE' })).toThrow(
+      /处理方式/,
+    );
+  });
   it('rejects enabled rules creating into the same target for the same field condition', () => {
     expect(() =>
       validateAutomationRules(

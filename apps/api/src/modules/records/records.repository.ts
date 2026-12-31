@@ -1,6 +1,13 @@
 import type { AttachmentDto } from '../attachments/attachments.dto';
 import { escapeLikeText } from '../../infrastructure/database/like-pattern';
 import { recordDateExpression, recordDatePredicate } from './record-date-query';
+import {
+  recordCallPredicate,
+  recordCallProjection,
+  resolveRecordCallScope,
+  type RecordCallScope,
+} from './record-call-query';
+import type { CallStatusFilter, RecordCallSummary } from './record-call-status';
 import type { RecordGroupCount, RecordListGroup } from './record-list-group';
 import {
   recordOwnerFilter,
@@ -49,6 +56,7 @@ import {
 } from './record-activity';
 
 export interface DynamicRecord {
+  lastCall?: RecordCallSummary;
   nextFollowUpAt?: string | null;
   poolStage?: PoolStage | null;
   poolOrigin?: PoolOrigin | null;
@@ -72,6 +80,7 @@ export interface DynamicRecord {
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  movedOut?: boolean;
 }
 
 export type RecordListOptionFilter = {
@@ -147,6 +156,8 @@ export type RecordListFieldSort = {
 };
 
 export interface RecordListQuery {
+  callScope?: RecordCallScope;
+  callStatus?: CallStatusFilter;
   group?: RecordListGroup;
   followUpOwnerMemberId?: RecordOwnerFilter;
   poolStage?: PoolStage | 'LEGACY';
@@ -166,6 +177,8 @@ export interface RecordListQuery {
 
 export type RecordReadPredicate = Pick<
   RecordListQuery,
+  | 'callScope'
+  | 'callStatus'
   | 'objectId'
   | 'ownerMemberId'
   | 'filters'
@@ -262,6 +275,9 @@ export interface RecordsStore {
     fieldIds: string[],
   ): Promise<FieldAttachment[]>;
   getTenantTimezone?(): Promise<string | null>;
+  getRecordCallScope?(
+    resolved: ResolvedObjectSchema,
+  ): Promise<RecordCallScope | undefined>;
   resolveRecordView(
     resolved: ResolvedObjectSchema,
     viewId: string,
@@ -477,6 +493,10 @@ class PrismaRecordsStore implements RecordsStore {
     private readonly audit: AuditService,
     private readonly context: TenantContext,
   ) {}
+
+  getRecordCallScope(resolved: ResolvedObjectSchema) {
+    return resolveRecordCallScope(this.transaction, this.context, resolved);
+  }
 
   /**
    * Prisma decodes JSON numbers as doubles. Read legacy MONEY directly as
@@ -868,9 +888,15 @@ class PrismaRecordsStore implements RecordsStore {
         : Prisma.sql`NULLS LAST`;
     const [rows, total] = await Promise.all([
       this.transaction.$queryRaw<
-        Array<{ id: string; version: number; nextFollowUpAt: Date | null }>
+        Array<{
+          id: string;
+          version: number;
+          nextFollowUpAt: Date | null;
+          lastCall?: RecordCallSummary | null;
+        }>
       >(Prisma.sql`
         SELECT r.id, r.version, (SELECT MIN(f.due_at) FROM record_follow_ups f WHERE ${tasks}) AS "nextFollowUpAt"
+          ${recordCallProjection(query.callScope)}
         FROM records r WHERE ${where}
         ORDER BY ${sort} ${direction} ${nulls}, r.id ${direction}
         OFFSET ${(query.page - 1) * query.limit} LIMIT ${query.limit}
@@ -888,6 +914,7 @@ class PrismaRecordsStore implements RecordsStore {
         tenantId: this.context.tenantId,
         objectId: query.objectId,
         deletedAt: null,
+        movedByExecutionId: null,
         ownerMemberId: query.ownerMemberId,
         inPublicPool: query.inPublicPool,
         ...(query.poolStage === undefined
@@ -917,6 +944,14 @@ class PrismaRecordsStore implements RecordsStore {
             ? [
                 {
                   ...fromPrismaRecord(record),
+                  ...(row.lastCall && {
+                    lastCall: {
+                      lastCallStatus: row.lastCall.lastCallStatus,
+                      lastCallAt: row.lastCall.lastCallAt
+                        ? new Date(row.lastCall.lastCallAt).toISOString()
+                        : null,
+                    },
+                  }),
                   nextFollowUpAt: row.nextFollowUpAt?.toISOString() ?? null,
                 },
               ]
@@ -945,6 +980,7 @@ class PrismaRecordsStore implements RecordsStore {
     const filtered =
       query.search ||
       query.additionalSearch ||
+      query.callStatus ||
       query.filters.length ||
       query.poolQuality;
     const statement = !includePublic
@@ -1384,6 +1420,7 @@ function fromPrismaActivity(activity: {
 }
 
 function fromPrismaRecord(record: {
+  movedByExecutionId?: string | null;
   poolStage?: string | null;
   poolOrigin?: string | null;
   poolClaimedAt?: Date | null;
@@ -1430,6 +1467,7 @@ function fromPrismaRecord(record: {
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
     deletedAt: record.deletedAt?.toISOString() ?? null,
+    ...(record.movedByExecutionId && { movedOut: true }),
   };
 }
 
@@ -1475,6 +1513,7 @@ function listWhereSql(
     Prisma.sql`r.tenant_id = ${tenantId}::uuid`,
     Prisma.sql`r.object_id = ${query.objectId}::uuid`,
     Prisma.sql`r.deleted_at IS NULL`,
+    Prisma.sql`r.moved_by_execution_id IS NULL`,
   ];
   if (query.ownerMemberId !== undefined)
     parts.push(
@@ -1488,6 +1527,8 @@ function listWhereSql(
     parts.push(Prisma.sql`r.pool_stage = ${query.poolStage}`);
   if (query.poolQuality)
     parts.push(Prisma.sql`r.pool_quality = ${query.poolQuality}`);
+  if (query.callStatus)
+    parts.push(recordCallPredicate(query.callScope, query.callStatus));
   for (const search of [query.search, query.additionalSearch]) {
     if (!search) continue;
     const pattern = '%' + escapeLikeText(search) + '%';

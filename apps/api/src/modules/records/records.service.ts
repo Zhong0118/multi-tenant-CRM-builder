@@ -3,6 +3,7 @@ import {
   recordTransferActions,
 } from '../objects/effective-access';
 import type { AttachmentDto } from '../attachments/attachments.dto';
+import type { RecordCallSummary } from './record-call-status';
 import type { PublishedFieldAccess } from '../objects/object-schema';
 import { parseListSort, queryFields } from './record-filter';
 import {
@@ -76,11 +77,14 @@ export const RECORDS_ID_GENERATOR = Symbol('RECORDS_ID_GENERATOR');
 
 type RequestMeta = RecordRequestMeta;
 
-// Only explicit UI projections include file metadata. Internal reads (including
-// AI tools) keep the record-only payload and do not query attachments.
-type RecordProjection = { includeAttachments?: boolean };
+// Internal reads (including AI tools) omit file metadata and call status.
+type RecordProjection = {
+  includeAttachments?: boolean;
+  includeCallStatus?: boolean;
+};
 
-export interface RecordResponse {
+export interface RecordResponse extends Partial<RecordCallSummary> {
+  movedOut?: boolean;
   attachmentFields?: Record<string, AttachmentDto[]>;
   latestActivity?: RecordActivityResponse | null;
   fieldAccess?: Record<string, PublishedFieldAccess>;
@@ -236,6 +240,11 @@ export class RecordsService {
         )),
         page,
         limit,
+        callStatus: request.callStatus,
+        callScope:
+          projection.includeCallStatus || request.callStatus
+            ? await store.getRecordCallScope?.(resolved)
+            : undefined,
         group: resolveListGroup(request, resolved, timeZone),
         sort: parseListSort(input.sort, resolved),
         direction: input.direction,
@@ -297,6 +306,7 @@ export class RecordsService {
         ...(poolCounts ? { poolCounts } : {}),
         items: result.items.map((record) => ({
           ...projectRecord(record, resolved),
+          ...record.lastCall,
           ...attachments?.get(record.id),
           ...(activityVisible.has(record.id)
             ? {
@@ -377,7 +387,7 @@ export class RecordsService {
       context,
       objectCode,
     );
-    const { resolved, input, result, visibleFields, memberNames, timeZone } =
+    const { snapshot, result, visibleFields, memberNames } =
       await this.repository.withTenant(context, async (store) => {
         await store.assertSessionAndRecords(meta.sessionId);
         const resolved = await store.resolveCurrentObject(preflight);
@@ -390,7 +400,12 @@ export class RecordsService {
           request;
         const timeZone = (await store.getTenantTimezone?.()) ?? null;
         const group = resolveListGroup(request, resolved, timeZone);
+        const callScope = request.callStatus
+          ? await store.getRecordCallScope?.(resolved)
+          : undefined;
         const query: RecordListQuery = {
+          callScope,
+          callStatus: request.callStatus,
           group,
           ...(await resolveRecordReadPredicate(
             context,
@@ -441,14 +456,13 @@ export class RecordsService {
         ];
         const memberNames = await store.listMemberNames(memberIds);
         return {
-          resolved,
-          input,
+          snapshot: { resolved, input, timeZone, callScope },
           result,
           visibleFields,
           memberNames,
-          timeZone,
         };
       });
+    const { resolved, input, timeZone, callScope } = snapshot;
     // Do not make a pending revocation wait for CSV rendering.
     const csv = buildRecordExportCsv({
       timeZone: timeZone ?? 'UTC',
@@ -484,6 +498,11 @@ export class RecordsService {
       if (
         current.schema.publication.id !== resolved.schema.publication.id ||
         current.poolEnabled !== resolved.poolEnabled ||
+        (request.callStatus &&
+          !isDeepStrictEqual(
+            callScope,
+            await store.getRecordCallScope?.(current),
+          )) ||
         timeZone !== ((await store.getTenantTimezone?.()) ?? null) ||
         (request.viewId &&
           !isDeepStrictEqual(

@@ -789,8 +789,116 @@ describe('cross-table automation (real PostgreSQL)', () => {
     ).toBe(201);
     expect(await targets()).toBe(0);
   });
+  it('moves only after creating the target, keeping the source and making restoration admin-only', async () => {
+    await rules([
+      { ...baseRule, trigger: { type: 'MANUAL' }, sourceDisposition: 'MOVE' },
+    ]);
+    const list = '/api/v1/workspaces/critical-a/objects/leads/records';
+    const transfers = list.replace('/records', '/transferred-records');
+    const restore = `${transfers}/${f.ownedRecord.id}/restore`;
+    const url = `${path()}/automations/create-order`;
+    const run = `${url}/execute`;
+    const original = await source();
+    const row = expect.objectContaining({ id: original.id }) as unknown;
+    expect((await api('get', list)).body.items).toContainEqual(row);
+    expect(
+      (await api('post', `${url}/preview`, { inputs: {} })).body,
+    ).toMatchObject({ sourceDisposition: 'MOVE' });
+    const request = { expectedVersion: 1, inputs: {}, requestId: randomUUID() };
+    expect((await api('post', run, request)).status).toBe(409);
+    expect(await targets()).toBe(0);
+    const input = { ...request, expectedSourceDisposition: 'MOVE' };
+    const [a, b] = await Promise.all([
+      api('post', run, input),
+      api('post', run, input),
+    ]);
+    expect([a.status, b.status]).toEqual([201, 201]);
+    expect(b.body).toMatchObject({ id: a.body.id, sourceDisposition: 'MOVE' });
+    const action = { executionId: a.body.id };
+    const moved = await source();
+    expect(moved).toMatchObject({
+      movedByExecutionId: a.body.id,
+      deletedAt: null,
+      data: original.data,
+    });
+    expect((await api('get', list)).body.items).not.toContainEqual(row);
+    expect((await api('get', path())).body).toMatchObject({
+      id: original.id,
+      movedOut: true,
+    });
+    expect(
+      (await api('get', transfers, undefined, f.employee.cookie)).status,
+    ).toBe(403);
+    expect((await api('get', transfers)).body).toMatchObject({
+      total: 1,
+      items: [{ id: original.id, ...action, ruleLabel: baseRule.label }],
+    });
+    expect((await api('post', restore, action, f.employee.cookie)).status).toBe(
+      403,
+    );
+    expect(
+      (await api('post', restore, action, f.tenantBAdmin.cookie)).status,
+    ).toBe(403);
+    expect(
+      (await api('post', restore, { executionId: randomUUID() })).status,
+    ).toBe(409);
+    expect(
+      (
+        await api('post', run, {
+          ...input,
+          expectedVersion: moved.version,
+          requestId: randomUUID(),
+        })
+      ).status,
+    ).toBe(409);
+    expect((await api('post', restore, action)).body).toEqual({
+      restored: true,
+    });
+    expect((await api('post', restore, action)).body).toEqual({
+      restored: false,
+    });
+    expect((await api('get', list)).body.items).toContainEqual(row);
+    expect(
+      (
+        await api('post', run, {
+          ...input,
+          expectedVersion: (await source()).version,
+          requestId: randomUUID(),
+        })
+      ).status,
+    ).toBe(409);
+    expect(await targets()).toBe(1);
+    expect(await executions()).toBe(1);
+    for (const event of [
+      'automation.source_moved',
+      'automation.source_restored',
+    ]) {
+      expect(
+        await h.adminDatabase.auditLog.count({
+          where: {
+            tenantId: f.tenantA.id,
+            resourceId: original.id,
+            action: event,
+          },
+        }),
+      ).toBe(1);
+    }
+  });
+  it('can transfer on a matching field change in the original edit transaction', async () => {
+    await rules([{ ...baseRule, sourceDisposition: 'MOVE' }]);
+    const updated = await api('patch', path(), {
+      version: 1,
+      values: { name: 'won' },
+    });
+    expect(updated.body).toMatchObject({
+      movedOut: true,
+      values: { name: 'won' },
+    });
+    expect((await source()).movedByExecutionId).toBeTruthy();
+    expect(await targets()).toBe(1);
+  });
   it('rolls back the source and all effects when a target required field is missing', async () => {
-    await rules([{ ...baseRule, mappings: {} }]);
+    await rules([{ ...baseRule, mappings: {}, sourceDisposition: 'MOVE' }]);
     const before = await source();
     const counts = await snapshot();
     expect(
@@ -1246,6 +1354,7 @@ describe('cross-table automation (real PostgreSQL)', () => {
       ...baseRule,
       allowedRoles: ['TENANT_ADMIN'],
       trigger: { type: 'MANUAL' },
+      sourceDisposition: 'MOVE',
     };
     const duplicateRules = [
       { ...baseRule, allowedRoles: rule.allowedRoles },
@@ -1294,9 +1403,9 @@ describe('cross-table automation (real PostgreSQL)', () => {
     );
     expect(published.status).toBe(201);
     expect((await api('get', url)).body.publishedRules).toEqual([rule]);
-    expect((await api('get', `${path()}/automations`)).body.items).toHaveLength(
-      1,
-    );
+    expect(
+      (await api('get', `${path()}/automations`)).body.items,
+    ).toMatchObject([{ key: rule.key, sourceDisposition: 'MOVE' }]);
     expect(
       (await api('put', url, { expectedVersion: 2, rules: [] })).status,
     ).toBe(200);

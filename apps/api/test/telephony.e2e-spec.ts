@@ -57,6 +57,8 @@ describe('tenant telephony', () => {
       orderBy: { id: 'asc' },
     });
   const base = () => `/api/v1/workspaces/${f.tenantA.code}/telephony`;
+  const records = () =>
+    `/api/v1/workspaces/${f.tenantA.code}/objects/leads/records`;
   const get = (path: string, cookie = f.admin.cookie) =>
     request(h.app.getHttpServer()).get(path).set('Cookie', cookie);
   const patch = (path: string, body: object, cookie = f.admin.cookie) =>
@@ -593,6 +595,11 @@ describe('tenant telephony', () => {
       actorMemberId: f.otherEmployee.memberId,
     });
     await acceptedCall({ status: 'CONNECTED' });
+    await acceptedCall({
+      mode: 'MOCK',
+      status: 'CONNECTED',
+      calleePhone: '13812345679',
+    });
     await dial().expect(201);
     expect((await counts()).body).toEqual([
       { recordId: f.ownedRecord.id, fieldKey: 'reviewCode', count: 1 },
@@ -605,6 +612,9 @@ describe('tenant telephony', () => {
       data: { ownerMemberId: f.otherEmployee.memberId },
     });
     expect((await counts()).body).toEqual([]);
+    // Both attempts remain in the caller's history after a number change,
+    // with both customers' details redacted after ownership is transferred.
+    const redacted = { recordId: null, calleePhone: null, recordTitle: null };
     expect(
       json(
         await get(
@@ -612,11 +622,75 @@ describe('tenant telephony', () => {
           f.employee.cookie,
         ),
       ).items,
-    ).toMatchObject([{ recordId: null, calleePhone: null, recordTitle: null }]);
+    ).toMatchObject([redacted, redacted]);
     await post('/call-counts', {
       objectCode: 'leads',
       recordIds: [f.ownedRecord.id, f.ownedRecord.id],
     }).expect(400);
+  });
+
+  it('filters before pagination and export by latest visible call or confirmed history', async () => {
+    await setup('YUNSHENG');
+    const list = (status: string, cookie = f.employee.cookie) =>
+      get(`${records()}?callStatus=${status}&limit=1`, cookie).expect(200);
+    expect((await list('NEVER_DIALED')).body).toMatchObject({
+      total: 1,
+      items: [
+        {
+          id: f.ownedRecord.id,
+          lastCallStatus: 'NEVER_DIALED',
+          lastCallAt: null,
+        },
+      ],
+    });
+    const createdAt = new Date('2026-11-20T10:00:00Z');
+    const call = await acceptedCall({ status: 'ENDED', createdAt });
+    expect(json(await list('PENDING')).total).toBe(1);
+    expect(json(await list('NEVER_CONNECTED')).total).toBe(0);
+    await h.adminDatabase.telephonyCall.update({
+      where: { id: call.id },
+      data: { status: 'NOT_CONNECTED' },
+    });
+    expect(json(await list('NEVER_CONNECTED')).total).toBe(1);
+    await acceptedCall({
+      status: 'CONNECTED',
+      createdAt: new Date('2026-11-20T09:00:00Z'),
+    });
+    await acceptedCall({ status: 'CONNECTED', mode: 'MOCK' });
+    await acceptedCall({ status: 'CONNECTED', calleePhone: '13812345679' });
+    await acceptedCall({
+      status: 'CONNECTED',
+      manual: true,
+      objectId: null,
+      objectCode: null,
+      recordId: null,
+      fieldKey: null,
+    });
+    await h.adminDatabase.record.update({
+      where: { id: f.otherRecord.id },
+      data: { data: { name: '他人线索', reviewCode: '13812345678' } },
+    });
+    await acceptedCall({ status: 'CONNECTED', recordId: f.otherRecord.id });
+    expect(json(await list('NEVER_CONNECTED')).total).toBe(0);
+    expect(json(await list('CONNECTED')).total).toBe(0);
+    expect(json(await list('CONNECTED', f.admin.cookie)).items[0].id).toBe(
+      f.otherRecord.id,
+    );
+    expect((await list('NOT_CONNECTED', f.admin.cookie)).body).toMatchObject({
+      total: 1,
+      items: [
+        {
+          id: f.ownedRecord.id,
+          lastCallStatus: 'NOT_CONNECTED',
+          lastCallAt: createdAt.toISOString(),
+        },
+      ],
+    });
+    const csv = await get(
+      `${records()}/export?callStatus=NOT_CONNECTED`,
+    ).expect(200);
+    expect(csv.text).toContain('客户');
+    expect(csv.text).not.toContain('他人线索');
   });
 
   it('separates simulated and real outcomes, scopes team reports, and only offers the latest missed number', async () => {
@@ -2082,6 +2156,12 @@ describe('tenant telephony', () => {
         recordIds: [f.otherRecord.id],
       });
     expect((await counts()).body).toEqual([]);
+    const pending = () =>
+      get(
+        `${records()}?scope=group&callStatus=PENDING`,
+        f.employee.cookie,
+      ).expect(200);
+    expect(json(await pending()).total).toBe(0);
     const hiddenHistory = await get(
       `${base()}/calls?objectCode=leads&recordId=${f.otherRecord.id}`,
       f.employee.cookie,
@@ -2099,6 +2179,9 @@ describe('tenant telephony', () => {
     });
     expect((await counts()).body).toEqual([
       { recordId: f.otherRecord.id, fieldKey: 'reviewCode', count: 1 },
+    ]);
+    expect(json(await pending()).items).toMatchObject([
+      { id: f.otherRecord.id, lastCallStatus: 'PENDING' },
     ]);
     const visibleHistory = await get(
       `${base()}/calls?objectCode=leads&recordId=${f.otherRecord.id}`,

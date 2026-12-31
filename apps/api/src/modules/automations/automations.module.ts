@@ -7,7 +7,9 @@ import { RecordsModule } from '../records/records.module';
 import {
   AutomationAdminController,
   AutomationRuntimeController,
+  RecordTransfersController,
 } from './automations.controller';
+import { RecordTransfersService } from './record-transfers.service';
 import { AutomationsService } from './automations.service';
 @Module({
   imports: [
@@ -17,7 +19,11 @@ import { AutomationsService } from './automations.service';
     ObjectsModule,
     RecordsModule,
   ],
-  controllers: [AutomationAdminController, AutomationRuntimeController],
-  providers: [AutomationsService],
+  controllers: [
+    AutomationAdminController,
+    AutomationRuntimeController,
+    RecordTransfersController,
+  ],
+  providers: [AutomationsService, RecordTransfersService],
 })
 export class AutomationsModule {}

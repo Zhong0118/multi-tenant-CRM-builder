@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  Header,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Query,
@@ -17,6 +19,8 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Request } from 'express';
+import { CurrentSession } from '../../common/auth/current-user.decorator';
+import type { SessionPrincipal } from '../auth/session.service';
 import { CurrentTenant } from '../../common/tenancy/tenant-context.decorator';
 import type { TenantContext } from '../../common/tenancy/tenant-context';
 import { WorkspaceGuard } from '../../common/tenancy/workspace.guard';
@@ -35,12 +39,60 @@ import {
   AutomationStatsEventsQueryDto,
   AutomationStatsDto,
   AutomationStatsEventsDto,
+  TransferredRecordQueryDto,
+  TransferredRecordPageDto,
+  RestoreTransferredRecordDto,
+  TransferRestoreResultDto,
 } from './automation.dto';
+import { RecordTransfersService } from './record-transfers.service';
 import { AutomationsService } from './automations.service';
 
 type RequestWithId = Request & { requestId?: string };
 function meta(request: RequestWithId) {
   return { requestId: request.requestId ?? 'req_unknown', ip: request.ip };
+}
+@Controller('workspaces/:tenantCode/objects/:objectCode/transferred-records')
+@ApiTags('automations')
+@ApiCookieAuth('crm_session')
+@ApiParam({ name: 'tenantCode', type: String })
+@ApiParam({ name: 'objectCode', type: String })
+@UseGuards(SessionAuthGuard, WorkspaceGuard)
+export class RecordTransfersController {
+  constructor(private readonly service: RecordTransfersService) {}
+
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOkResponse({ type: TransferredRecordPageDto })
+  list(
+    @CurrentTenant() context: TenantContext,
+    @CurrentSession() session: SessionPrincipal,
+    @Param('objectCode') code: string,
+    @Query() query: TransferredRecordQueryDto,
+  ) {
+    return this.service.list(context, session.sessionId, code, query);
+  }
+
+  @Post(':recordId/restore')
+  @HttpCode(200)
+  @ApiParam({ name: 'recordId', format: 'uuid' })
+  @ApiOkResponse({ type: TransferRestoreResultDto })
+  restore(
+    @CurrentTenant() context: TenantContext,
+    @CurrentSession() session: SessionPrincipal,
+    @Param('objectCode') code: string,
+    @Param('recordId', ParseUUIDPipe) id: string,
+    @Body() input: RestoreTransferredRecordDto,
+    @Req() request: RequestWithId,
+  ) {
+    return this.service.restore(
+      context,
+      session.sessionId,
+      code,
+      id,
+      input.executionId,
+      meta(request),
+    );
+  }
 }
 @Controller('workspaces/:tenantCode/object-definitions/:objectId/automations')
 @ApiTags('automations')

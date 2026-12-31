@@ -3556,6 +3556,38 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/transferred-records": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["RecordTransfersController_list"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/transferred-records/{recordId}/restore": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["RecordTransfersController_restore"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/workspaces/{tenantCode}/objects/{objectId}/member-access": {
     parameters: {
       query?: never;
@@ -4296,6 +4328,8 @@ export interface components {
       publicationId: string;
       ruleKey: string;
       ruleLabel: string;
+      /** @enum {string} */
+      sourceDisposition?: "KEEP" | "MOVE";
       sourceRecordId: string;
       targetObjectCode: string;
       targetRecordId: string;
@@ -4325,6 +4359,8 @@ export interface components {
       };
       ownerMemberId: string;
       ruleKey: string;
+      /** @enum {string} */
+      sourceDisposition?: "KEEP" | "MOVE";
       sourceRecordId: string;
       targetObjectCode: string;
       targetObjectName: string;
@@ -4359,6 +4395,8 @@ export interface components {
       };
       /** @enum {string} */
       owner: "ACTOR" | "SOURCE_OWNER";
+      /** @enum {string} */
+      sourceDisposition?: "KEEP" | "MOVE";
       targetObjectCode: string;
       trigger:
         | {
@@ -5510,6 +5548,8 @@ export interface components {
       updateScope: "ALL" | "OWN" | "NONE";
     };
     ExecuteAutomationDto: {
+      /** @enum {string} */
+      expectedSourceDisposition?: "KEEP" | "MOVE";
       expectedVersion: number;
       inputs: {
         [key: string]: (string | number | boolean | string[]) | null;
@@ -6954,9 +6994,15 @@ export interface components {
       /** Format: uuid */
       id: string;
       inPublicPool: boolean;
+      /** Format: date-time */
+      lastCallAt?: string | null;
+      /** @enum {string} */
+      lastCallStatus?:
+        "NEVER_DIALED" | "CONNECTED" | "NOT_CONNECTED" | "PENDING" | "FAILED";
       /** @description Latest communication preview (up to 240 characters). Omitted for restricted previews. */
       latestActivity?:
         components["schemas"]["RecordActivityResponseDto"] | null;
+      movedOut?: boolean;
       /** Format: date-time */
       nextFollowUpAt?: string | null;
       /** Format: uuid */
@@ -7114,10 +7160,16 @@ export interface components {
       /** @enum {string} */
       status: "RESTORED" | "SKIPPED" | "CONFLICT";
     };
+    RestoreTransferredRecordDto: {
+      /** Format: uuid */
+      executionId: string;
+    };
     RuntimeAutomationDto: {
       inputFields: components["schemas"]["AutomationInputFieldDto"][];
       key: string;
       label: string;
+      /** @enum {string} */
+      sourceDisposition?: "KEEP" | "MOVE";
       targetObjectCode: string;
       targetObjectName: string;
     };
@@ -8203,6 +8255,24 @@ export interface components {
       appliedAt: string;
       name: string;
       versionNo: number;
+    };
+    TransferredRecordDto: {
+      executionId: string;
+      id: string;
+      recordNo: string;
+      ruleLabel: string;
+      title: string;
+      /** Format: date-time */
+      transferredAt: string;
+    };
+    TransferredRecordPageDto: {
+      items: components["schemas"]["TransferredRecordDto"][];
+      limit: number;
+      page: number;
+      total: number;
+    };
+    TransferRestoreResultDto: {
+      restored: boolean;
     };
     UpdateDashboardDto: {
       /** @enum {string} */
@@ -15635,6 +15705,14 @@ export interface operations {
   RecordsController_list: {
     parameters: {
       query?: {
+        /** @description 按当前可见可拨号码筛选。NEVER_CONNECTED 要求有过未接通且从未接通。 */
+        callStatus?:
+          | "NEVER_DIALED"
+          | "CONNECTED"
+          | "NOT_CONNECTED"
+          | "PENDING"
+          | "FAILED"
+          | "NEVER_CONNECTED";
         /** @description Personal visible field keys for this list or export. Hidden fields are ignored. Omit to use the published default list columns. */
         columns?: string[];
         direction?: "asc" | "desc";
@@ -16430,6 +16508,14 @@ export interface operations {
   RecordsController_exportCsv: {
     parameters: {
       query?: {
+        /** @description 按当前可见可拨号码筛选。NEVER_CONNECTED 要求有过未接通且从未接通。 */
+        callStatus?:
+          | "NEVER_DIALED"
+          | "CONNECTED"
+          | "NOT_CONNECTED"
+          | "PENDING"
+          | "FAILED"
+          | "NEVER_CONNECTED";
         /** @description Personal visible field keys for this list or export. Hidden fields are ignored. Omit to use the published default list columns. */
         columns?: string[];
         direction?: "asc" | "desc";
@@ -16646,6 +16732,58 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["PublishedObjectSchemaResponseDto"];
+        };
+      };
+    };
+  };
+  RecordTransfersController_list: {
+    parameters: {
+      query?: {
+        limit?: number;
+        page?: number;
+      };
+      header?: never;
+      path: {
+        objectCode: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TransferredRecordPageDto"];
+        };
+      };
+    };
+  };
+  RecordTransfersController_restore: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        objectCode: string;
+        recordId: string;
+        tenantCode: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RestoreTransferredRecordDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TransferRestoreResultDto"];
         };
       };
     };

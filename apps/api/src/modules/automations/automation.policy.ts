@@ -59,6 +59,12 @@ export function validateAutomationRules(
       invalid('请选择不同的目标业务表。');
     if (rule.owner !== 'ACTOR' && rule.owner !== 'SOURCE_OWNER')
       invalid('负责人来源无效。');
+    if (
+      rule.sourceDisposition !== undefined &&
+      rule.sourceDisposition !== 'KEEP' &&
+      rule.sourceDisposition !== 'MOVE'
+    )
+      invalid('来源记录处理方式无效。');
     const trigger = object(rule.trigger);
     if (trigger.type !== 'MANUAL' && trigger.type !== 'FIELD_CHANGED')
       invalid('触发方式无效。');
@@ -93,6 +99,20 @@ export function validateAutomationRules(
   for (const [index, rule] of rules.entries()) {
     if (!rule.enabled || rule.trigger.type !== 'FIELD_CHANGED') continue;
     const trigger = rule.trigger;
+    if (
+      rule.sourceDisposition === 'MOVE' &&
+      rules
+        .slice(0, index)
+        .some(
+          (previous) =>
+            previous.enabled &&
+            previous.sourceDisposition === 'MOVE' &&
+            previous.trigger.type === 'FIELD_CHANGED' &&
+            (previous.trigger.fieldKey !== trigger.fieldKey ||
+              isDeepStrictEqual(previous.trigger.equals, trigger.equals)),
+        )
+    )
+      invalid('同一次修改只能转出一次。请为转出规则选择同一字段的不同条件。');
     const duplicate = rules
       .slice(0, index)
       .find(

@@ -70,6 +70,7 @@ export class RecordsController {
   ) {
     return this.records.list(context, objectCode, query, {
       includeAttachments: true,
+      includeCallStatus: true,
     });
   }
 

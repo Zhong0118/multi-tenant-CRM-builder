@@ -12,6 +12,7 @@ import {
   IsString,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
@@ -59,6 +60,10 @@ export class AutomationRuleDto implements AutomationRule {
   @ApiProperty({ enum: ['ACTOR', 'SOURCE_OWNER'] })
   @IsIn(['ACTOR', 'SOURCE_OWNER'])
   owner!: AutomationRule['owner'];
+  @ApiPropertyOptional({ enum: ['KEEP', 'MOVE'] })
+  @IsOptional()
+  @IsIn(['KEEP', 'MOVE'])
+  sourceDisposition?: 'KEEP' | 'MOVE';
   @ApiProperty({
     type: 'object',
     additionalProperties: {
@@ -123,6 +128,10 @@ export class PreviewDraftAutomationDto extends PreviewAutomationDto {
   @ApiProperty() @IsUUID() sourceRecordId!: string;
 }
 export class ExecuteAutomationDto extends PreviewAutomationDto {
+  @ApiPropertyOptional({ enum: ['KEEP', 'MOVE'] })
+  @IsOptional()
+  @IsIn(['KEEP', 'MOVE'])
+  expectedSourceDisposition?: 'KEEP' | 'MOVE';
   @ApiProperty() @IsInt() @Min(1) expectedVersion!: number;
   @ApiProperty()
   @IsString()
@@ -144,6 +153,8 @@ export class AutomationInputFieldDto {
   validation!: Record<string, unknown>;
 }
 export class RuntimeAutomationDto {
+  @ApiPropertyOptional({ enum: ['KEEP', 'MOVE'] })
+  sourceDisposition?: 'KEEP' | 'MOVE';
   @ApiProperty() key!: string;
   @ApiProperty() label!: string;
   @ApiProperty() targetObjectCode!: string;
@@ -156,6 +167,8 @@ export class RuntimeAutomationsDto {
   items!: RuntimeAutomationDto[];
 }
 export class AutomationPreviewDto {
+  @ApiPropertyOptional({ enum: ['KEEP', 'MOVE'] })
+  sourceDisposition?: 'KEEP' | 'MOVE';
   @ApiPropertyOptional({
     type: 'object',
     additionalProperties: { type: 'string' },
@@ -174,6 +187,8 @@ export class AutomationPreviewDto {
   @ApiProperty() sourceRecordId!: string;
 }
 export class AutomationExecutionDto {
+  @ApiPropertyOptional({ enum: ['KEEP', 'MOVE'] })
+  sourceDisposition?: 'KEEP' | 'MOVE';
   @ApiProperty() id!: string;
   @ApiProperty() ruleKey!: string;
   @ApiProperty() ruleLabel!: string;
@@ -190,6 +205,42 @@ export class AutomationExecutionDto {
 export class AutomationHistoryDto {
   @ApiProperty({ type: AutomationExecutionDto, isArray: true })
   items!: AutomationExecutionDto[];
+}
+
+export class TransferredRecordQueryDto {
+  @ApiPropertyOptional({ minimum: 1, default: 1 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1000000)
+  page: number = 1;
+  @ApiPropertyOptional({ minimum: 1, maximum: 100, default: 20 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit: number = 20;
+}
+export class TransferredRecordDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() executionId!: string;
+  @ApiProperty() recordNo!: string;
+  @ApiProperty() title!: string;
+  @ApiProperty() ruleLabel!: string;
+  @ApiProperty({ format: 'date-time' }) transferredAt!: string;
+}
+export class TransferredRecordPageDto {
+  @ApiProperty({ type: TransferredRecordDto, isArray: true })
+  items!: TransferredRecordDto[];
+  @ApiProperty() page!: number;
+  @ApiProperty() limit!: number;
+  @ApiProperty() total!: number;
+}
+export class RestoreTransferredRecordDto {
+  @ApiProperty({ format: 'uuid' }) @IsUUID() executionId!: string;
+}
+export class TransferRestoreResultDto {
+  @ApiProperty() restored!: boolean;
 }
 
 export class AutomationStatsQueryDto {
