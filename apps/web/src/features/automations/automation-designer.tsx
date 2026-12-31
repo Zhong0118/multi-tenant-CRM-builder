@@ -359,7 +359,11 @@ export function AutomationDesigner({
               <div className={styles.node}>
                 <TableOutlined />
                 <div>
-                  <span>保留来源记录</span>
+                  <span>
+                    {rule.sourceDisposition === "MOVE"
+                      ? "成功后移出列表"
+                      : "保留来源记录"}
+                  </span>
                   <strong>{source.name}</strong>
                 </div>
               </div>

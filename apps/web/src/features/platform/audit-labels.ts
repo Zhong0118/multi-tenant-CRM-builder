@@ -115,6 +115,8 @@ const actionLabels: Record<string, string> = {
   "object.default_view_updated": "更新列表设置",
   "object.pool_config_updated": "更新公共池设置",
   "automation.draft_updated": "更新跨表自动化",
+  "automation.source_moved": "转出来源记录",
+  "automation.source_restored": "恢复转出记录",
   "automation.execution_failed": "跨表自动化执行失败",
 
   TENANT_CREATED: "创建公司",

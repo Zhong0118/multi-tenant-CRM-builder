@@ -1,7 +1,16 @@
 "use client";
 
 import { ArrowRightOutlined } from "@ant-design/icons";
-import { Alert, Button, Checkbox, Form, Input, Select, Switch } from "antd";
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Form,
+  Input,
+  Radio,
+  Select,
+  Switch,
+} from "antd";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   DynamicField,
@@ -76,6 +85,7 @@ export function AutomationRuleEditor({
   const [errors, setErrors] = useState<string[]>([]);
   const target = targets.find((table) => table.code === rule.targetObjectCode);
   const trigger = rule.trigger;
+  const move = rule.sourceDisposition === "MOVE";
   const triggerField =
     trigger.type === "FIELD_CHANGED"
       ? source.fields.find((field) => field.fieldKey === trigger.fieldKey)
@@ -242,9 +252,11 @@ export function AutomationRuleEditor({
             </div>
           )}
           <p className={styles.caption}>
-            {rule.trigger.type === "MANUAL"
-              ? "执行前可以补填信息。同一条来源记录可以多次执行，每次确认会新增一条目标记录"
-              : "仅从其他值变为指定值时执行，每条来源记录只自动创建一次。历史记录和导入不会自动触发"}
+            {rule.trigger.type === "FIELD_CHANGED"
+              ? "仅从其他值变为指定值时执行，每条来源记录只自动创建一次。历史记录和导入不会自动触发"
+              : move
+                ? "执行前可以补填信息并预览。已有对应目标记录时，不能重复转出"
+                : "执行前可以补填信息。同一条来源记录可以多次执行，每次确认会新增一条目标记录"}
           </p>
           <h3 className={styles.sectionHeading}>2 新增到哪张表</h3>
           <Form.Item
@@ -265,6 +277,25 @@ export function AutomationRuleEditor({
               onChange={(targetObjectCode) =>
                 update({ targetObjectCode, mappings: {} })
               }
+            />
+          </Form.Item>
+          <Form.Item
+            label="创建成功后，如何处理来源记录"
+            extra={
+              move
+                ? "保留关联和历史。公司管理员可以从来源表的「更多操作 → 已转出记录」恢复显示。"
+                : "两张表都能看到各自的记录。"
+            }
+          >
+            <Radio.Group
+              value={rule.sourceDisposition ?? "KEEP"}
+              onChange={(event) =>
+                update({ sourceDisposition: event.target.value })
+              }
+              options={[
+                { value: "KEEP", label: "保留在来源表" },
+                { value: "MOVE", label: "移出来源表列表" },
+              ]}
             />
           </Form.Item>
           <h3 className={styles.sectionHeading}>3 新记录内容如何填写</h3>
@@ -403,7 +434,9 @@ export function AutomationRuleEditor({
             {source.name} <ArrowRightOutlined /> {target?.name ?? "目标业务表"}
           </h3>
           <p className={styles.caption}>
-            原记录保留在来源表，新记录出现在目标表，两条记录相互关联
+            {move
+              ? "新记录创建并关联成功后，原记录从来源表列表移出，历史仍可查看"
+              : "原记录保留在来源表，新记录出现在目标表，两条记录相互关联"}
           </p>
           <p className={styles.ruleSummary}>
             {automationTriggerLabel(rule, source.fields)}，在「

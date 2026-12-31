@@ -4,6 +4,7 @@ import {
 } from "@/features/objects/object-types";
 
 export type AutomationValue = string | number | boolean | string[] | null;
+export type SourceDisposition = "KEEP" | "MOVE";
 export type AutomationMapping =
   | { source: "SOURCE_FIELD"; fieldKey: string }
   | { source: "LITERAL"; value: AutomationValue }
@@ -18,6 +19,7 @@ export interface AutomationRule {
     | { type: "MANUAL" }
     | { type: "FIELD_CHANGED"; fieldKey: string; equals: AutomationValue };
   targetObjectCode: string;
+  sourceDisposition?: SourceDisposition;
   owner: "ACTOR" | "SOURCE_OWNER";
   mappings: Record<string, AutomationMapping>;
 }
@@ -39,12 +41,14 @@ export interface AutomationInputField {
 export interface RuntimeAutomation {
   key: string;
   label: string;
+  sourceDisposition?: SourceDisposition;
   targetObjectCode: string;
   targetObjectName: string;
   inputFields: AutomationInputField[];
 }
 export interface AutomationPreview {
   ruleKey: string;
+  sourceDisposition?: SourceDisposition;
   targetObjectCode: string;
   targetObjectName: string;
   values: Record<string, unknown>;
@@ -55,6 +59,7 @@ export interface AutomationPreview {
 }
 export interface AutomationExecution {
   id: string;
+  sourceDisposition?: SourceDisposition;
   ruleKey: string;
   ruleLabel: string;
   triggerType: "MANUAL" | "FIELD_CHANGED";

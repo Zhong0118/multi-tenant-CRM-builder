@@ -28,6 +28,7 @@ import {
   DownloadOutlined,
   EditOutlined,
   EllipsisOutlined,
+  ExportOutlined,
   FilterOutlined,
   InfoCircleOutlined,
   PlusOutlined,
@@ -130,6 +131,7 @@ import {
 } from "./record-communication-drawer";
 import { duplicateFields, RecordDuplicatesDrawer } from "./record-duplicates";
 import { RecordRecoveryDrawer } from "./record-recovery";
+import { TransferredRecordsDrawer } from "./transferred-records";
 import { RecordRowActions } from "./record-row-actions";
 
 import rl from "./record-list.module.css";
@@ -237,6 +239,7 @@ export function RecordList({
   const displayTrigger = useRef<HTMLButtonElement>(null);
   const [duplicatesOpen, setDuplicatesOpen] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [transferredOpen, setTransferredOpen] = useState(false);
   const [importOpen, setImportOpen] = useState<false | "file" | "jobs">(false);
   const [watchScope, setWatchScope] = useState<string>();
   const importScope = JSON.stringify([tenantCode, objectCode, currentMemberId]);
@@ -723,6 +726,17 @@ export function RecordList({
   const tooManyToAssign = selectedCount > MAX_OWNER_ASSIGNMENT_RECORDS;
   const canAssign = canFilterByOwner && schema.actions.canUpdate;
   const canRestore = canAssign && schema.actions.canDelete;
+  const canRestoreTransfers =
+    canAssign &&
+    schema.actions.canRead &&
+    schema.scopes.read === "ALL" &&
+    schema.scopes.update === "ALL";
+  async function refreshRestoredRecords() {
+    await queryClient.invalidateQueries({
+      queryKey: ["workspace", tenantCode, "records", objectCode],
+    });
+    router.refresh();
+  }
   const canMerge =
     canRestore &&
     schema.scopes.read === "ALL" &&
@@ -782,6 +796,16 @@ export function RecordList({
             label: "查重与合并",
             icon: <SearchOutlined aria-hidden />,
             onClick: () => setDuplicatesOpen(true),
+          },
+        ]
+      : []),
+    ...(canRestoreTransfers
+      ? [
+          {
+            key: "transferred",
+            label: "已转出记录",
+            icon: <ExportOutlined aria-hidden />,
+            onClick: () => setTransferredOpen(true),
           },
         ]
       : []),
@@ -1692,6 +1716,17 @@ export function RecordList({
             }}
           />
         )}
+        {transferredOpen && canRestoreTransfers && (
+          <TransferredRecordsDrawer
+            key={listPath}
+            tenantCode={tenantCode}
+            objectCode={objectCode}
+            objectName={schema.object.name}
+            timeZone={page.timeZone ?? undefined}
+            onClose={() => setTransferredOpen(false)}
+            onRestored={refreshRestoredRecords}
+          />
+        )}
         {recoveryOpen && canRestore && (
           <RecordRecoveryDrawer
             key={listPath}
@@ -1700,12 +1735,7 @@ export function RecordList({
             objectName={schema.object.name}
             timeZone={page.timeZone ?? undefined}
             onClose={() => setRecoveryOpen(false)}
-            onRestored={async () => {
-              await queryClient.invalidateQueries({
-                queryKey: ["workspace", tenantCode, "records", objectCode],
-              });
-              router.refresh();
-            }}
+            onRestored={refreshRestoredRecords}
           />
         )}
         {importOpen && !canImport && (
