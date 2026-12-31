@@ -299,11 +299,7 @@ export function RecordList({
     !viewReady || records.isError
       ? noRows
       : (records.data ?? (useDefaultView ? noRows : initialPage));
-  const calling = useRecordCalling(
-    tenantCode,
-    objectCode,
-    page.items.map((row) => row.id),
-  );
+  const calling = useRecordCalling(tenantCode, objectCode, page.items);
   const callFields = new Set(
     calling.runtime?.fields.map((field) => field.fieldKey),
   );

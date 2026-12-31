@@ -205,7 +205,7 @@ export function RecordDetailPage({
 
   // Calling: which of this record's numbers the member may dial, and the
   // calls already made on it.
-  const calling = useRecordCalling(tenantCode, schema.object.code, [record.id], record.id);
+  const calling = useRecordCalling(tenantCode, schema.object.code, [record], record.id);
   const calls = useQuery({
     queryKey: ["telephony-calls", tenantCode, schema.object.code, record.id],
     queryFn: () =>

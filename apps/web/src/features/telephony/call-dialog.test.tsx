@@ -521,8 +521,11 @@ describe("manual phone workspace", () => {
     const counts = vi
       .spyOn(telephonyApi, "callCounts")
       .mockResolvedValue([{ recordId: "a", fieldKey: "phone", count: 3 }]);
-    function Rows() {
-      const calling = useRecordCalling("acme", "leads", ["a", "b"]);
+    function Rows({ version }: { version: number }) {
+      const calling = useRecordCalling("acme", "leads", [
+        { id: "a", version },
+        { id: "b", version: 1 },
+      ]);
       return (
         <>
           {["a", "b"].map((id) => (
@@ -540,15 +543,24 @@ describe("manual phone workspace", () => {
         </>
       );
     }
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <Rows />
+    const client = new QueryClient();
+    const { rerender } = render(
+      <QueryClientProvider client={client}>
+        <Rows version={1} />
       </QueryClientProvider>,
     );
     expect(await screen.findByText("3次")).toBeTruthy();
     expect(screen.getAllByText(/次$/)).toHaveLength(1);
     expect(counts).toHaveBeenCalledTimes(1);
     expect(counts).toHaveBeenCalledWith("acme", "leads", ["a", "b"]);
+    counts.mockResolvedValue([]);
+    rerender(
+      <QueryClientProvider client={client}>
+        <Rows version={2} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(counts).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText("3次")).toBeNull();
   });
 
   it("prefills a recent number and separates same-number targets until explicit confirmation", async () => {
