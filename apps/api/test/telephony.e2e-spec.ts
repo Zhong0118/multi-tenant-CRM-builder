@@ -2364,6 +2364,36 @@ describe('tenant telephony', () => {
     }
   });
 
+  it('records a definite supplier refusal even after a second tab ended waiting', async () => {
+    await setup('YUNSHENG');
+    const config = h.app.get(ConfigService);
+    config.set('TELEPHONY_LIVE_ENABLED', 'true');
+    const spy = jest
+      .spyOn(h.app.get(YunshengProvider), 'dial')
+      .mockImplementation(async (_account, call) => {
+        await post('/calls/' + call.callId + '/close', {}).expect(200);
+        return {
+          status: 'FAILED',
+          providerBindId: null,
+          failureReason: '线路拒绝',
+        };
+      });
+    try {
+      const response = await dial().expect(201);
+      expect(response.body).toMatchObject({
+        status: 'FAILED',
+        failureReason: '线路拒绝',
+      });
+      expect(
+        await h.adminDatabase.telephonyCall.findUniqueOrThrow({
+          where: { id: json(response).id },
+        }),
+      ).toMatchObject({ billedMinutes: 0, reconcileAfter: null });
+    } finally {
+      spy.mockRestore();
+      config.set('TELEPHONY_LIVE_ENABLED', 'false');
+    }
+  });
   it('keeps an early callback when the dial later times out', async () => {
     await setup('YUNSHENG');
     const config = h.app.get(ConfigService);

@@ -1147,10 +1147,13 @@ export class TelephonyService {
               },
             });
           }
-          // A manual close may have ended the call meanwhile; keep that status
-          // but still attach the supplier ID so a late outcome can find it.
+          // A local close cannot override a definitive refusal. An accepted or
+          // uncertain response must not reopen waiting or replace a final result.
           const status =
-            current.status === 'REQUESTED' ? outcome.status : current.status;
+            current.status === 'REQUESTED' ||
+            (current.status === 'ENDED' && outcome.status === 'FAILED')
+              ? outcome.status
+              : current.status;
           const collision = outcome.providerBindId
             ? await this.bindTaken(tx, outcome.providerBindId)
             : false;
