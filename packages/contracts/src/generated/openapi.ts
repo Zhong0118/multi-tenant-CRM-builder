@@ -4358,6 +4358,8 @@ export interface components {
         [key: string]: string;
       };
       ownerMemberId: string;
+      /** Format: uuid */
+      publicationId: string;
       ruleKey: string;
       /** @enum {string} */
       sourceDisposition?: "KEEP" | "MOVE";
@@ -5548,6 +5550,11 @@ export interface components {
       updateScope: "ALL" | "OWN" | "NONE";
     };
     ExecuteAutomationDto: {
+      /**
+       * Format: uuid
+       * @description 预览时的来源表发布版本。转出时必填。
+       */
+      expectedPublicationId?: string;
       /** @enum {string} */
       expectedSourceDisposition?: "KEEP" | "MOVE";
       expectedVersion: number;

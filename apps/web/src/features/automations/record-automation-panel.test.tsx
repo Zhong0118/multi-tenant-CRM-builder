@@ -87,6 +87,7 @@ describe("RecordAutomationPanel", () => {
         .mockResolvedValue({
           targetObjectName: "开单",
           sourceDisposition: "MOVE",
+          publicationId: "p2",
           values: {},
         }),
     });
@@ -94,7 +95,7 @@ describe("RecordAutomationPanel", () => {
     fireEvent.click(screen.getByLabelText("预览"));
     fireEvent.click(await screen.findByText("确认创建并关联"));
     await screen.findByText("来源记录处理方式已变化，请重新预览。");
-    expect(execute.mock.calls[0].at(-1)).toBe("KEEP");
+    expect(execute.mock.calls[0][7]).toBe("KEEP");
     expect(screen.queryByText("重试本次操作")).not.toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("预览"));
     await screen.findByText("创建成功后，原记录将移出来源表列表");
@@ -110,6 +111,7 @@ describe("RecordAutomationPanel", () => {
       expect.any(String),
       {},
       "MOVE",
+      "p2",
     );
     expect(onChanged).toHaveBeenCalledOnce();
   });

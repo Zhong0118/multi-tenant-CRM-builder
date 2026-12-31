@@ -289,6 +289,15 @@ export class AutomationsService {
         throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
           message: '来源记录处理方式已变化，请重新预览。',
         });
+      // Older clients may still execute KEEP without a preview version.
+      if (
+        (rule.sourceDisposition === 'MOVE' ||
+          input.expectedPublicationId !== undefined) &&
+        input.expectedPublicationId !== session.resolved.schema.publication.id
+      )
+        throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
+          message: '自动化规则已重新发布，请重新预览并确认。',
+        });
       if (session.source.version !== input.expectedVersion)
         throw new ApiException('RECORD_VERSION_CONFLICT', 409);
       return executeAutomation(

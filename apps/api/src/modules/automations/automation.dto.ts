@@ -128,6 +128,13 @@ export class PreviewDraftAutomationDto extends PreviewAutomationDto {
   @ApiProperty() @IsUUID() sourceRecordId!: string;
 }
 export class ExecuteAutomationDto extends PreviewAutomationDto {
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: '预览时的来源表发布版本。转出时必填。',
+  })
+  @IsOptional()
+  @IsUUID()
+  expectedPublicationId?: string;
   @ApiPropertyOptional({ enum: ['KEEP', 'MOVE'] })
   @IsOptional()
   @IsIn(['KEEP', 'MOVE'])
@@ -167,6 +174,7 @@ export class RuntimeAutomationsDto {
   items!: RuntimeAutomationDto[];
 }
 export class AutomationPreviewDto {
+  @ApiProperty({ format: 'uuid' }) publicationId!: string;
   @ApiPropertyOptional({ enum: ['KEEP', 'MOVE'] })
   sourceDisposition?: 'KEEP' | 'MOVE';
   @ApiPropertyOptional({

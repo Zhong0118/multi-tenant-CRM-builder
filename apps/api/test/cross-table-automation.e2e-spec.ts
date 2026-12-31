@@ -790,7 +790,7 @@ describe('cross-table automation (real PostgreSQL)', () => {
     expect(await targets()).toBe(0);
   });
   it('moves only after creating the target, keeping the source and making restoration admin-only', async () => {
-    await rules([
+    const { publication } = await rules([
       { ...baseRule, trigger: { type: 'MANUAL' }, sourceDisposition: 'MOVE' },
     ]);
     const list = '/api/v1/workspaces/critical-a/objects/leads/records';
@@ -803,11 +803,18 @@ describe('cross-table automation (real PostgreSQL)', () => {
     expect((await api('get', list)).body.items).toContainEqual(row);
     expect(
       (await api('post', `${url}/preview`, { inputs: {} })).body,
-    ).toMatchObject({ sourceDisposition: 'MOVE' });
+    ).toMatchObject({
+      sourceDisposition: 'MOVE',
+      publicationId: publication.id,
+    });
     const request = { expectedVersion: 1, inputs: {}, requestId: randomUUID() };
     expect((await api('post', run, request)).status).toBe(409);
     expect(await targets()).toBe(0);
-    const input = { ...request, expectedSourceDisposition: 'MOVE' };
+    const input = {
+      ...request,
+      expectedSourceDisposition: 'MOVE',
+      expectedPublicationId: publication.id,
+    };
     const [a, b] = await Promise.all([
       api('post', run, input),
       api('post', run, input),
@@ -884,8 +891,39 @@ describe('cross-table automation (real PostgreSQL)', () => {
       ).toBe(1);
     }
   });
-  it('can transfer on a matching field change in the original edit transaction', async () => {
-    await rules([{ ...baseRule, sourceDisposition: 'MOVE' }]);
+  it('does not move on a stale preview even if the new rule still moves', async () => {
+    const rule: AutomationRule = {
+      ...baseRule,
+      trigger: { type: 'MANUAL' },
+      sourceDisposition: 'MOVE',
+    };
+    const { publication } = await rules([rule]);
+    const url = `${path()}/automations/create-order`;
+    const request = {
+      inputs: {},
+      requestId: randomUUID(),
+      expectedVersion: 1,
+      expectedSourceDisposition: 'MOVE',
+    };
+    expect((await api('post', `${url}/execute`, request)).status).toBe(409);
+    await rules([
+      { ...rule, mappings: { name: { source: 'LITERAL', value: 'new' } } },
+    ]);
+    expect(
+      (
+        await api('post', `${url}/execute`, {
+          ...request,
+          expectedPublicationId: publication.id,
+        })
+      ).status,
+    ).toBe(409);
+    expect(await targets()).toBe(0);
+    expect((await source()).movedByExecutionId).toBeNull();
+  });
+  it('can transfer on a matching field change and excludes moved records from duplicate resolution', async () => {
+    const { publication } = await rules([
+      { ...baseRule, sourceDisposition: 'MOVE' },
+    ]);
     const updated = await api('patch', path(), {
       version: 1,
       values: { name: 'won' },
@@ -896,6 +934,35 @@ describe('cross-table automation (real PostgreSQL)', () => {
     });
     expect((await source()).movedByExecutionId).toBeTruthy();
     expect(await targets()).toBe(1);
+    const extra = await h.adminDatabase.record.update({
+      where: { id: f.otherRecord.id },
+      data: { data: { name: 'won' } },
+    });
+    const base =
+      '/api/v1/workspaces/critical-a/objects/leads/record-duplicates';
+    const scan = await api('post', base + '/scan', {
+      fieldKey: 'name',
+      page: 1,
+      publicationNumber: publication.number,
+    });
+    expect(scan.body.items).toEqual([]);
+    const moved = await source();
+    const merge = await api('post', base + '/merge', {
+      publicationId: publication.id,
+      fieldKey: 'name',
+      takeFields: [],
+      reason: '已核对客户',
+      keep: { recordId: moved.id, version: moved.version },
+      duplicate: { recordId: extra.id, version: extra.version },
+    });
+    expect(merge.status).toBe(409);
+    expect(
+      (
+        await h.adminDatabase.record.findUniqueOrThrow({
+          where: { id: extra.id },
+        })
+      ).deletedAt,
+    ).toBeNull();
   });
   it('rolls back the source and all effects when a target required field is missing', async () => {
     await rules([{ ...baseRule, mappings: {}, sourceDisposition: 'MOVE' }]);
@@ -1469,6 +1536,17 @@ describe('cross-table automation (real PostgreSQL)', () => {
         )
       ).body.items,
     ).toEqual([]);
+    await rules([{ ...manual, sourceDisposition: 'MOVE' }]);
+    const blocked = await api(
+      'post',
+      `${path()}/automations/create-order/preview`,
+      { inputs: {} },
+      f.employee.cookie,
+    );
+    expect(blocked.status).toBe(409);
+    expect(blocked.body).toMatchObject({
+      message: '暂时无法转出该记录，请联系公司管理员核对。',
+    });
     await rules([
       {
         ...manual,

@@ -127,6 +127,7 @@ export function RecordAutomationPanel({
         attempt.current.requestId,
         inputs,
         preview.sourceDisposition ?? "KEEP",
+        preview.publicationId,
       );
       setCompleted(result);
       setSelected(undefined);
@@ -155,7 +156,7 @@ export function RecordAutomationPanel({
       }
     } catch (error) {
       if (toApiError(error).code === "CONFIG_VERSION_CONFLICT") {
-        // A changed disposition needs fresh consent, not a retry of the old preview.
+        // A changed automation needs fresh consent, not a retry of the old preview.
         setPreview(undefined);
         attempt.current = null;
         setAttempted(false);

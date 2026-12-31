@@ -87,11 +87,18 @@ export const automationApi = {
     requestId: string,
     inputs: Record<string, AutomationValue>,
     expectedSourceDisposition: SourceDisposition,
+    expectedPublicationId?: string,
   ) =>
     relationRequest<AutomationExecution>(
       `${runtime(tenant, code, recordId)}/${encodeURIComponent(key)}/execute`,
       "POST",
-      { expectedVersion, requestId, inputs, expectedSourceDisposition },
+      {
+        expectedVersion,
+        requestId,
+        inputs,
+        expectedSourceDisposition,
+        expectedPublicationId,
+      },
     ),
   history: (tenant: string, code: string, recordId: string) =>
     relationRequest<{ items: AutomationExecution[] }>(

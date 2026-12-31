@@ -48,6 +48,7 @@ export interface RuntimeAutomation {
 }
 export interface AutomationPreview {
   ruleKey: string;
+  publicationId?: string;
   sourceDisposition?: SourceDisposition;
   targetObjectCode: string;
   targetObjectName: string;

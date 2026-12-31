@@ -112,7 +112,10 @@ export async function previewAutomation(
       LIMIT 1`;
     if (previous)
       throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
-        message: '该记录已通过自动化在目标表创建过记录，请先核对关联记录。',
+        message:
+          target.access.readScope === 'ALL'
+            ? '该记录已通过自动化在目标表创建过记录，请先核对关联记录。'
+            : '暂时无法转出该记录，请联系公司管理员核对。',
       });
   }
   const allowedInputs = new Set(
@@ -202,6 +205,7 @@ export async function previewAutomation(
   );
   return {
     ruleKey: rule.key,
+    publicationId: resolved.schema.publication.id,
     ...(rule.sourceDisposition && {
       sourceDisposition: rule.sourceDisposition,
     }),

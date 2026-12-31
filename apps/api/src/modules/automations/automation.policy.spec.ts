@@ -15,6 +15,28 @@ const rule = {
 };
 
 describe('cross-table rule contract', () => {
+  it('rejects simultaneous move and copy to the same table regardless of order', () => {
+    const move = { ...rule, sourceDisposition: 'MOVE' };
+    const copy = {
+      ...rule,
+      key: 'copy',
+      trigger: { ...rule.trigger, fieldKey: 'name' },
+    };
+    for (const rules of [
+      [move, copy],
+      [copy, move],
+    ])
+      expect(() =>
+        validateAutomationRules(rules, 'customer', ['stage', 'name']),
+      ).toThrow(/转出/);
+    expect(() =>
+      validateAutomationRules(
+        [move, { ...copy, targetObjectCode: 'invoice' }],
+        'customer',
+        ['stage', 'name'],
+      ),
+    ).not.toThrow();
+  });
   it('only permits mutually exclusive automatic transfers', () => {
     const move = { ...rule, sourceDisposition: 'MOVE' };
     const other = { ...move, key: 'other', targetObjectCode: 'invoice' };

@@ -940,6 +940,10 @@
           "ownerMemberId": {
             "type": "string"
           },
+          "publicationId": {
+            "format": "uuid",
+            "type": "string"
+          },
           "ruleKey": {
             "type": "string"
           },
@@ -968,6 +972,7 @@
           }
         },
         "required": [
+          "publicationId",
           "fieldLabels",
           "ruleKey",
           "targetObjectCode",
@@ -4650,6 +4655,11 @@
       },
       "ExecuteAutomationDto": {
         "properties": {
+          "expectedPublicationId": {
+            "description": "预览时的来源表发布版本。转出时必填。",
+            "format": "uuid",
+            "type": "string"
+          },
           "expectedSourceDisposition": {
             "enum": ["KEEP", "MOVE"],
             "type": "string"
