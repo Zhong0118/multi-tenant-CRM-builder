@@ -34,6 +34,14 @@ export function PreviewValues({
   return (
     <div aria-label="将创建的记录">
       <p>将在「{preview.targetObjectName}」创建以下内容</p>
+      {preview.sourceDisposition === "MOVE" && (
+        <Alert
+          type="info"
+          showIcon
+          title="创建成功后，原记录将移出来源表列表"
+          description="保留原记录及历史，可从新记录的「关联」中按权限查看。"
+        />
+      )}
       <dl className={styles.previewValues}>
         {Object.entries(preview.values).map(([key, value]) => (
           <div style={{ display: "contents" }} key={key}>

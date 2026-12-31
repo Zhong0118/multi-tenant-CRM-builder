@@ -66,12 +66,24 @@ const DENSITY_TEXT_TYPES = new Set([
 ]);
 
 const OWNER_ID = systemColumnId("systemOwner");
+const CALL_STATUS_ID = systemColumnId("lastCallStatus");
+const CALL_TIME_ID = systemColumnId("lastCallAt");
 const OPTIONAL_SYSTEM = [
   { id: OWNER_ID, preference: "ownerVisible", aria: "显示系统负责人" },
   {
     id: systemColumnId("latestActivity"),
     preference: "activityVisible",
     aria: "显示最近沟通",
+  },
+  {
+    id: CALL_STATUS_ID,
+    preference: "lastCallStatusVisible",
+    aria: "显示最近通话结果",
+  },
+  {
+    id: CALL_TIME_ID,
+    preference: "lastCallAtVisible",
+    aria: "显示最近拨打时间",
   },
   {
     id: systemColumnId("nextFollowUpAt"),
@@ -99,6 +111,7 @@ export function RecordDisplaySettings({
   titleFieldKey,
   prefs,
   ownerChoice,
+  callChoice,
   onChange,
   onReset,
 }: {
@@ -110,6 +123,7 @@ export function RecordDisplaySettings({
   prefs: RecordDisplayPrefs;
   /** Whether the system owner column can be shown at all. */
   ownerChoice: boolean;
+  callChoice?: boolean;
   onChange: (change: Partial<RecordDisplayPrefs>) => void;
   onReset: () => void;
 }) {
@@ -134,6 +148,8 @@ export function RecordDisplaySettings({
   const hiddenSystem = OPTIONAL_SYSTEM.filter(
     (item) =>
       (item.id !== OWNER_ID || ownerChoice) &&
+      (callChoice ||
+        (item.id !== CALL_STATUS_ID && item.id !== CALL_TIME_ID)) &&
       !order.includes(item.id) &&
       matches(item.id),
   );
@@ -143,7 +159,9 @@ export function RecordDisplaySettings({
   const hide = (id: string) => {
     const next = order.filter((item) => item !== id);
     const optional = OPTIONAL_SYSTEM.find((item) => item.id === id);
-    if (optional) onChange({ [optional.preference]: false, order: next });
+    if (optional && (id === CALL_STATUS_ID || id === CALL_TIME_ID))
+      onChange({ [optional.preference]: false });
+    else if (optional) onChange({ [optional.preference]: false, order: next });
     else reorder(next);
   };
   const showField = (key: string) => {

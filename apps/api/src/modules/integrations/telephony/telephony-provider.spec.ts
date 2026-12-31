@@ -133,6 +133,154 @@ describe('yunsheng line', () => {
     });
   });
 
+  const pending = {
+    id: call.callId,
+    providerBindId: '9007199254740993001',
+    callerPhone: call.caller,
+    calleePhone: call.callee,
+    createdAt: new Date('2026-12-31T15:59:01.589Z'),
+  };
+  const detail = {
+    id: pending.providerBindId,
+    telA: call.caller,
+    telB: '+86' + call.callee,
+    createTime: '2026-12-31 23:59:01',
+    startTime: '2026-12-31 23:59:05',
+    endTime: '2027-01-01 00:00:06',
+    duration: 61,
+    callStatus: 2,
+    preRecordUrl: 'https://record.example.com/sample.wav',
+  };
+
+  it('preserves unquoted 19-digit binding and detail IDs end to end', async () => {
+    const numeric = (data: object) =>
+      jest.fn(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({ code: 0, data }).replaceAll(
+              JSON.stringify(pending.providerBindId),
+              pending.providerBindId,
+            ),
+          ),
+        ),
+      );
+    await expect(
+      provider.dial(account, call, numeric({ bindId: pending.providerBindId })),
+    ).resolves.toMatchObject({
+      status: 'ACCEPTED',
+      providerBindId: pending.providerBindId,
+    });
+    const transport = numeric({ records: [detail], total: '1' });
+    await expect(
+      provider.callDetail(account, pending, transport),
+    ).resolves.toEqual({
+      duration: 61,
+      beganAt: new Date('2026-12-31T15:59:05Z'),
+      endedAt: new Date('2026-12-31T16:00:06Z'),
+      recordingUrl: detail.preRecordUrl,
+    });
+    const params = {
+      appKey: account.appKey,
+      telA: call.caller,
+      telB: call.callee,
+      startTimeBegin: '2026-12-31 23:57:01',
+      startTimeFinish: '2027-01-01 00:09:01',
+    };
+    expect(sent(transport)).toMatchObject({
+      url: 'https://yunsheng.example/admin/base/open-api/call-detail',
+      body: { ...params, sign: signature(params, account.appSecret) },
+    });
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts the section 8 data.data example and filters an unsafe recording link', async () => {
+    const data = [
+      { ...detail, id: 'other' },
+      {
+        ...detail,
+        duration: '0',
+        callStatus: '2',
+        bindId: pending.providerBindId,
+        notifyData: pending.id,
+        startTime: null,
+        endTime: undefined,
+        preRecordUrl: 'http://record.example.com/call',
+      },
+    ];
+    await expect(
+      provider.callDetail(
+        account,
+        pending,
+        reply({ code: '0', data: { data, total: 2 } }),
+      ),
+    ).resolves.toEqual({
+      duration: 0,
+      beganAt: null,
+      endedAt: null,
+      recordingUrl: null,
+    });
+  });
+
+  it('never reconciles unbound, incomplete, conflicting or non-final details', async () => {
+    const transport = reply({ code: 0, data: { total: 1, records: [detail] } });
+    await expect(
+      provider.callDetail(
+        account,
+        { ...pending, providerBindId: null },
+        transport,
+      ),
+    ).resolves.toBeNull();
+    expect(transport).not.toHaveBeenCalled();
+    for (const patch of [
+      { id: '9007199254740993002' },
+      { bindId: 'wrong' },
+      { notifyData: 'other' },
+      { telA: call.callee },
+      { telB: call.caller },
+      { callStatus: 1 },
+      { createTime: undefined },
+      { createTime: '2026-12-31 23:57:00' },
+      { createTime: '2027-01-01 00:09:02' },
+      { endTime: '2026-12-31 23:58:00' },
+      { duration: null },
+      { duration: '' },
+      { duration: -1 },
+      { duration: 1.5 },
+      { duration: 604801 },
+    ]) {
+      const data = { total: 1, records: [{ ...detail, ...patch }] };
+      await expect(
+        provider.callDetail(account, pending, reply({ code: 0, data })),
+      ).resolves.toBeNull();
+    }
+    for (const data of [
+      { total: 2, records: [detail, detail] },
+      { total: 2, records: [detail] },
+      { total: 1, records: [detail], data: [detail] },
+      { records: [detail] },
+    ])
+      await expect(
+        provider.callDetail(account, pending, reply({ code: 0, data })),
+      ).resolves.toBeNull();
+  });
+
+  it('never exposes supplier errors or retries a failed lookup', async () => {
+    for (const transport of [
+      reply({ code: 500, msg: 'sensitive upstream text' }),
+      reply({}, 502),
+      jest.fn(() => Promise.reject(new Error('secret network failure'))),
+      jest.fn(() => Promise.resolve(new Response('not json'))),
+    ]) {
+      await expect(
+        provider.callDetail(account, pending, transport),
+      ).rejects.toMatchObject({
+        name: 'YunshengError',
+        reason: '云升话单查询失败，请稍后重试',
+      });
+      expect(transport).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it('treats ambiguous response or timeout as UNKNOWN without retrying', async () => {
     let attempts = 0;
     const result = await provider.dial(account, call, () => {

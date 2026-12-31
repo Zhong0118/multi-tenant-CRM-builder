@@ -28,6 +28,7 @@ import {
   DownloadOutlined,
   EditOutlined,
   EllipsisOutlined,
+  ExportOutlined,
   FilterOutlined,
   InfoCircleOutlined,
   PlusOutlined,
@@ -56,6 +57,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { StatusTag } from "@/components/workbench/status-tag";
 import { ObjectIcon } from "@/components/navigation/object-icon";
 import {
   SORTABLE_FIELD_TYPES,
@@ -73,6 +75,7 @@ import {
   canEditRecordFields,
   queryFields,
   recordFields,
+  visibleFields,
 } from "./record-access";
 import { recordApi as defaultRecordApi, type RecordApi } from "./record-api";
 import {
@@ -91,12 +94,18 @@ import { RecordPresentationPicker } from "./record-presentation-picker";
 import { RecordGroupedView } from "./record-grouped-view";
 import { RecordListTable } from "./record-list-table";
 import { CallDialog } from "@/features/telephony/call-dialog";
+import { dialable } from "@/features/telephony/telephony-api";
 import { useRecordCalling } from "@/features/telephony/use-record-calling";
 import { useRecordListLayout } from "./use-record-list-layout";
 import { useRecordSelection } from "./use-record-selection";
 import { RecordDisplaySettings } from "./record-display-settings";
-import { displayValue, RecordOwner } from "./record-display-value";
 import {
+  displayValue,
+  formatDateTime,
+  RecordOwner,
+} from "./record-display-value";
+import {
+  CallQuickFilter,
   describeFilter,
   quickFilterValues,
   DateQuickFilter,
@@ -117,6 +126,7 @@ import {
 } from "./record-pool-types";
 import {
   DEFAULT_RECORD_QUERY,
+  RECORD_CALL_LABELS,
   isPristineRecordQuery,
   recordQuerySearch,
   restrictRecordQuery,
@@ -130,6 +140,7 @@ import {
 } from "./record-communication-drawer";
 import { duplicateFields, RecordDuplicatesDrawer } from "./record-duplicates";
 import { RecordRecoveryDrawer } from "./record-recovery";
+import { TransferredRecordsDrawer } from "./transferred-records";
 import { RecordRowActions } from "./record-row-actions";
 
 import rl from "./record-list.module.css";
@@ -216,13 +227,6 @@ export function RecordList({
         schema,
       )
     : route;
-  const layout = useRecordListLayout(
-    tenantCode,
-    currentMemberId,
-    schema,
-    activeView,
-    Boolean(poolConfig?.enabled),
-  );
   const queryScope = `${tenantCode}:${objectCode}:${recordQuerySearch(query, queryDefaults)}`;
   const [filterEdit, setFilterEdit] = useState<{
     scope: string;
@@ -237,6 +241,7 @@ export function RecordList({
   const displayTrigger = useRef<HTMLButtonElement>(null);
   const [duplicatesOpen, setDuplicatesOpen] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [transferredOpen, setTransferredOpen] = useState(false);
   const [importOpen, setImportOpen] = useState<false | "file" | "jobs">(false);
   const [watchScope, setWatchScope] = useState<string>();
   const importScope = JSON.stringify([tenantCode, objectCode, currentMemberId]);
@@ -251,19 +256,6 @@ export function RecordList({
   }
   const emptyRule: FilterRule = { version: 1, match: "all", conditions: [] };
   const activeRule = rule ?? emptyRule;
-  const dirty = Boolean(
-    layout.layoutDraft ||
-    route.baseViewId ||
-    (!cleanView &&
-      (route.search ||
-        route.scope ||
-        route.poolStage ||
-        route.poolQuality ||
-        route.ownerMemberId ||
-        rule?.conditions.length ||
-        route.sort !== queryDefaults.sort ||
-        route.direction !== queryDefaults.direction)),
-  );
   const baseBlocked = Boolean(
     (baseId && !activeView?.available) ||
     (pristine && activeView && !activeView.available),
@@ -302,10 +294,49 @@ export function RecordList({
     initialData: baseBlocked || useDefaultView ? undefined : initialPage,
     staleTime: 0,
   });
+  const noRows = { ...initialPage, total: 0, items: [] };
+  const page =
+    !viewReady || records.isError
+      ? noRows
+      : (records.data ?? (useDefaultView ? noRows : initialPage));
+  const calling = useRecordCalling(tenantCode, objectCode, page.items);
+  const callFields = new Set(
+    calling.runtime?.fields.map((field) => field.fieldKey),
+  );
+  const canFilterCalls = Boolean(
+    (calling.runtime?.enabled || calling.runtime?.hasHistory) &&
+    visibleFields(schema).some((field) => callFields.has(field.fieldKey)) &&
+    (canFilterByOwner ||
+      (query.scope !== "pool" &&
+        query.poolStage !== "LEAD_POOL" &&
+        query.poolStage !== "CUSTOMER_POOL")),
+  );
+  const layout = useRecordListLayout(
+    tenantCode,
+    currentMemberId,
+    schema,
+    activeView,
+    Boolean(poolConfig?.enabled),
+    canFilterCalls,
+  );
+  const dirty = Boolean(
+    layout.layoutDraft ||
+    route.baseViewId ||
+    (!cleanView &&
+      (route.search ||
+        route.scope ||
+        route.poolStage ||
+        route.poolQuality ||
+        route.ownerMemberId ||
+        rule?.conditions.length ||
+        route.sort !== queryDefaults.sort ||
+        route.direction !== queryDefaults.direction)),
+  );
   const exporting = useMutation({
     mutationFn: () =>
       api.export(tenantCode, objectCode, {
         ...(query.group && { group: query.group }),
+        ...(query.callStatus && { callStatus: query.callStatus }),
         ...(request.viewId &&
           !layout.layoutDraft &&
           (layout.namedLayout || !layout.personalPrefs.columns.length) && {
@@ -423,16 +454,6 @@ export function RecordList({
     return `${listPath}/${recordId}${search ? `?${search}` : ""}`;
   }
 
-  const noRows = { ...initialPage, total: 0, items: [] };
-  const page =
-    !viewReady || records.isError
-      ? noRows
-      : (records.data ?? (useDefaultView ? noRows : initialPage));
-  const calling = useRecordCalling(
-    tenantCode,
-    objectCode,
-    page.items.map((row) => row.id),
-  );
   const now = useNow();
   const timeZone =
     page.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -600,11 +621,40 @@ export function RecordList({
     communication &&
     canEditRecord(schema, row, currentMemberId, canFilterByOwner);
 
+  function callDetail(
+    row: RecordSummary,
+    key: "lastCallStatus" | "lastCallAt",
+  ) {
+    if (
+      (row.inPublicPool && !canFilterByOwner) ||
+      !recordFields(schema, row).some(
+        ({ fieldKey }) =>
+          callFields.has(fieldKey) && dialable(row.values[fieldKey]),
+      )
+    )
+      return "—";
+    if (key === "lastCallAt")
+      return row.lastCallAt ? formatDateTime(row.lastCallAt, timeZone) : "—";
+    const status = row.lastCallStatus;
+    if (!status) return "—";
+    const tone = {
+      CONNECTED: "success",
+      NOT_CONNECTED: "warning",
+      FAILED: "danger",
+      NEVER_DIALED: "neutral",
+      PENDING: "info",
+    } as const;
+    return (
+      <StatusTag tone={tone[status]}>{RECORD_CALL_LABELS[status]}</StatusTag>
+    );
+  }
+
   const filtered = Boolean(
     query.filterRule?.conditions.length ||
     query.search ||
     query.ownerMemberId ||
     query.poolQuality ||
+    query.callStatus ||
     Object.keys(query.filters).length > 0,
   );
 
@@ -630,6 +680,7 @@ export function RecordList({
                 search: undefined,
                 ownerMemberId: undefined,
                 poolQuality: undefined,
+                callStatus: undefined,
                 filterRule: query.filterRule ? emptyRule : undefined,
                 filters: {},
               })
@@ -710,19 +761,32 @@ export function RecordList({
     conditionCount ||
     query.filterRule?.conditions.length ||
     query.ownerMemberId ||
-    query.poolQuality,
+    query.poolQuality ||
+    query.callStatus,
   );
   const clearConditions = () =>
     apply({
       ...withFilter(query, { filters: {}, ownerMemberId: undefined }),
       filterRule: query.filterRule ? emptyRule : undefined,
       poolQuality: undefined,
+      callStatus: undefined,
     });
   const selectedCount = selection.records.length;
   const tooManyToEdit = selectedCount > 100;
   const tooManyToAssign = selectedCount > MAX_OWNER_ASSIGNMENT_RECORDS;
   const canAssign = canFilterByOwner && schema.actions.canUpdate;
   const canRestore = canAssign && schema.actions.canDelete;
+  const canRestoreTransfers =
+    canAssign &&
+    schema.actions.canRead &&
+    schema.scopes.read === "ALL" &&
+    schema.scopes.update === "ALL";
+  async function refreshRestoredRecords() {
+    await queryClient.invalidateQueries({
+      queryKey: ["workspace", tenantCode, "records", objectCode],
+    });
+    router.refresh();
+  }
   const canMerge =
     canRestore &&
     schema.scopes.read === "ALL" &&
@@ -782,6 +846,16 @@ export function RecordList({
             label: "查重与合并",
             icon: <SearchOutlined aria-hidden />,
             onClick: () => setDuplicatesOpen(true),
+          },
+        ]
+      : []),
+    ...(canRestoreTransfers
+      ? [
+          {
+            key: "transferred",
+            label: "已转出记录",
+            icon: <ExportOutlined aria-hidden />,
+            onClick: () => setTransferredOpen(true),
           },
         ]
       : []),
@@ -905,7 +979,12 @@ export function RecordList({
                 objectCode={objectCode}
                 objectName={schema.object.name}
                 view={activeView}
-                ready={!focused && viewReady && records.isSuccess}
+                ready={
+                  !focused &&
+                  !query.callStatus &&
+                  viewReady &&
+                  records.isSuccess
+                }
                 listTotal={page.total}
                 appliedList={
                   cleanView
@@ -962,6 +1041,10 @@ export function RecordList({
                     return apply({
                       ...query,
                       scope: view as RecordQuery["scope"],
+                      callStatus:
+                        view === "pool" && !canFilterByOwner
+                          ? undefined
+                          : query.callStatus,
                       poolStage: undefined,
                       page: 1,
                       ownerMemberId: undefined,
@@ -977,6 +1060,10 @@ export function RecordList({
                     ...query,
                     poolStage:
                       view === "all" ? undefined : (view as PoolStageFilter),
+                    callStatus:
+                      publicStage && !canFilterByOwner
+                        ? undefined
+                        : query.callStatus,
                     scope: groupRead
                       ? !publicStage && query.scope === "group"
                         ? "group"
@@ -1208,6 +1295,13 @@ export function RecordList({
                 ]}
               />
             ) : null}
+            <CallQuickFilter
+              available={canFilterCalls}
+              value={query.callStatus}
+              onChange={(callStatus) =>
+                navigateQuery({ ...request, callStatus, page: 1 })
+              }
+            />
             {poolConfig?.lifecycleEnabled ? (
               <Select
                 aria-label="按资源质量筛选"
@@ -1474,6 +1568,18 @@ export function RecordList({
                       <span className={rl.cardMenu}>{rowMenu(row)}</span>
                     </div>
                     <dl className={rl.cardMeta}>
+                      {canFilterCalls && layout.prefs.lastCallStatusVisible && (
+                        <div>
+                          <dt>最近通话结果</dt>
+                          <dd>{callDetail(row, "lastCallStatus")}</dd>
+                        </div>
+                      )}
+                      {canFilterCalls && layout.prefs.lastCallAtVisible && (
+                        <div>
+                          <dt>最近拨打时间</dt>
+                          <dd>{callDetail(row, "lastCallAt")}</dd>
+                        </div>
+                      )}
                       {layout.prefs.nextFollowUpVisible && (
                         <div>
                           <dt>下次跟进</dt>
@@ -1552,6 +1658,7 @@ export function RecordList({
           )}
           {!query.group && mode === "table" && (
             <RecordListTable
+              callDetail={callDetail}
               schema={schema}
               layout={layout.table}
               rows={page.items}
@@ -1692,6 +1799,17 @@ export function RecordList({
             }}
           />
         )}
+        {transferredOpen && canRestoreTransfers && (
+          <TransferredRecordsDrawer
+            key={listPath}
+            tenantCode={tenantCode}
+            objectCode={objectCode}
+            objectName={schema.object.name}
+            timeZone={page.timeZone ?? undefined}
+            onClose={() => setTransferredOpen(false)}
+            onRestored={refreshRestoredRecords}
+          />
+        )}
         {recoveryOpen && canRestore && (
           <RecordRecoveryDrawer
             key={listPath}
@@ -1700,12 +1818,7 @@ export function RecordList({
             objectName={schema.object.name}
             timeZone={page.timeZone ?? undefined}
             onClose={() => setRecoveryOpen(false)}
-            onRestored={async () => {
-              await queryClient.invalidateQueries({
-                queryKey: ["workspace", tenantCode, "records", objectCode],
-              });
-              router.refresh();
-            }}
+            onRestored={refreshRestoredRecords}
           />
         )}
         {importOpen && !canImport && (

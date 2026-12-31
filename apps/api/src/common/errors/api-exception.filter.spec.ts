@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { type ArgumentsHost, Logger } from '@nestjs/common';
 
 import { ApiExceptionFilter } from './api-exception.filter';
 import { ApiException } from './api.exception';
@@ -86,6 +86,57 @@ describe('ApiExceptionFilter', () => {
       ).toBe(false);
     } finally {
       log.mockRestore();
+    }
+  });
+
+  it('logs only known callback fields and never logs supplier values or exception details', () => {
+    const filter = new ApiExceptionFilter();
+    const secret = 'callback-privacy-sentinel';
+    const response = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    const host = {
+      switchToHttp: () => ({
+        getRequest: () => ({
+          originalUrl: '/api/v1/telephony/hooks?token=' + secret,
+          requestId: 'req_safe',
+          body: { bindId: [secret] },
+        }),
+        getResponse: () => response,
+      }),
+    } as unknown as ArgumentsHost;
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const error = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    try {
+      filter.catch(
+        new ApiException('VALIDATION_FAILED', 400, {
+          fieldErrors: { bindId: [secret], [secret]: [secret] },
+        }),
+        host,
+      );
+      expect(warn).toHaveBeenCalledWith({
+        event: 'telephony.hook_rejected',
+        requestId: 'req_safe',
+        status: 400,
+        reason: 'VALIDATION_FAILED',
+        fields: ['bindId'],
+        binding: 'object',
+      });
+      filter.catch(
+        Object.assign(new SyntaxError(secret), { type: 'entity.parse.failed' }),
+        host,
+      );
+      expect(response.status).toHaveBeenLastCalledWith(400);
+      filter.catch(new Error(secret), host);
+      expect(response.status).toHaveBeenLastCalledWith(500);
+      expect(JSON.stringify([warn.mock.calls, error.mock.calls])).not.toContain(
+        secret,
+      );
+    } finally {
+      warn.mockRestore();
+      error.mockRestore();
     }
   });
 

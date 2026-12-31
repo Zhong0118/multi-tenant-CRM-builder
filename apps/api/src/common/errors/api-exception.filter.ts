@@ -11,6 +11,7 @@ import type { Request, Response } from 'express';
 import {
   isModelAdminPath,
   isSensitiveAccountPath,
+  isTelephonyHookPath,
 } from '../security/http-logger';
 import { API_ERROR_MESSAGES, type ApiErrorCode } from './api-error-code';
 import { ApiException, type FieldErrors } from './api.exception';
@@ -38,9 +39,10 @@ export class ApiExceptionFilter implements ExceptionFilter {
     requestId: string,
     modelAdmin = false,
     sensitiveAccount = false,
+    telephonyHook = false,
   ): ApiErrorBody {
     if (
-      (modelAdmin || sensitiveAccount) &&
+      (modelAdmin || sensitiveAccount || telephonyHook) &&
       exception instanceof Error &&
       'type' in exception &&
       exception.type === 'entity.parse.failed'
@@ -85,7 +87,9 @@ export class ApiExceptionFilter implements ExceptionFilter {
     // An unexpected failure is a defect, not a domain outcome. The client only
     // ever sees the generic envelope, so the cause has to reach the server log
     // against its request id or it is unrecoverable in production.
-    if (sensitiveAccount)
+    if (telephonyHook)
+      this.logger.error(`Unexpected telephony callback failure: ${requestId}`);
+    else if (sensitiveAccount)
       this.logger.error(`Account request failed: ${requestId}`);
     else if (modelAdmin)
       this.logger.error(`Model configuration request failed: ${requestId}`);
@@ -108,12 +112,40 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const http = host.switchToHttp();
     const request = http.getRequest<RequestWithId>();
     const response = http.getResponse<Response>();
+    const url = request.originalUrl ?? request.url;
+    const hook = isTelephonyHookPath(url);
     const body = this.toBody(
       exception,
       request.requestId ?? 'req_unknown',
-      isModelAdminPath(request.originalUrl ?? request.url),
-      isSensitiveAccountPath(request.originalUrl ?? request.url),
+      isModelAdminPath(url),
+      isSensitiveAccountPath(url),
+      hook,
     );
+    if (hook && body.status < 500) {
+      // No supplier values, arbitrary property names, headers or validation text.
+      const fields = [
+        'bindId',
+        'notifyData',
+        'telA',
+        'telB',
+        'startTime',
+        'endTime',
+        'duration',
+        'preRecordUrl',
+      ].filter((key) => Object.hasOwn(body.fieldErrors, key));
+      const binding = (request.body as { bindId?: unknown } | undefined)
+        ?.bindId;
+      this.logger.warn({
+        event: 'telephony.hook_rejected',
+        requestId: body.requestId,
+        ...(fields.includes('bindId') && {
+          binding: binding === null ? 'null' : typeof binding,
+        }),
+        status: body.status,
+        reason: body.code,
+        fields,
+      });
+    }
 
     if (body.retryAfterSeconds)
       response.setHeader('Retry-After', body.retryAfterSeconds);

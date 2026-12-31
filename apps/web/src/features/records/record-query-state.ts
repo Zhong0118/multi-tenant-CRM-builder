@@ -27,7 +27,23 @@ export class RecordViewUnavailableError extends Error {
   }
 }
 
+type ListParameters = NonNullable<
+  operations["RecordsController_list"]["parameters"]["query"]
+>;
+export type RecordCallStatus = NonNullable<ListParameters["callStatus"]>;
+
+export const RECORD_CALL_LABELS: Record<RecordCallStatus, string> = {
+  CONNECTED: "已接通",
+  NOT_CONNECTED: "未接通",
+  NEVER_CONNECTED: "从未接通过",
+  NEVER_DIALED: "从未拨打",
+  PENDING: "待核实",
+  FAILED: "拨打失败",
+};
+
 export interface RecordQuery {
+  /** A temporary condition, also applicable on top of a saved view. */
+  callStatus?: RecordCallStatus;
   /** Transient board/calendar scope, independent of a saved view's filter tree. */
   group?: { groupField: string; groupMonth?: string; groupValue?: string };
   viewId?: string;
@@ -134,7 +150,14 @@ export function parseRecordQuery(
   )
     throw new RecordViewUnavailableError();
 
+  const callStatus = member(
+    single(params.callStatus),
+    Object.keys(RECORD_CALL_LABELS) as RecordCallStatus[],
+  );
+  if (params.callStatus !== undefined && !callStatus)
+    throw new RecordViewUnavailableError();
   const paging = {
+    ...(callStatus && { callStatus }),
     ...(groupField && { group: { groupField, groupMonth, groupValue } }),
     page: positiveInteger(single(params.page)) ?? defaults.page,
     limit: Math.min(
@@ -296,6 +319,7 @@ export function recordQuerySearch(
   const params = new URLSearchParams();
   if (query.page !== defaults.page) params.set("page", String(query.page));
   if (query.limit !== defaults.limit) params.set("limit", String(query.limit));
+  if (query.callStatus) params.set("callStatus", query.callStatus);
   if (query.group) {
     const { groupField, groupMonth, groupValue } = query.group;
     params.set("groupField", groupField);
@@ -327,7 +351,7 @@ export function recordQuerySearch(
 /** The same transport for SSR, browser refreshes and CSV export. */
 export function recordRequestParameters(
   query: Partial<RecordQuery> & { columns?: string[] },
-): NonNullable<operations["RecordsController_list"]["parameters"]["query"]> {
+): ListParameters {
   const {
     page,
     limit,
@@ -345,6 +369,7 @@ export function recordRequestParameters(
   } = query;
   const paging = {
     ...query.group,
+    ...(query.callStatus && { callStatus: query.callStatus }),
     ...(page !== undefined ? { page } : {}),
     ...(limit !== undefined ? { limit } : {}),
   };

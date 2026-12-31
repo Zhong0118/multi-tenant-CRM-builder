@@ -305,6 +305,7 @@
 
 .callActions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   justify-content: flex-end;
 }
@@ -653,10 +654,6 @@
 
 .queueActions {
   margin-top: 12px;
-}
-
-.queueActions .callActions {
-  flex-wrap: wrap;
 }
 
 .player {

@@ -33,6 +33,18 @@ const BASE = "/api/v1/workspaces/{tenantCode}/telephony" as const;
 /** Calls whose outcome is still coming from the supplier. */
 export const OPEN_STATUSES = new Set(["REQUESTED", "ACCEPTED", "UNKNOWN"]);
 
+/** Show older open calls consistently while the server's timeout job catches up. */
+export function displayCallStatus(
+  call: Pick<TelephonyCall, "mode" | "status" | "createdAt">,
+  now = Date.now(),
+) {
+  return call.mode === "YUNSHENG" &&
+    OPEN_STATUSES.has(call.status) &&
+    now - Date.parse(call.createdAt) >= 5 * 60_000
+    ? "UNKNOWN"
+    : call.status;
+}
+
 export const telephonyApi = {
   settings: async (tenantCode: string) =>
     dataOrThrow(
@@ -176,6 +188,12 @@ export const telephonyApi = {
   closeCall: async (tenantCode: string, callId: string) =>
     dataOrThrow(
       await browserApiClient.POST(`${BASE}/calls/{callId}/close`, {
+        params: { path: { tenantCode, callId } },
+      }),
+    ),
+  reconcileCall: async (tenantCode: string, callId: string) =>
+    dataOrThrow(
+      await browserApiClient.POST(`${BASE}/calls/{callId}/reconcile`, {
         params: { path: { tenantCode, callId } },
       }),
     ),

@@ -8,6 +8,7 @@ import {
   DynamicField,
   type DynamicFieldMember,
 } from "@/features/records/dynamic-field";
+import { toApiError } from "@/lib/api/api-error";
 import { automationApi, type AutomationApi } from "./automation-api";
 import { automationError, PreviewValues } from "./automation-preview";
 import {
@@ -125,6 +126,8 @@ export function RecordAutomationPanel({
         attempt.current.version,
         attempt.current.requestId,
         inputs,
+        preview.sourceDisposition ?? "KEEP",
+        preview.publicationId,
       );
       setCompleted(result);
       setSelected(undefined);
@@ -134,6 +137,16 @@ export function RecordAutomationPanel({
       void client.invalidateQueries({
         queryKey: ["workspace", tenantCode, "records"],
       });
+      if (result.sourceDisposition === "MOVE") {
+        void client.invalidateQueries({
+          queryKey: [
+            "workspace",
+            tenantCode,
+            "transferred-records",
+            objectCode,
+          ],
+        });
+      }
       try {
         await onRecordChanged?.();
       } catch {
@@ -142,6 +155,12 @@ export function RecordAutomationPanel({
         );
       }
     } catch (error) {
+      if (toApiError(error).code === "CONFIG_VERSION_CONFLICT") {
+        // A changed automation needs fresh consent, not a retry of the old preview.
+        setPreview(undefined);
+        attempt.current = null;
+        setAttempted(false);
+      }
       setError(automationError(error));
     } finally {
       lock.current = false;
@@ -174,7 +193,14 @@ export function RecordAutomationPanel({
       )}
       <Space wrap>
         {available.data?.items.map((item) => (
-          <Button key={item.key} onClick={() => choose(item)}>
+          <Button
+            key={item.key}
+            disabled={
+              completed?.sourceDisposition === "MOVE" &&
+              item.sourceDisposition === "MOVE"
+            }
+            onClick={() => choose(item)}
+          >
             {item.label}
           </Button>
         ))}
@@ -182,7 +208,11 @@ export function RecordAutomationPanel({
       {completed && (
         <Alert
           type="success"
-          title="已创建并关联记录"
+          title={
+            completed.sourceDisposition === "MOVE"
+              ? "已创建并关联新记录，原记录已移出来源表列表"
+              : "已创建并关联记录"
+          }
           description={
             <Link
               href={`/workspace/${encodeURIComponent(tenantCode)}/objects/${encodeURIComponent(completed.targetObjectCode)}/${encodeURIComponent(completed.targetRecordId)}`}
@@ -206,7 +236,8 @@ export function RecordAutomationPanel({
           <ul className={styles.history}>
             {history.data.items.map((item) => (
               <li key={item.id}>
-                <strong>{item.ruleLabel}</strong> · 已完成 ·{" "}
+                <strong>{item.ruleLabel}</strong> ·{" "}
+                {item.sourceDisposition === "MOVE" ? "已执行转出" : "已完成"} ·{" "}
                 <Link
                   href={`/workspace/${encodeURIComponent(tenantCode)}/objects/${encodeURIComponent(item.targetObjectCode)}/${encodeURIComponent(item.targetRecordId)}`}
                 >
@@ -251,7 +282,11 @@ export function RecordAutomationPanel({
                 loading={busy}
                 onClick={() => void execute()}
               >
-                {attempted ? "重试本次操作" : "确认创建并关联"}
+                {attempted
+                  ? "重试本次操作"
+                  : preview.sourceDisposition === "MOVE"
+                    ? "确认创建并转出"
+                    : "确认创建并关联"}
               </Button>
             )}
           </Space>
@@ -259,6 +294,9 @@ export function RecordAutomationPanel({
       >
         <p className={styles.caption}>
           将在「{selected?.targetObjectName}」创建新记录，并与当前记录关联
+          {!preview &&
+            selected?.sourceDisposition === "MOVE" &&
+            "。创建成功后，当前记录将从来源表列表移出"}
         </p>
         <Form layout="vertical" disabled={busy || attempted}>
           {selected?.inputFields.map((field) => (

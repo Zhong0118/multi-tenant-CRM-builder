@@ -3,6 +3,7 @@ import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { TelephonySeats } from '../src/modules/integrations/telephony/telephony-seats';
+import { TelephonyReconciliationScheduler } from '../src/modules/integrations/telephony/telephony-reconciliation.scheduler';
 import {
   YunshengProvider,
   YunshengError,
@@ -56,6 +57,8 @@ describe('tenant telephony', () => {
       orderBy: { id: 'asc' },
     });
   const base = () => `/api/v1/workspaces/${f.tenantA.code}/telephony`;
+  const records = () =>
+    `/api/v1/workspaces/${f.tenantA.code}/objects/leads/records`;
   const get = (path: string, cookie = f.admin.cookie) =>
     request(h.app.getHttpServer()).get(path).set('Cookie', cookie);
   const patch = (path: string, body: object, cookie = f.admin.cookie) =>
@@ -592,6 +595,11 @@ describe('tenant telephony', () => {
       actorMemberId: f.otherEmployee.memberId,
     });
     await acceptedCall({ status: 'CONNECTED' });
+    await acceptedCall({
+      mode: 'MOCK',
+      status: 'CONNECTED',
+      calleePhone: '13812345679',
+    });
     await dial().expect(201);
     expect((await counts()).body).toEqual([
       { recordId: f.ownedRecord.id, fieldKey: 'reviewCode', count: 1 },
@@ -604,6 +612,9 @@ describe('tenant telephony', () => {
       data: { ownerMemberId: f.otherEmployee.memberId },
     });
     expect((await counts()).body).toEqual([]);
+    // Both attempts remain in the caller's history after a number change,
+    // with both customers' details redacted after ownership is transferred.
+    const redacted = { recordId: null, calleePhone: null, recordTitle: null };
     expect(
       json(
         await get(
@@ -611,11 +622,75 @@ describe('tenant telephony', () => {
           f.employee.cookie,
         ),
       ).items,
-    ).toMatchObject([{ recordId: null, calleePhone: null, recordTitle: null }]);
+    ).toMatchObject([redacted, redacted]);
     await post('/call-counts', {
       objectCode: 'leads',
       recordIds: [f.ownedRecord.id, f.ownedRecord.id],
     }).expect(400);
+  });
+
+  it('filters before pagination and export by latest visible call or confirmed history', async () => {
+    await setup('YUNSHENG');
+    const list = (status: string, cookie = f.employee.cookie) =>
+      get(`${records()}?callStatus=${status}&limit=1`, cookie).expect(200);
+    expect((await list('NEVER_DIALED')).body).toMatchObject({
+      total: 1,
+      items: [
+        {
+          id: f.ownedRecord.id,
+          lastCallStatus: 'NEVER_DIALED',
+          lastCallAt: null,
+        },
+      ],
+    });
+    const createdAt = new Date('2026-11-20T10:00:00Z');
+    const call = await acceptedCall({ status: 'ENDED', createdAt });
+    expect(json(await list('PENDING')).total).toBe(1);
+    expect(json(await list('NEVER_CONNECTED')).total).toBe(0);
+    await h.adminDatabase.telephonyCall.update({
+      where: { id: call.id },
+      data: { status: 'NOT_CONNECTED' },
+    });
+    expect(json(await list('NEVER_CONNECTED')).total).toBe(1);
+    await acceptedCall({
+      status: 'CONNECTED',
+      createdAt: new Date('2026-11-20T09:00:00Z'),
+    });
+    await acceptedCall({ status: 'CONNECTED', mode: 'MOCK' });
+    await acceptedCall({ status: 'CONNECTED', calleePhone: '13812345679' });
+    await acceptedCall({
+      status: 'CONNECTED',
+      manual: true,
+      objectId: null,
+      objectCode: null,
+      recordId: null,
+      fieldKey: null,
+    });
+    await h.adminDatabase.record.update({
+      where: { id: f.otherRecord.id },
+      data: { data: { name: '他人线索', reviewCode: '13812345678' } },
+    });
+    await acceptedCall({ status: 'CONNECTED', recordId: f.otherRecord.id });
+    expect(json(await list('NEVER_CONNECTED')).total).toBe(0);
+    expect(json(await list('CONNECTED')).total).toBe(0);
+    expect(json(await list('CONNECTED', f.admin.cookie)).items[0].id).toBe(
+      f.otherRecord.id,
+    );
+    expect((await list('NOT_CONNECTED', f.admin.cookie)).body).toMatchObject({
+      total: 1,
+      items: [
+        {
+          id: f.ownedRecord.id,
+          lastCallStatus: 'NOT_CONNECTED',
+          lastCallAt: createdAt.toISOString(),
+        },
+      ],
+    });
+    const csv = await get(
+      `${records()}/export?callStatus=NOT_CONNECTED`,
+    ).expect(200);
+    expect(csv.text).toContain('客户');
+    expect(csv.text).not.toContain('他人线索');
   });
 
   it('separates simulated and real outcomes, scopes team reports, and only offers the latest missed number', async () => {
@@ -1804,6 +1879,63 @@ describe('tenant telephony', () => {
       }),
     ).toEqual(before);
   });
+  it('preserves a numeric binding over HTTP and requires an existing binding for a UUID-only push', async () => {
+    await setup();
+    const bindId = '1987654321098765432';
+    const call = await acceptedCall({ providerBindId: bindId });
+    await callback(bindId, { bindId: null }).expect(400);
+    await callback(bindId, {
+      bindId: null,
+      notifyData: call.id,
+      telB: '13899999999',
+    }).expect(403);
+    await request(h.app.getHttpServer())
+      .post('/api/v1/telephony/hooks')
+      .type('json')
+      .set('Authorization', `Bearer ${hookToken}`)
+      .send(
+        `{"bindId":${bindId},"duration":61,"telA":"13911113002","telB":"13812345678"}`,
+      )
+      .expect(200);
+    await callback(bindId, { bindId: undefined, notifyData: call.id }).expect(
+      200,
+    );
+    expect(
+      await h.adminDatabase.telephonyCall.findUniqueOrThrow({
+        where: { id: call.id },
+      }),
+    ).toMatchObject({
+      providerBindId: bindId,
+      billedMinutes: 2,
+      durationSeconds: 61,
+    });
+    const unbound = await acceptedCall({
+      status: 'UNKNOWN',
+      providerBindId: null,
+    });
+    await callback(bindId, { bindId: null, notifyData: unbound.id }).expect(
+      400,
+    );
+    await callback(bindId, { notifyData: unbound.id }).expect(403);
+    await h.adminDatabase.telephonyCall.update({
+      where: { id: unbound.id },
+      data: { providerBindId: 'second' },
+    });
+    await callback(bindId, {
+      bindId: null,
+      notifyData: unbound.id,
+      duration: 0,
+    }).expect(200);
+    expect(
+      await h.adminDatabase.telephonyCall.findUniqueOrThrow({
+        where: { id: unbound.id },
+      }),
+    ).toMatchObject({
+      providerBindId: 'second',
+      status: 'NOT_CONNECTED',
+      billedMinutes: 0,
+    });
+  });
   it('authenticates the platform credential and validates callback binding, phones and payload', async () => {
     await setup();
     const call = await acceptedCall();
@@ -2024,6 +2156,12 @@ describe('tenant telephony', () => {
         recordIds: [f.otherRecord.id],
       });
     expect((await counts()).body).toEqual([]);
+    const pending = () =>
+      get(
+        `${records()}?scope=group&callStatus=PENDING`,
+        f.employee.cookie,
+      ).expect(200);
+    expect(json(await pending()).total).toBe(0);
     const hiddenHistory = await get(
       `${base()}/calls?objectCode=leads&recordId=${f.otherRecord.id}`,
       f.employee.cookie,
@@ -2041,6 +2179,9 @@ describe('tenant telephony', () => {
     });
     expect((await counts()).body).toEqual([
       { recordId: f.otherRecord.id, fieldKey: 'reviewCode', count: 1 },
+    ]);
+    expect(json(await pending()).items).toMatchObject([
+      { id: f.otherRecord.id, lastCallStatus: 'PENDING' },
     ]);
     const visibleHistory = await get(
       `${base()}/calls?objectCode=leads&recordId=${f.otherRecord.id}`,
@@ -2223,6 +2364,36 @@ describe('tenant telephony', () => {
     }
   });
 
+  it('records a definite supplier refusal even after a second tab ended waiting', async () => {
+    await setup('YUNSHENG');
+    const config = h.app.get(ConfigService);
+    config.set('TELEPHONY_LIVE_ENABLED', 'true');
+    const spy = jest
+      .spyOn(h.app.get(YunshengProvider), 'dial')
+      .mockImplementation(async (_account, call) => {
+        await post('/calls/' + call.callId + '/close', {}).expect(200);
+        return {
+          status: 'FAILED',
+          providerBindId: null,
+          failureReason: '线路拒绝',
+        };
+      });
+    try {
+      const response = await dial().expect(201);
+      expect(response.body).toMatchObject({
+        status: 'FAILED',
+        failureReason: '线路拒绝',
+      });
+      expect(
+        await h.adminDatabase.telephonyCall.findUniqueOrThrow({
+          where: { id: json(response).id },
+        }),
+      ).toMatchObject({ billedMinutes: 0, reconcileAfter: null });
+    } finally {
+      spy.mockRestore();
+      config.set('TELEPHONY_LIVE_ENABLED', 'false');
+    }
+  });
   it('keeps an early callback when the dial later times out', async () => {
     await setup('YUNSHENG');
     const config = h.app.get(ConfigService);
@@ -2399,7 +2570,294 @@ describe('tenant telephony', () => {
       }),
     ).toEqual([{ resultKey: 'NOT_REACHED', content: '电话外呼：未接通' }]);
   });
-  it('lets the caller or an administrator end a stuck call after a minute, never another employee', async () => {
+  it('resolves a manual dial conflict after record deletion without disclosing the former target', async () => {
+    await setup();
+    await patch(base() + '/members/' + f.employee.memberId, {
+      version: 1,
+      enabled: true,
+      allowManual: true,
+      phone: '13911113002',
+    }).expect(200);
+    const call = await acceptedCall({
+      createdAt: new Date(Date.now() - 600_000),
+      note: 'private',
+    });
+    await h.adminDatabase.record.update({
+      where: { id: f.ownedRecord.id },
+      data: { deletedAt: new Date() },
+    });
+    const dialInput = {
+      requestId: randomUUID(),
+      confirmation: {
+        mode: 'MOCK',
+        callerPhone: call.callerPhone,
+        calleePhone: call.calleePhone,
+      },
+    };
+    const blocked = await post('/calls/manual', dialInput).expect(409);
+    expect(blocked.body).toMatchObject({
+      fieldErrors: { call: ['TELEPHONY_CALL_OPEN'], openCallId: [call.id] },
+    });
+    const hidden = {
+      canManageCall: true,
+      canAnnotate: false,
+      calleePhone: null,
+      recordId: null,
+      recordTitle: null,
+      note: null,
+      recordingUrl: null,
+    };
+    expect(
+      (await get(base() + '/calls/' + call.id, f.employee.cookie)).body,
+    ).toMatchObject(hidden);
+    expect(
+      (await post('/calls/' + call.id + '/close', {}).expect(200)).body,
+    ).toMatchObject({ ...hidden, status: 'ENDED' });
+    await post('/calls/manual', dialInput).expect(201);
+    await callback(call.providerBindId!, {
+      preRecordUrl: 'https://audio.example.com/late.mp3',
+    }).expect(200);
+    expect(
+      (await get(base() + '/calls/' + call.id, f.employee.cookie)).body,
+    ).toMatchObject({ ...hidden, status: 'CONNECTED' });
+  });
+
+  describe('lost supplier push', () => {
+    const previous = {
+      providerAccountRef: VERIFIED_CALLBACK.callbackAccountRef,
+    };
+    const outcome = {
+      duration: 65,
+      beganAt: null,
+      endedAt: null,
+      recordingUrl: 'https://audio.example.com/recovered.mp3',
+    };
+    const check = (id: string, cookie = f.employee.cookie) =>
+      request(h.app.getHttpServer())
+        .post(base() + '/calls/' + id + '/reconcile')
+        .set('Origin', origin)
+        .set('Cookie', cookie);
+    let detail: jest.SpiedFunction<YunshengProvider['callDetail']>;
+    beforeEach(async () => {
+      await setup('YUNSHENG');
+      h.app.get(ConfigService).set('TELEPHONY_LIVE_ENABLED', 'true');
+      detail = jest
+        .spyOn(h.app.get(YunshengProvider), 'callDetail')
+        .mockResolvedValue(null);
+    });
+    afterEach(() => {
+      detail.mockRestore();
+      h.app.get(ConfigService).set('TELEPHONY_LIVE_ENABLED', 'false');
+    });
+    it('checks authority, age, line identity and ambiguity before charging anything', async () => {
+      const call = await acceptedCall({ ...previous });
+      await check(call.id, f.otherEmployee.cookie).expect(403);
+      await check(call.id).expect(409);
+      const where = { id: call.id };
+      await h.adminDatabase.telephonyCall.update({
+        where,
+        data: {
+          createdAt: new Date(Date.now() - 300_000),
+          providerAccountRef: null,
+        },
+      });
+      await check(call.id).expect(409);
+      expect(detail).not.toHaveBeenCalled();
+      await h.adminDatabase.telephonyCall.update({ where, data: previous });
+      await check(call.id).expect(409);
+      await check(call.id, f.admin.cookie).expect(429);
+      expect(detail).toHaveBeenCalledTimes(1);
+      expect(
+        await h.adminDatabase.telephonyCall.findUniqueOrThrow({ where }),
+      ).toMatchObject({
+        status: 'ACCEPTED',
+        billedMinutes: 0,
+        activityId: null,
+      });
+    });
+    it('rechecks the operator after the lookup before writing a result', async () => {
+      const call = await acceptedCall({
+        ...previous,
+        createdAt: new Date(Date.now() - 600_000),
+      });
+      detail.mockImplementationOnce(async () => {
+        await h.adminDatabase.tenantMember.update({
+          where: { id: f.employee.memberId },
+          data: { status: 'DISABLED' },
+        });
+        return outcome;
+      });
+      await check(call.id).expect(403);
+      expect(
+        await h.adminDatabase.telephonyCall.findUniqueOrThrow({
+          where: { id: call.id },
+        }),
+      ).toMatchObject({
+        status: 'ACCEPTED',
+        billedMinutes: 0,
+        activityId: null,
+      });
+    });
+    it('accepts late evidence after a manual close and never bills twice', async () => {
+      const call = await acceptedCall({
+        ...previous,
+        createdAt: new Date(Date.now() - 600_000),
+      });
+      await post('/calls/' + call.id + '/close', {}).expect(200);
+      detail.mockResolvedValueOnce(outcome);
+      expect(
+        (await check(call.id, f.admin.cookie).expect(200)).body,
+      ).toMatchObject({
+        status: 'CONNECTED',
+        durationSeconds: 65,
+        recordingUrl: outcome.recordingUrl,
+      });
+      await callback(call.providerBindId!, { duration: 11 }).expect(200);
+      await check(call.id).expect(200);
+      expect(detail).toHaveBeenCalledTimes(1);
+      expect(
+        await h.adminDatabase.telephonyCall.findUniqueOrThrow({
+          where: { id: call.id },
+        }),
+      ).toMatchObject({ billedMinutes: 2, durationSeconds: 65 });
+      expect(
+        await h.adminDatabase.recordActivity.count({
+          where: { recordId: f.ownedRecord.id },
+        }),
+      ).toBe(1);
+      expect((await get(base() + '/settings')).body).toMatchObject({
+        usage: { usedMinutes: 2 },
+      });
+    });
+    it('keeps a callback that arrives during the network request', async () => {
+      const call = await acceptedCall({
+        ...previous,
+        createdAt: new Date(Date.now() - 600_000),
+      });
+      detail.mockImplementationOnce(async () => {
+        await callback(call.providerBindId!, { duration: 15 }).expect(200);
+        return outcome;
+      });
+      expect((await check(call.id).expect(200)).body).toMatchObject({
+        status: 'CONNECTED',
+        durationSeconds: 15,
+      });
+      expect((await get(base() + '/settings')).body).toMatchObject({
+        usage: { usedMinutes: 1 },
+      });
+    });
+    it('claims due calls once, including a pending push without binding, and never redials', async () => {
+      const scheduler = h.app.get(TelephonyReconciliationScheduler);
+      const dialer = jest
+        .spyOn(h.app.get(YunshengProvider), 'dial')
+        .mockResolvedValueOnce({
+          status: 'ACCEPTED',
+          providerBindId: randomUUID(),
+          failureReason: null,
+        });
+      try {
+        const { id } = json(await dial().expect(201));
+        const created = await h.adminDatabase.telephonyCall.findUniqueOrThrow({
+          where: { id },
+        });
+        expect(created).toMatchObject(previous);
+        expect(created.reconcileAfter).not.toBeNull();
+        const due = {
+          createdAt: new Date(Date.now() - 360_000),
+          reconcileAfter: new Date(Date.now() - 60_000),
+        };
+        await h.adminDatabase.telephonyCall.update({
+          where: { id },
+          data: due,
+        });
+        const unbound = await acceptedCall({
+          ...due,
+          actorMemberId: f.otherEmployee.memberId,
+          providerBindId: null,
+          status: 'REQUESTED',
+        });
+        const legacy = await acceptedCall({
+          ...previous,
+          createdAt: due.createdAt,
+          actorMemberId: f.admin.memberId,
+        });
+        const closed = await acceptedCall({
+          ...due,
+          ...previous,
+          status: 'ENDED',
+          createdAt: new Date(Date.now() - 3700_000),
+        });
+        const claimed = await h.runtimeDatabase.$transaction(async (tx) => {
+          await tx.$executeRaw`SELECT set_config('app.tenant_id', ${f.tenantA.id}, true)`;
+          return tx.$queryRaw`SELECT * FROM public.claim_telephony_reconciliation()`;
+        });
+        expect(claimed).toEqual([]);
+        detail.mockImplementation((_account, call) =>
+          Promise.resolve(call.id === id ? null : outcome),
+        );
+        await scheduler.sweep();
+        await scheduler.sweep();
+        expect(detail).toHaveBeenCalledTimes(2);
+        expect(dialer).toHaveBeenCalledTimes(1);
+        expect(
+          await h.adminDatabase.telephonyCall.findUniqueOrThrow({
+            where: { id: legacy.id },
+          }),
+        ).toMatchObject({
+          status: 'UNKNOWN',
+          reconcileAfter: null,
+          billedMinutes: 0,
+        });
+        const pending = await get(
+          base() + '/calls?status=UNKNOWN&mode=YUNSHENG',
+        ).expect(200);
+        expect(
+          json(pending)
+            .items.map((item) => item.id)
+            .sort(),
+        ).toEqual([id, unbound.id, legacy.id].sort());
+        expect(
+          await h.adminDatabase.telephonyCall.findUniqueOrThrow({
+            where: { id },
+          }),
+        ).toMatchObject({
+          status: 'UNKNOWN',
+          reconcileAfter: new Date(due.createdAt.getTime() + 900_000),
+          billedMinutes: 0,
+        });
+        expect(
+          await h.adminDatabase.telephonyCall.findUniqueOrThrow({
+            where: { id: unbound.id },
+          }),
+        ).toMatchObject({
+          status: 'UNKNOWN',
+          reconcileAfter: null,
+          billedMinutes: 0,
+        });
+        expect(
+          await h.adminDatabase.telephonyCall.findUniqueOrThrow({
+            where: { id: closed.id },
+          }),
+        ).toMatchObject({
+          status: 'CONNECTED',
+          reconcileAfter: null,
+          billedMinutes: 2,
+        });
+        expect(
+          await h.adminDatabase.auditLog.count({
+            where: {
+              resourceId: closed.id,
+              action: 'telephony.call_reconciled',
+              actorType: 'SYSTEM',
+            },
+          }),
+        ).toBe(1);
+      } finally {
+        dialer.mockRestore();
+      }
+    });
+  });
+  it('lets the caller or administrator stop waiting immediately, never another employee', async () => {
     await setup();
     const fresh = await acceptedCall({
       status: 'UNKNOWN',
@@ -2410,23 +2868,19 @@ describe('tenant telephony', () => {
         .post(`${base()}/calls/${id}/close`)
         .set('Origin', origin)
         .set('Cookie', cookie);
-    const early = await close(fresh.id, f.employee.cookie);
-    expect(early.status).toBe(409);
-    expect(early.body).toMatchObject({
-      fieldErrors: { call: ['TELEPHONY_CLOSE_TOO_EARLY'] },
-    });
-    await h.adminDatabase.telephonyCall.update({
-      where: { id: fresh.id },
-      data: { createdAt: new Date(Date.now() - 120_000) },
-    });
     expect((await close(fresh.id, f.otherEmployee.cookie)).status).toBe(403);
     const closed = await close(fresh.id, f.employee.cookie);
     expect(closed.status).toBe(200);
     expect(json(closed).status).toBe('ENDED');
+    await close(fresh.id, f.employee.cookie).expect(200);
+    expect(
+      await h.adminDatabase.auditLog.count({
+        where: { resourceId: fresh.id, action: 'telephony.call_closed' },
+      }),
+    ).toBe(1);
     expect((await dial()).status).toBe(201);
     const stuck = await acceptedCall({
       actorMemberId: f.otherEmployee.memberId,
-      createdAt: new Date(Date.now() - 120_000),
     });
     expect(json(await close(stuck.id, f.admin.cookie)).status).toBe('ENDED');
     // Closing never writes an activity or touches the record.
@@ -2435,6 +2889,16 @@ describe('tenant telephony', () => {
         where: { tenantId: f.tenantA.id, recordId: f.ownedRecord.id },
       }),
     ).toBe(0);
+    await callback(stuck.providerBindId!, { duration: 0 }).expect(200);
+    expect((await close(stuck.id, f.admin.cookie)).body).toMatchObject({
+      status: 'NOT_CONNECTED',
+      durationSeconds: 0,
+    });
+    expect(
+      await h.adminDatabase.telephonyCall.findUniqueOrThrow({
+        where: { id: stuck.id },
+      }),
+    ).toMatchObject({ billedMinutes: 0, status: 'NOT_CONNECTED' });
   });
   it('shows the supplier refusal reason and frees the member when the line rejects the dial', async () => {
     await setup('YUNSHENG');

@@ -7,6 +7,7 @@ import type {
   AutomationRule,
   AutomationValue,
   RuntimeAutomation,
+  SourceDisposition,
   AutomationStats,
   AutomationStatsEvents,
   AutomationStatsStatus,
@@ -85,11 +86,19 @@ export const automationApi = {
     expectedVersion: number,
     requestId: string,
     inputs: Record<string, AutomationValue>,
+    expectedSourceDisposition: SourceDisposition,
+    expectedPublicationId?: string,
   ) =>
     relationRequest<AutomationExecution>(
       `${runtime(tenant, code, recordId)}/${encodeURIComponent(key)}/execute`,
       "POST",
-      { expectedVersion, requestId, inputs },
+      {
+        expectedVersion,
+        requestId,
+        inputs,
+        expectedSourceDisposition,
+        expectedPublicationId,
+      },
     ),
   history: (tenant: string, code: string, recordId: string) =>
     relationRequest<{ items: AutomationExecution[] }>(

@@ -271,6 +271,16 @@ export class TelephonyController {
   ) {
     return this.telephony.listCalls(context, query);
   }
+  @Post('calls/:callId/reconcile')
+  @HttpCode(200)
+  @ApiParam({ name: 'callId', format: 'uuid' })
+  @ApiOkResponse({ type: TelephonyCallResponseDto })
+  reconcileCall(
+    @CurrentTenant() context: TenantContext,
+    @Param('callId', ParseUUIDPipe) callId: string,
+  ) {
+    return this.telephony.reconcileCall(context, callId);
+  }
   @Post('calls/:callId/close')
   @HttpCode(200)
   @ApiParam({ name: 'callId', format: 'uuid' })
@@ -329,7 +339,7 @@ export class TelephonyHookController {
   ) {
     const input = plainToInstance(
       TelephonyHookDto,
-      raw && typeof raw === 'object' ? raw : {},
+      raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {},
     );
     const errors = await validate(input, { whitelist: true });
     if (errors.length)

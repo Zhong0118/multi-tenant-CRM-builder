@@ -827,6 +827,10 @@
           "ruleLabel": {
             "type": "string"
           },
+          "sourceDisposition": {
+            "enum": ["KEEP", "MOVE"],
+            "type": "string"
+          },
           "sourceRecordId": {
             "type": "string"
           },
@@ -936,7 +940,15 @@
           "ownerMemberId": {
             "type": "string"
           },
+          "publicationId": {
+            "format": "uuid",
+            "type": "string"
+          },
           "ruleKey": {
+            "type": "string"
+          },
+          "sourceDisposition": {
+            "enum": ["KEEP", "MOVE"],
             "type": "string"
           },
           "sourceRecordId": {
@@ -960,6 +972,7 @@
           }
         },
         "required": [
+          "publicationId",
           "fieldLabels",
           "ruleKey",
           "targetObjectCode",
@@ -1050,6 +1063,10 @@
           },
           "owner": {
             "enum": ["ACTOR", "SOURCE_OWNER"],
+            "type": "string"
+          },
+          "sourceDisposition": {
+            "enum": ["KEEP", "MOVE"],
             "type": "string"
           },
           "targetObjectCode": {
@@ -4638,6 +4655,15 @@
       },
       "ExecuteAutomationDto": {
         "properties": {
+          "expectedPublicationId": {
+            "description": "预览时的来源表发布版本。转出时必填。",
+            "format": "uuid",
+            "type": "string"
+          },
+          "expectedSourceDisposition": {
+            "enum": ["KEEP", "MOVE"],
+            "type": "string"
+          },
           "expectedVersion": {
             "type": "number"
           },
@@ -9026,6 +9052,21 @@
           "inPublicPool": {
             "type": "boolean"
           },
+          "lastCallAt": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "lastCallStatus": {
+            "enum": [
+              "NEVER_DIALED",
+              "CONNECTED",
+              "NOT_CONNECTED",
+              "PENDING",
+              "FAILED"
+            ],
+            "type": "string"
+          },
           "latestActivity": {
             "allOf": [
               {
@@ -9035,6 +9076,9 @@
             "description": "Latest communication preview (up to 240 characters). Omitted for restricted previews.",
             "nullable": true,
             "type": "object"
+          },
+          "movedOut": {
+            "type": "boolean"
           },
           "nextFollowUpAt": {
             "format": "date-time",
@@ -9477,6 +9521,16 @@
         "required": ["recordId", "status"],
         "type": "object"
       },
+      "RestoreTransferredRecordDto": {
+        "properties": {
+          "executionId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["executionId"],
+        "type": "object"
+      },
       "RuntimeAutomationDto": {
         "properties": {
           "inputFields": {
@@ -9489,6 +9543,10 @@
             "type": "string"
           },
           "label": {
+            "type": "string"
+          },
+          "sourceDisposition": {
+            "enum": ["KEEP", "MOVE"],
             "type": "string"
           },
           "targetObjectCode": {
@@ -11052,6 +11110,9 @@
           "canAnnotate": {
             "type": "boolean"
           },
+          "canManageCall": {
+            "type": "boolean"
+          },
           "createdAt": {
             "type": "string"
           },
@@ -11164,7 +11225,17 @@
       "TelephonyHookDto": {
         "properties": {
           "bindId": {
-            "type": "string"
+            "description": "绑定编号，建议按字符串发送。缺失时须回传 notifyData 且原通话已绑定。",
+            "nullable": true,
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "minimum": 0,
+                "type": "integer"
+              }
+            ]
           },
           "duration": {
             "type": "number"
@@ -11191,7 +11262,7 @@
             "type": "string"
           }
         },
-        "required": ["bindId", "telA", "telB", "duration"],
+        "required": ["telA", "telB", "duration"],
         "type": "object"
       },
       "TelephonyHookResponseDto": {
@@ -12992,6 +13063,68 @@
           }
         },
         "required": ["name", "versionNo", "appliedAt"],
+        "type": "object"
+      },
+      "TransferRestoreResultDto": {
+        "properties": {
+          "restored": {
+            "type": "boolean"
+          }
+        },
+        "required": ["restored"],
+        "type": "object"
+      },
+      "TransferredRecordDto": {
+        "properties": {
+          "executionId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "recordNo": {
+            "type": "string"
+          },
+          "ruleLabel": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "transferredAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "executionId",
+          "recordNo",
+          "title",
+          "ruleLabel",
+          "transferredAt"
+        ],
+        "type": "object"
+      },
+      "TransferredRecordPageDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TransferredRecordDto"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "page": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": ["items", "page", "limit", "total"],
         "type": "object"
       },
       "UpdateDashboardDto": {
@@ -28894,6 +29027,23 @@
             }
           },
           {
+            "description": "按当前可见可拨号码筛选。NEVER_CONNECTED 要求有过未接通且从未接通。",
+            "in": "query",
+            "name": "callStatus",
+            "required": false,
+            "schema": {
+              "enum": [
+                "NEVER_DIALED",
+                "CONNECTED",
+                "NOT_CONNECTED",
+                "PENDING",
+                "FAILED",
+                "NEVER_CONNECTED"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "in": "query",
             "name": "poolStage",
             "required": false,
@@ -29196,6 +29346,23 @@
             "required": false,
             "schema": {
               "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "按当前可见可拨号码筛选。NEVER_CONNECTED 要求有过未接通且从未接通。",
+            "in": "query",
+            "name": "callStatus",
+            "required": false,
+            "schema": {
+              "enum": [
+                "NEVER_DIALED",
+                "CONNECTED",
+                "NOT_CONNECTED",
+                "PENDING",
+                "FAILED",
+                "NEVER_CONNECTED"
+              ],
               "type": "string"
             }
           },
@@ -31352,6 +31519,128 @@
         "tags": ["object-definitions"]
       }
     },
+    "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/transferred-records": {
+      "get": {
+        "operationId": "RecordTransfersController_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "objectCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferredRecordPageDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["automations"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/objects/{objectCode}/transferred-records/{recordId}/restore": {
+      "post": {
+        "operationId": "RecordTransfersController_restore",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "objectCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "recordId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreTransferredRecordDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferRestoreResultDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["automations"]
+      }
+    },
     "/api/v1/workspaces/{tenantCode}/objects/{objectId}/member-access": {
       "patch": {
         "operationId": "MembershipsController_bulkMemberAccess",
@@ -32124,6 +32413,48 @@
           },
           "required": true
         },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelephonyCallResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "crm_session": []
+          }
+        ],
+        "tags": ["telephony"]
+      }
+    },
+    "/api/v1/workspaces/{tenantCode}/telephony/calls/{callId}/reconcile": {
+      "post": {
+        "operationId": "TelephonyController_reconcileCall",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "callId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenantCode",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

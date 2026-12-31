@@ -243,6 +243,7 @@ function Protection({
 
 function LinkRecord({ tenantCode, call }: Props) {
   const phone = useWorkspacePhone();
+  const client = useQueryClient();
   const savedCall = useSavedCall(tenantCode);
   const matches = usePhoneMatches(tenantCode, call.calleePhone!);
   const [id, setId] = useState<string>();
@@ -257,7 +258,12 @@ function LinkRecord({ tenantCode, call }: Props) {
         fieldKey,
         objectCode,
       }),
-    onSuccess: savedCall,
+    onSuccess: (saved, { objectCode }) => {
+      void client.invalidateQueries({
+        queryKey: ["workspace", tenantCode, "records", objectCode],
+      });
+      return savedCall(saved);
+    },
     onError: () => void matches.refetch(),
   });
   return (

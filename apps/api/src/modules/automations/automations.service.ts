@@ -191,6 +191,7 @@ export class AutomationsService {
           if (
             !rule.enabled ||
             rule.trigger.type !== 'MANUAL' ||
+            (session.source.movedOut && rule.sourceDisposition === 'MOVE') ||
             !rule.allowedRoles.includes(context.role)
           )
             continue;
@@ -199,6 +200,9 @@ export class AutomationsService {
             items.push({
               key: rule.key,
               label: rule.label,
+              ...(rule.sourceDisposition && {
+                sourceDisposition: rule.sourceDisposition,
+              }),
               targetObjectCode: rule.targetObjectCode,
               targetObjectName: target.schema.object.name,
               inputFields: target.schema.fields
@@ -278,6 +282,22 @@ export class AutomationsService {
         await auditAutomationDeduplication(session, rule, meta);
         return existing;
       }
+      if (
+        (input.expectedSourceDisposition ?? 'KEEP') !==
+        (rule.sourceDisposition ?? 'KEEP')
+      )
+        throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
+          message: '来源记录处理方式已变化，请重新预览。',
+        });
+      // Older clients may still execute KEEP without a preview version.
+      if (
+        (rule.sourceDisposition === 'MOVE' ||
+          input.expectedPublicationId !== undefined) &&
+        input.expectedPublicationId !== session.resolved.schema.publication.id
+      )
+        throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
+          message: '自动化规则已重新发布，请重新预览并确认。',
+        });
       if (session.source.version !== input.expectedVersion)
         throw new ApiException('RECORD_VERSION_CONFLICT', 409);
       return executeAutomation(

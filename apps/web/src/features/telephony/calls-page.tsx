@@ -37,6 +37,8 @@ import { useTelephonyRuntime } from "./use-telephony";
 import { RecordingLink, RecordingNote, recordingHref } from "./call-recording";
 import {
   CALL_STATUS,
+  displayCallStatus,
+  OPEN_STATUSES,
   formatDuration,
   formatPhone,
   telephonyApi,
@@ -125,7 +127,25 @@ export function CallsPage({
   const mode = filters.mode ?? runtime.data?.mode ?? "YUNSHENG";
   const ready = !!runtime.data || runtime.isError;
   const action = (call: TelephonyCall) => {
-    if (!phone || !(call.canAnnotate || isAdmin)) return null;
+    if (!phone) return null;
+    let label;
+    if (call.canManageCall && OPEN_STATUSES.has(call.status))
+      label = "处理通话";
+    else if (
+      call.canManageCall &&
+      call.mode === "YUNSHENG" &&
+      call.status === "ENDED"
+    )
+      label = "查看 / 补查";
+    else if (call.canAnnotate)
+      label =
+        call.unlinked && runtime.data?.allowManual
+          ? "关联 / 纪要"
+          : call.note
+            ? "查看纪要"
+            : "写纪要";
+    else if (isAdmin) label = "详情";
+    else return null;
     const target = reviewing ? callbackTarget(call, runtime.data) : null;
     return (
       <span className={styles.actions}>
@@ -139,13 +159,7 @@ export function CallsPage({
           type="link"
           onClick={() => phone.open({ resumeId: call.id })}
         >
-          {!call.canAnnotate
-            ? "详情"
-            : call.unlinked && runtime.data?.allowManual
-              ? "关联 / 纪要"
-              : call.note
-                ? "查看纪要"
-                : "写纪要"}
+          {label}
         </Button>
       </span>
     );
@@ -807,7 +821,7 @@ export function CallsPage({
 }
 
 function CallResult({ call }: { call: TelephonyCall }) {
-  const status = CALL_STATUS[call.status] ?? CALL_STATUS.ENDED;
+  const status = CALL_STATUS[displayCallStatus(call)] ?? CALL_STATUS.ENDED;
   return (
     <span className={styles.result}>
       <StatusTag tone={status.tone}>{status.label}</StatusTag>

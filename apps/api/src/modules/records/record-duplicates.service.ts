@@ -112,6 +112,7 @@ export class RecordDuplicatesService {
         WITH candidates AS (
           SELECT id,record_no,data->>${key}::text AS match FROM records
           WHERE tenant_id=${context.tenantId}::uuid AND object_id=${schema.object.id}::uuid AND deleted_at IS NULL
+            AND moved_by_execution_id IS NULL
             AND jsonb_typeof(data->${key}::text)='string'
         ), pairs AS (
           SELECT *,first_value(id) OVER(PARTITION BY match ORDER BY record_no) AS anchor
@@ -143,7 +144,7 @@ export class RecordDuplicatesService {
               WHERE jsonb_typeof(data->k)='number'
             ), '{}'::jsonb) AS data
           FROM records WHERE tenant_id=${context.tenantId}::uuid AND object_id=${schema.object.id}::uuid
-            AND deleted_at IS NULL AND id=ANY(${ids}::uuid[])`;
+            AND deleted_at IS NULL AND moved_by_execution_id IS NULL AND id=ANY(${ids}::uuid[])`;
         const reasons = await blockers(tx, context.tenantId, ids);
         const summaries = new Map(
           records.map(({ data, ...row }) => [
@@ -255,6 +256,8 @@ export class RecordDuplicatesService {
           'UPDATE',
         );
         const match = primary.values[key];
+        if (primary.movedOut || extra.movedOut)
+          conflict('记录已转出，请重新查重。');
         if (
           primary.version !== keep.version ||
           extra.version !== duplicate.version ||
@@ -308,6 +311,8 @@ export class RecordDuplicatesService {
               meta,
             })
           ).record;
+          if (result.movedOut)
+            conflict('合并所选字段会触发转出，请先调整字段选择。');
           await ensureMergeable();
         }
         await assertCurrentSession(tx, context, sessionId);

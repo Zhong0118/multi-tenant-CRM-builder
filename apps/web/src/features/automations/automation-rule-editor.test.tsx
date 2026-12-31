@@ -25,6 +25,32 @@ const rule: AutomationRule = {
   mappings: { name: { source: "SOURCE_FIELD", fieldKey: "name" } },
 };
 describe("AutomationRuleEditor", () => {
+  it.each<AutomationRule["trigger"]>([
+    { type: "MANUAL" },
+    { type: "FIELD_CHANGED", fieldKey: "name", equals: "确认" },
+  ])(
+    "keeps existing rules by default and allows opting into MOVE for $type",
+    (trigger) => {
+      const save = vi.fn();
+      render(
+        <AutomationRuleEditor
+          initial={{ ...rule, trigger }}
+          source={source}
+          targets={[target]}
+          onSave={save}
+          onCancel={vi.fn()}
+        />,
+      );
+      expect(screen.getByRole("radio", { name: "保留在来源表" })).toBeChecked();
+      fireEvent.click(screen.getByRole("radio", { name: "移出来源表列表" }));
+      fireEvent.click(screen.getByText("保存规则草稿"));
+      expect(save).toHaveBeenCalledWith({
+        ...rule,
+        trigger,
+        sourceDisposition: "MOVE",
+      });
+    },
+  );
   it("saves explicit mappings and a stable key without editing source data", () => {
     const save = vi.fn();
     render(

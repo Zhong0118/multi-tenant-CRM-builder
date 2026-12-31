@@ -69,6 +69,52 @@ const result = {
   publicationId: "p1",
 };
 describe("RecordAutomationPanel", () => {
+  it("requires a fresh preview when KEEP changes to MOVE and refreshes after confirmation", async () => {
+    const execute = vi
+      .fn()
+      .mockRejectedValueOnce({
+        status: 409,
+        code: "CONFIG_VERSION_CONFLICT",
+        message: "来源记录处理方式已变化，请重新预览。",
+        requestId: "request",
+      })
+      .mockResolvedValue({ ...result, sourceDisposition: "MOVE" });
+    const onChanged = vi.fn().mockResolvedValue(undefined);
+    setup(execute, onChanged, {
+      preview: vi
+        .fn()
+        .mockResolvedValueOnce({ targetObjectName: "开单", values: {} })
+        .mockResolvedValue({
+          targetObjectName: "开单",
+          sourceDisposition: "MOVE",
+          publicationId: "p2",
+          values: {},
+        }),
+    });
+    fireEvent.click(await screen.findByText("确认开单"));
+    fireEvent.click(screen.getByLabelText("预览"));
+    fireEvent.click(await screen.findByText("确认创建并关联"));
+    await screen.findByText("来源记录处理方式已变化，请重新预览。");
+    expect(execute.mock.calls[0][7]).toBe("KEEP");
+    expect(screen.queryByText("重试本次操作")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("预览"));
+    await screen.findByText("创建成功后，原记录将移出来源表列表");
+    expect(execute).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByText("确认创建并转出"));
+    await screen.findByText("已创建并关联新记录，原记录已移出来源表列表");
+    expect(execute).toHaveBeenCalledWith(
+      "demo",
+      "customers",
+      "r1",
+      "confirm",
+      1,
+      expect.any(String),
+      {},
+      "MOVE",
+      "p2",
+    );
+    expect(onChanged).toHaveBeenCalledOnce();
+  });
   it("displays choice labels from runtime previews without requesting target metadata", async () => {
     const api = setup(vi.fn(), undefined, {
       preview: vi.fn().mockResolvedValue({

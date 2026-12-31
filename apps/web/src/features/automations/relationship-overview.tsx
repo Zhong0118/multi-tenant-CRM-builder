@@ -30,9 +30,11 @@ export function ruleResult(rule: AutomationRule, targetName: string): string {
     rule.owner === "SOURCE_OWNER"
       ? "负责人沿用来源记录的负责人"
       : "负责人为执行的人",
-    rule.trigger.type === "MANUAL"
-      ? "每次确认执行都会再新增一条"
-      : "每条来源记录只会自动创建一次",
+    rule.sourceDisposition === "MOVE"
+      ? "成功后原记录移出来源表列表，保留历史，避免重复转出"
+      : rule.trigger.type === "MANUAL"
+        ? "每次确认执行都会再新增一条"
+        : "每条来源记录只会自动创建一次",
   ].join("；");
 }
 

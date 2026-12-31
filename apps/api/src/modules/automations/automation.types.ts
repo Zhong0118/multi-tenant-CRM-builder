@@ -14,9 +14,11 @@ export interface AutomationRule {
     | { type: 'FIELD_CHANGED'; fieldKey: string; equals: AutomationValue };
   targetObjectCode: string;
   owner: 'ACTOR' | 'SOURCE_OWNER';
+  sourceDisposition?: 'KEEP' | 'MOVE';
   mappings: Record<string, AutomationMapping>;
 }
 export interface AutomationExecution {
+  sourceDisposition?: AutomationRule['sourceDisposition'];
   id: string;
   ruleKey: string;
   ruleLabel: string;

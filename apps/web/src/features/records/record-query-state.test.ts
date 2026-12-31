@@ -9,6 +9,25 @@ import {
 } from "./record-query-state";
 
 describe("parseRecordQuery", () => {
+  it("retains the temporary call filter on list pages, saved views and exports", () => {
+    for (const query of [
+      { ...DEFAULT_RECORD_QUERY, search: "明达", page: 3 },
+      { ...DEFAULT_RECORD_QUERY, viewId: "shared", page: 2 },
+    ]) {
+      const scoped = { ...query, callStatus: "NOT_CONNECTED" as const };
+      const params = new URLSearchParams(recordQuerySearch(scoped));
+      const restored = parseRecordQuery(Object.fromEntries(params));
+      expect(restored).toEqual(scoped);
+      expect(recordRequestParameters(restored)).toMatchObject({
+        ...recordRequestParameters(query),
+        callStatus: "NOT_CONNECTED",
+      });
+    }
+    expect(() => parseRecordQuery({ callStatus: "UNSUPPORTED" })).toThrow(
+      RecordViewUnavailableError,
+    );
+  });
+
   it("keeps a focused day or the empty option on paging within a saved view", () => {
     for (const group of [
       {

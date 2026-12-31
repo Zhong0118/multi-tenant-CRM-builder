@@ -205,7 +205,7 @@ export function RecordDetailPage({
 
   // Calling: which of this record's numbers the member may dial, and the
   // calls already made on it.
-  const calling = useRecordCalling(tenantCode, schema.object.code, [record.id], record.id);
+  const calling = useRecordCalling(tenantCode, schema.object.code, [record], record.id);
   const calls = useQuery({
     queryKey: ["telephony-calls", tenantCode, schema.object.code, record.id],
     queryFn: () =>
@@ -722,7 +722,11 @@ export function RecordDetailPage({
                 </time>
               </span>
             </p>
-            {refreshWarning || error || poolPreview || ownershipDetail.isError ? (
+            {refreshWarning ||
+            error ||
+            poolPreview ||
+            ownershipDetail.isError ||
+            record.movedOut ? (
               <div className={styles.notices}>
                 {ownershipDetail.isError ? (
                   <Alert
@@ -744,6 +748,14 @@ export function RecordDetailPage({
                   <Alert type="warning" showIcon title={refreshWarning} />
                 ) : null}
                 {error ? <Alert type="error" showIcon title={error} /> : null}
+                {record.movedOut && !deleted && !poolPreview && (
+                  <Alert
+                    type="info"
+                    showIcon
+                    title="此记录已转出，不再显示在原表列表中"
+                    description="原记录历史已保留，可在「关联」中查看有权访问的新记录。"
+                  />
+                )}
                 {poolPreview ? (
                   <Alert
                     type="info"

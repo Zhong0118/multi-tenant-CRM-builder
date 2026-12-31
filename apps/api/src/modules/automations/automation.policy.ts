@@ -59,6 +59,12 @@ export function validateAutomationRules(
       invalid('请选择不同的目标业务表。');
     if (rule.owner !== 'ACTOR' && rule.owner !== 'SOURCE_OWNER')
       invalid('负责人来源无效。');
+    if (
+      rule.sourceDisposition !== undefined &&
+      rule.sourceDisposition !== 'KEEP' &&
+      rule.sourceDisposition !== 'MOVE'
+    )
+      invalid('来源记录处理方式无效。');
     const trigger = object(rule.trigger);
     if (trigger.type !== 'MANUAL' && trigger.type !== 'FIELD_CHANGED')
       invalid('触发方式无效。');
@@ -93,20 +99,28 @@ export function validateAutomationRules(
   for (const [index, rule] of rules.entries()) {
     if (!rule.enabled || rule.trigger.type !== 'FIELD_CHANGED') continue;
     const trigger = rule.trigger;
-    const duplicate = rules
-      .slice(0, index)
-      .find(
-        (previous) =>
-          previous.enabled &&
-          previous.trigger.type === 'FIELD_CHANGED' &&
-          previous.targetObjectCode === rule.targetObjectCode &&
-          previous.trigger.fieldKey === trigger.fieldKey &&
-          isDeepStrictEqual(previous.trigger.equals, trigger.equals),
-      );
-    if (duplicate)
-      invalid(
-        `规则「${rule.label}」与「${duplicate.label}」的触发字段、条件和目标表重复，请停用或修改其中一条，避免一次变更重复创建记录。`,
-      );
+    for (const previous of rules.slice(0, index)) {
+      if (!previous.enabled || previous.trigger.type !== 'FIELD_CHANGED')
+        continue;
+      const sameField = previous.trigger.fieldKey === trigger.fieldKey;
+      // Different values of the same field cannot match one edit.
+      if (
+        sameField &&
+        !isDeepStrictEqual(previous.trigger.equals, trigger.equals)
+      )
+        continue;
+      const sameTarget = previous.targetObjectCode === rule.targetObjectCode;
+      const move = rule.sourceDisposition === 'MOVE';
+      const previousMove = previous.sourceDisposition === 'MOVE';
+      if ((move && previousMove) || (sameTarget && (move || previousMove)))
+        invalid(
+          `规则「${rule.label}」与「${previous.label}」可能同时转出或重复创建目标记录。请为它们选择同一字段的不同条件。`,
+        );
+      if (sameField && sameTarget)
+        invalid(
+          `规则「${rule.label}」与「${previous.label}」的触发字段、条件和目标表重复，请停用或修改其中一条，避免一次变更重复创建记录。`,
+        );
+    }
   }
   return structuredClone(rules);
 }

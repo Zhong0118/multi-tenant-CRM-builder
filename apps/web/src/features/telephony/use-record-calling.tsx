@@ -16,7 +16,7 @@ import { useTelephonyRuntime } from "./use-telephony";
 export function useRecordCalling(
   tenantCode: string,
   objectCode: string,
-  recordIds: string[],
+  records: ReadonlyArray<Pick<RecordSummary, "id" | "version">>,
   recordId?: string,
 ) {
   const runtime = useTelephonyRuntime(tenantCode, objectCode, recordId).data;
@@ -32,10 +32,16 @@ export function useRecordCalling(
       "counts",
       objectCode,
       runtime?.mode,
-      recordIds,
+      // A number edit changes which calls count. Keep phone values out of cache keys.
+      records.map(({ id, version }) => [id, version]),
     ],
-    queryFn: () => telephonyApi.callCounts(tenantCode, objectCode, recordIds),
-    enabled: !!fields.size && !!recordIds.length,
+    queryFn: () =>
+      telephonyApi.callCounts(
+        tenantCode,
+        objectCode,
+        records.map(({ id }) => id),
+      ),
+    enabled: !!fields.size && !!records.length,
     retry: false,
   });
   const byField = new Map(

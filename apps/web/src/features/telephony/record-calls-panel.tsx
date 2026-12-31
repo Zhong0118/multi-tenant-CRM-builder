@@ -9,6 +9,7 @@ import { toApiError } from "@/lib/api/api-error";
 import { RecordingLink, RecordingNote } from "./call-recording";
 import {
   CALL_STATUS,
+  displayCallStatus,
   formatDuration,
   formatPhone,
   type TelephonyCallPage,
@@ -36,7 +37,7 @@ export function RecordCallsPanel({
     <>
       <ul className={styles.callList}>
         {calls.items.map((call) => {
-          const status = CALL_STATUS[call.status] ?? CALL_STATUS.ENDED;
+          const status = CALL_STATUS[displayCallStatus(call)] ?? CALL_STATUS.ENDED;
           return (
             <li key={call.id} className={styles.callRow}>
               <StatusTag tone={status.tone}>{status.label}</StatusTag>

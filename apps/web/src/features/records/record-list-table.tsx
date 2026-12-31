@@ -56,6 +56,10 @@ interface RecordListTableProps {
   rowMenu: (row: RecordSummary) => ReactNode;
   attachmentCell: (row: RecordSummary, field: PublishedFieldView) => ReactNode;
   nextContact: (value?: string | null) => ReactNode;
+  callDetail: (
+    row: RecordSummary,
+    key: "lastCallStatus" | "lastCallAt",
+  ) => ReactNode;
   /** The phone button for a dialable number, or nothing. */
   callAction?: (row: RecordSummary, field: PublishedFieldView) => ReactNode;
 }
@@ -81,6 +85,7 @@ export function RecordListTable({
   rowMenu,
   attachmentCell,
   nextContact,
+  callDetail,
   callAction,
 }: RecordListTableProps) {
   const {
@@ -232,6 +237,20 @@ export function RecordListTable({
       sorter: true,
       sortOrder: sortOrder("nextFollowUpAt"),
       render: (_, row) => nextContact(row.nextFollowUpAt),
+    },
+    lastCallStatus: {
+      title: SYSTEM_COLUMN_LABELS.lastCallStatus,
+      key: "lastCallStatus",
+      width: columnWidth("lastCallStatus"),
+      render: (_, row) => callDetail(row, "lastCallStatus"),
+    },
+    lastCallAt: {
+      title: SYSTEM_COLUMN_LABELS.lastCallAt,
+      key: "lastCallAt",
+      width: columnWidth("lastCallAt"),
+      render: (_, row) => (
+        <span className={rl.noWrap}>{callDetail(row, "lastCallAt")}</span>
+      ),
     },
     latestActivity: {
       title: "最近沟通",

@@ -10,15 +10,17 @@ import {
   LoadingOutlined,
   MinusCircleFilled,
 } from "@ant-design/icons";
-import { Alert, Button, Radio, Skeleton } from "antd";
+import { Alert, Button, Popconfirm, Radio, Skeleton } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { formatDateTime } from "@/features/records/record-display-value";
 import { toApiError, type ApiError } from "@/lib/api/api-error";
 
 import {
   OPEN_STATUSES,
   CALL_STATUS,
+  displayCallStatus,
   UNAVAILABLE_REASON,
   dialable,
   formatDuration,
@@ -48,8 +50,7 @@ export interface CallTarget {
   fieldKey?: string;
 }
 
-/** The backend refuses to close a call younger than this; the line may still be ringing. */
-const CLOSE_AFTER_MS = 60_000;
+const RECONCILE_AFTER_MS = 60_000;
 
 export function PhoneDock({ tenantCode }: { tenantCode: string }) {
   const phone = useWorkspacePhone();
@@ -151,6 +152,8 @@ function CallPanel({
   const requestIds = useRef(new Map<string, string>());
   const [chosen, setChosen] = useState(target?.fieldKey);
   const [callId, setCallId] = useState<string | undefined>(resumeId);
+  // A blocked attempt did not place a new call. Keep its target and input intact.
+  const [blockingId, setBlockingId] = useState<string>();
   const [error, setError] = useState<string>();
   const [now, setNow] = useState(() => Date.now());
 
@@ -160,12 +163,14 @@ function CallPanel({
   const selectedField =
     options.find((field) => field.fieldKey === chosen) ?? options[0];
   const fieldKey = selectedField?.fieldKey;
-  const shownCallId = callId ?? selectedField?.openCallId;
+  const shownCallId = blockingId ?? callId ?? selectedField?.openCallId;
 
   const call = useQuery({
     queryKey: ["telephony-call", tenantCode, shownCallId],
     queryFn: () => telephonyApi.call(tenantCode, shownCallId!),
     enabled: Boolean(shownCallId),
+    // Re-opened calls need a fresh projection after a transfer or deletion.
+    staleTime: 0,
     refetchInterval: (query) =>
       query.state.data && OPEN_STATUSES.has(query.state.data.status)
         ? 2_000
@@ -173,6 +178,15 @@ function CallPanel({
   });
   const status = call.data?.status;
   const open = status ? OPEN_STATUSES.has(status) : false;
+  const reconcileAt =
+    call.data?.canManageCall &&
+    call.data.mode === "YUNSHENG" &&
+    (open || status === "ENDED")
+      ? Date.parse(call.data.createdAt) + RECONCILE_AFTER_MS
+      : null;
+  const canReconcile = reconcileAt !== null && now >= reconcileAt;
+  // An early local close stops polling. Still reveal 补查话单 at the one-minute mark.
+  const tick = open || (reconcileAt !== null && now < reconcileAt);
 
   const recordId = call.data?.recordId;
   const objectCode = call.data?.objectCode;
@@ -188,6 +202,9 @@ function CallPanel({
     });
     if (!recordId || !objectCode) return;
     void client.invalidateQueries({
+      queryKey: ["workspace", tenantCode, "records", objectCode],
+    });
+    void client.invalidateQueries({
       queryKey: [
         "workspace",
         tenantCode,
@@ -200,12 +217,11 @@ function CallPanel({
     });
   }, [client, open, status, objectCode, recordId, tenantCode]);
 
-  // The clock only matters while a call is open, for the 结束这通 button.
   useEffect(() => {
-    if (!open) return;
+    if (!tick) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
-  }, [open]);
+  }, [tick]);
 
   const dial = useMutation({
     mutationFn: () => {
@@ -237,6 +253,11 @@ function CallPanel({
     onSuccess: (result) => {
       client.setQueryData(["telephony-call", tenantCode, result.id], result);
       setCallId(result.id);
+      if (result.objectCode && OPEN_STATUSES.has(result.status)) {
+        void client.invalidateQueries({
+          queryKey: ["workspace", tenantCode, "records", result.objectCode],
+        });
+      }
       void client.invalidateQueries({
         queryKey: ["telephony-calls", tenantCode],
       });
@@ -254,32 +275,48 @@ function CallPanel({
         );
         return;
       }
-      setError(apiError.message);
       // Another open call, or the numbers changed: show what is true now.
       if (apiError.status === 409) {
         void runtime.refetch();
         if (task) void detail.refetch();
+        const previous = apiError.fieldErrors?.openCallId?.[0];
+        if (
+          previous &&
+          apiError.fieldErrors.call?.includes("TELEPHONY_CALL_OPEN")
+        ) {
+          setBlockingId(previous);
+          return;
+        }
       }
+      setError(apiError.message);
     },
   });
-  const close = useMutation({
-    mutationFn: () => telephonyApi.closeCall(tenantCode, shownCallId!),
+  const resolve = useMutation({
+    mutationFn: (action: "close" | "reconcile") =>
+      action === "close"
+        ? telephonyApi.closeCall(tenantCode, shownCallId!)
+        : telephonyApi.reconcileCall(tenantCode, shownCallId!),
     onMutate: () => setError(undefined),
-    onSuccess: (result) =>
-      client.setQueryData(["telephony-call", tenantCode, result.id], result),
-    onError: (cause) => setError(toApiError(cause).message),
+    onSuccess: async (result) => {
+      // An in-flight status poll must not restore an open call after a write.
+      const queryKey = ["telephony-call", tenantCode, result.id];
+      await client.cancelQueries({ queryKey });
+      client.setQueryData(queryKey, result);
+    },
   });
 
   const title =
     call.data && workspace?.minimized
-      ? (CALL_STATUS[call.data.status]?.label ?? "通话详情")
-      : queue
-        ? `连续回访 · ${queue.index + 1} / ${queue.tasks.length}`
-        : target
-          ? "拨给 " + target.recordTitle
-          : shownCallId
-            ? "通话详情"
-            : "手动拨号";
+      ? (CALL_STATUS[displayCallStatus(call.data, now)]?.label ?? "通话详情")
+      : blockingId
+        ? "上一通电话"
+        : queue
+          ? `连续回访 · ${queue.index + 1} / ${queue.tasks.length}`
+          : target
+            ? "拨给 " + target.recordTitle
+            : shownCallId
+              ? "通话详情"
+              : "手动拨号";
   return (
     <aside
       aria-label="电话面板"
@@ -328,13 +365,33 @@ function CallPanel({
         />
       )}
       <div hidden={workspace?.minimized} className={styles.dockContent}>
-        {queue && detail.data && !detail.isError && !runtime.isError && (
-          <QueueTask
-            tenantCode={tenantCode}
-            queue={queue}
-            record={detail.data}
-          />
+        {blockingId && (
+          <div className={styles.line}>
+            <span className={styles.callNote}>本次未拨出，请先核对上一通</span>
+            <Button
+              type="link"
+              size="small"
+              disabled={resolve.isPending}
+              onClick={() => {
+                setBlockingId(undefined);
+                resolve.reset();
+              }}
+            >
+              返回拨号
+            </Button>
+          </div>
         )}
+        {queue &&
+          !blockingId &&
+          detail.data &&
+          !detail.isError &&
+          !runtime.isError && (
+            <QueueTask
+              tenantCode={tenantCode}
+              queue={queue}
+              record={detail.data}
+            />
+          )}
         {match && !shownCallId && (
           <Button
             type="link"
@@ -349,7 +406,7 @@ function CallPanel({
           </Button>
         )}
         {content()}
-        {queue && (
+        {queue && !blockingId && (
           <QueueActions
             tenantCode={tenantCode}
             queue={queue}
@@ -385,19 +442,40 @@ function CallPanel({
       );
 
     if (shownCallId) {
-      if (!call.data || (call.isError && toApiError(call.error).status < 500))
+      if (
+        !call.data ||
+        ((blockingId || resumeId) &&
+          (!call.isFetchedAfterMount || call.isError)) ||
+        (call.isError && toApiError(call.error).status < 500)
+      )
         return call.isError ? (
-          <Alert type="error" showIcon title={toApiError(call.error).message} />
+          <Alert
+            type="error"
+            showIcon
+            title={toApiError(call.error).message}
+            action={
+              <Button size="small" onClick={() => void call.refetch()}>
+                重试
+              </Button>
+            }
+          />
         ) : (
           <Skeleton active paragraph={{ rows: 1 }} />
         );
-      const elapsed = now - new Date(call.data.createdAt).getTime();
+      const canClose =
+        open && (call.data.canManageCall ?? call.data.canAnnotate);
+      const showNavigation = !blockingId && !queue;
+      const canWait = open && !canReconcile && !blockingId;
+      const message =
+        resolve.isError && (canClose || canReconcile)
+          ? toApiError(resolve.error).message
+          : error;
       return (
         <div className={styles.callBody}>
-          {callId === undefined ? (
+          {!blockingId && callId === undefined && open ? (
             <p className={styles.callNote}>你还有一通电话没有结束：</p>
           ) : null}
-          <CallOutcome call={call.data} elapsed={open ? elapsed : undefined} />
+          <CallOutcome call={call.data} now={now} />
           {call.isError && (
             <Alert
               type="warning"
@@ -409,16 +487,18 @@ function CallPanel({
               }
             />
           )}
-          <CallJournal
-            key={call.data.id}
-            call={call.data}
-            tenantCode={tenantCode}
-            protectionBlocked={call.isRefetching || call.isError}
-            allowManual={!!runtime.data?.allowManual}
-            showRecord={!queue}
-          />
-          {error ? <Alert type="error" showIcon title={error} /> : null}
-          {(!queue || open) && (
+          {!blockingId && (
+            <CallJournal
+              key={call.data.id}
+              call={call.data}
+              tenantCode={tenantCode}
+              protectionBlocked={call.isRefetching || call.isError}
+              allowManual={!!runtime.data?.allowManual}
+              showRecord={!queue}
+            />
+          )}
+          {message && <Alert type="error" showIcon title={message} />}
+          {(showNavigation || canWait || canClose || canReconcile) && (
             <div
               className={
                 queue
@@ -426,27 +506,49 @@ function CallPanel({
                   : `${styles.callActions} ${styles.dockFoot}`
               }
             >
-              {!queue && workspace && runtime.data?.allowManual && (
+              {showNavigation && workspace && runtime.data?.allowManual && (
                 <Button onClick={workspace.next}>下一通</Button>
               )}
-              {open ? (
-                elapsed >= CLOSE_AFTER_MS ? (
+              {canWait && (
+                <Button
+                  onClick={() =>
+                    workspace ? workspace.minimize(true) : onClose()
+                  }
+                >
+                  后台等待
+                </Button>
+              )}
+              {canReconcile && (
+                <Button
+                  loading={
+                    resolve.isPending && resolve.variables === "reconcile"
+                  }
+                  disabled={resolve.isPending}
+                  onClick={() => resolve.mutate("reconcile")}
+                >
+                  补查话单
+                </Button>
+              )}
+              {canClose && (
+                <Popconfirm
+                  title="确认手机通话已结束？"
+                  description="这里只停止等待，不会挂断电话或自动重拨。"
+                  placement="topRight"
+                  okText="确认结束"
+                  cancelText="取消"
+                  disabled={resolve.isPending}
+                  onConfirm={() => resolve.mutate("close")}
+                >
                   <Button
-                    loading={close.isPending}
-                    onClick={() => close.mutate()}
+                    danger
+                    loading={resolve.isPending && resolve.variables === "close"}
+                    disabled={resolve.isPending}
                   >
-                    结束这通
+                    已挂断，结束等待
                   </Button>
-                ) : (
-                  <Button
-                    onClick={() =>
-                      workspace ? workspace.minimize(true) : onClose()
-                    }
-                  >
-                    后台等待
-                  </Button>
-                )
-              ) : (
+                </Popconfirm>
+              )}
+              {!open && showNavigation && (
                 <>
                   {onFollowUp && callId !== undefined ? (
                     <Button
@@ -628,7 +730,7 @@ const OUTCOME: Record<
   UNKNOWN: {
     icon: <ExclamationCircleFilled />,
     tone: "warning",
-    title: () => "线路没有明确回应，等待结果",
+    title: () => "还没有收到有效话单，待核实",
   },
   CONNECTED: {
     icon: <CheckCircleFilled />,
@@ -656,27 +758,34 @@ const OUTCOME: Record<
 };
 
 /** Who was called, how it stands and for how long, then what to do or expect. */
-function CallOutcome({
-  call,
-  elapsed,
-}: {
-  call: TelephonyCall;
-  /** Milliseconds since the request, while the result is still open. */
-  elapsed?: number;
-}) {
-  const outcome = OUTCOME[call.status] ?? OUTCOME.ENDED;
-  const detail =
-    call.status === "FAILED"
-      ? (call.failureReason ?? "线路没有说明原因")
-      : call.status === "ACCEPTED"
-        ? call.mode === "MOCK"
-          ? "不会拨出真实电话"
-          : "请先接听回拨，再由线路拨给客户"
-        : call.status === "UNKNOWN"
-          ? "结果到达后自动更新，不会重复拨号"
-          : null;
+function CallOutcome({ call, now }: { call: TelephonyCall; now: number }) {
+  const status = displayCallStatus(call, now);
+  const pending = status === "UNKNOWN";
+  const elapsed = OPEN_STATUSES.has(status)
+    ? now - Date.parse(call.createdAt)
+    : undefined;
+  const outcome = OUTCOME[status] ?? OUTCOME.ENDED;
+  let detail;
+  if (pending)
+    detail = "收到话单后会自动更新。接通结果、计费和录音以线路回传为准。";
+  else if (call.status === "ENDED" && call.mode === "YUNSHENG")
+    detail = "已停止等待。接通结果、计费和录音以线路回传为准。";
+  else if (call.status === "FAILED")
+    detail = call.failureReason ?? "线路没有说明原因";
+  else if (call.status === "ACCEPTED")
+    detail =
+      call.mode === "MOCK"
+        ? "不会拨出真实电话"
+        : elapsed !== undefined && elapsed >= RECONCILE_AFTER_MS
+          ? "如果仍在通话，请继续等待。"
+          : "请先接听回拨，再由线路拨给客户";
   return (
     <div className={styles.outcome} data-tone={outcome.tone}>
+      {(pending || call.status === "ENDED") && (
+        <time className={styles.muted} dateTime={call.createdAt}>
+          发起时间 · {formatDateTime(call.createdAt)}
+        </time>
+      )}
       {call.calleePhone && (
         <p className={styles.outcomeWho}>
           <span className={styles.callee}>{formatPhone(call.calleePhone)}</span>
@@ -695,16 +804,13 @@ function CallOutcome({
             {outcome.title(call)}
           </strong>
         </div>
-        {elapsed !== undefined && (
+        {elapsed !== undefined && elapsed < 3_600_000 && (
           <span className={styles.elapsed} role="timer" aria-label="已等待">
             {clock(elapsed)}
           </span>
         )}
       </div>
       {detail && <p className={styles.muted}>{detail}</p>}
-      {elapsed !== undefined && elapsed < CLOSE_AFTER_MS && (
-        <p className={styles.muted}>满一分钟仍无结果，可手动结束这通</p>
-      )}
     </div>
   );
 }

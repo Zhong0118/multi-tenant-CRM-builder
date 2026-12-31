@@ -4,6 +4,12 @@ import {
   type PoolOrigin,
   type PoolQuality,
 } from '../record-ownership';
+import {
+  CALL_STATUS_FILTERS,
+  LAST_CALL_STATUSES,
+  type CallStatusFilter,
+  type LastCallStatus,
+} from '../record-call-status';
 import { FIELD_KEY_REFERENCE_PATTERN } from '../../objects/object-code';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -39,6 +45,15 @@ export class RecordListQueryDto {
   @IsOptional()
   @IsUUID()
   viewId?: string;
+
+  @ApiPropertyOptional({
+    enum: CALL_STATUS_FILTERS,
+    description:
+      '按当前可见可拨号码筛选。NEVER_CONNECTED 要求有过未接通且从未接通。',
+  })
+  @IsOptional()
+  @IsIn(CALL_STATUS_FILTERS)
+  callStatus?: CallStatusFilter;
 
   @ApiPropertyOptional({ enum: [...POOL_STAGES, 'LEGACY'] })
   @IsOptional()
@@ -228,6 +243,12 @@ export class DeleteRecordDto {
 
 @ApiExtraModels(AttachmentDto)
 export class RecordResponseDto {
+  @ApiPropertyOptional() movedOut?: boolean;
+  @ApiPropertyOptional({ enum: LAST_CALL_STATUSES })
+  lastCallStatus?: LastCallStatus;
+  @ApiPropertyOptional({ type: String, format: 'date-time', nullable: true })
+  lastCallAt?: string | null;
+
   @ApiPropertyOptional({
     type: 'object',
     additionalProperties: {

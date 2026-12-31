@@ -98,6 +98,26 @@ export async function previewAutomation(
 ) {
   const { resolved, source, context, store } = session;
   const target = await automationTarget(session, rule, previewScope);
+  if (rule.sourceDisposition === 'MOVE' && previewScope === 'RUNTIME') {
+    if (source.movedOut)
+      throw new ApiException('RECORD_VERSION_CONFLICT', 409, {
+        message: '该记录已转出，请刷新列表。',
+      });
+    // Restoring visibility does not undo creation of the original target.
+    const [previous] = await session.tx.$queryRaw<Array<{ id: string }>>`
+      SELECT e.id FROM record_automation_executions e
+      JOIN records t ON t.tenant_id = e.tenant_id AND t.id = e.target_record_id
+      WHERE e.tenant_id = ${context.tenantId}::uuid AND e.source_record_id = ${source.id}::uuid
+        AND t.object_id = ${target.schema.object.id}::uuid AND t.deleted_at IS NULL
+      LIMIT 1`;
+    if (previous)
+      throw new ApiException('CONFIG_VERSION_CONFLICT', 409, {
+        message:
+          target.access.readScope === 'ALL'
+            ? '该记录已通过自动化在目标表创建过记录，请先核对关联记录。'
+            : '暂时无法转出该记录，请联系公司管理员核对。',
+      });
+  }
   const allowedInputs = new Set(
     Object.entries(rule.mappings)
       .filter(([, value]) => value.source === 'INPUT')
@@ -185,6 +205,10 @@ export async function previewAutomation(
   );
   return {
     ruleKey: rule.key,
+    publicationId: resolved.schema.publication.id,
+    ...(rule.sourceDisposition && {
+      sourceDisposition: rule.sourceDisposition,
+    }),
     targetObjectCode: target.schema.object.code,
     targetObjectName: target.schema.object.name,
     values: visibleValues,
@@ -350,6 +374,9 @@ async function executeAutomationSteps(
   const execution: AutomationExecution = {
     id,
     ruleKey: rule.key,
+    ...(rule.sourceDisposition && {
+      sourceDisposition: rule.sourceDisposition,
+    }),
     ruleLabel: rule.label,
     triggerType: rule.trigger.type,
     sourceRecordId: session.source.id,
@@ -364,6 +391,25 @@ async function executeAutomationSteps(
     INSERT INTO record_automation_executions (id, tenant_id, source_record_id, target_record_id, rule_key, dedup_key, publication_id, actor_member_id, result)
     VALUES (${id}::uuid, ${session.context.tenantId}::uuid, ${session.source.id}::uuid, ${created.recordId}::uuid, ${rule.key}, ${dedupKey}, ${execution.publicationId}::uuid, ${session.context.memberId}::uuid, ${JSON.stringify(execution)}::jsonb)
   `;
+  if (rule.sourceDisposition === 'MOVE') {
+    // The source edit / manual command already incremented the version in this transaction.
+    const moved = await session.tx.$executeRaw`
+      UPDATE records SET moved_by_execution_id = ${id}::uuid
+      WHERE tenant_id = ${session.context.tenantId}::uuid AND object_id = ${session.resolved.schema.object.id}::uuid
+        AND id = ${session.source.id}::uuid AND deleted_at IS NULL AND moved_by_execution_id IS NULL`;
+    if (moved !== 1) throw new ApiException('RECORD_VERSION_CONFLICT', 409);
+    await session.audit.append(session.tx, {
+      tenantId: session.context.tenantId,
+      actorType: 'USER',
+      actorId: session.context.userId,
+      action: 'automation.source_moved',
+      resourceType: 'record',
+      resourceId: session.source.id,
+      after: { executionId: id, ruleKey: rule.key, movedOut: true },
+      requestId: meta.requestId,
+      ip: meta.ip,
+    });
+  }
   return execution;
 }
 export async function runFieldAutomations(

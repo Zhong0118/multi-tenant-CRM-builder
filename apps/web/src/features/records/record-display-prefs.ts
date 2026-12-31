@@ -70,6 +70,8 @@ export interface RecordDisplayPrefs {
   activityVisible: boolean;
   updatedAtVisible: boolean;
   nextFollowUpVisible?: boolean;
+  lastCallStatusVisible?: boolean;
+  lastCallAtVisible?: boolean;
   headerTone: HeaderTone;
 }
 
@@ -177,6 +179,10 @@ export function parseDisplayPrefs(
       ownerVisible: raw.ownerVisible !== false,
       activityVisible: raw.activityVisible !== false,
       updatedAtVisible: raw.updatedAtVisible !== false,
+      ...(raw.lastCallStatusVisible === true && {
+        lastCallStatusVisible: true,
+      }),
+      ...(raw.lastCallAtVisible === true && { lastCallAtVisible: true }),
       ...(typeof raw.nextFollowUpVisible === "boolean"
         ? { nextFollowUpVisible: raw.nextFollowUpVisible }
         : {}),

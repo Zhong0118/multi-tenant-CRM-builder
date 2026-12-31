@@ -427,10 +427,58 @@ it("preserves a board focus on detail links and can return to all groups", async
   expect(navigate.mock.calls[0][0]).not.toContain("groupValue");
 });
 
+it("filters calls on the server without dropping the current search and exports the same scope", async () => {
+  const navigate = vi.fn();
+  const api = {
+    list: vi.fn().mockResolvedValue(page),
+    export: vi.fn().mockResolvedValue(undefined),
+  } as unknown as RecordApi;
+  const { client } = renderList(
+    navigate,
+    {
+      ...DEFAULT_RECORD_QUERY,
+      page: 2,
+      search: "sales",
+      callStatus: "CONNECTED",
+    },
+    { api },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "移除通话状态筛选" }));
+  expect(navigate).toHaveBeenCalledWith(
+    "/workspace/northwind/objects/customers?search=sales",
+  );
+  await act(async () => {
+    client.setQueryData(["telephony-runtime", "northwind", "customers", null], {
+      enabled: true,
+      fields: [{ fieldKey: "phone", label: "手机号" }],
+    });
+  });
+  fireEvent.mouseDown(
+    await screen.findByRole("combobox", { name: "按通话状态筛选" }),
+  );
+  fireEvent.click(await screen.findByText("未接通"));
+  expect(navigate).toHaveBeenCalledWith(
+    "/workspace/northwind/objects/customers?callStatus=NOT_CONNECTED&search=sales",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "导出当前结果" }),
+  );
+  await waitFor(() =>
+    expect(api.export).toHaveBeenCalledWith(
+      "northwind",
+      "customers",
+      expect.objectContaining({ callStatus: "CONNECTED", search: "sales" }),
+    ),
+  );
+});
+
 it("offers the table's call action only on dialable records outside the employee pool preview", async () => {
   const phoneRow = {
     ...page.items[0],
     title: "可拨客户",
+    lastCallStatus: "NOT_CONNECTED" as const,
+    lastCallAt: "2026-12-12T13:10:00.000Z",
     values: { name: "客户", phone: "13810000005" },
   };
   const items = [
@@ -445,6 +493,7 @@ it("offers the table's call action only on dialable records outside the employee
   ];
   const { client } = renderList(vi.fn(), DEFAULT_RECORD_QUERY, {
     page: { ...page, items, total: items.length },
+    currentMemberId: "member-1",
   });
   await act(async () => {
     client.setQueryData(["telephony-runtime", "northwind", "customers", null], {
@@ -460,9 +509,22 @@ it("offers the table's call action only on dialable records outside the employee
     expect(button).toBeDisabled();
     expect(button.closest("li, tr")).toHaveTextContent("可拨客户");
   }
+  fireEvent.click(screen.getByRole("button", { name: "显示设置" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "显示最近通话结果" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "显示最近拨打时间" }));
+  const table = within(screen.getByRole("table"));
+  expect(table.getByText("可拨客户").closest("tr")).toHaveTextContent("未接通");
+  expect(table.getByText("可拨客户").closest("tr")).toHaveTextContent(
+    "2026-12",
+  );
+  for (const title of ["公海预览", "无效号码"]) {
+    const row = table.getByText(title).closest("tr");
+    expect(row).not.toHaveTextContent("未接通");
+    expect(row).not.toHaveTextContent("2026-12");
+  }
 });
 
-it("opens duplicate review only in an administrator's table menu", async () => {
+it("shows duplicate review and transferred records only in an administrator's table menu", async () => {
   const editable = {
     ...schema,
     actions: { ...schema.actions, canDelete: true },
@@ -473,12 +535,14 @@ it("opens duplicate review only in an administrator's table menu", async () => {
   fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
   await screen.findByRole("menuitem", { name: "导出当前结果" });
   expect(screen.queryByText("查重与合并")).toBeNull();
+  expect(screen.queryByText("已转出记录")).toBeNull();
   employee.unmount();
   renderList(vi.fn(), DEFAULT_RECORD_QUERY, {
     schema: editable,
     canFilterByOwner: true,
   });
   fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+  await screen.findByRole("menuitem", { name: "已转出记录" });
   fireEvent.click(await screen.findByRole("menuitem", { name: "查重与合并" }));
   await screen.findByText("开始查重");
 });

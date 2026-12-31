@@ -402,6 +402,7 @@ export function projectRecord(
 ): RecordResponse {
   const fields = recordFieldAccess(resolved.access, record);
   return {
+    ...(record.movedOut && { movedOut: true }),
     ...(resolved.access.groupFieldAccess
       ? {
           fieldAccess: fields,

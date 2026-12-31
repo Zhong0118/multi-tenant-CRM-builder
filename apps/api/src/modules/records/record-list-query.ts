@@ -15,6 +15,7 @@ import {
   type PoolQuality,
 } from './record-ownership';
 import type { RecordReadPredicate, RecordsStore } from './records.repository';
+import type { CallStatusFilter } from './record-call-status';
 
 interface RecordPredicateInput {
   search?: string;
@@ -32,6 +33,7 @@ export interface RecordListScope {
 }
 
 export interface RecordViewQueryInput extends RecordPredicateInput {
+  callStatus?: CallStatusFilter;
   viewId?: string;
   sort: string;
   direction: 'asc' | 'desc';

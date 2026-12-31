@@ -729,6 +729,8 @@ model RecordCounter {
 }
 
 model Record {
+  // 0095 scopes this FK to (tenant_id, id) and clears just the marker on execution removal.
+  movedByExecutionId String? @map("moved_by_execution_id") @db.Uuid
   telephonyCalls TelephonyCall[]
   recordDrafts AiRecordDraft[]
   sourceAutomations RecordAutomationExecution[] @relation("AutomationSource")
@@ -1211,6 +1213,7 @@ model RecordAutomationExecution {
   publication ObjectPublication @relation(fields: [tenantId, publicationId], references: [tenantId, id], onDelete: Restrict, map: "record_automation_executions_publication_fkey")
   actor TenantMember @relation(fields: [tenantId, actorMemberId], references: [tenantId, id], onDelete: Restrict, map: "record_automation_executions_actor_fkey")
   @@unique([tenantId, sourceRecordId, ruleKey, dedupKey], map: "record_automation_executions_dedup_key")
+  @@unique([tenantId, sourceRecordId, id], map: "record_automation_executions_source_id_key")
   @@index([tenantId, sourceRecordId, createdAt(sort: Desc)], map: "record_automation_executions_history_idx")
   @@map("record_automation_executions")
 }
@@ -1762,6 +1765,8 @@ model TelephonyCall {
   calleePhone     String          @map("callee_phone") @db.VarChar(20)
   seatId          String          @map("seat_id") @db.VarChar(100)
   providerBindId  String?         @unique @map("provider_bind_id") @db.VarChar(200)
+  providerAccountRef String?      @map("provider_account_ref") @db.Char(64)
+  reconcileAfter  DateTime?       @map("reconcile_after") @db.Timestamptz(3)
   failureReason   String?         @map("failure_reason") @db.VarChar(200)
   recordingUrl    String?         @map("recording_url")
   beganAt         DateTime?       @map("began_at") @db.Timestamptz(3)
