@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ApiException } from '../../../common/errors/api.exception';
 import { ModelKeyring, type Envelope } from '../../ai/governance/model-secrets';
+import { parseSupplierTime, reviveTelephonyId } from './telephony-hook';
 
 export const YUNSHENG_ORIGIN = 'https://68.yunshengscrm.com';
 const OPEN_API = '/admin/base/open-api';
@@ -251,6 +252,86 @@ const UNKNOWN: DialResult = {
   failureReason: null,
 };
 
+type DetailTarget = {
+  id: string;
+  providerBindId: string | null;
+  callerPhone: string;
+  calleePhone: string;
+  createdAt: Date;
+};
+
+function beijingTime(ms: number) {
+  return new Date(ms + 8 * 3600_000)
+    .toISOString()
+    .slice(0, 19)
+    .replace('T', ' ');
+}
+
+function unsignedInteger(value: unknown) {
+  if (typeof value === 'string' && /^\d+$/.test(value)) value = Number(value);
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : null;
+}
+
+function matchDetail(
+  data: Record<string, unknown>,
+  call: DetailTarget,
+  from: number,
+  to: number,
+) {
+  // Section 8 calls the list "records", while the sample nests it under "data".
+  // An incomplete page cannot establish uniqueness. Never fall back to A/B alone.
+  if (data.records !== undefined && data.data !== undefined) return null;
+  const rows: unknown = data.records ?? data.data;
+  if (!Array.isArray(rows) || unsignedInteger(data.total) !== rows.length)
+    return null;
+  const matches = rows
+    .map(objectOf)
+    .filter((row) => row?.id === call.providerBindId);
+  const row = matches[0];
+  if (
+    matches.length !== 1 ||
+    !row ||
+    (row.bindId != null && row.bindId !== call.providerBindId) ||
+    (row.notifyData != null &&
+      row.notifyData !== '' &&
+      row.notifyData !== call.id) ||
+    unsignedInteger(row.callStatus) !== 2 ||
+    typeof row.createTime !== 'string' ||
+    (row.startTime != null && typeof row.startTime !== 'string') ||
+    (row.endTime != null && typeof row.endTime !== 'string')
+  )
+    return null;
+  const duration = unsignedInteger(row.duration);
+  if (duration === null || duration > 604800) return null;
+  try {
+    if (
+      normalizePhone(row.telA) !== call.callerPhone ||
+      normalizePhone(row.telB) !== call.calleePhone
+    )
+      return null;
+    const created = parseSupplierTime(row.createTime);
+    if (!created || created.getTime() < from || created.getTime() > to)
+      return null;
+    const beganAt = parseSupplierTime(row.startTime ?? undefined);
+    const endedAt = parseSupplierTime(row.endTime ?? undefined);
+    if (beganAt && endedAt && endedAt < beganAt) return null;
+    return {
+      duration,
+      beganAt,
+      endedAt,
+      recordingUrl:
+        typeof row.preRecordUrl === 'string'
+          ? recordingUrl(row.preRecordUrl)
+          : null,
+    };
+  } catch (error) {
+    if (error instanceof ApiException) return null;
+    throw error;
+  }
+}
+
 /** 云升 SCRM open API: users keyed by mobile, 回拨 calls, signed JSON. */
 @Injectable()
 export class YunshengProvider {
@@ -271,7 +352,9 @@ export class YunshengProvider {
         transport,
       );
       if (!response.ok) return UNKNOWN;
-      const payload = objectOf(await response.json());
+      const payload = objectOf(
+        JSON.parse(await response.text(), reviveTelephonyId),
+      );
       if (payload && 'code' in payload) {
         const code = codeOf(payload);
         const bindId = objectOf(payload.data)?.bindId;
@@ -297,6 +380,39 @@ export class YunshengProvider {
       /* Ambiguous submission: never retry a dial or expose provider payloads. */
     }
     return UNKNOWN;
+  }
+
+  async callDetail(
+    account: YunshengAccount,
+    call: DetailTarget,
+    transport: typeof fetch = fetch,
+  ) {
+    if (!call.providerBindId?.trim()) return null;
+    const second = Math.floor(call.createdAt.getTime() / 1000) * 1000;
+    const from = second - 2 * 60_000;
+    const to = second + 10 * 60_000;
+    const failure = new YunshengError('云升话单查询失败，请稍后重试');
+    let payload: Record<string, unknown> | null;
+    try {
+      const response = await this.send(
+        account,
+        'call-detail',
+        {
+          telA: call.callerPhone,
+          telB: call.calleePhone,
+          startTimeBegin: beijingTime(from),
+          startTimeFinish: beijingTime(to),
+        },
+        transport,
+      );
+      if (!response.ok) throw failure;
+      payload = objectOf(JSON.parse(await response.text(), reviveTelephonyId));
+    } catch {
+      throw failure;
+    }
+    const data = objectOf(payload?.data);
+    if (!payload || codeOf(payload) !== 0 || !data) throw failure;
+    return matchDetail(data, call, from, to);
   }
 
   /** 用户添加: the member's phone becomes a user of the line. */
